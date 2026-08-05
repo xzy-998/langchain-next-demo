@@ -1,0 +1,41 @@
+{
+  "name": "langchain-nest-backend",
+  "version": "1.0.0",
+  "description": "NestJS 与 LangChain 的基础模型服务",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main",
+    "typecheck": "tsc --noEmit",
+    "install:all": "npm install && npm --prefix vue-frontend install",
+    "install:all:cnpm": "cnpm i && cd vue-frontend && cnpm i",
+    "start:all": "concurrently -k -n nest,vue -c blue,green \"npm run start:dev\" \"npm --prefix vue-frontend run dev\""
+  },
+  "dependencies": {
+    "@langchain/core": "^0.3.68",
+    "@langchain/openai": "^0.3.17",
+    "@nestjs/common": "^10.4.15",
+    "@nestjs/config": "^3.3.0",
+    "@nestjs/core": "^10.4.15",
+    "@nestjs/platform-express": "^10.4.15",
+    "@nestjs/swagger": "^8.1.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.4.9",
+    "@nestjs/schematics": "^10.2.3",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.2",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.7.2"
+  }
+}

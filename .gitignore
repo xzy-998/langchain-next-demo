@@ -1,0 +1,24 @@
+# 依赖目录
+node_modules
+
+# 构建产物
+dist
+.next/
+
+# 本地环境变量
+.env
+.env.local
+.env.*.local
+
+# 日志文件
+logs/
+*.log
+
+# TypeScript 缓存
+*.tsbuildinfo
+
+# 编辑器和系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
