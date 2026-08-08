@@ -23,6 +23,10 @@ npm run update:publish:all -- 1.2.0
 https://gitee.com/kuxiao-smile/electron-updater.git
 ```
 
+仓库地址不散落在多个脚本中。新增 `apps/electron/update-publish-config.js` 作为发布配置入口，保存 `gitUrl`、`rawUrl` 和 `branch`；业务运行时的 `apps/electron/vue-userList/electron/update-config.js` 使用同一个 `rawUrl`。更换仓库时只替换账号、仓库名和分支，并保证 Git 地址与原始文件地址属于同一个仓库。
+
+新仓库必须包含 `win/`、`mac/`、`linux/` 三个目录。发布脚本会使用 `gitUrl` 克隆和推送，业务应用会使用 `rawUrl` 检查更新。文档必须提供从创建目录、修改两个地址到打开 `latest.yml` 原始地址验证的完整步骤。
+
 平台目录固定为：
 
 ```text
