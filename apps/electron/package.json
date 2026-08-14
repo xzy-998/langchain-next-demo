@@ -1,0 +1,66 @@
+{
+  "$comment": "Electron 应用配置：管理开发启动、平台打包、自动更新和桌面运行依赖。",
+  "name": "electron-quick-start",
+  "version": "1.0.0",
+  "description": "Electron 开发、调试、构建、NSIS 打包和更新发布可视化命令中心",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron . --business",
+    "start:latest": "node business-project-launcher.js --build",
+    "setup": "node setup-project.js",
+    "dev": "node business-project-launcher.js --dev",
+    "ui": "node dev-launcher.js",
+    "ui:setup": "node dev-launcher.js --setup",
+    "web": "node dev-launcher.js --ui-only",
+    "ensure:win-icon": "electron ensure-windows-icon.js",
+    "build:prepare": "npm run setup && npm run ensure:win-icon && npm --prefix vue3-frontend run build && npm --prefix vue-userList run build",
+    "build": "npm run build:prepare && electron-builder",
+    "build:win": "npm run build:prepare && electron-builder --win --config.directories.output=../../output/electron-win",
+    "build:mac": "npm run build:prepare && electron-builder --mac --config.directories.output=exe-dist-mac",
+    "build:linux": "npm run build:prepare && electron-builder --linux --config.directories.output=exe-dist-linux",
+    "update:publish:win": "node update-publisher.js win",
+    "update:publish:mac": "node update-publisher.js mac",
+    "update:publish:linux": "node update-publisher.js linux"
+  },
+  "scriptDescriptions": {
+    "start": "只打开 Electron，并显示指定业务项目已经构建的页面",
+    "start:latest": "先构建指定业务项目的最新页面，再使用 Electron 打开",
+    "setup": "安装 Electron、配置页面和 vue-userList 的依赖",
+    "dev": "启动指定业务项目的 dev 或 serve 开发服务，不启动 Electron",
+    "ui": "打开 Electron 可视化界面，并自动识别业务项目构建工具",
+    "ui:setup": "安装依赖后打开 Electron 可视化界面，并自动识别业务项目构建工具",
+    "web": "只启动浏览器预览页面，并自动识别业务项目构建工具",
+    "ensure:win-icon": "Windows 图标缺失或损坏时，根据项目图片自动生成多尺寸 ICO",
+    "build:prepare": "安装依赖、准备图标并构建配置页面和 vue-userList 页面",
+    "build": "按当前操作系统构建可视化工具本身",
+    "build:win": "构建 Windows Electron 可视化界面安装程序",
+    "build:mac": "按当前 electron-builder 配置构建 macOS 可视化工具安装包",
+    "build:linux": "按当前 electron-builder 默认目标构建 Linux 可视化工具安装包",
+    "update:publish:win": "校验并发布已生成的 Windows 业务更新包到 Gitee",
+    "update:publish:mac": "校验并发布已生成的 macOS 业务更新包到 Gitee",
+    "update:publish:linux": "校验并发布已生成的 Linux 业务更新包到 Gitee"
+  },
+  "repository": "https://github.com/electron/electron-quick-start",
+  "keywords": [
+    "Electron",
+    "quick",
+    "start",
+    "tutorial",
+    "demo"
+  ],
+  "author": "GitHub",
+  "license": "CC0-1.0",
+  "config": {
+    "$comment": "使用国内 electron-builder 二进制镜像。",
+    "electron_builder_binaries_mirror": "https://npmmirror.com/mirrors/electron-builder-binaries/"
+  },
+  "devDependencies": {
+    "electron": "^43.3.0",
+    "electron-builder": "^26.15.3"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9",
+    "node-pty": "^1.1.0",
+    "resedit": "^3.0.2"
+  }
+}
