@@ -173,6 +173,10 @@ function registerWorkbenchHandlers (getWindow) {
   const removeNetworkListener = networkMonitor.onChange((report) => sendWorkbenchEvent('workbench:network-changed', report))
   const removeCommandListener = commandRunner.onEvent((commandEvent) => sendWorkbenchEvent('workbench:command-event', commandEvent))
   const removeTerminalListener = terminalSession.onEvent((terminalEvent) => sendWorkbenchEvent('workbench:terminal-event', terminalEvent))
+  const workbenchWindow = getWindow()
+  if (workbenchWindow && !workbenchWindow.isDestroyed()) {
+    workbenchWindow.once('closed', () => terminalSession.kill())
+  }
   networkMonitor.start()
   app.once('before-quit', () => {
     networkMonitor.stop()
