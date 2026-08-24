@@ -1,8 +1,8 @@
-version: 1.0.1
+version: 1.0.11
 files:
-  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.1/my_pphone-1.0.1.exe"
-    sha512: "bAAKFoXW06sT65Ovfl5n/Mt4w3HhL34F+KyYXRhINh6cinwgk9HZQoFeLB8D25GiJXZOmo3QpNcSUKFL+4bzmA=="
-    size: 59843
-path: "my_pphone-1.0.1.exe"
-sha512: "bAAKFoXW06sT65Ovfl5n/Mt4w3HhL34F+KyYXRhINh6cinwgk9HZQoFeLB8D25GiJXZOmo3QpNcSUKFL+4bzmA=="
-releaseDate: "2026-08-24T06:24:30.134Z"
+  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.11/my_pphone-1.0.11.exe"
+    sha512: "2y+s+0g2fAotmxMXFvUqT2QygZ41nIexjJ/9qbGWykH2JfMQ42qieTgKdQunqQ7HmgaVjpbWJU6TgLaBLjX17g=="
+    size: 59850
+path: "my_pphone-1.0.11.exe"
+sha512: "2y+s+0g2fAotmxMXFvUqT2QygZ41nIexjJ/9qbGWykH2JfMQ42qieTgKdQunqQ7HmgaVjpbWJU6TgLaBLjX17g=="
+releaseDate: "2026-08-24T09:04:10.330Z"
