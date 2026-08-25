@@ -1,8 +1,8 @@
-version: 1.0.13
+version: 1.0.14
 files:
-  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.13/my_pphone-1.0.13.exe"
-    sha512: "2WpBH7i7aSuzZd8TTCumM/GS7FSgACYJ/7JIYqrXjWR6XLqeequkHZb5HZ88acBbdWlRMAB/dz/dVh85e5RxdQ=="
-    size: 59850
-path: "my_pphone-1.0.13.exe"
-sha512: "2WpBH7i7aSuzZd8TTCumM/GS7FSgACYJ/7JIYqrXjWR6XLqeequkHZb5HZ88acBbdWlRMAB/dz/dVh85e5RxdQ=="
-releaseDate: "2026-08-24T14:15:59.017Z"
+  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.14/vue3_demo_vite-1.0.14.exe"
+    sha512: "7NFvOfrjv+IMB/QPsgd3ih30irXgyWVxJjYaqsSHzrvHdGAJK9wN8b1J5yWE8jJdqO8FwQonhjb6K/zpBEJ+xw=="
+    size: 59875
+path: "vue3_demo_vite-1.0.14.exe"
+sha512: "7NFvOfrjv+IMB/QPsgd3ih30irXgyWVxJjYaqsSHzrvHdGAJK9wN8b1J5yWE8jJdqO8FwQonhjb6K/zpBEJ+xw=="
+releaseDate: "2026-08-25T05:31:59.995Z"
