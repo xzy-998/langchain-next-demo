@@ -1,3 +1,9 @@
 *
 !.gitignore
 !latest.yml
+!beta/
+!dev/
+!beta/.gitignore
+!dev/.gitignore
+!beta/latest.yml
+!dev/latest.yml
