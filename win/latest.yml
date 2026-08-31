@@ -1,10 +1,10 @@
-version: 1.0.1
+version: 1.0.11
 files:
-  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.1/vue3_demo_vite-1.0.1.exe"
-    sha512: "1kN/EWhfXM0Lo3N3dyr2SQutO1xKKjF2cUxRoBBDA8ntuGeHSH1KYMZ+wW07knxA6Lbswgpvpqmjf62fCXh3lw=="
-    size: 59873
-path: "vue3_demo_vite-1.0.1.exe"
-sha512: "1kN/EWhfXM0Lo3N3dyr2SQutO1xKKjF2cUxRoBBDA8ntuGeHSH1KYMZ+wW07knxA6Lbswgpvpqmjf62fCXh3lw=="
+  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.11/vue2_demo_webpack-1.0.11.exe"
+    sha512: "3YJucJE/FHv/Z6NfT8wbH50zielYe1MUnAZwMpgLO7xfaOD5pXqZoRrvagbWnrEcQqXizdjrtCD7olaeEfmkrg=="
+    size: 59881
+path: "vue2_demo_webpack-1.0.11.exe"
+sha512: "3YJucJE/FHv/Z6NfT8wbH50zielYe1MUnAZwMpgLO7xfaOD5pXqZoRrvagbWnrEcQqXizdjrtCD7olaeEfmkrg=="
 releaseChannel: "stable"
 rolloutPercentage: 100
-releaseDate: "2026-08-28T06:06:01.781Z"
+releaseDate: "2026-08-31T01:18:28.084Z"
