@@ -1,10 +1,10 @@
-version: 1.0.16
+version: 1.0.17
 files:
-  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.16/vue3_demo_vite-1.0.16.exe"
-    sha512: "AjxtlQZIC1nLm5XU2WPpl1hke7XYP01uLtYaTSUSq10jZDhX8+BjL9QDgmIadIJHaCAjSBiLOvO0hN1GrOswrg=="
-    size: 59874
-path: "vue3_demo_vite-1.0.16.exe"
-sha512: "AjxtlQZIC1nLm5XU2WPpl1hke7XYP01uLtYaTSUSq10jZDhX8+BjL9QDgmIadIJHaCAjSBiLOvO0hN1GrOswrg=="
+  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.17/vue3_demo_vite-1.0.17.exe"
+    sha512: "Jzu0Kjw0uOkCzVnWtnu8f3SbHkfNhDj1X26508PwAD4wX/rtoiU6DkHCGSnpR8+z+AggJla57W6sKNbV+Be7Nw=="
+    size: 59875
+path: "vue3_demo_vite-1.0.17.exe"
+sha512: "Jzu0Kjw0uOkCzVnWtnu8f3SbHkfNhDj1X26508PwAD4wX/rtoiU6DkHCGSnpR8+z+AggJla57W6sKNbV+Be7Nw=="
 releaseChannel: "stable"
 rolloutPercentage: 100
-releaseDate: "2026-09-01T06:42:49.840Z"
+releaseDate: "2026-09-01T07:32:04.625Z"
