@@ -1,10 +1,10 @@
-version: 1.0.17
+version: 1.0.11
 files:
-  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.17/vue3_demo_vite-1.0.17.exe"
-    sha512: "Jzu0Kjw0uOkCzVnWtnu8f3SbHkfNhDj1X26508PwAD4wX/rtoiU6DkHCGSnpR8+z+AggJla57W6sKNbV+Be7Nw=="
-    size: 59875
-path: "vue3_demo_vite-1.0.17.exe"
-sha512: "Jzu0Kjw0uOkCzVnWtnu8f3SbHkfNhDj1X26508PwAD4wX/rtoiU6DkHCGSnpR8+z+AggJla57W6sKNbV+Be7Nw=="
+  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.11/my_pphone-1.0.11.exe"
+    sha512: "ZFtYmpQD/zbZ24CBxhKsb4cuv8ypNI6qQQEAGZyVoOcp2AV/AaJBgMHU4N7Vrqw8nX6MQw3fLIweIuIAnsNq9g=="
+    size: 59871
+path: "my_pphone-1.0.11.exe"
+sha512: "ZFtYmpQD/zbZ24CBxhKsb4cuv8ypNI6qQQEAGZyVoOcp2AV/AaJBgMHU4N7Vrqw8nX6MQw3fLIweIuIAnsNq9g=="
 releaseChannel: "stable"
 rolloutPercentage: 100
-releaseDate: "2026-09-01T07:32:04.625Z"
+releaseDate: "2026-09-03T02:07:04.352Z"
