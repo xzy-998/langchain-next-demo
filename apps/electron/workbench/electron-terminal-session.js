@@ -1,8 +1,10 @@
 const crypto = require('node:crypto')
+const { terminateProcessTree } = require('./build-runner')
 
 const defaultColumns = 120
 const defaultRows = 24
 const maximumInputBytes = 65536
+const maximumSessions = 8
 
 // 校验终端列数和行数，避免无效尺寸传递给原生 PTY。
 function validateDimensions (cols, rows) {
@@ -11,12 +13,32 @@ function validateDimensions (cols, rows) {
   }
 }
 
+// 生成启动时进入指定项目目录并套用 VS Code Dark+ 配色的 PowerShell 命令。
+function getPowerShellStartupCommand (cwd) {
+  const location = String(cwd).replace(/'/g, "''")
+  return [
+    "$WarningPreference='SilentlyContinue'",
+    `Set-Location -LiteralPath '${location}'`,
+    "try { Set-PSReadLineOption -Colors @{ Command='#dcdcaa'; Parameter='#9cdcfe'; String='#ce9178'; Operator='#d4d4d4'; Variable='#9cdcfe'; Number='#b5cea8'; Type='#4ec9b0'; Comment='#6a9955'; Keyword='#569cd6'; Member='#4fc1ff'; Default='#cccccc'; Emphasis='#ce9178'; Error='#f44747'; Selection='#264f78'; InlinePrediction='#6a6a6a' } } catch {}"
+  ].join('; ')
+}
+
+// 返回当前 Shell 启动参数；PowerShell 必须显式切到仓库根目录。
+function getShellArgs (shellName, cwd) {
+  const name = String(shellName).toLowerCase().replace(/\\/g, '/')
+  const baseName = name.slice(name.lastIndexOf('/') + 1)
+  if (baseName === 'pwsh.exe' || baseName === 'powershell.exe' || baseName === 'pwsh' || baseName === 'powershell') {
+    return ['-NoExit', '-Command', getPowerShellStartupCommand(cwd)]
+  }
+  return []
+}
+
 // 按平台候选顺序创建 PTY，所有候选失败时返回包含候选名称的中文错误。
 function spawnFirstAvailableShell (pty, candidates, cwd, cols, rows, env) {
   const failures = []
   for (const shellName of candidates) {
     try {
-      const process = pty.spawn(shellName, [], {
+      const process = pty.spawn(shellName, getShellArgs(shellName, cwd), {
         name: 'xterm-256color',
         cols,
         rows,
@@ -34,14 +56,15 @@ function spawnFirstAvailableShell (pty, candidates, cwd, cols, rows, env) {
   throw new Error(`没有找到可用的 Shell（候选：${names}）${suffix}`)
 }
 
-// 创建并管理当前窗口唯一的 Electron PTY 会话。
+// 创建并管理当前窗口内的多个 Electron PTY 会话。
 function createElectronTerminalSession (options = {}) {
   const pty = options.pty || require('node-pty')
   const platform = options.platform || process.platform
   const env = options.env || process.env
   const createId = options.createId || (() => crypto.randomUUID())
+  const sessionLimit = Number.isInteger(options.maximumSessions) ? options.maximumSessions : maximumSessions
   const listeners = new Set()
-  let current = null
+  const sessions = new Map()
 
   // 返回当前平台按优先级排列且去重后的 Shell 候选项。
   function getShellCandidates () {
@@ -57,70 +80,86 @@ function createElectronTerminalSession (options = {}) {
     for (const listener of [...listeners]) listener(event)
   }
 
-  // 返回当前会话的可序列化状态，未创建会话时返回 null。
-  function getState () {
-    if (!current) return null
+  // 返回单个会话的可序列化状态。
+  function serializeSession (session) {
     return {
-      sessionId: current.sessionId,
-      shellName: current.shellName,
-      cwd: current.cwd
+      sessionId: session.sessionId,
+      shellName: session.shellName,
+      cwd: session.cwd
     }
   }
 
-  // 创建新会话并在创建前终止旧会话，返回前端所需的会话信息。
+  // 按标识查找会话，找不到时抛出失效错误。
+  function assertSession (sessionId) {
+    const session = sessions.get(sessionId)
+    if (!session) throw new Error('终端会话已失效')
+    return session
+  }
+
+  // 返回指定会话或全部会话的可序列化状态。
+  function getState (sessionId) {
+    if (sessionId !== undefined) {
+      const session = sessions.get(sessionId)
+      return session ? serializeSession(session) : null
+    }
+    return [...sessions.values()].map(serializeSession)
+  }
+
+  // 在已授权项目目录新增一个会话，不关闭已有终端。
   function create (cwd, dimensions = {}) {
     if (typeof cwd !== 'string' || cwd.trim() === '') throw new Error('终端工作目录无效')
+    if (sessions.size >= sessionLimit) throw new Error(`终端数量已达上限 ${sessionLimit} 个`)
     const cols = dimensions.cols === undefined ? defaultColumns : dimensions.cols
     const rows = dimensions.rows === undefined ? defaultRows : dimensions.rows
     validateDimensions(cols, rows)
-    kill()
 
     const selected = spawnFirstAvailableShell(pty, getShellCandidates(), cwd, cols, rows, env)
     const sessionId = String(createId())
-    current = { sessionId, shellName: selected.shellName, cwd, process: selected.process }
-    current.process.onData((data) => {
+    const session = { sessionId, shellName: selected.shellName, cwd, process: selected.process }
+    session.process.onData((data) => {
       emit({ type: 'data', sessionId, data: String(data) })
     })
-    current.process.onExit(({ exitCode, signal } = {}) => {
+    session.process.onExit(({ exitCode, signal } = {}) => {
       emit({ type: 'exit', sessionId, exitCode, signal })
-      if (current && current.sessionId === sessionId) current = null
+      sessions.delete(sessionId)
     })
-    return getState()
+    sessions.set(sessionId, session)
+    return serializeSession(session)
   }
 
-  // 向当前会话写入不超过 64KB 的 UTF-8 终端输入。
+  // 向指定会话写入不超过 64KB 的 UTF-8 终端输入。
   function write (sessionId, data) {
-    assertCurrentSession(sessionId)
+    const session = assertSession(sessionId)
     if (typeof data !== 'string') throw new Error('终端输入必须是字符串')
     if (Buffer.byteLength(data, 'utf8') > maximumInputBytes) throw new Error('输入内容过长：单次最多允许 64KB')
-    current.process.write(data)
+    session.process.write(data)
     return true
   }
 
-  // 将当前会话调整到指定的终端尺寸。
+  // 将指定会话调整到指定的终端尺寸。
   function resize (sessionId, cols, rows) {
-    assertCurrentSession(sessionId)
+    const session = assertSession(sessionId)
     validateDimensions(cols, rows)
-    current.process.resize(cols, rows)
+    session.process.resize(cols, rows)
     return true
   }
 
-  // 校验会话标识，确保输入和尺寸操作不会作用于旧会话。
-  function assertCurrentSession (sessionId) {
-    if (!current || sessionId !== current.sessionId) throw new Error('终端会话已失效')
-  }
-
-  // 终止当前会话并清理引用，避免重复调用 PTY kill。
+  // 终止指定会话；未传标识时关闭当前窗口的全部终端。
   function kill (sessionId) {
-    if (!current) return false
-    if (sessionId !== undefined && sessionId !== current.sessionId) throw new Error('终端会话已失效')
-    const active = current
-    current = null
-    active.process.kill()
+    if (sessionId === undefined) {
+      const ids = [...sessions.keys()]
+      for (const id of ids) kill(id)
+      return ids.length > 0
+    }
+    const session = sessions.get(sessionId)
+    if (!session) return false
+    sessions.delete(sessionId)
+    terminateProcessTree(session.process)
+    try { session.process.kill() } catch { /* 进程树终止后 PTY 可能已经退出 */ }
     return true
   }
 
-  // 终止会话并移除全部事件监听器。
+  // 终止全部会话并移除事件监听器。
   function dispose () {
     kill()
     listeners.clear()

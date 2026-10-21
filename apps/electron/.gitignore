@@ -1,0 +1,24 @@
+# Electron 工作台生成的安装包、更新元数据和资源包。
+/.nsis-output/
+
+# Electron 工作台历史记录、缓存和构建期本地产物。
+/.electron-data/
+
+# 本机记住的项目目录，不提交 Git。
+/workspace-selection.json
+
+# 注入运行时属于构建必需源码，随项目纳入版本管理。
+
+# 独立检出 Electron 目录时也忽略本机构建产物。
+/exe-dist/
+/exe-dist-*/
+/vue-dist/
+/resource-packs-dist/
+node_modules/
+dist/
+*.log
+.env
+.env.local
+.env.*.local
+
+/vue3_demo_vite

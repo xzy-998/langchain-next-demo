@@ -1,265 +1,122 @@
-# LangChain Nest + Vue 项目操作文档
+# LangChain Nest + Vue + Electron
 
-这是一个 NestJS + LangChain 后端和 Vue 3 + Vite + Element Plus + Pinia 前端组成的基础模型对话项目。
+本仓库包含 NestJS 后端、Vue 3 网页前端和 Electron 安装包配置工具。
+
+Electron 子项目是可视化打包工具：第一次请按 [NSIS 可视化打包工具首次使用教程](apps/electron/README.md) 用示例项目 `vue-userList` 打出安装包。接入自己的页面和自动更新时再看 [Electron 使用与功能说明](apps/electron/ELECTRON_GUIDE.md)。
+
+## 项目目录
 
 ```text
 langchain-next-demo/
-├── src/                         # NestJS 后端
-│   ├── chat/                    # LangChain 对话业务模块
-│   │   ├── dto/                 # 请求参数校验对象
-│   │   ├── chat.controller.ts   # /api/chat、/api/models
-│   │   ├── chat.module.ts
-│   │   └── chat.service.ts      # 调用 ChatOpenAI
-│   ├── app.controller.ts        # 服务状态
-│   ├── app.module.ts
-│   ├── app.service.ts
-│   ├── main.ts                  # Nest 启动入口
-│   └── unify-exception.filter.ts
-├── vue-frontend/                # 独立 Vue 前端，可用于 Electron
-│   ├── src/App.vue              # 只保留 router-view 入口
-│   ├── src/layout/              # 顶部、侧边菜单、主布局
-│   ├── src/views/               # 对话页、连接设置页
-│   ├── src/stores/chat.ts       # Pinia 状态
-│   └── vite.config.ts
-├── package.json                 # 后端依赖和一键启动命令
-└── nest-cli.json
+├─ src/                         NestJS 后端
+├─ apps/
+│  ├─ vue-frontend/             Vue 3 网页前端
+│  └─ electron/                 Electron 可视化打包工具
+│  │  ├─ vue3-frontend/         安装包配置页面
+│  │  └─ vue-userList/          可替换的示例业务应用
+├─ scripts/                     启动和维护脚本
+├─ package.json                 根目录命令
+└─ .env.example                 后端环境变量示例
 ```
 
 ## 环境要求
 
-- Node.js 18 或更高版本
-- npm 9 或更高版本
-- cnpm（可选，仅使用 cnpm 安装依赖时需要）
-- DeepSeek Key，或任意 OpenAI 兼容中转站 Key
+- Node.js `22.12` 或更高版本。
+- npm；依赖安装与启动统一使用 npm 命令。
+- Windows 安装包在 Windows 构建，macOS 和 Linux 安装包建议在对应系统或 CI 构建。
 
-## 一键安装两个项目的依赖
+## 第一次运行
 
-在项目根目录执行：
-
-```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run install:all
-```
-
-该命令会依次执行：
+在仓库根目录执行：
 
 ```powershell
-npm install
-npm --prefix vue-frontend install
+npm run electron:ui
 ```
 
-后端和前端分别有自己的 `package.json`，`install:all` 会一次完成两边的依赖安装。以后更新了任意一边的 `package.json`，也可以重新执行该命令。
+此命令打开 Electron 可视化工作台，缺少依赖时自动安装。项目选择、开发调试、依赖准备和打包操作在工作台内执行。
 
-如果需要使用 cnpm，先安装 cnpm：
+NestJS 后端和独立 Vue 网页前端需要按下方命令单独启动，默认地址为：
 
-```powershell
-npm install -g cnpm --registry=https://registry.npmmirror.com
-```
-
-然后在项目根目录执行：
-
-```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run install:all:cnpm
-```
-
-该命令会依次执行：
-
-```powershell
-cnpm i
-cd vue-frontend
-cnpm i
-```
-
-## 一键启动两个项目
-
-推荐直接在项目根目录执行：
-
-```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run start:all
-```
-
-该命令会同时启动：
-
-- NestJS 后端：`http://localhost:32000`
-- Vue 前端默认地址：`http://localhost:5173/#/chat`
-
-Vite 未固定端口；如果 `5173` 已被占用，会自动选择下一个可用端口，请以终端输出地址为准。
-
-终端中按 `Ctrl + C` 可以同时停止两个服务。
-
-## 分别启动
-
-### 启动 NestJS 后端
-
-```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run start:dev
-```
-
-后端接口：
-
-- 服务状态：`http://localhost:32000`
+- 后端：`http://localhost:32000`
 - Swagger：`http://localhost:32000/api-docs`
-- 对话接口：`POST http://localhost:32000/api/chat`
-- 模型列表：`POST http://localhost:32000/api/models`
+- Vue 前端：`http://localhost:33000`
 
-### 启动 Vue 前端
+本仓库启动的服务不使用 `517` 开头的端口，包括 Vite 默认的 `5173`。Electron 可以连接用户已启动在这些端口上的其他前端。
+
+## 单独启动
 
 ```powershell
-cd "D:\实验项目\langchain-next-demo\vue-frontend"
-npm run dev
+# NestJS 后端（首次先在根目录执行 npm install）
+node node_modules/@nestjs/cli/bin/nest.js start --watch
+
+# Vue 网页前端
+npm --prefix apps/vue-frontend run dev
 ```
-
-前端页面默认地址：`http://localhost:5173/#/chat`。端口被占用时，以 Vite 终端输出地址为准。
-
-## 页面配置模型
-
-打开 Vue 页面后，例如在右侧填写：
-
-```text
-服务商：DeepSeek
-Base URL：https://api.deepseek.com
-API Key：你的 DeepSeek Key
-模型：deepseek-chat
-```
-
-也可以选择“中转站 / OpenAI 兼容”，填写中转站提供的 Base URL 和模型名。点击“获取模型”可以读取兼容接口的 `/models` 列表；如果中转站不支持该接口，直接手动输入模型名即可。
-
-Key 只保存在当前页面内存中，不会写入浏览器存储或项目文件。
 
 ## 环境变量
 
-根目录 `.env.example` 当前只配置端口：
+将根目录 `.env.example` 复制为 `.env`：
 
 ```env
 PORT=32000
 ```
 
-Vue 前端的 `vue-frontend/.env.example`：
+Vue 前端环境变量位于 `apps/vue-frontend/.env`：
 
 ```env
 VITE_API_BASE_URL=http://localhost:32000
 ```
 
-开发模式下 Vite 会把 `/api` 请求代理到 `32000`；Electron 加载构建后的静态页面时使用 `VITE_API_BASE_URL` 指定后端地址。
+不要把 API Key 写入仓库文件。
 
-## 接入指定 Electron 项目
+## 常用命令
 
-Electron 项目地址：
+| 命令 | 作用 |
+| --- | --- |
+| `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
+| `npm run electron -- <前端地址>` | 使用用户输入的完整 URL 打开 Electron 窗口 |
 
-```text
-https://gitee.com/kuxiao-smile/exe-demo/tree/master_copy/exe
-```
-
-本地对应目录：
-
-```text
-D:\实验项目\exe-demo\exe
-```
-
-该 Electron 项目的 `main.js` 使用以下两种加载方式：
-
-- 开发环境：通过 `mainWindow.loadURL()` 加载 Vue 开发服务。
-- 打包环境：加载 `exe/vue-dist/index.html`。
-
-### Electron 开发联调
-
-先启动 LangChain 项目的 Nest 和 Vue：
+根目录仅保留以上两个入口。连接自行启动的前端时，填写它实际运行的地址：
 
 ```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run start:all
+# 前端已启动后执行，端口仅为示例。
+npm run electron -- http://localhost:5174/
 ```
 
-查看终端输出的 Vite 地址，然后将 Electron 项目 `exe/main.js` 开发环境中的地址改成该地址：
+前端地址由用户明确输入。关闭此命令或 Electron 窗口后，原有前端继续运行；前端端口变化时，使用新地址重新执行命令。浏览器预览仍不具备 Electron 的本机接口。
 
-```javascript
-mainWindow.loadURL('http://localhost:5173')
-```
+使用 `npm run electron:ui` 打开工作台后，也可以在「命令中心」或「开发与调试」→「可视化工作台」→「连接前端地址启动 Electron」中填写完整 URL 并启动。此操作不会停止已运行的开发服务。开发模式通过 `loadURL` 加载输入地址，生产安装包继续加载本地 `vue-dist` 页面。
 
-如果 Vite 自动使用了其他端口，则填写实际端口。然后启动 Electron：
+打包、浏览器预览、依赖准备等操作从工作台执行；命令行专用脚本保留在 `apps/electron/package.json`，不再逐一映射到根目录。各平台安装包在对应系统或 CI 构建。
+
+后端和维护工具仍可按需直接调用，以下命令在仓库根目录执行：
 
 ```powershell
-cd "D:\实验项目\exe-demo\exe"
-npm install
-npm run start
+# 后端调试
+node node_modules/@nestjs/cli/bin/nest.js start --debug --watch
+
+# 后端构建
+node node_modules/@nestjs/cli/bin/nest.js build
+
+# 运行已构建的后端
+node dist/main
+
+# 后端类型检查
+node node_modules/typescript/bin/tsc --noEmit
 ```
 
-### 直接构建到 Electron
+原有 `scripts/prepare-start-all.mjs` 和 `scripts/push-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
 
-在 Vue 前端目录执行：
+## 操作文档
 
-```powershell
-cd "D:\实验项目\langchain-next-demo\vue-frontend"
-npm run build:electron
-```
+- [Vue 3 网页前端](apps/vue-frontend/README.md)
+- [第一次使用可视化打包工具](apps/electron/README.md)（从安装依赖到打出 `.exe`）
+- [Electron 二次接入与功能说明](apps/electron/ELECTRON_GUIDE.md)（标题栏、更新、自己的业务项目）
 
-该命令会先清空并重新生成：
+## 支持作者
 
-```text
-D:\实验项目\exe-demo\exe\vue-dist
-```
+如果这个工具对你有帮助，可以自愿打赏，支持后续维护与功能完善。
 
-Vue 已配置 `base: "./"` 和 Hash 路由，生成的 `vue-dist/index.html` 可以被 Electron 当前的生产环境代码直接加载。
-
-构建完成后，在 Electron 项目中打包：
-
-```powershell
-cd "D:\实验项目\exe-demo\exe"
-npm run build
-```
-
-Electron 安装包输出目录由 `electron-builder.json` 配置为：
-
-```text
-D:\实验项目\exe-demo\exe\exe-dist
-```
-
-### 后端运行要求
-
-当前 Electron 项目只打包 Vue 静态文件，不会自动打包 NestJS。运行 Electron 前仍需启动后端：
-
-```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run start:dev
-```
-
-Vue 生产环境默认请求 `http://localhost:32000`。如果 Nest 部署在其他地址，构建前设置：
-
-```powershell
-$env:VITE_API_BASE_URL="http://你的后端地址"
-npm run build:electron
-```
-
-## 类型检查
-
-```powershell
-cd "D:\实验项目\langchain-next-demo"
-npm run typecheck
-
-cd vue-frontend
-npx vue-tsc --noEmit
-```
-
-## 端口被占用
-
-如果看到 `EADDRINUSE: address already in use`，先查看端口：
-
-```powershell
-Get-NetTCPConnection -LocalPort 32000,5173 -State Listen
-```
-
-关闭对应端口进程：
-
-```powershell
-$connection = Get-NetTCPConnection -LocalPort 32000 -State Listen
-Stop-Process -Id $connection.OwningProcess -Force
-```
-
-Vite 默认会在端口被占用时自动选择下一个可用端口，也可以临时手动指定：
-
-```powershell
-npm --prefix vue-frontend run dev -- --port 5175
-```
+| 支付宝 | 微信 |
+| :---: | :---: |
+| <img src="./apps/electron/vue3-frontend/src/assets/donation/alipay-reward.jpg" alt="支付宝打赏二维码" width="300" /> | <img src="./apps/electron/vue3-frontend/src/assets/donation/wechat-reward.jpg" alt="微信打赏二维码" width="300" /> |

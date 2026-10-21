@@ -1,0 +1,140 @@
+{
+  "_comment": "主进程与页面共用的错误说明规则；只解释明确特征，未知错误不推测根因。",
+  "rules": [
+    {
+      "pattern": "进程异常退出|进程.*崩溃|render-process-gone|child-process-gone",
+      "reason": "应用页面或辅助进程异常退出，当前功能可能无法继续执行。",
+      "solution": "记录退出原因及错误码，重新打开工作台；若重复发生，检查内存、显卡驱动和运行资源，并提供主进程日志。"
+    },
+    {
+      "pattern": "No handler registered|ERR_IPC|could not be cloned|DataCloneError",
+      "reason": "页面调用的桌面接口未注册，或传入的数据无法通过进程通信。",
+      "solution": "重新打开工作台以加载同一版本的页面与主进程；仍失败时，记录接口名称并检查 preload 暴露方法、主进程处理器及参数。"
+    },
+    {
+      "pattern": "不同工作区|工作区.*(?:不匹配|不一致)|workspace.*(?:mismatch|missing)|缺少工作区标识",
+      "reason": "更新包的工作区标识与当前安装不一致，或旧包缺少身份标识。",
+      "solution": "使用当前项目工作区生成的更新包和配套元数据；不要用其他工作区的安装包覆盖更新。"
+    },
+    {
+      "pattern": "版本.*(?:必须|只允许|无效|不能|高于|大于)|version.*(?:invalid|must)|缺少.*版本",
+      "reason": "填写的版本号未满足格式或递增要求。",
+      "solution": "按原始提示使用三段数字版本（例如 1.0.12），并确保新版本高于需要升级的已安装版本。"
+    },
+    {
+      "pattern": "自动更新地址必须|更新地址.*(?:无效|http)|Invalid URL",
+      "reason": "配置的地址格式不正确。",
+      "solution": "业务自动更新地址应填写以 http:// 或 https:// 开头的目录地址；使用本地更新时可将该字段留空。"
+    },
+    {
+      "pattern": "SHA512|SHA256|checksum|sha512 checksum mismatch|摘要.*(?:不符|失败)|元数据.*(?:不一致|无效)",
+      "reason": "文件完整性或更新元数据校验未通过，文件可能不完整或不属于同一次构建。",
+      "solution": "重新生成或下载完整产物，保证 latest.yml 与同目录安装包来自同一次构建，再重新验证。"
+    },
+    {
+      "pattern": "signtool|签名.*(?:失败|证书|未配置)|证书路径.*无效|CSC_LINK",
+      "reason": "代码签名所需的工具、证书或签名配置未通过检查。",
+      "solution": "在签名设置中检查证书路径、密码环境变量及时间戳地址；确认 Windows SDK 的签名工具可用后重新签名。"
+    },
+    {
+      "pattern": "ptycreateprocess|没有找到可用的 Shell|终端会话创建失败|终端执行失败",
+      "reason": "交互终端未能启动或继续执行。",
+      "solution": "检查系统 Shell 路径、终端目录权限和 node-pty 运行资源，在环境体检中确认工具可用后重新连接终端。"
+    },
+    {
+      "pattern": "ERR_FILE_NOT_FOUND|页面.*(?:不存在|加载失败)|Failed to fetch dynamically imported module|ChunkLoadError",
+      "reason": "页面文件或所需脚本资源未能加载。",
+      "solution": "开发模式下确认页面服务已启动；安装版请检查资源完整性并重新安装同一来源的完整版本。"
+    },
+    {
+      "pattern": "ERR_CONNECTION|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_TIMED_OUT|HTTP.*(?:401|403|404|500|502|503)",
+      "reason": "页面或远程服务请求失败，具体状态见原始错误。",
+      "solution": "检查请求地址、服务状态、访问权限和网络代理；更新地址需要能够下载配套元数据及安装包。"
+    },
+    {
+      "pattern": "未选择项目|没有工作区项目|重新选择.*项目|未经授权|项目.*未授权|未登记.*项目",
+      "reason": "当前操作没有可用或已授权的工作区项目。",
+      "solution": "从左侧项目列表重新选择或添加实际项目目录，完成识别后再执行操作。"
+    },
+    {
+      "pattern": "构建诊断存在阻断项|构建前诊断.*(?:失败|未通过)",
+      "reason": "构建前检查发现阻止执行的问题。",
+      "solution": "打开构建诊断面板，逐项查看失败原因与建议；修复所有阻断项后重新诊断。"
+    },
+    {
+      "pattern": "至少需要两次成功构建|没有找到对应构建历史|找不到要重试的构建记录",
+      "reason": "当前操作所需的构建历史不存在或数量不足。",
+      "solution": "刷新构建历史并选择有效记录；版本对比需要同一项目至少两次成功构建。"
+    },
+    {
+      "pattern": "已有.*(?:运行|构建)|正在.*(?:构建|使用)|需要二次确认",
+      "reason": "当前操作受任务占用或操作确认状态限制。",
+      "solution": "等待正在执行的任务完成，或从任务界面取消后重试；需要确认的操作请通过对应界面发起。"
+    },
+    {
+      "pattern": "Host version .* does not match binary version|esbuild 自动修复后仍不可用",
+      "reason": "esbuild 的 JavaScript 主包与本机二进制版本不一致，或二进制缺失，导致构建服务无法启动。",
+      "solution": "在当前业务项目目录使用项目包管理器重新安装依赖，确保安装可选依赖并允许安装脚本执行，再重新构建。"
+    },
+    {
+      "pattern": "ERR_OSSL_EVP_UNSUPPORTED|digital envelope routines::unsupported",
+      "reason": "当前 Node.js 的 OpenSSL 加密实现不支持构建工具使用的算法，常见于旧版 webpack。",
+      "solution": "使用项目声明支持的 Node.js 版本，或升级项目中的 webpack 及相关构建依赖后重试。"
+    },
+    {
+      "pattern": "Cannot find (?:module|package)|MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Module not found|Could not resolve|Can't resolve",
+      "reason": "构建所需的模块或导入文件未能找到，可能是依赖未安装或引用路径错误。",
+      "solution": "检查原始错误中的模块名和引用文件；依赖包请在对应项目目录安装，项目内文件请修正路径及文件名大小写。"
+    },
+    {
+      "pattern": "Missing script:|ERR_PNPM_NO_SCRIPT",
+      "reason": "执行的脚本没有在当前项目的 package.json 中定义。",
+      "solution": "检查日志中的执行目录与脚本名，在该项目的 package.json 中配置对应 scripts，或选择已存在的构建命令。"
+    },
+    {
+      "pattern": "EADDRINUSE|address already in use",
+      "reason": "开发服务需要监听的端口已被其他进程占用。",
+      "solution": "查看原始错误中的端口号，停止占用该端口的开发服务，或修改当前项目的启动端口后重试。"
+    },
+    {
+      "pattern": "ENOSPC|no space left on device",
+      "reason": "写入文件的磁盘空间或可用存储资源不足。",
+      "solution": "检查项目目录、输出目录和系统临时目录所在磁盘，清理不需要的文件并确认可用空间后重试。"
+    },
+    {
+      "pattern": "EACCES|EPERM|EBUSY|permission denied|access is denied|另一个程序正在使用",
+      "reason": "文件操作被系统拒绝，可能是文件被占用或当前账户缺少访问权限。",
+      "solution": "关闭正在使用目标文件的应用或安装程序，检查原始错误所指目录的读写权限及安全软件拦截记录后重试。"
+    },
+    {
+      "pattern": "ENOENT|no such file or directory",
+      "reason": "命令需要的文件、目录或可执行程序不存在。",
+      "solution": "检查原始错误中的路径；选择有效项目目录、补齐缺失文件，若缺少命令则安装对应工具并检查 PATH 后重新打开工作台。"
+    },
+    {
+      "pattern": "ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up",
+      "reason": "请求未能连接到目标服务，或连接超时、中断；具体原因需结合原始错误中的地址和错误码确认。",
+      "solution": "在“网络与代理检查”中检查目标地址，确认网络、代理及镜像源配置；连接被拒绝时确认目标服务已启动，再重新执行。"
+    },
+    {
+      "pattern": "CERT_HAS_EXPIRED|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|certificate has expired",
+      "reason": "目标服务的 HTTPS 证书验证未通过，可能是证书过期或证书链不受信任。",
+      "solution": "检查系统时间及目标服务证书；使用公司代理时配置受信任的根证书，再重新请求。"
+    },
+    {
+      "pattern": "JavaScript heap out of memory|Reached heap limit",
+      "reason": "构建进程使用的内存超过了 Node.js 堆内存限制。",
+      "solution": "关闭不需要的进程，确认系统可用内存；按机器容量调整 NODE_OPTIONS 中的 --max-old-space-size，或减少构建并发后重试。"
+    },
+    {
+      "pattern": "SyntaxError|error TS\\d+|\\[vue\\/compiler-sfc\\]|Unexpected token",
+      "reason": "源代码存在语法、类型或 Vue 单文件组件编译错误，构建被中止。",
+      "solution": "按原始错误中的文件路径、行号和编译器提示修改代码，修正后重新执行构建。"
+    },
+    {
+      "pattern": "TypeError|ReferenceError|RangeError",
+      "reason": "页面或应用代码发生运行时异常，具体位置需要结合原始错误确认。",
+      "solution": "保存原始错误和触发步骤，重新打开工作台；若可重复出现，导出故障报告并检查对应调用代码。"
+    }
+  ]
+}

@@ -1,9 +1,9 @@
 {
   // Electron 应用标识和安装后显示的产品名称。
-  "appId": "exe-dome.example.myapp",
+  "appId": "com.electron.visual-workbench",
   "productName": "Electron 可视化界面",
   "directories": {
-    // 所有平台的安装包和解压目录统一输出到 exe-dist。
+    // 默认输出到项目内；平台构建脚本为 macOS 和 Linux 设置独立目录。
     "output": "exe-dist"
   },
   // 使用最高压缩等级并将主进程源码写入 app.asar。
@@ -13,87 +13,59 @@
   "asarUnpack": [
     "node_modules/node-pty/**/*"
   ],
+  // 打包完成且签名前写入 Electron Fuse，并裁剪非目标平台原生文件。
+  "afterPack": "./after-pack.js",
   // node-pty 1.1.0 已提供 N-API 预编译文件，避免本机重复编译原生模块。
   "npmRebuild": false,
-  // 直接使用依赖中已安装的 Electron，避免打包时再次联网下载。
-  "electronDist": "node_modules/electron/dist",
   // 仅保留桌面应用使用的中文和英文 Electron 语言包。
   "electronLanguages": ["zh-CN", "en-US"],
   // 生产文件白名单，未列出的开发源码和历史构建目录不会进入安装包。
   "files": [
     "main.js",
     "preload.js",
-    "renderer-target.js",
-    "project-config.js",
+    "workbench/runtime/renderer-target.js",
+    "workbench/runtime/runtime-mode.js",
+    "workbench/project/project-config.js",
     "eventConfig.js",
     "menuConfig.js",
     "auto-update.js",
     "nsis-builder.js",
-    "update-publisher.js",
-    "update-publisher-build.js",
-    "update-publisher-core.js",
-    "update-publisher-electron.js",
-    "update-publisher-network.js",
-    "update-publish-config.js",
-    "project-output.js",
+    "nsis-process-guard.js",
+    "workbench/build/vite4-build-compatibility.js",
+    "workbench/build/webpack-build-compatibility.js",
+    "nsis/**/*",
+    "workbench/update/update-feed.js",
+    "workbench/update/update-publisher-build.js",
+    "workbench/update/update-publisher-core.js",
+    "scripts/update-publisher-electron.js",
+    "scripts/prepare-build.js",
+    "pack-app.js",
+    "ci-build-win.js",
+    "scripts/setup-project.js",
+    "workbench/project/project-output.js",
     "nsis-skin.js",
-    "windows-icon.js",
+    "workbench/runtime/windows-icon.js",
     "workbench/**/*",
-    "updater-runtime.js",
+    "!workspace-selection.json",
+    "!workbench/**/*.map",
+    "workbench/update/updater-runtime.js",
     "package.json",
     "dev-update.yml",
     "index.html",
     "renderer.js",
     "styles.css",
     "icon/**/*",
+    "injected-runtime/**/*",
     "vue-dist/**/*",
-    "vue-userList/electron/auto-update.js",
-    "vue-userList/electron/update-config.js",
-    "vue-userList/electron/update-error.js"
+    "!**/*.test.js",
+    "!**/*.test.cjs",
+    "!**/*.test.ts"
   ],
   // 需要由系统直接执行或访问的资源放在 app.asar 外部。
   "extraResources": [
     {
       "from": "微信多开.bat",
       "to": "微信多开.bat"
-    },
-    {
-      "from": "vue-userList/electron",
-      "to": "vue-userlist-runtime"
-    },
-    {
-      "from": "vue-userList/dist",
-      "to": "vue-userlist-dist"
-    },
-    {
-      "from": "UnitySetupSkinNSIS-demo1/NSIS",
-      "to": "nsis-runtime/NSIS"
-    },
-    {
-      "from": "UnitySetupSkinNSIS-demo1/7z.exe",
-      "to": "nsis-runtime/7z.exe"
-    },
-    {
-      "from": "UnitySetupSkinNSIS-demo1/7z.dll",
-      "to": "nsis-runtime/7z.dll"
-    },
-    {
-      "from": "UnitySetupSkinNSIS-demo1",
-      "to": "nsis-templates/UnitySetupSkinNSIS-demo1",
-      "filter": [
-        "FilesToInstall/**",
-        "SetupScripts/commonfunc.nsh",
-        "SetupScripts/unitychan/**"
-      ]
-    },
-    {
-      "from": "UnitySetupSkinNSIS-demo2",
-      "to": "nsis-templates/UnitySetupSkinNSIS-demo2",
-      "filter": [
-        "FilesToInstall/**",
-        "SetupScripts/commonfunc.nsh",
-        "SetupScripts/nim/**"
-      ]
     }
   ],
   // 使用国内 Electron 下载镜像，提高依赖下载稳定性。
@@ -118,10 +90,6 @@
     "perMachine": true,
     "allowToChangeInstallationDirectory": true
   },
-  // 自动更新服务地址和本地更新缓存目录。
-  "publish": {
-    "provider": "generic",
-    "updaterCacheDirName": "dev-updater",
-    "url": "http://localhost:8091/packages/win/"
-  }
+  // 工作台默认不连接更新服务器；发布者需要更新时显式配置 generic publish。
+  "publish": null
 }

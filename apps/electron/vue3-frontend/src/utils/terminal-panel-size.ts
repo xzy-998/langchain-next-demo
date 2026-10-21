@@ -1,10 +1,9 @@
 const terminalDefaultHeight = 220
 const terminalMinimumHeight = 150
-const terminalMaximumRatio = 0.65
 
-// 将拖动结果限制在终端允许的最小值和工作区比例范围内。
+// 将拖动结果限制在最小高度和当前工作区全部可用高度之间。
 export function getTerminalHeight (value: number, availableHeight: number): number {
-  const maximum = Math.max(terminalMinimumHeight, Math.floor(availableHeight * terminalMaximumRatio))
+  const maximum = Math.max(terminalMinimumHeight, Math.round(availableHeight))
   return Math.min(maximum, Math.max(terminalMinimumHeight, Math.round(value)))
 }
 

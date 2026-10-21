@@ -5,7 +5,7 @@ export class AppService {
   // 返回服务名称和运行状态
   getInfo() {
     return {
-      name: "LangChain Nest API",
+      name: "LangGraph Nest API",
       status: "running",
     };
   }

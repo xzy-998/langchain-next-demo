@@ -1,0 +1,360 @@
+// Electron 应用主进程，负责应用生命周期和窗口管理。
+const { app, Menu, BaseWindow, BrowserWindow, shell, protocol, session } = require('electron')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { template } = require('./menuConfig')
+const { registerEventConfig } = require('./eventConfig')
+const { isAllowedRendererNavigation, resolveRendererTarget } = require("./workbench/runtime/renderer-target")
+const { getProjectName, getProjectRoot } = require("./workbench/project/project-config")
+const { createAppLogger, registerProcessGuards } = require('./workbench/app-logger')
+const { describeError, showNativeError } = require('./workbench/error-feedback')
+const { openExternalUrl } = require('./workbench/external-links')
+const { bindWorkbenchWindow } = require('./workbench/ipc-guard')
+const { configureSessionSecurity, registerWorkbenchProtocol, registerWorkbenchScheme } = require('./workbench/app-security')
+const { resolveActivePackDirectory } = require('./workbench/runtime-resource-manager')
+const { applyNotificationIdentity, resolveNotificationAppName, workbenchAppUserModelId } = require('./workbench/notification-identity')
+const { readNotificationTitleSync } = require('./workbench/notification-settings')
+const { getWindowIconPath } = require("./workbench/runtime/windows-icon")
+const { isPackagedApp, resolveAutoUpdateModulePath } = require("./workbench/runtime/runtime-mode")
+const {
+  WORKBENCH_WINDOW_BACKGROUND,
+  attachHiddenWindowReveal,
+  createBrowserWindowAppearance,
+  restoreVisibleWindow
+} = require('./workbench/window-presentation')
+
+let mainWindow = null
+let windowPresentation = null
+let eventCleanup = null
+let workbenchCleanup = null
+let nsisCleanup = null
+let processGuardCleanup = null
+let protocolCleanup = null
+let sessionSecurityCleanup = null
+let currentAutoUpdateModule = null
+let urlHeaderPage = ''
+const packaged = isPackagedApp(app)
+const appLogger = createAppLogger(packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data'))
+const businessMode = process.argv.includes('--business')
+const businessProjectName = getProjectName()
+const businessProjectRoot = getProjectRoot(businessProjectName)
+const businessDebugPort = String(process.env.ELECTRON_BUSINESS_DEBUG_PORT || '').trim()
+if (businessMode && /^\d{2,5}$/.test(businessDebugPort)) {
+  app.commandLine.appendSwitch('remote-debugging-port', businessDebugPort)
+  app.commandLine.appendSwitch('remote-allow-origins', '*')
+}
+
+registerWorkbenchScheme(protocol)
+
+function removeDirectorySync (target) {
+  try {
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 })
+  } catch {}
+}
+
+function labUserDataRoot () {
+  return path.join(os.tmpdir(), 'electron-lab-userdata')
+}
+
+// 开发环境把用户数据放到系统临时目录，业务窗口按项目复用同一目录，退出时删除。
+let developmentUserDataPath = ''
+if (!packaged) {
+  if (businessMode) {
+    const projectKey = String(businessProjectName || 'business').replace(/[^\w.-]+/g, '_').slice(0, 40) || 'business'
+    developmentUserDataPath = path.join(labUserDataRoot(), `business-${projectKey}`)
+    removeDirectorySync(developmentUserDataPath)
+  } else {
+    const rendererUrl = process.env.ELECTRON_RENDERER_URL || ''
+    const rendererPort = rendererUrl ? new URL(rendererUrl).port : 'workbench'
+    developmentUserDataPath = path.join(labUserDataRoot(), `workbench-${rendererPort}`)
+  }
+  app.setPath('userData', developmentUserDataPath)
+  // 同步隔离 Chromium 会话缓存，避免多个工作台或业务窗口争用默认缓存目录。
+  app.setPath('sessionData', path.join(developmentUserDataPath, 'session-data'))
+}
+if (packaged) {
+  process.env.ELECTRON_RESOURCE_PACK_ROOT = path.join(app.getPath('userData'), 'workbench-data', 'runtime-packs')
+  if (!process.env.ELECTRON_PROJECT_OUTPUT_ROOT) {
+    process.env.ELECTRON_PROJECT_OUTPUT_ROOT = path.join(app.getPath('userData'), 'workbench-data', 'nsis-output')
+  }
+}
+
+const electronDataRoot = packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data')
+const notificationIcon = getWindowIconPath()
+applyNotificationIdentity(app, {
+  displayName: resolveNotificationAppName(process.env.ELECTRON_NOTIFICATION_TITLE || readNotificationTitleSync(electronDataRoot)),
+  appUserModelId: workbenchAppUserModelId,
+  icon: notificationIcon
+})
+
+// 获取当前可用的主窗口。
+function getMainWindow () {
+  if (!mainWindow || mainWindow.isDestroyed()) return null
+  return mainWindow
+}
+
+// 将已显示的窗口带到前台，不在首次绘制前强行 show。
+function bringWindowToFront (window) {
+  if (!restoreVisibleWindow(window)) return
+  app.focus({ steal: true })
+}
+
+// 根据当前页面模式加载对应的自动更新模块。
+function getAutoUpdateModule () {
+  const packagedRuntimeRoot = packaged
+    ? path.join(resolveActivePackDirectory(process.env.ELECTRON_RESOURCE_PACK_ROOT || '', 'business-sample') || process.resourcesPath, 'vue-userlist-runtime')
+    : ''
+  const modulePath = resolveAutoUpdateModulePath({
+    appRoot: __dirname,
+    businessMode,
+    isPackaged: packaged,
+    projectRoot: businessProjectRoot,
+    businessRuntimeRoot: packagedRuntimeRoot
+  })
+  try {
+    return require(modulePath)
+  } catch (error) {
+    // 业务更新模块缺失时回退到注入源，避免误用工作台那套不同名的 IPC。
+    const injectedModule = path.join(__dirname, 'injected-runtime', 'vue-userList', 'electron', 'auto-update.js')
+    if (businessMode && error?.code === 'MODULE_NOT_FOUND' && path.resolve(modulePath) !== path.resolve(injectedModule)) {
+      try {
+        return require(injectedModule)
+      } catch (fallbackError) {
+        console.error('自动更新模块加载失败:', fallbackError)
+        void showNativeError(fallbackError, getMainWindow, appLogger.file)
+      }
+    } else {
+      console.error('自动更新模块加载失败:', error)
+      void showNativeError(error, getMainWindow, appLogger.file)
+    }
+    return null
+  }
+}
+
+function getErrorPageStyle () {
+  return '<style>html,body{margin:0;min-height:100%;background:#edf2f7;color:#263545;font-family:"Microsoft YaHei","Segoe UI",sans-serif;padding:24px;box-sizing:border-box}</style>'
+}
+
+// 返回页面不存在时显示的中文错误页面。
+function getMissingPageHtml (target) {
+  const projectArgument = businessProjectName === 'vue-userList' ? '' : ` -- ${businessProjectName}`
+  const command = target.mode === 'business' ? `npm run start:latest${projectArgument}` : 'npm run ui:setup'
+  return `${getErrorPageStyle()}<h2>未找到要显示的页面</h2><p>报错原因：应用页面文件不存在或未完成构建。</p><p>解决办法：请先运行 ${command} 准备页面后再启动 Electron；安装版请重新安装完整版本。</p>`
+}
+
+// 返回生产页面加载失败时的中文错误页面，避免安装后只剩白屏。
+function getLoadErrorHtml (errorCode, errorDescription, url) {
+  const detail = describeError(`页面加载失败：${errorCode} ${errorDescription || '未知错误'}`)
+  // 错误原文和地址按文本转义，避免加载错误页面时执行其中的 HTML。
+  const escapeText = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return `${getErrorPageStyle()}<h2>页面加载失败</h2><p>报错原因：${escapeText(detail.reason)}</p><p>解决办法：${escapeText(detail.solution)}</p><p>原始错误：${escapeText(detail.original)}</p><p>${escapeText(url || '')}</p><p>日志位置：${escapeText(appLogger.file)}</p>`
+}
+
+// 解析当前运行模式对应的渲染页面配置。
+function getRendererTarget () {
+  return resolveRendererTarget({
+    businessMode,
+    isPackaged: packaged,
+    appRoot: __dirname,
+    projectRoot: businessProjectRoot,
+    resourcesPath: process.resourcesPath,
+    rendererUrl: process.env.ELECTRON_RENDERER_URL || '',
+    injectHeader: process.env.ELECTRON_INJECT_HEADER === '1'
+  })
+}
+
+// 创建并配置主窗口。
+const createWindow = () => {
+  const rendererTarget = getRendererTarget()
+  const injectHeader = Boolean(rendererTarget.injectHeader && urlHeaderPage)
+  const webPreferences = {
+    preload: rendererTarget.preload,
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: !(businessMode && rendererTarget.type === 'protocol')
+  }
+
+  // URL 模式由外层窗口容纳标题栏和业务页两个内容视图，各自参与布局。
+  const windowConstructor = injectHeader ? BaseWindow : BrowserWindow
+  mainWindow = new windowConstructor({
+    width: 1200,
+    height: 600,
+    frame: false,
+    title: 'Electron 可视化界面',
+    icon: getWindowIconPath(),
+    resizable: true,
+    center: true,
+    ...createBrowserWindowAppearance(WORKBENCH_WINDOW_BACKGROUND),
+    ...(!injectHeader ? { webPreferences } : {})
+  })
+  // 仅连接用户 URL 的开发窗口挂载临时标题栏，工作台和安装包沿用原有页面。
+  const urlHeader = injectHeader
+    ? require('./workbench/runtime/url-header-view').attachUrlHeader(mainWindow, urlHeaderPage, webPreferences, (error) => {
+      console.error('标题栏加载失败:', error)
+      void showNativeError(error, getMainWindow, appLogger.file)
+    })
+    : null
+  // 将 IPC 权限绑定到启动时确定的业务页面，不能随导航地址变化而重新授权。
+  bindWorkbenchWindow(mainWindow, (url) => isAllowedRendererNavigation(url, rendererTarget))
+  windowPresentation = attachHiddenWindowReveal(mainWindow, {
+    onReveal: () => console.log('[启动进度 4/4] Electron 运行程序窗口已打开')
+  })
+  // 外层窗口没有 BrowserWindow 的 ready-to-show 事件，业务页加载完成后协调显示。
+  if (injectHeader) mainWindow.webContents.once('did-finish-load', () => windowPresentation?.reveal('did-finish-load'))
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    windowPresentation = null
+  })
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    console.error('页面加载失败:', errorCode, errorDescription)
+    appLogger.error('did-fail-load', { errorCode, errorDescription, url: validatedURL, isMainFrame })
+    if (isMainFrame === false || errorCode === -3) return
+    if (String(validatedURL || '').startsWith('data:')) return
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(getLoadErrorHtml(errorCode, errorDescription, validatedURL))}`)
+      .finally(() => windowPresentation?.reveal('did-fail-load'))
+  })
+  mainWindow.webContents.on('console-message', (event) => {
+    const severity = event.level
+    const text = event.message
+    if (severity !== 'error' && severity !== 'warning') return
+    appLogger.error('renderer-console', {
+      message: text,
+      line: event.lineNumber,
+      sourceId: event.sourceId,
+      level: severity
+    })
+  })
+
+  // 禁止页面打开新窗口，外部 HTTPS/HTTP 地址交给系统浏览器处理。
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalUrl(mainWindow, url).catch((error) => {
+      console.error('打开外部链接失败:', error)
+      appLogger.error('open-external-failed', { message: error instanceof Error ? error.message : String(error) })
+      void showNativeError(error, getMainWindow, appLogger.file)
+    })
+    return { action: 'deny' }
+  })
+  // 阻止渲染进程跳转到未允许的地址。
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isAllowedRendererNavigation(url, rendererTarget)) return
+    event.preventDefault()
+    openExternalUrl(mainWindow, url).catch((error) => {
+      console.error('打开外部链接失败:', error)
+      appLogger.error('open-external-failed', { message: error instanceof Error ? error.message : String(error) })
+      void showNativeError(error, getMainWindow, appLogger.file)
+    })
+  })
+  // 重定向也必须停留在固定可信来源，避免同源入口跳转到远端后保留桥接。
+  mainWindow.webContents.on('will-redirect', (event, url) => {
+    if (!isAllowedRendererNavigation(url, rendererTarget)) event.preventDefault()
+  })
+  if (rendererTarget.type === 'url') {
+    mainWindow.webContents.loadURL(rendererTarget.page)
+  } else if (fs.existsSync(rendererTarget.file)) {
+    mainWindow.webContents.loadURL(rendererTarget.page)
+  } else {
+    mainWindow.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(getMissingPageHtml(rendererTarget))}`)
+      .finally(() => windowPresentation?.reveal('missing-page'))
+  }
+
+  eventCleanup = registerEventConfig(mainWindow, {
+    businessMode,
+    urlHeader,
+    onRendererReady: () => windowPresentation?.reveal('renderer-ready'),
+    onShowWindow: showMainWindow
+  })
+  // 业务窗口关闭后重建时，由主进程重新绑定更新接口，保留原有窗口重开能力。
+  if (businessMode && currentAutoUpdateModule) {
+    currentAutoUpdateModule.autoUpdateApp(mainWindow, { pageUrl: rendererTarget.page, pageRoot: rendererTarget.root }).catch((error) => {
+      console.error('自动更新初始化失败:', error)
+      void showNativeError(error, getMainWindow, appLogger.file)
+    })
+  }
+  return mainWindow
+}
+
+// 激活已有窗口或创建新的窗口。
+function showMainWindow () {
+  const window = getMainWindow()
+  if (!window) return createWindow()
+  if (windowPresentation && !windowPresentation.isRevealed()) return window
+  bringWindowToFront(window)
+  return window
+}
+
+// 生产环境保持单实例，开发环境每次命令都创建新的 Electron 运行程序窗口。
+const hasSingleInstance = !packaged || app.requestSingleInstanceLock()
+
+if (!hasSingleInstance) {
+  app.quit()
+} else {
+  if (packaged) app.on('second-instance', showMainWindow)
+
+  // 连接地址时按需编译标题栏到内存，关闭应用后随进程释放。
+  app.whenReady().then(async () => {
+    processGuardCleanup = registerProcessGuards(appLogger, app, getMainWindow)
+    const rendererTarget = getRendererTarget()
+    if (rendererTarget.injectHeader) {
+      console.log('[启动进度] 正在准备临时标题栏...')
+      urlHeaderPage = await require('./workbench/runtime/url-header-page').createUrlHeaderPage(__dirname)
+    }
+    if (rendererTarget.type === 'protocol') {
+      protocolCleanup = registerWorkbenchProtocol({ protocolModule: protocol, rootDirectory: rendererTarget.root })
+    }
+    sessionSecurityCleanup = configureSessionSecurity(session.defaultSession, {
+      rendererUrl: process.env.ELECTRON_RENDERER_URL || ''
+    })
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+    showMainWindow()
+    if (!businessMode) {
+      // 窗口创建后再加载构建服务，减少首屏前的同步模块解析。
+      const { registerNsisHandlers } = require('./nsis-builder')
+      const { registerWorkbenchHandlers } = require('./workbench/workbench-handlers')
+      nsisCleanup = registerNsisHandlers(getMainWindow)
+      workbenchCleanup = registerWorkbenchHandlers(getMainWindow)
+    }
+    const autoUpdateModule = getAutoUpdateModule()
+    if (autoUpdateModule) {
+      currentAutoUpdateModule = autoUpdateModule
+      if (typeof autoUpdateModule.registerUpdateHandlers === 'function') {
+        autoUpdateModule.registerUpdateHandlers()
+      }
+      autoUpdateModule.autoUpdateApp(getMainWindow(), { pageUrl: rendererTarget.page, pageRoot: rendererTarget.root }).catch((error) => {
+        console.error('自动更新初始化失败:', error)
+        void showNativeError(error, getMainWindow, appLogger.file)
+      })
+    } else if (businessMode) {
+      console.error('业务窗口未能加载自动更新模块，更新接口将不可用')
+    }
+
+    app.on('activate', showMainWindow)
+    app.on('before-quit', () => {
+      if (eventCleanup) eventCleanup()
+      if (typeof workbenchCleanup === 'function') workbenchCleanup()
+      if (typeof nsisCleanup === 'function') nsisCleanup()
+      if (typeof processGuardCleanup === 'function') processGuardCleanup()
+      if (typeof sessionSecurityCleanup === 'function') sessionSecurityCleanup()
+      if (typeof protocolCleanup === 'function') protocolCleanup()
+      if (typeof currentAutoUpdateModule?.disposeAutoUpdate === 'function') currentAutoUpdateModule.disposeAutoUpdate()
+      currentAutoUpdateModule = null
+      urlHeaderPage = ''
+      if (businessMode && developmentUserDataPath) removeDirectorySync(developmentUserDataPath)
+    })
+  }).catch((error) => {
+    appLogger.error('startup-failed', { detail: error instanceof Error ? error.stack || error.message : String(error) })
+    void showNativeError(error, getMainWindow, appLogger.file)
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}
+
+module.exports = {
+  getMainWindow,
+  createWindow,
+  getAutoUpdateModule
+}

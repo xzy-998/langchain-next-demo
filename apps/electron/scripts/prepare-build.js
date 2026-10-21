@@ -1,0 +1,155 @@
+const crypto = require('crypto')
+const fs = require('fs')
+const fsp = fs.promises
+const path = require('path')
+const { spawnSync } = require('child_process')
+const { setupProject } = require('./setup-project')
+const { writeFileAtomic } = require("../workbench/atomic-write")
+
+const electronRoot = path.resolve(__dirname, "..")
+const cacheFile = path.join(electronRoot, '.electron-data', 'prepare-cache.json')
+const sourceExtensions = new Set(['.js', '.ts', '.vue', '.css', '.json', '.html', '.scss', '.less'])
+
+// 在目标目录执行构建需要的 npm 命令。
+function runNpm (args, cwd) {
+  const command = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'npm'
+  const npmArgs = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm.cmd', ...args] : args
+  const result = spawnSync(command, npmArgs, { cwd, stdio: 'inherit', windowsHide: true })
+  if (result.error) throw result.error
+  if (result.status !== 0) process.exit(result.status || 1)
+}
+
+// 计算单个输入文件的内容指纹。
+async function hashFile (filePath) {
+  const data = await fsp.readFile(filePath).catch(() => null)
+  if (!data) return ''
+  return crypto.createHash('sha256').update(data).digest('hex')
+}
+
+// 按稳定顺序计算目录输入指纹，可指定空扩展名集合以包含所有资源。
+async function hashDirectory (directory, extensions = sourceExtensions) {
+  const hash = crypto.createHash('sha256')
+  const stack = [directory]
+  while (stack.length) {
+    const current = stack.pop()
+    const entries = await fsp.readdir(current, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+      if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) continue
+      const fullPath = path.join(current, entry.name)
+      if (entry.isDirectory()) stack.push(fullPath)
+      else if (!extensions || extensions.has(path.extname(entry.name).toLowerCase())) {
+        hash.update(path.relative(directory, fullPath))
+        hash.update(await fsp.readFile(fullPath))
+      }
+    }
+  }
+  return hash.digest('hex')
+}
+
+// 覆盖主进程、预加载、打包配置及注入资源，避免只改 Electron 代码时复用旧安装包。
+async function hashRuntimeSources () {
+  const entries = await fsp.readdir(electronRoot, { withFileTypes: true })
+  const files = entries.filter((entry) => entry.isFile() && /\.(?:js|json|yml|html|css)$/.test(entry.name) && !entry.name.includes('.test.') && entry.name !== 'workspace-selection.json')
+  const hashes = await Promise.all(files.sort((left, right) => left.name.localeCompare(right.name)).map(async (entry) => [entry.name, await hashFile(path.join(electronRoot, entry.name))]))
+  // 归档后的命令脚本同样属于构建输入，修改它们必须使旧缓存失效。
+  for (const directory of ['scripts', 'workbench', 'nsis', 'injected-runtime', 'icon']) {
+    hashes.push([directory, await hashDirectory(path.join(electronRoot, directory), null)])
+  }
+  return crypto.createHash('sha256').update(JSON.stringify(hashes)).digest('hex')
+}
+
+// 汇总依赖、页面和 Electron 运行时的构建输入。
+async function createFingerprint () {
+  const vueFrontend = path.join(electronRoot, 'vue3-frontend')
+  const business = path.join(electronRoot, 'vue-userList')
+  const packageConfig = JSON.parse(await fsp.readFile(path.join(electronRoot, 'package.json'), 'utf8'))
+  return {
+    runtime: await hashRuntimeSources(),
+    electronLock: await hashFile(path.join(electronRoot, 'package-lock.json')),
+    electronVersion: String(packageConfig.devDependencies?.electron || ''),
+    icon: await hashFile(path.join(electronRoot, 'icon', 'icon.ico')),
+    vueFrontend: await hashDirectory(vueFrontend),
+    vueFrontendLock: await hashFile(path.join(vueFrontend, 'package-lock.json')),
+    business: await hashDirectory(business),
+    businessLock: await hashFile(path.join(business, 'package-lock.json'))
+  }
+}
+
+// 判断两次构建的输入是否完全相同。
+function sameFingerprint (left = {}, right = {}) {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+// 读取上一次准备构建的缓存记录。
+async function readCache () {
+  try {
+    return JSON.parse(await fsp.readFile(cacheFile, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+// 原子写入已经完成的构建准备记录。
+async function writeCache (cache) {
+  await fsp.mkdir(path.dirname(cacheFile), { recursive: true })
+  await writeFileAtomic(cacheFile, `${JSON.stringify(cache, null, 2)}\n`)
+}
+
+// 按输入变化安装依赖、准备图标并构建页面。
+async function prepareBuild () {
+  const fingerprint = await createFingerprint()
+  const cache = await readCache()
+  const nodeModulesReady = ['', 'vue3-frontend', 'vue-userList'].every((relative) => {
+    const target = relative ? path.join(electronRoot, relative, 'node_modules') : path.join(electronRoot, 'node_modules')
+    return fs.existsSync(target)
+  })
+  if (!nodeModulesReady || cache.electronLock !== fingerprint.electronLock || cache.vueFrontendLock !== fingerprint.vueFrontendLock || cache.businessLock !== fingerprint.businessLock) {
+    console.log('[构建缓存] 依赖变化或缺失，正在安装')
+    setupProject()
+  } else {
+    console.log('[构建缓存] 跳过依赖安装')
+  }
+
+  const iconScript = path.join(electronRoot, 'ensure-windows-icon.js')
+  if (cache.icon !== fingerprint.icon || !fs.existsSync(path.join(electronRoot, 'icon', 'icon.ico'))) {
+    console.log('[构建缓存] 正在准备 Windows 图标')
+    const electron = require('electron')
+    const result = spawnSync(electron, [iconScript], { cwd: electronRoot, stdio: 'inherit', windowsHide: true })
+    if (result.status) process.exit(result.status)
+  } else {
+    console.log('[构建缓存] 跳过图标生成')
+  }
+
+  const vueDist = path.join(electronRoot, 'vue-dist', 'index.html')
+  if (cache.vueFrontend !== fingerprint.vueFrontend || cache.vueFrontendLock !== fingerprint.vueFrontendLock || !fs.existsSync(vueDist)) {
+    console.log('[构建缓存] 正在构建工作台页面')
+    runNpm(['run', 'build'], path.join(electronRoot, 'vue3-frontend'))
+  } else {
+    console.log('[构建缓存] 跳过工作台页面构建')
+  }
+
+  const businessDist = path.join(electronRoot, 'vue-userList', 'dist', 'index.html')
+  if (cache.business !== fingerprint.business || cache.businessLock !== fingerprint.businessLock || !fs.existsSync(businessDist)) {
+    console.log('[构建缓存] 正在构建业务页面')
+    runNpm(['run', 'build'], path.join(electronRoot, 'vue-userList'))
+  } else {
+    console.log('[构建缓存] 跳过业务页面构建')
+  }
+
+  await writeCache(fingerprint)
+  console.log('[构建缓存] 准备完成')
+  return fingerprint
+}
+
+if (require.main === module) {
+  prepareBuild().catch((error) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exit(1)
+  })
+}
+
+module.exports = {
+  createFingerprint,
+  prepareBuild,
+  sameFingerprint
+}

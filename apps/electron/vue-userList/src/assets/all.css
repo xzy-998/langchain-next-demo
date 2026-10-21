@@ -1,0 +1,29 @@
+body,
+html,
+#app{
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    /* min-width: 1366px; */
+    background-color: #4d94f0;
+    background-image: url(./images/login.jpg);
+    background-size: cover;
+    overflow: hidden;
+}
+.el-card{
+    overflow: hidden;
+}
+.el-table{
+    margin: 10px 0;
+}
+.el-pagination{
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 40px;
+}
+.el-table th.gutter{
+    display: table-cell!important;
+  }
+.el-table .cell {
+    text-align: center;
+}
