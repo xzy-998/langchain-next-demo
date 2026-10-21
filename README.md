@@ -69,14 +69,27 @@ VITE_API_BASE_URL=http://localhost:32000
 
 不要把 API Key 写入仓库文件。
 
+## 同时启动 LangChain 聊天应用
+
+安装根目录、`apps/vue-frontend` 和 `apps/electron` 的依赖后，在仓库根目录执行：
+
+```powershell
+npm run start:all
+```
+
+此命令并行启动 NestJS 后端（`32000`）和 Vue 聊天前端（`33000`），确认两者可访问后，用 Electron 打开 `http://127.0.0.1:33000/#/chat`。
+
+退出 Electron 或按 `Ctrl+C` 会结束本次启动的前后端；任一进程退出时也会停止其余进程。
+
 ## 常用命令
 
 | 命令 | 作用 |
 | --- | --- |
+| `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron |
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
 | `npm run electron -- <前端地址>` | 使用用户输入的完整 URL 打开 Electron 窗口 |
 
-根目录仅保留以上两个入口。连接自行启动的前端时，填写它实际运行的地址：
+根目录提供以上三个入口。连接自行启动的前端时，填写它实际运行的地址：
 
 ```powershell
 # 前端已启动后执行，端口仅为示例。

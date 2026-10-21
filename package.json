@@ -1,15 +1,17 @@
 {
-  "$comment": "根项目只保留 Electron 工作台和指定前端地址启动入口，依赖仍供 NestJS 后端使用。",
+  "$comment": "根项目提供 NestJS、Vue 与 Electron 联合启动，以及 Electron 工作台和指定前端地址启动入口。",
   "name": "langchain-nest-backend",
   "version": "1.0.0",
   "description": "NestJS 与 LangGraph 的基础模型服务",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "start:all": "node scripts/start-langchain.mjs",
     "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "npm --prefix apps/electron run electron --"
   },
   "scriptDescriptions": {
+    "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "使用用户输入的前端地址打开 Electron，用法：npm run electron -- <前端地址>"
   },
