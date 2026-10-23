@@ -1,13 +1,19 @@
 export interface managerProject {
   root: string; name: string; hasNode: boolean; hasGit: boolean; dockerfile: string; composeFile: string;
   packageManager: string; scripts: Record<string, string>; frameworks: string[]; nodeRequirement: string; parentRoot: string; error: string;
+  favorite: boolean; group: string;
 }
-export interface managerTask { id: string; root: string; label: string; state: string; output: string; startedAt: string; exitCode: number | null; url: string }
+export interface managerTask { id: string; root: string; label: string; state: string; output: string; startedAt: string; finishedAt: string; exitCode: number | null; url: string }
 export type managerTheme = 'light' | 'dark';
 export interface managerSettings { scanRoots: string[]; theme: managerTheme; model: { baseUrl: string; model: string; hasKey: boolean } }
 export interface managerDeployment { directory: string; port: number; host: string; url: string }
+export interface managerDeploymentProfile { directory: string; port: number; host: string; buildScript: string }
+export interface managerDeploymentRecord { id: string; profile: managerDeploymentProfile; buildSkipped: boolean; state: string; startedAt: string; finishedAt: string; taskId: string; url: string; error: string }
+export interface managerDeploymentWorkspace { profile: managerDeploymentProfile | null; history: managerDeploymentRecord[]; deployment: managerDeployment | null }
+export interface managerHealth { url: string; healthy: boolean; statusCode: number | null; latencyMs: number; checkedAt: string; error: string }
+export interface managerWorkspaceSnapshot { deployments: (managerDeployment & { root: string })[]; tasks: Omit<managerTask, 'output'>[]; system: { platform: string; totalMemory: number; freeMemory: number; uptime: number } }
 export interface managerEvent {
-  type: string; project?: managerProject; task?: managerTask; running?: boolean; directories?: number; skipped?: number;
+  type: string; root?: string; project?: managerProject; task?: managerTask; running?: boolean; directories?: number; skipped?: number;
   found?: number; current?: string; cancelled?: boolean; message?: string; sessionId?: string; eventType?: string; data?: string;
 }
 declare global {

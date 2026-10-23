@@ -22,7 +22,7 @@ function createTaskManager({ onEvent = () => {} } = {}) {
     }
     if ([...tasks.values()].some(task => task.root === root && task.state === 'running' && task.label === options.label)) throw new Error('该项目的同一任务正在运行')
     const id = crypto.randomUUID()
-    const task = { id, root, label: options.label || executable, state: 'running', output: '', startedAt: new Date().toISOString(), exitCode: null, url: '' }
+    const task = { id, root, label: options.label || executable, state: 'running', output: '', startedAt: new Date().toISOString(), finishedAt: '', exitCode: null, url: options.url || '' }
     const child = spawnProcess(executable, args, { cwd: root, env: { ...process.env, ...options.env } })
     tasks.set(id, task)
     processes.set(id, child)
@@ -41,6 +41,7 @@ function createTaskManager({ onEvent = () => {} } = {}) {
       if (!processes.has(id)) return
       if (error) task.output += `\n${error.message}`
       task.exitCode = code
+      task.finishedAt = new Date().toISOString()
       task.state = task.state === 'stopping' ? 'stopped' : code === 0 ? 'succeeded' : 'failed'
       processes.delete(id)
       onEvent({ type: 'task', task: { ...task } })
@@ -76,7 +77,7 @@ function createTaskManager({ onEvent = () => {} } = {}) {
         }
       }
     }
-    return start(root, manager, args, { label: request.install ? `${manager} install` : `${manager} run ${request.script}`, env })
+    return start(root, manager, args, { label: request.install ? `${manager} install` : `${manager} run ${request.script}`, env, url: request.service && !request.install ? `http://127.0.0.1:${env.PORT}` : '' })
   }
 
   // 按任务标识停止该项目进程；已经退出的任务不会再次停止。

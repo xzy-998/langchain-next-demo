@@ -5,6 +5,15 @@ const path = require('node:path')
 const os = require('node:os')
 const { execFileSync } = require('node:child_process')
 
+// 获取本轮测试的空闲本机端口，关闭探测监听后供被测服务绑定。
+async function freePort() {
+  const server = require('node:net').createServer()
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  await new Promise(resolve => server.close(resolve))
+  return port
+}
+
 // 每个用例使用自己创建的目录，只清理该目录内的数据。
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'project-manager-test-'))
@@ -338,4 +347,162 @@ test('项目服务默认本地生成不请求网络、不读取模型密钥；AI
   assert.match((await service.invoke('generateNginx', request)).config, /proxy_pass/)
   assert.equal(decrypt.mock.callCount(), 0)
   assert.equal(fetchMock.mock.callCount(), 0)
+})
+
+test('工作台收藏分组与部署方案按真实项目持久化，刷新不覆盖元数据', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const project = path.join(root, '中文 项目')
+  await fs.mkdir(project)
+  await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ name: 'workspace-test', scripts: { build: 'node build.js' } }))
+  const options = { dataDirectory: path.join(root, 'data'), chooseDirectory: async () => project }
+  let service = await createManagerService(options)
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  const saved = await service.invoke('saveProjectPreferences', { root: added.root, favorite: true, group: '前端业务' })
+  assert.equal(saved.favorite, true)
+  assert.equal((await service.invoke('refreshProject', { root: added.root })).group, '前端业务')
+  await assert.rejects(service.invoke('saveProjectPreferences', { root: added.root, favorite: true, group: '长'.repeat(41) }), /分组/)
+  const profile = { directory: 'dist', port: 33221, host: '127.0.0.1', buildScript: 'build' }
+  await service.invoke('saveDeploymentProfile', { root: added.root, profile })
+  await assert.rejects(service.invoke('saveDeploymentProfile', { root: added.root, profile: { ...profile, directory: '../outside' } }), /项目目录/)
+  await assert.rejects(service.invoke('saveDeploymentProfile', { root: added.root, profile: { ...profile, buildScript: 'missing' } }), /脚本/)
+  await assert.rejects(service.invoke('saveProjectPreferences', { root, favorite: true, group: '' }), /未经过/)
+  await service.dispose()
+  service = await createManagerService(options)
+  await service.invoke('saveSettings', { scanRoots: [root] })
+  const initial = await service.invoke('initialize')
+  assert.equal(initial.projects[0].favorite, true)
+  assert.equal(initial.projects[0].group, '前端业务')
+  assert.deepEqual((await service.invoke('deploymentWorkspace', { root: added.root })).profile, profile)
+})
+
+test('一键构建发布记录真实结果，失败保留旧服务，重启不伪造运行状态', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const project = path.join(root, 'project')
+  await fs.mkdir(project)
+  await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ scripts: { build: 'node build.js', fail: 'node -e "process.exit(7)"' } }))
+  await fs.writeFile(path.join(project, 'build.js'), 'const fs=require("fs");fs.mkdirSync("dist",{recursive:true});fs.writeFileSync("dist/index.html","<h1>pipeline-v1</h1>")')
+  const options = { dataDirectory: path.join(root, 'data'), chooseDirectory: async () => project }
+  let service = await createManagerService(options)
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  const profile = { directory: 'dist', port: await freePort(), host: '127.0.0.1', buildScript: 'build' }
+  const deployed = await service.invoke('deployProject', { root: added.root, profile })
+  assert.match(await (await fetch(deployed.url)).text(), /pipeline-v1/)
+  let workspace = await service.invoke('deploymentWorkspace', { root: added.root })
+  assert.equal(workspace.history[0].state, 'succeeded')
+  assert.ok(workspace.history[0].taskId)
+  assert.ok(workspace.history[0].finishedAt)
+  await assert.rejects(service.invoke('deployProject', { root: added.root, profile: { ...profile, buildScript: 'fail' } }), /构建失败/)
+  assert.match(await (await fetch(deployed.url)).text(), /pipeline-v1/)
+  workspace = await service.invoke('deploymentWorkspace', { root: added.root })
+  assert.equal(workspace.history[0].state, 'failed')
+  assert.match(workspace.history[0].error, /7/)
+  await service.dispose()
+  service = await createManagerService(options)
+  workspace = await service.invoke('deploymentWorkspace', { root: added.root })
+  assert.equal(workspace.deployment, null)
+  assert.deepEqual(workspace.history.map(item => item.state), ['failed', 'succeeded'])
+})
+
+test('运行总览只展示登记服务，HTTP 检查使用真实响应且停止后不能检查', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, 'package.json'), '{"name":"runtime-test"}')
+  await fs.mkdir(path.join(root, 'dist'))
+  await fs.writeFile(path.join(root, 'dist/index.html'), 'runtime-ok')
+  const service = await createManagerService({ dataDirectory: path.join(root, 'data'), chooseDirectory: async () => root })
+  t.after(() => service.dispose())
+  const project = await service.invoke('addProject')
+  await service.invoke('deployStatic', { root: project.root, directory: 'dist', port: 0, host: '127.0.0.1' })
+  let snapshot = await service.invoke('workspaceSnapshot')
+  assert.equal(snapshot.deployments.length, 1)
+  assert.equal(snapshot.deployments[0].root, project.root)
+  assert.ok(snapshot.system.totalMemory > 0)
+  assert.ok(snapshot.tasks.every(task => !Object.hasOwn(task, 'output')))
+  const healthy = await service.invoke('checkService', { root: project.root, kind: 'static', path: '/' })
+  assert.equal(healthy.healthy, true)
+  assert.equal(healthy.statusCode, 200)
+  assert.ok(healthy.latencyMs >= 0)
+  assert.equal((await service.invoke('checkService', { root: project.root, kind: 'static', path: '/missing.js' })).statusCode, 404)
+  await assert.rejects(service.invoke('checkService', { root: project.root, kind: 'static', path: 'http://example.test' }), /路径/)
+  await assert.rejects(service.invoke('checkService', { root: project.root, kind: 'task', id: 'foreign-task', path: '/' }), /服务/)
+  await service.invoke('stopDeployment', { root: project.root })
+  snapshot = await service.invoke('workspaceSnapshot')
+  assert.equal(snapshot.deployments.length, 0)
+  await assert.rejects(service.invoke('checkService', { root: project.root, kind: 'static', path: '/' }), /服务/)
+})
+
+test('Node 服务按任务归属登记地址，总览不传日志，隐藏项目仍能检查并停止服务', { timeout: 60000 }, async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ scripts: { serve: 'node server.js' } }))
+  await fs.writeFile(path.join(root, 'server.js'), 'require("http").createServer((req,res)=>{res.writeHead(req.url==="/fail"?503:200);res.end("ok")}).listen(Number(process.env.PORT),process.env.HOST,()=>console.log("NODE_HEALTH_READY"))')
+  let readyResolve
+  let stoppedResolve
+  const ready = new Promise(resolve => { readyResolve = resolve })
+  const stopped = new Promise(resolve => { stoppedResolve = resolve })
+  const service = await createManagerService({ dataDirectory: path.join(root, 'data'), chooseDirectory: async () => root, onEvent: event => {
+    if (event.type === 'task' && event.task.output.includes('NODE_HEALTH_READY')) readyResolve()
+    if (event.type === 'task' && event.task.state === 'stopped') stoppedResolve()
+  } })
+  t.after(() => service.dispose())
+  const project = await service.invoke('addProject')
+  const task = await service.invoke('startScript', { root: project.root, script: 'serve', service: true, port: await freePort(), host: '127.0.0.1' })
+  await ready
+  const snapshot = await service.invoke('workspaceSnapshot')
+  assert.equal(snapshot.tasks[0].url, task.url)
+  assert.equal(Object.hasOwn(snapshot.tasks[0], 'output'), false)
+  assert.equal((await service.invoke('checkService', { root: project.root, kind: 'task', id: task.id, path: '/' })).healthy, true)
+  assert.equal((await service.invoke('checkService', { root: project.root, kind: 'task', id: task.id, path: '/fail' })).statusCode, 503)
+  await service.invoke('hideProject', { root: project.root })
+  assert.equal((await service.invoke('checkService', { root: project.root, kind: 'task', id: task.id })).healthy, true)
+  await service.invoke('stopTask', { root: project.root, id: task.id })
+  await stopped
+})
+
+test('HTTP 健康检查总超时有界，不跟随重定向且拒绝替换目标', async (t) => {
+  const { checkLocalService } = require('./health')
+  const server = require('node:http').createServer((request, response) => {
+    if (request.url === '/redirect') response.writeHead(302, { Location: 'http://example.test/' }).end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)) })
+  const port = server.address().port
+  const redirected = await checkLocalService(port, '/redirect')
+  assert.equal(redirected.statusCode, 302)
+  assert.equal(redirected.healthy, false)
+  const timedOut = await checkLocalService(port, '/timeout')
+  assert.equal(timedOut.healthy, false)
+  assert.equal(timedOut.statusCode, null)
+  assert.match(timedOut.error, /超时/)
+  await assert.rejects(checkLocalService(port, '//example.test'), /路径/)
+})
+
+test('部署历史限制为 30 次，重启将未完成发布标记失败并持久化', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, 'package.json'), '{"name":"history-test"}')
+  await fs.mkdir(path.join(root, 'dist'))
+  await fs.writeFile(path.join(root, 'dist/index.html'), 'history')
+  const options = { dataDirectory: path.join(root, 'data'), chooseDirectory: async () => root }
+  let service = await createManagerService(options)
+  t.after(() => service.dispose())
+  const project = await service.invoke('addProject')
+  await service.dispose()
+  const file = path.join(root, 'data/projects.json')
+  const state = JSON.parse(await fs.readFile(file, 'utf8'))
+  const profile = { directory: 'dist', port: await freePort(), host: '127.0.0.1', buildScript: '' }
+  state.workspaces = [{ root: project.root, favorite: false, group: '', profile, history: Array.from({ length: 30 }, (_, index) => ({ id: `old-${index}`, profile, state: index === 0 ? 'building' : 'succeeded', finishedAt: '' })) }]
+  await fs.writeFile(file, JSON.stringify(state))
+  service = await createManagerService(options)
+  assert.match((await service.invoke('deploymentWorkspace', { root: project.root })).history[0].error, /未完成/)
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).workspaces[0].history[0].state, 'failed')
+  await service.invoke('deployProject', { root: project.root, profile, skipBuild: true })
+  const history = (await service.invoke('deploymentWorkspace', { root: project.root })).history
+  assert.equal(history.length, 30)
+  assert.equal(history[0].state, 'succeeded')
+  assert.equal(history.at(-1).id, 'old-28')
 })

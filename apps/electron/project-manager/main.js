@@ -66,6 +66,12 @@ async function initialize() {
         return { ok: true, value: session }
       }
       if (action === 'killTerminal') { terminalRoots.delete(payload.id); return { ok: true, value: terminal.kill(payload.id) } }
+      if (action === 'openProjectFolder') {
+        const root = await service.authorizedRoot(payload.root)
+        const error = await shell.openPath(root)
+        if (error) throw new Error(`打开项目目录失败：${error}`)
+        return { ok: true, value: true }
+      }
       if (action === 'openUrl') {
         const url = new URL(payload.url)
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('仅能打开 HTTP(S) 地址')

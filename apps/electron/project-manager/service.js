@@ -1,9 +1,12 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const os = require('node:os')
+const crypto = require('node:crypto')
 const { inspectProject, scanProjects, defaultScanRoots, insideProject } = require('./projects')
 const { readGit, readDiff, runGit } = require('./git')
 const { createTaskManager } = require('./tasks')
-const { createStaticDeployment } = require('./deployment')
+const { createStaticDeployment, validateAddress } = require('./deployment')
+const { checkLocalService } = require('./health')
 const { dockerEnvironment, dockerOperation, previewDockerfile } = require('./docker')
 const { generateNginx, enhanceNginx, checkNginx, applyNginx } = require('./nginx')
 const { runProcess } = require('./process')
@@ -24,6 +27,92 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
   const deployments = new Map()
   const busy = new Set()
   const tasks = createTaskManager({ onEvent })
+  state.workspaces ||= []
+  let recovered = false
+  // 应用意外退出留下的流程不算成功，也不在重启后自动执行项目命令。
+  for (const workspace of state.workspaces) {
+    for (const record of workspace.history) {
+      if (['building', 'deploying'].includes(record.state)) { Object.assign(record, { state: 'failed', error: '上次应用退出，部署流程未完成', finishedAt: new Date().toISOString() }); recovered = true }
+    }
+  }
+
+  // 项目组织信息与扫描元数据分开存储，重新识别不会覆盖收藏和分组。
+  function projectInfo(project) {
+    if (!project) return null
+    const workspace = state.workspaces.find(item => item.root === project.root)
+    return { ...project, favorite: workspace?.favorite || false, group: workspace?.group || '' }
+  }
+
+  // 仅实际保存设置或部署时建立记录，不为扫描到的每个目录额外写配置。
+  function projectWorkspace(root) {
+    let workspace = state.workspaces.find(item => item.root === root)
+    if (!workspace) { workspace = { root, favorite: false, group: '', profile: null, history: [] }; state.workspaces.push(workspace) }
+    return workspace
+  }
+
+  // 统一提取当前真实监听信息，不将历史部署成功误报为仍在运行。
+  function deploymentInfo(root) {
+    const deployment = deployments.get(root)
+    return deployment ? { directory: deployment.directory, port: deployment.port, host: deployment.host, url: deployment.url } : null
+  }
+
+  // 保存和发布共用明确方案字段，路径必须在项目内，脚本必须真实存在。
+  async function deploymentProfile(root, profile) {
+    if (!profile || typeof profile.directory !== 'string' || !profile.directory.trim() || path.isAbsolute(profile.directory)) throw new Error('产物目录必须填写项目目录中的相对路径')
+    const directory = profile.directory.trim()
+    await insideProject(root, directory, false)
+    const address = validateAddress(profile.port, profile.host)
+    if (!address.port) throw new Error('部署端口必须为 1-65535')
+    if (typeof profile.buildScript !== 'string') throw new Error('请明确选择构建脚本或不构建')
+    if (profile.buildScript) {
+      const project = await inspectProject(root)
+      if (!project?.hasNode || !Object.hasOwn(project.scripts, profile.buildScript)) throw new Error('构建脚本不存在')
+    }
+    return { directory, ...address, buildScript: profile.buildScript }
+  }
+
+  // 部署前校验完整产物，构建失败或目录无效时保留旧监听。
+  async function replaceDeployment(root, request) {
+    const directory = await insideProject(root, request.directory)
+    if (!(await fs.stat(path.join(directory, 'index.html')).catch(() => null))?.isFile()) throw new Error('静态目录缺少 index.html，请先执行构建')
+    validateAddress(request.port, request.host)
+    const previous = deployments.get(root)
+    if (previous && previous.port === Number(request.port) && previous.host === request.host) { await previous.close(); deployments.delete(root) }
+    try {
+      const deployment = await createStaticDeployment(root, request)
+      if (previous && deployments.has(root)) await previous.close()
+      deployments.set(root, deployment)
+      return deploymentInfo(root)
+    } finally { onEvent({ type: 'runtime', root }) }
+  }
+
+  // 一键发布严格等待构建退出成功，历史只记录状态和任务引用，不复制日志。
+  async function deployProject(root, request) {
+    const profile = await deploymentProfile(root, request.profile)
+    const workspace = projectWorkspace(root)
+    const shouldBuild = Boolean(profile.buildScript) && request.skipBuild !== true
+    const record = { id: crypto.randomUUID(), profile, buildSkipped: !shouldBuild, state: shouldBuild ? 'building' : 'deploying', startedAt: new Date().toISOString(), finishedAt: '', taskId: '', url: '', error: '' }
+    workspace.history.unshift(record)
+    workspace.history = workspace.history.slice(0, 30)
+    workspace.profile = profile
+    try {
+      await save()
+      if (shouldBuild) {
+        const task = await tasks.startScript(root, { script: profile.buildScript })
+        record.taskId = task.id
+        await save()
+        const result = await tasks.wait(task.id)
+        if (disposed) throw new Error('应用正在关闭，已取消部署')
+        if (result.state !== 'succeeded') throw new Error(`构建失败：${profile.buildScript}，退出码 ${result.exitCode ?? '未知'}，请查看任务日志`)
+      }
+      record.state = 'deploying'
+      await save()
+      const deployment = await replaceDeployment(root, profile)
+      Object.assign(record, { state: 'succeeded', url: deployment.url })
+      return deployment
+    } catch (error) { Object.assign(record, { state: 'failed', error: error.message }); throw error }
+    finally { record.finishedAt = new Date().toISOString(); await save(); onEvent({ type: 'runtime', root }) }
+  }
 
   // 用原子替换持久化清单，并串行处理写入，避免扫描与设置互相覆盖。
   function save() {
@@ -48,7 +137,7 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
   async function authorizedRoot(root) {
     if (typeof root !== 'string' || !root) throw new Error('请先选择项目')
     const real = await fs.realpath(root)
-    const known = state.projects.some(project => process.platform === 'win32' ? project.root.toLowerCase() === real.toLowerCase() : project.root === real)
+    const known = state.projects.some(project => process.platform === 'win32' ? project.root.toLowerCase() === real.toLowerCase() : project.root === real) || deployments.has(real) || tasks.list(real).some(task => ['running', 'stopping'].includes(task.state))
     if (!known) throw new Error('项目未经过扫描或手动添加')
     return real
   }
@@ -75,7 +164,7 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
         const index = state.projects.findIndex(item => item.root === project.root)
         if (index >= 0) state.projects[index] = project
         else state.projects.push(project)
-        onEvent({ type: 'project', project })
+        onEvent({ type: 'project', project: projectInfo(project) })
       }
     }).then(async result => {
       await save()
@@ -102,11 +191,16 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
         state.scanRoots = process.env.PROJECT_MANAGER_SCAN_ROOTS ? JSON.parse(process.env.PROJECT_MANAGER_SCAN_ROOTS) : await defaultScanRoots()
         await save()
       }
-      return { projects: state.projects, settings: publicSettings(), scanning: Boolean(scanning) }
+      return { projects: state.projects.map(projectInfo), settings: publicSettings(), scanning: Boolean(scanning) }
     }
     if (action === 'scan') return startScan()
     if (action === 'cancelScan') { scanning?.abort(); return true }
     if (action === 'environment') return environment()
+    if (action === 'workspaceSnapshot') return {
+      deployments: [...deployments.keys()].map(root => ({ root, ...deploymentInfo(root) })),
+      tasks: tasks.list().map(({ output, ...task }) => task),
+      system: { platform: process.platform, totalMemory: os.totalmem(), freeMemory: os.freemem(), uptime: os.uptime() }
+    }
     if (action === 'chooseDirectory') return chooseDirectory()
     if (action === 'saveTheme') return exclusive('theme', async () => {
       if (!['light', 'dark'].includes(request.theme)) throw new Error('界面模式必须为白天或黑夜')
@@ -138,7 +232,7 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
       state.hiddenRoots = state.hiddenRoots.filter(root => root !== project.root)
       if (!state.projects.some(item => item.root === project.root)) state.projects.push(project)
       await save()
-      return project
+      return projectInfo(project)
     }
     if (action === 'hideProject') {
       // 缓存中的目录可能已被用户删除，隐藏只校验清单身份，不要求磁盘仍存在。
@@ -151,7 +245,38 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
       return true
     }
     const root = await authorizedRoot(request.root)
-    if (action === 'refreshProject') return inspectProject(root)
+    if (action === 'refreshProject') return projectInfo(await inspectProject(root))
+    if (action === 'saveProjectPreferences') return exclusive(`workspace:${root}`, async () => {
+      if (typeof request.favorite !== 'boolean' || typeof request.group !== 'string' || request.group.trim().length > 40 || /[\r\n\0]/.test(request.group)) throw new Error('收藏必须为开关，分组限 40 字且不能换行')
+      const workspace = projectWorkspace(root)
+      const previous = { favorite: workspace.favorite, group: workspace.group }
+      Object.assign(workspace, { favorite: request.favorite, group: request.group.trim() })
+      try { await save() } catch (error) { Object.assign(workspace, previous); throw error }
+      return projectInfo(await inspectProject(root))
+    })
+    if (action === 'saveDeploymentProfile') return exclusive(`deploy:${root}`, async () => {
+      const profile = await deploymentProfile(root, request.profile)
+      const workspace = projectWorkspace(root)
+      const previous = workspace.profile
+      workspace.profile = profile
+      try { await save() } catch (error) { workspace.profile = previous; throw error }
+      return profile
+    })
+    if (action === 'deploymentWorkspace') {
+      const workspace = state.workspaces.find(item => item.root === root)
+      return { profile: workspace?.profile || null, history: workspace?.history || [], deployment: deploymentInfo(root) }
+    }
+    if (action === 'deployProject') return exclusive(`deploy:${root}`, () => deployProject(root, request))
+    if (action === 'checkService') {
+      let port
+      if (request.kind === 'static') port = deployments.get(root)?.port
+      else if (request.kind === 'task') {
+        const task = tasks.list(root).find(item => item.id === request.id && item.state === 'running' && item.url)
+        if (task) port = Number(new URL(task.url).port)
+      }
+      if (!port) throw new Error('该服务未在本工具运行，无法检查')
+      return checkLocalService(port, request.path)
+    }
     if (action === 'git') return readGit(root, request)
     if (action === 'diff') return readDiff(root, request)
     if (action === 'gitAction') return exclusive(`git:${root}`, async () => {
@@ -164,20 +289,11 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
       if (!tasks.list(root).some(task => task.id === request.id)) throw new Error('该任务不属于当前项目')
       return tasks.stop(request.id)
     }
-    if (action === 'deploymentStatus') {
-      const deployment = deployments.get(root)
-      return deployment ? { directory: deployment.directory, port: deployment.port, host: deployment.host, url: deployment.url } : null
-    }
-    if (action === 'deployStatic') return exclusive(`deploy:${root}`, async () => {
-      const previous = deployments.get(root)
-      // 相同端口需先释放旧监听；不同端口先启动新服务，减少替换期间的停顿。
-      if (previous && previous.port === Number(request.port) && previous.host === request.host) { await previous.close(); deployments.delete(root) }
-      const deployment = await createStaticDeployment(root, request)
-      if (previous && deployments.has(root)) await previous.close()
-      deployments.set(root, deployment)
-      return { directory: deployment.directory, port: deployment.port, host: deployment.host, url: deployment.url }
+    if (action === 'deploymentStatus') return deploymentInfo(root)
+    if (action === 'deployStatic') return exclusive(`deploy:${root}`, () => replaceDeployment(root, request))
+    if (action === 'stopDeployment') return exclusive(`deploy:${root}`, async () => {
+      await deployments.get(root)?.close(); deployments.delete(root); onEvent({ type: 'runtime', root }); return true
     })
-    if (action === 'stopDeployment') return exclusive(`deploy:${root}`, async () => { await deployments.get(root)?.close(); deployments.delete(root); return true })
     if (action === 'docker') return dockerOperation(root, request, tasks)
     if (action === 'previewDockerfile') return previewDockerfile(root, request)
     if (action === 'saveDockerfile') return exclusive(`docker:${root}`, async () => {
@@ -211,6 +327,7 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
     await Promise.all([...deployments.values()].map(deployment => deployment.close()))
     await writing.catch(() => {})
   }
+  if (recovered) await save()
   return { invoke, authorizedRoot, getTheme, dispose }
 }
 
