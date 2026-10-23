@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from "vue-router";
-import { ChatDotRound, Cpu, Key, MagicStick, Moon, Odometer, Plus, Search, Setting, Sunny, Timer } from "@element-plus/icons-vue";
+import { ChatDotRound, Cpu, Film, Key, MagicStick, Moon, Odometer, Plus, Search, Setting, Sunny, Timer } from "@element-plus/icons-vue";
 import { useChatStore } from "../stores/chat";
 
 const chat = useChatStore();
@@ -10,6 +10,7 @@ const router = useRouter();
 const items = [
   { id: "new", label: "新会话", icon: Plus, path: "" },
   { id: "chat", label: "会话", icon: ChatDotRound, path: "/chat" },
+  { id: "anime", label: "动漫工坊", icon: Film, path: "/anime" },
   { id: "model", label: "模型配置", icon: Key, path: "/model" },
   { id: "dashboard", label: "仪表盘", icon: Odometer, path: "/dashboard" },
   { id: "plugins", label: "插件", icon: Cpu, path: "/plugins" },

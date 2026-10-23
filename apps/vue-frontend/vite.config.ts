@@ -20,10 +20,11 @@ function createPrintFrontendUrlPlugin(): Plugin {
         checkCount += 1;
         if (checkCount >= 120) clearInterval(timer);
         try {
-          const backendResponse = await fetch("http://127.0.0.1:32000");
+          const backendResponse = await fetch(process.env.ANIME_API_URL || "http://127.0.0.1:32000");
           if (!backendResponse.ok) return;
           clearInterval(timer);
-          console.log("\n前端启动地址：http://127.0.0.1:33000/#/chat\n");
+          const route = process.env.ANIME_API_URL ? "/anime" : "/chat";
+          console.log(`\n前端启动地址：http://127.0.0.1:${server.config.server.port}/#${route}\n`);
         } catch {
         } finally {
           isChecking = false;
@@ -51,7 +52,7 @@ export default defineConfig({
     strictPort: true,
     // 将前端 API 请求代理到 NestJS 后端。
     proxy: {
-      "/api": "http://localhost:32000",
+      "/api": process.env.ANIME_API_URL || "http://localhost:32000",
     },
   },
   preview: {

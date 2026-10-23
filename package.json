@@ -6,11 +6,13 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "anime": "node scripts/start-anime.mjs",
     "start:all": "node scripts/start-langchain.mjs",
     "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "npm --prefix apps/electron run electron --"
   },
   "scriptDescriptions": {
+    "anime": "启动逐帧动漫工坊，前端 33200、后端 32200，支持最高 240 fps 的原画序列与 MP4",
     "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "使用用户输入的前端地址打开 Electron，用法：npm run electron -- <前端地址>"

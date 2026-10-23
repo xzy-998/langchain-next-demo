@@ -6,6 +6,7 @@ const router = createRouter({
   routes: [
     { path: "/", redirect: "/chat" },
     { path: "/chat", name: "chat", meta: { title: "会话" }, component: () => import("../views/chat/index.vue") },
+    { path: "/anime", name: "anime", meta: { title: "逐帧动漫工坊" }, component: () => import("../views/anime/index.vue") },
     { path: "/dashboard", name: "dashboard", meta: { title: "仪表盘" }, component: () => import("../views/dashboard/index.vue") },
     { path: "/plugins", name: "plugins", meta: { title: "插件" }, component: () => import("../views/plugins/index.vue") },
     { path: "/skills", name: "skills", meta: { title: "技能" }, component: () => import("../views/skills/index.vue") },
