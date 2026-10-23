@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Electron 可视化界面
+title 本机项目管理
 cd /d "%~dp0"
 
 if not exist "apps\electron\package.json" (
@@ -17,12 +17,25 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo 正在打开 Electron 可视化界面...
-echo 若尚未安装 npm 包，将自动执行 npm install；已安装则直接启动。
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0apps\electron\scripts\open-workbench.ps1"
+if not exist "apps\electron\node_modules\electron\path.txt" goto install
+if not exist "apps\electron\vue3-frontend\node_modules\vite\bin\vite.js" goto install
+goto launch
+
+:install
+echo 正在按现有锁文件安装桌面与界面依赖...
+call npm run setup
+if errorlevel 1 (
+  echo 依赖安装失败，请检查上方错误信息。
+  pause
+  exit /b 1
+)
+
+:launch
+echo 正在打开本机项目管理...
+call npm start
 if errorlevel 1 (
   echo.
-  echo 后台启动失败，请检查上方 PowerShell 错误信息。
+  echo 启动失败，请检查上方错误信息。
   pause
   exit /b 1
 )

@@ -1,0 +1,103 @@
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs/promises')
+const { pathToFileURL } = require('node:url')
+const { createManagerService } = require('./service')
+const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
+
+app.setName('本机项目管理')
+app.setPath('userData', process.env.PROJECT_MANAGER_DATA_DIRECTORY || path.join(app.getPath('appData'), 'local-project-manager'))
+let window = null
+let service = null
+let terminal = null
+let closing = false
+const terminalRoots = new Map()
+const productionFile = path.join(__dirname, '..', 'vue-dist', 'index.html')
+const rendererUrl = process.env.PROJECT_MANAGER_RENDERER_URL || ''
+
+// IPC 必须来自当前窗口的可信主页面，iframe 和外部导航都不能调用。
+function assertSender(event) {
+  const url = event.senderFrame?.url || ''
+  const trusted = rendererUrl ? new URL(url).origin === new URL(rendererUrl).origin : url.split('#')[0] === pathToFileURL(productionFile).href
+  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !trusted) throw new Error('请求来源不是项目管理主窗口')
+}
+
+// 窗口存在时发送事件，不把失效的 webContents 留在服务回调中。
+function sendEvent(event) { if (window && !window.isDestroyed()) window.webContents.send('project-manager:event', event) }
+
+// 选择目录只返回真实用户选择的路径，不接受网页伪造的授权。
+async function chooseDirectory() {
+  const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] })
+  return result.canceled ? '' : result.filePaths[0]
+}
+
+// 主进程显示写操作目标，提交、远程操作及 Nginx 应用均由用户明确触发。
+async function confirm(message) {
+  const result = await dialog.showMessageBox(window, { type: 'question', buttons: ['取消', '执行'], defaultId: 0, cancelId: 0, message })
+  return result.response === 1
+}
+
+// 导出草稿到用户选择的文件，覆盖前由系统保存对话框确认。
+async function exportFile(config) {
+  if (typeof config !== 'string' || Buffer.byteLength(config) > 512 * 1024) throw new Error('配置内容无效')
+  const result = await dialog.showSaveDialog(window, { defaultPath: 'nginx.conf', filters: [{ name: 'Nginx 配置', extensions: ['conf'] }] })
+  if (result.canceled) return ''
+  await fs.writeFile(result.filePath, config)
+  return result.filePath
+}
+
+// 初始化专用项目管理服务与真实 PTY，首屏不加载旧打包工作台服务。
+async function initialize() {
+  service = await createManagerService({
+    dataDirectory: app.getPath('userData'), chooseDirectory, confirm, exportFile, onEvent: sendEvent,
+    secureStore: { available: () => safeStorage.isEncryptionAvailable(), encrypt: value => safeStorage.encryptString(value).toString('base64'), decrypt: value => safeStorage.decryptString(Buffer.from(value, 'base64')) }
+  })
+  const theme = service.getTheme()
+  window = new BrowserWindow({ width: 1480, height: 940, minWidth: 980, minHeight: 680, backgroundColor: theme === 'dark' ? '#252e3b' : '#f5f7fa', title: '本机项目管理', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--manager-theme=${theme}`], contextIsolation: true, nodeIntegration: false, sandbox: true } })
+  terminal = createElectronTerminalSession()
+  terminal.onEvent(event => { if (event.type === 'exit') terminalRoots.delete(event.sessionId); sendEvent({ ...event, type: 'terminal', eventType: event.type }) })
+  ipcMain.handle('project-manager:invoke', async (event, action, payload = {}) => {
+    try {
+      assertSender(event)
+      if (action === 'createTerminal') {
+        const root = await service.authorizedRoot(payload.root)
+        const session = terminal.create(root, payload.dimensions)
+        terminalRoots.set(session.sessionId, root)
+        return { ok: true, value: session }
+      }
+      if (action === 'killTerminal') { terminalRoots.delete(payload.id); return { ok: true, value: terminal.kill(payload.id) } }
+      if (action === 'openUrl') {
+        const url = new URL(payload.url)
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('仅能打开 HTTP(S) 地址')
+        await shell.openExternal(url.toString())
+        return { ok: true, value: true }
+      }
+      return { ok: true, value: await service.invoke(action, payload) }
+    } catch (error) { return { ok: false, error: error.message } }
+  })
+  ipcMain.on('project-manager:terminal-write', (event, id, data) => {
+    try { assertSender(event); if (!terminalRoots.has(id)) throw new Error('终端已失效'); terminal.write(id, data) } catch (error) { sendEvent({ type: 'error', message: error.message }) }
+  })
+  ipcMain.on('project-manager:terminal-resize', (event, id, cols, rows) => {
+    try { assertSender(event); if (terminalRoots.has(id)) terminal.resize(id, cols, rows) } catch (error) { sendEvent({ type: 'error', message: error.message }) }
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event, target) => {
+    if (rendererUrl ? new URL(target).origin !== new URL(rendererUrl).origin : target.split('#')[0] !== pathToFileURL(productionFile).href) event.preventDefault()
+  })
+  // 拦截首次关闭并等待资源释放，完成后再真正退出。
+  window.on('close', event => {
+    if (closing) return
+    event.preventDefault()
+    closing = true
+    terminal.dispose()
+    service.dispose().catch(error => console.error(error.message)).finally(() => app.quit())
+  })
+  if (rendererUrl) await window.loadURL(rendererUrl)
+  else await window.loadFile(productionFile)
+  console.log('本机项目管理窗口已就绪')
+}
+
+// 启动失败显示具体原因，避免只留下白屏窗口。
+app.whenReady().then(initialize).catch(error => { dialog.showErrorBox('项目管理启动失败', error.message); app.quit() })
+app.on('window-all-closed', () => app.quit())

@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import buildWorkbench from "./views/build-workbench.vue";
+import projectManager from "./views/project-manager.vue";
 </script>
 
 <template>
-  <!-- 全局只保留一个消息提示，避免连续操作时出现消息堆叠。 -->
-  <el-config-provider :message="{ max: 1 }">
-    <build-workbench />
-  </el-config-provider>
+  <!-- 专用本机项目管理入口，功能面板按需加载。 -->
+  <project-manager />
 </template>
