@@ -7,12 +7,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --no-warnings tests/chat-cache.test.ts && node --experimental-strip-types --no-warnings tests/workflow-state.test.ts"
   },
   "scriptDescriptions": {
     "dev": "启动主 Vue 前端开发服务器",
     "build": "执行类型检查并构建主 Vue 前端生产文件",
-    "preview": "本地预览主 Vue 前端生产构建结果"
+    "preview": "本地预览主 Vue 前端生产构建结果",
+    "test": "验证会话缓存迁移、增量写入、错误恢复及协作工作流状态"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",

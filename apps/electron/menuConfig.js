@@ -29,9 +29,12 @@ const template = [
       {
         label: '重载',
         accelerator: process.platform === 'darwin' ? 'Ctrl+Command+A' : 'F5',
-        // 重载当前主窗口的业务页面，保留外层注入的标题栏。
+        // 聊天页面先保存缓存再重载，其他窗口沿用原有重载行为。
         click: (item, focusedWindow) => {
-          if (focusedWindow && !focusedWindow.isDestroyed()) focusedWindow.webContents.reload()
+          if (focusedWindow && !focusedWindow.isDestroyed()) {
+            if (focusedWindow.reloadWithChatCache) focusedWindow.reloadWithChatCache()
+            else focusedWindow.webContents.reload()
+          }
         }
       },
       {

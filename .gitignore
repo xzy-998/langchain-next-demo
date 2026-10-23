@@ -1,6 +1,9 @@
 # npm 依赖目录，不提交任何项目的 node_modules。
 node_modules
 
+# 开发环境的聊天历史、附件、草稿、模型配置和 API 密钥。
+/.chat-data/
+
 # NestJS、Vue 和 Next.js 的构建产物。
 dist
 .next/

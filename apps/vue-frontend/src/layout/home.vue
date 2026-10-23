@@ -9,14 +9,22 @@ import TaskInspector from "../components/chat/task-inspector.vue";
 import CommandPalette from "../components/chat/command-palette.vue";
 import ChatDialogs from "../components/chat/chat-dialogs.vue";
 import { useChatStore } from "../stores/chat";
+import { cacheReady, cacheError, retryChatCache } from "../lib/chat-cache";
 
 const chat = useChatStore();
 const route = useRoute();
-const showInbox = computed(() => (route.path === "/chat" || route.path === "/dashboard") && !chat.sidebarCollapsed);
+// 仅会话页面按用户选择展示任务详情，其他页面保持单一内容区。
 const showInspector = computed(() => route.path === "/chat" && chat.inspectorOpen);
-const showInboxToggle = computed(() => route.path === "/chat" || route.path === "/dashboard");
+
+// 读取失败时重新加载原始缓存；保存失败时保留当前页面并重试待保存内容。
+function retryCache() {
+  if (!cacheReady.value) window.location.reload();
+  else void retryChatCache();
+}
 
 function onKey(event: KeyboardEvent) {
+  // 缓存读取失败时暂停全局会话快捷键，等待用户重新读取。
+  if (!cacheReady.value) return;
   const meta = event.ctrlKey || event.metaKey;
   const target = event.target as HTMLElement | null;
   const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
@@ -63,21 +71,16 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <template>
-  <div class="app-shell" :class="{ maximized: chat.maximized && chat.isElectron, web: !chat.isElectron }" :data-density="chat.density">
+  <div class="app-shell workspace-shell" :class="{ maximized: chat.maximized && chat.isElectron, web: !chat.isElectron }" :data-density="chat.density">
     <DesktopTitleBar v-if="chat.isElectron" />
-    <div class="app-body">
-      <ActivityRail />
-      <InboxSidebar v-if="showInbox" />
-      <button
-        v-else-if="showInboxToggle"
-        type="button"
-        class="sidebar-reveal"
-        title="展开会话列表 Ctrl+["
-        aria-label="展开会话列表"
-        @click="chat.toggleSidebar()"
-      >
-        会话
-      </button>
+    <!-- 缓存异常提示：读取失败时不开放会话操作，避免空数据覆盖原文件。 -->
+    <el-alert v-if="cacheError" :title="cacheReady ? '会话尚未保存，请重试后再关闭' : '会话缓存读取失败'" type="error" :closable="false" show-icon>
+      <p>{{ cacheError }}</p>
+      <button type="button" class="chip" @click="retryCache">{{ cacheReady ? "重试保存" : "重新读取" }}</button>
+    </el-alert>
+    <div v-if="cacheReady" class="app-body">
+      <!-- 导航与最近会话共用一个侧栏，页面切换时保留会话入口。 -->
+      <ActivityRail><InboxSidebar v-if="!chat.sidebarCollapsed" /></ActivityRail>
       <main class="content-area">
         <router-view v-slot="{ Component }">
           <component :is="Component" :key="route.fullPath" />
@@ -85,8 +88,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       </main>
       <TaskInspector v-if="showInspector" />
     </div>
-    <StatusLine />
-    <CommandPalette />
-    <ChatDialogs />
+    <StatusLine v-if="cacheReady" />
+    <CommandPalette v-if="cacheReady" />
+    <ChatDialogs v-if="cacheReady" />
   </div>
 </template>

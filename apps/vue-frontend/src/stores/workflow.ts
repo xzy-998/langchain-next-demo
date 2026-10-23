@@ -1,0 +1,226 @@
+import { computed, ref, watch } from "vue";
+import { defineStore } from "pinia";
+import type { ModelProfile, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind } from "../../../../src/workflows/workflow-types";
+import { useChatStore } from "./chat";
+import { getChatCache } from "../lib/chat-cache";
+import { readSse } from "../lib/sse";
+import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../lib/workflow-state";
+import type { Thread } from "../lib/chat-types";
+
+export const roleToolOptions: Record<RoleKind, WorkflowTool[]> = {
+  general: ["read_file", "list_files", "git_diff", "write_file", "run_command"],
+  document: ["read_file", "list_files", "git_diff"],
+  execute: ["read_file", "list_files", "git_diff", "write_file", "run_command"],
+  test: ["read_file", "list_files", "git_diff", "run_command"],
+};
+export const roleKindLabels: Record<RoleKind, string> = { general: "通用协作", document: "文档", execute: "执行", test: "测试" };
+export const toolLabels: Record<WorkflowTool, string> = { read_file: "读取文件", list_files: "列出文件", git_diff: "查看变更", write_file: "写入文件", run_command: "运行命令" };
+export const workflowStatusLabels = { running: "运行中", waiting: "等待补充", completed: "已完成", failed: "未通过", interrupted: "已中断" };
+
+// 为配置与产物生成独立标识，避免名称相同时互相覆盖。
+export function createWorkflowId(): string { return crypto.randomUUID(); }
+
+// 初始角色只提供职责模板，模型必须由用户明确绑定。
+function initialRoles(): WorkflowRole[] {
+  return [
+    { id: "role-document", name: "A 文档", kind: "document", modelId: "", instructions: "分析目标并生成可交接的 Markdown 实施文档，包括需求、文件范围、步骤和验收命令。", tools: [...roleToolOptions.document] },
+    { id: "role-execute", name: "B 执行", kind: "execute", modelId: "", instructions: "根据前序文档实际修改工作区文件；收到测试反馈时定位问题并修复，说明实际改动。", tools: [...roleToolOptions.execute] },
+    { id: "role-test", name: "C 测试", kind: "test", modelId: "", instructions: "读取实现并运行真实测试命令，检查验收要求，失败时给出可操作的具体修复反馈。", tools: [...roleToolOptions.test] },
+  ];
+}
+
+export const useWorkflowStore = defineStore("workflow", () => {
+  const chat = useChatStore();
+  const apiBaseUrl = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:32000");
+  const saved = getChatCache().readValue<ReturnType<typeof workflowConfigSnapshot>>("chat-workflows-v1", { models: [], roles: initialRoles(), templates: [{ id: "flow-development", name: "文档 → 执行 → 测试", steps: ["role-document", "role-execute", "role-test"], maxRepairRounds: 2 }] });
+  const models = ref<ModelProfile[]>(saved.models);
+  const roles = ref<WorkflowRole[]>(saved.roles);
+  const templates = ref<WorkflowTemplate[]>(saved.templates);
+  const apiKeys = ref<Record<string, string>>(saved.apiKeys || {});
+  const runningId = ref("");
+  const selectedRunId = ref(chat.thread.workflow ? chat.thread.id : chat.threads.find((thread) => thread.workflow)?.id || "");
+  const error = ref("");
+  const controllers = new Map<string, AbortController>();
+  const approvingIds = ref<string[]>([]);
+
+  // 运行记录来自同一会话数据源，删除会话后同步消失。
+  const runs = computed(() => chat.threads.filter((thread) => thread.workflow));
+  // 选中运行只保存引用，不复制流式消息与大体积产物。
+  const selectedRun = computed(() => runs.value.find((thread) => thread.id === selectedRunId.value));
+
+  // 模型配置与密钥一起进入本地缓存，编辑、清空或删除后都保存最新值。
+  watch([models, roles, templates, apiKeys], () => {
+    getChatCache().writeValue("chat-workflows-v1", workflowConfigSnapshot(models.value, roles.value, templates.value, apiKeys.value));
+  }, { deep: true });
+
+  // 删除或导入会话使活动运行消失时，立即取消对应请求及后端命令。
+  watch(() => chat.threads.map((thread) => thread.id), (ids) => {
+    for (const [id, controller] of controllers) if (!ids.includes(id)) controller.abort();
+  }, { flush: "sync" });
+
+  // 页面卸载时主动关闭请求，并保留部分产物；重开页面不会重放工作区命令。
+  window.addEventListener("pagehide", () => {
+    for (const [id, controller] of controllers) {
+      controller.abort();
+      const thread = chat.threads.find((item) => item.id === id);
+      if (thread) { interruptWorkflow(thread, "页面已关闭，运行已中断"); persistRun(thread); }
+    }
+  });
+
+  // 保存当前会话的增量变更，不在每个流式片段重写全部历史。
+  function persistRun(thread: Thread) {
+    thread.updatedAt = Date.now();
+    getChatCache().saveThreads(chat.threads, thread.id);
+  }
+
+  // 新增或编辑明确的模型连接，配置和密钥由统一缓存保存到本地。
+  function saveModel(profile: ModelProfile, apiKey: string) {
+    if (!profile.name.trim() || !profile.baseUrl.trim() || !profile.model.trim()) return "请填写名称、接口地址和模型 ID";
+    try { if (!["http:", "https:"].includes(new URL(profile.baseUrl).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
+    const value = { id: profile.id, name: profile.name.trim(), baseUrl: profile.baseUrl.trim(), model: profile.model.trim() };
+    models.value = [...models.value.filter((item) => item.id !== value.id), value];
+    apiKeys.value[profile.id] = apiKey.trim();
+    return "";
+  }
+
+  // 有角色引用的模型不能直接删除，避免静默改变角色绑定。
+  function deleteModel(id: string) {
+    if (roles.value.some((role) => role.modelId === id)) return "请先解除角色对该模型的绑定";
+    models.value = models.value.filter((item) => item.id !== id);
+    delete apiKeys.value[id];
+    return "";
+  }
+
+  // 将所选连接用于普通聊天，先设置地址和密钥，再设置模型以遵守现有清理顺序。
+  function useModelInChat(id: string) {
+    const profile = models.value.find((item) => item.id === id);
+    if (!profile || !apiKeys.value[id]) return "请先填写该模型的密钥";
+    chat.provider = "custom";
+    chat.baseUrl = profile.baseUrl;
+    chat.apiKey = apiKeys.value[id];
+    chat.model = profile.model;
+    return "";
+  }
+
+  // 保存角色的职责、模型绑定和显式工具权限。
+  function saveRole(role: WorkflowRole) {
+    if (!role.name.trim() || !role.instructions.trim()) return "请填写角色名称和职责";
+    if (!models.value.some((model) => model.id === role.modelId)) return "请给角色选择模型";
+    if (role.tools.some((tool) => !roleToolOptions[role.kind].includes(tool))) return "该类型不允许所选工具";
+    if (role.kind === "test" && !role.tools.includes("run_command")) return "测试角色需要运行命令权限";
+    roles.value = [...roles.value.filter((item) => item.id !== role.id), { ...role, name: role.name.trim(), instructions: role.instructions.trim(), tools: [...role.tools] }];
+    return "";
+  }
+
+  // 保留已保存流程的完整引用关系，解绑步骤后才能删除角色。
+  function deleteRole(id: string) {
+    if (templates.value.some((template) => template.steps.includes(id))) return "请先从流程步骤中移除该角色";
+    roles.value = roles.value.filter((role) => role.id !== id);
+    return "";
+  }
+
+  // 校验阶段顺序，使自动修复始终有明确的执行角色可回退。
+  function saveTemplate(template: WorkflowTemplate) {
+    if (!template.name.trim() || !template.steps.length) return "请填写流程名称并添加步骤";
+    if (!Number.isInteger(template.maxRepairRounds) || template.maxRepairRounds < 0 || template.maxRepairRounds > 5) return "修复轮次必须是 0～5 的整数";
+    let hasExecutor = false;
+    for (const id of template.steps) {
+      const role = roles.value.find((item) => item.id === id);
+      if (!role) return "流程引用的角色不存在";
+      if (role.kind === "execute") hasExecutor = true;
+      if (role.kind === "test" && !hasExecutor) return "测试角色前必须有执行角色";
+    }
+    templates.value = [...templates.value.filter((item) => item.id !== template.id), { ...template, name: template.name.trim(), steps: [...template.steps] }];
+    return "";
+  }
+
+  // 删除模板只影响后续新运行，历史记录仍保留自己的配置快照。
+  function deleteTemplate(id: string) { templates.value = templates.value.filter((template) => template.id !== id); }
+
+  // 用所选模型的独立凭据启动工作流，所有事件只应用到创建的会话。
+  async function start(templateOrId: string | WorkflowTemplate, goal: string, permission: WorkflowRequest["permission"]) {
+    error.value = "";
+    if (runningId.value) { error.value = "请先停止当前运行，避免同时修改同一工作区"; return; }
+    const template = typeof templateOrId === "string" ? templates.value.find((item) => item.id === templateOrId) : templateOrId;
+    if (!template || !goal.trim()) { error.value = "请选择流程并填写目标"; return; }
+    const selectedRoles = roles.value.filter((role) => template.steps.includes(role.id));
+    if (template.steps.some((id) => !selectedRoles.some((role) => role.id === id))) { error.value = "流程存在已删除的角色"; return; }
+    const selectedModels = models.value.filter((model) => selectedRoles.some((role) => role.modelId === model.id));
+    for (const role of selectedRoles) {
+      if (!selectedModels.some((model) => model.id === role.modelId) || !apiKeys.value[role.modelId]?.trim()) { error.value = `请为「${role.name}」绑定模型并填写密钥`; return; }
+    }
+    const config = workflowConfigSnapshot(selectedModels, selectedRoles, [template]);
+    chat.newThread();
+    const thread = chat.thread;
+    thread.title = template.mode === "dynamic" ? goal.trim().slice(0, 40) : `${template.name} · ${goal.trim().slice(0, 32)}`;
+    thread.goal = goal.trim();
+    thread.workflow = createWorkflowState(template, config.roles, config.models);
+    thread.items.push({ id: createWorkflowId(), role: "user", kind: "message", text: goal.trim(), createdAt: Date.now() });
+    const request: WorkflowRequest = { runId: thread.id, goal: goal.trim(), steps: [...template.steps], maxRepairRounds: template.maxRepairRounds, mode: template.mode, maxTurns: template.maxTurns, roles: config.roles, models: config.models.map((model) => ({ ...model, apiKey: apiKeys.value[model.id] })), permission };
+    await executeRun(thread, request);
+  }
+
+  // 用户明确指定接手人后继续同一任务，不重放旧步骤或把凭据放入讨论记录。
+  async function continueRun(id: string, message: string, ownerId: string, permission: WorkflowRequest["permission"]) {
+    error.value = "";
+    if (runningId.value) { error.value = "请先停止当前运行，再追加任务"; return; }
+    const thread = chat.threads.find(item => item.id === id);
+    const run = thread?.workflow;
+    if (!thread || !run || run.mode !== "dynamic" || !message.trim() || !run.steps.includes(ownerId)) { error.value = "请填写追加任务并选择接手的智能体"; return; }
+    const connectedModels: WorkflowRequest["models"] = [];
+    for (const model of run.models) {
+      const current = models.value.find(item => item.id === model.id);
+      if (!current || current.baseUrl !== model.baseUrl || current.model !== model.model) { error.value = `模型「${model.name}」的连接已变更，请新建任务`; return; }
+      if (!apiKeys.value[model.id]?.trim()) { error.value = `请补充模型「${model.name}」的密钥`; return; }
+      connectedModels.push({ ...model, apiKey: apiKeys.value[model.id] });
+    }
+    const request: WorkflowRequest = { runId: id, goal: `${thread.goal}\n\n# 用户追加任务\n${message.trim()}`, mode: "dynamic", maxTurns: run.maxTurns, maxRepairRounds: run.maxRepairRounds, steps: [ownerId, ...run.steps.filter(roleId => roleId !== ownerId)], roles: run.roles, models: connectedModels, history: workflowDiscussion(thread), permission };
+    thread.items.push({ id: createWorkflowId(), role: "user", kind: "message", text: message.trim(), createdAt: Date.now() });
+    run.status = "running";
+    run.repairRound = 0;
+    run.error = undefined;
+    await executeRun(thread, request);
+  }
+
+  // 新任务和追加任务共用请求、审批、取消及增量落盘生命周期。
+  async function executeRun(thread: Thread, request: WorkflowRequest) {
+    const controller = new AbortController();
+    controllers.set(thread.id, controller);
+    runningId.value = thread.id;
+    selectedRunId.value = thread.id;
+    persistRun(thread);
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/workflows/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal: controller.signal });
+      if (!response.ok) throw new Error(`工作流请求失败（${response.status}）`);
+      await readSse(response, (type, data) => {
+        if (!["workflow", "step-start", "step-end", "agent"].includes(type)) return;
+        applyWorkflowEvent(thread, { type, data } as WorkflowEvent);
+        if (chat.threads.some((item) => item.id === thread.id)) persistRun(thread);
+      });
+      if (thread.workflow?.status === "running") interruptWorkflow(thread, "连接结束，角色尚未完成；可补充任务后继续");
+    } catch (failure) {
+      const message = failure instanceof TypeError ? "连接已断开，已保留阶段产物；请检查服务后重新运行" : failure instanceof Error ? failure.message : "工作流连接失败";
+      interruptWorkflow(thread, controller.signal.aborted ? "已停止工作流" : message);
+    } finally {
+      controllers.delete(thread.id);
+      runningId.value = "";
+      if (chat.threads.some((item) => item.id === thread.id)) persistRun(thread);
+    }
+  }
+
+  // 停止当前角色及等待审批，不自动开始下一角色或下一轮修复。
+  function stop(id: string) { controllers.get(id)?.abort(); }
+
+  // 审批仍交由现有宿主处理，按钮锁定期间避免重复发送。
+  async function approve(id: string, allow: boolean) {
+    if (approvingIds.value.includes(id)) return;
+    approvingIds.value.push(id);
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/chat/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, allow }) });
+      if (!response.ok) throw new Error("审批失败，该操作可能已取消或超时");
+    } catch (failure) { error.value = failure instanceof Error ? failure.message : "审批失败"; }
+    finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
+  }
+
+  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, saveModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve };
+});

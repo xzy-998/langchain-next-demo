@@ -95,10 +95,10 @@ function skipDir(name: string) {
 }
 
 // 执行子进程并收集输出，取消或超时时终止整个进程树。
-async function runProcess(command: string, args: string[], cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS) {
+async function runProcess(command: string, args: string[], cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS, windowsVerbatimArguments = false) {
   throwIfAborted(signal);
   return new Promise<{ output: string; exitCode: number }>((resolve, reject) => {
-    const child = spawn(command, args, { cwd, windowsHide: true, env: process.env, detached: process.platform !== "win32" });
+    const child = spawn(command, args, { cwd, windowsHide: true, windowsVerbatimArguments, env: process.env, detached: process.platform !== "win32" });
     let output = "";
     let timedOut = false;
     const append = (chunk: Buffer | string) => {
@@ -145,9 +145,10 @@ async function runProcess(command: string, args: string[], cwd: string, signal?:
   });
 }
 
+// Windows 按 cmd 的命令行规则保留内部引号，避免 Node 再次转义后执行成字符串字面量。
 function runShell(command: string, cwd: string, signal?: AbortSignal) {
   if (process.platform === "win32") {
-    return runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", command], cwd, signal);
+    return runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${command}"`], cwd, signal, COMMAND_TIMEOUT_MS, true);
   }
   return runProcess("/bin/sh", ["-c", command], cwd, signal);
 }
@@ -285,7 +286,8 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
     }),
     tools.register({
       name: "run_command",
-      description: "在工作区根目录运行 shell 命令。",
+      // 声明宿主实际 Shell，避免模型在 Windows 上生成 Bash 专用命令。
+      description: process.platform === "win32" ? "在工作区根目录使用 Windows cmd.exe 运行命令。" : "在工作区根目录使用 /bin/sh 运行命令。",
       parameters: { command: { type: "string", description: "要运行的命令", required: true } },
       execute: (args, exec) => guard(() => service.runCommand(String(args.command || args.cmd || ""), exec.signal)),
     }),

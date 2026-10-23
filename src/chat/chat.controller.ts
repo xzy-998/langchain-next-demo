@@ -5,11 +5,37 @@ import { writeSse } from "../harness/stream";
 import { ChatService } from "./chat.service";
 import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelsRequestDto } from "./dto/models-request.dto";
+import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
 
 @ApiTags("LangGraph")
 @Controller("api")
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
+
+  @Post("workflows/run")
+  @ApiOperation({ summary: "按智能体动态交接或顺序模板协作，SSE 返回执行与交接记录" })
+  // 连接关闭时同时取消当前模型请求、审批等待及工作区命令。
+  async workflow(@Body() body: WorkflowRequestDto, @Res() res: Response) {
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    const controller = new AbortController();
+    // 响应连接断开才停止，避免请求体读取结束造成误取消。
+    const abort = () => controller.abort();
+    res.once("close", abort);
+    try {
+      for await (const event of this.chatService.streamWorkflow(body, controller.signal)) {
+        if (res.destroyed || res.writableEnded) break;
+        writeSse(res, event.type, event.data);
+      }
+    } finally {
+      res.off("close", abort);
+      if (!res.destroyed && !res.writableEnded) res.end();
+    }
+  }
 
   @Get("plugins")
   @ApiOperation({ summary: "列出当前挂载的宿主插件" })

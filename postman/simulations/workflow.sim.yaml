@@ -1,0 +1,5 @@
+simulation: workflow-local
+routing: path
+mocks:
+  - routeKey: model
+    path: ../mocks/workflow-model/default.js

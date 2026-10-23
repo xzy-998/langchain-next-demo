@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
 import ChatTimeline from "../../components/chat/chat-timeline.vue";
 import ChatComposer from "../../components/chat/chat-composer.vue";
-import { modeLabels } from "../../harness/plugins";
 import { useChatStore } from "../../stores/chat";
 import type { ThreadActivity } from "../../lib/chat-types";
 
@@ -17,9 +16,6 @@ const activityLabel: Record<ThreadActivity, string> = {
   idle: "空闲",
   empty: "未开始",
 };
-const messageCount = computed(() => chat.thread.items.filter((item) => item.kind === "message").length);
-const toolCount = computed(() => chat.thread.items.filter((item) => item.kind === "tool").length);
-const planCount = computed(() => chat.latestPlan?.plan?.length || 0);
 const showContextBanner = computed(() => chat.contextPercent >= 80 && !empty.value);
 
 function toggleFind() {
@@ -63,44 +59,28 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <div class="chat-heading">
         <p class="eyebrow">
           <span class="activity-dot" :data-state="activity"></span>
-          {{ modeLabels[chat.thread.mode] }}<template v-if="chat.isElectron"> · 本地</template> · {{ activityLabel[activity] }}
+          {{ activityLabel[activity] }}
         </p>
         <h1 class="chat-title" title="双击重命名" @dblclick="chat.renameThread()">{{ chat.thread.title }}</h1>
         <p v-if="chat.thread.goal" class="chat-goal">{{ chat.thread.goal }}</p>
-        <div v-if="!empty" class="chat-stats" aria-label="会话摘要">
-          <span class="chat-stat"><strong>{{ messageCount }}</strong> 消息</span>
-          <span class="chat-stat"><strong>{{ toolCount }}</strong> 工具</span>
-          <span class="chat-stat"><strong>{{ planCount }}</strong> 计划步骤</span>
-          <span class="chat-stat" :data-state="chat.contextPercent >= 80 ? 'queued' : 'idle'">
-            <strong>{{ chat.contextPercent }}%</strong> 上下文
-          </span>
-        </div>
       </div>
       <div class="header-actions">
-        <button
-          v-if="chat.credentialsReady"
-          type="button"
-          class="model-chip ready"
-          @click="router.push('/model')"
-        >
-          {{ chat.providerLabel }} · {{ chat.model }}
-        </button>
         <button v-if="chat.loading" type="button" class="chip" @click="chat.stopGeneration()">中断</button>
         <button v-else-if="chat.canResume" type="button" class="chip on" @click="chat.resumeGeneration()">继续执行</button>
-        <button type="button" class="chip" :class="{ on: chat.thread.pinned }" @click="chat.togglePin()">
-          {{ chat.thread.pinned ? "已置顶" : "置顶" }}
-        </button>
-        <button type="button" class="chip" :class="{ on: chat.dialog === 'find' }" @click="toggleFind">查找</button>
-        <button type="button" class="chip" @click="chat.renameThread()">重命名</button>
-        <button type="button" class="chip" @click="chat.forkThread()">分叉</button>
-        <button type="button" class="chip" @click="chat.exportThread('markdown')">导出</button>
         <button type="button" class="chip" :class="{ on: chat.inspectorOpen }" @click="chat.toggleInspector()">任务</button>
+        <!-- 次要会话操作按需展开，保留原有操作入口。 -->
+        <el-dropdown trigger="click"><button type="button" class="chip" aria-label="更多会话操作">更多 ···</button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="toggleFind">查找</el-dropdown-item><el-dropdown-item @click="chat.renameThread()">重命名</el-dropdown-item><el-dropdown-item @click="chat.togglePin()">{{ chat.thread.pinned ? '取消置顶' : '置顶' }}</el-dropdown-item><el-dropdown-item @click="chat.forkThread()">分叉会话</el-dropdown-item><el-dropdown-item @click="chat.exportThread('markdown')">导出 Markdown</el-dropdown-item></el-dropdown-menu></template></el-dropdown>
       </div>
     </header>
-    <div v-if="!chat.credentialsReady" class="setup-banner">
+    <!-- 协作产物共用会话查看，运行控制集中在工作流页面 -->
+    <div v-if="chat.thread.workflow" class="setup-banner">
+      <div><strong>AI 协作运行记录</strong><p>阶段产物已保存在此会话。</p></div>
+      <button type="button" class="rail-new" @click="router.push({ path: '/workflows', query: { run: chat.thread.id } })">查看协作</button>
+    </div>
+    <div v-else-if="!chat.credentialsReady" class="setup-banner">
       <div>
-        <strong>还没有配置大模型 Key</strong>
-        <p>先填 Key，再拉取模型列表。没拉取成功前不会出现模型名，也不代表当前服务可用。</p>
+        <strong>连接你的模型</strong>
+        <p>配置一次，之后从本地自动恢复。</p>
       </div>
       <button type="button" class="rail-new" @click="router.push('/model')">去配置</button>
     </div>
@@ -112,6 +92,6 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <button type="button" class="chip on" :disabled="chat.loading" @click="chat.compactThread()">压缩上下文</button>
     </div>
     <ChatTimeline />
-    <ChatComposer />
+    <ChatComposer v-if="chat.thread.workflow?.status !== 'running'" />
   </section>
 </template>

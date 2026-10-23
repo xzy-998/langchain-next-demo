@@ -51,6 +51,8 @@ function attachUrlHeader (window, pageUrl, webPreferences, onError) {
 
   // 关闭外层窗口前先执行业务页的 beforeunload，保留表单等页面原有的退出拦截。
   const onWindowClose = (event) => {
+    // 缓存尚未保存时，先让缓存处理器完成写入后再次发起关闭。
+    if (event.defaultPrevented) return
     if (pageContents.isDestroyed()) return
     event.preventDefault()
     pageContents.close({ waitForBeforeUnload: true })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from "vue-router";
-import { ChatDotRound, Cpu, Key, MagicStick, Moon, Odometer, Plus, Search, Setting, Sunny, Timer } from "@element-plus/icons-vue";
+import { ChatDotRound, Connection, Key, Moon, Plus, Setting, Sunny, Fold, Expand } from "@element-plus/icons-vue";
 import { useChatStore } from "../stores/chat";
 
 const chat = useChatStore();
@@ -11,13 +11,10 @@ const items = [
   { id: "new", label: "新会话", icon: Plus, path: "" },
   { id: "chat", label: "会话", icon: ChatDotRound, path: "/chat" },
   { id: "model", label: "模型配置", icon: Key, path: "/model" },
-  { id: "dashboard", label: "仪表盘", icon: Odometer, path: "/dashboard" },
-  { id: "plugins", label: "插件", icon: Cpu, path: "/plugins" },
-  { id: "skills", label: "技能", icon: MagicStick, path: "/skills" },
-  { id: "automations", label: "自动化", icon: Timer, path: "/automations", desktopOnly: true },
-  { id: "settings", label: "设置", icon: Setting, path: "/settings" },
-].filter((item) => chat.isElectron || !item.desktopOnly);
+  { id: "workflows", label: "AI 协作", icon: Connection, path: "/workflows" },
+];
 
+// 根据活动栏选择打开页面，新建操作继续使用普通会话入口。
 function activate(item: (typeof items)[number]) {
   if (item.id === "new") {
     chat.newThread();
@@ -29,7 +26,8 @@ function activate(item: (typeof items)[number]) {
 </script>
 
 <template>
-  <nav class="activity-rail" aria-label="活动栏">
+  <nav class="activity-rail" :class="{ 'is-collapsed': chat.sidebarCollapsed }" aria-label="活动栏">
+    <!-- 主要入口常驻，其他能力仍可从命令面板访问。 -->
     <div class="rail-nav">
       <button
         v-for="item in items"
@@ -46,11 +44,10 @@ function activate(item: (typeof items)[number]) {
         <span v-else-if="item.id === 'model' && !chat.credentialsReady" class="rail-badge warn">!</span>
       </button>
     </div>
+    <slot />
+    <!-- 设置、主题与侧栏折叠收在底部。 -->
     <div class="rail-tools">
-      <button type="button" class="rail-btn" title="命令面板 Ctrl+K" aria-label="查询" @click="chat.togglePalette(true)">
-        <el-icon><Search /></el-icon>
-        <span class="rail-label">查询</span>
-      </button>
+      <button type="button" class="rail-btn" title="设置" aria-label="设置" @click="router.push('/settings')"><el-icon><Setting /></el-icon></button>
       <button
         type="button"
         class="rail-btn"
@@ -59,8 +56,8 @@ function activate(item: (typeof items)[number]) {
         @click="chat.setTheme()"
       >
         <el-icon><Sunny v-if="chat.theme === 'dark'" /><Moon v-else /></el-icon>
-        <span class="rail-label">主题</span>
       </button>
+      <button type="button" class="rail-btn" :title="chat.sidebarCollapsed ? '展开侧栏' : '折叠侧栏'" :aria-label="chat.sidebarCollapsed ? '展开侧栏' : '折叠侧栏'" @click="chat.toggleSidebar()"><el-icon><Expand v-if="chat.sidebarCollapsed" /><Fold v-else /></el-icon></button>
     </div>
   </nav>
 </template>

@@ -13,6 +13,7 @@ const injectionDefinitions = [
   { relativePath: 'electron/package.json', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'package.json') },
   { relativePath: 'electron/main.js', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'main.js') },
   { relativePath: 'electron/preload.js', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'preload.js') },
+  { relativePath: 'electron/chat-cache.js', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'chat-cache.js') },
   { relativePath: 'electron/auto-update.js', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'auto-update.js') },
   { relativePath: 'electron/update-config.js', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'update-config.js') },
   { relativePath: 'electron/update-channel.js', sourcePath: path.join(injectedRuntimeRoot, 'electron', 'update-channel.js') },

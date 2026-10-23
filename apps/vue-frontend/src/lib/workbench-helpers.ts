@@ -131,6 +131,7 @@ export function expandStoredUser(item: Pick<ChatItem, "text" | "skill">, custom:
   return rest ? `${record.prompt}\n\n${rest}` : record.prompt;
 }
 
+// 导出同一份会话内容，工作流产物使用实际角色名称标注。
 export function threadToMarkdown(thread: Thread) {
   const lines = [
     `# ${thread.title || "会话"}`,
@@ -142,7 +143,7 @@ export function threadToMarkdown(thread: Thread) {
   ];
   for (const item of thread.items) {
     if (item.kind === "message") {
-      lines.push(`## ${item.role === "user" ? "你" : "助手"}`);
+      lines.push(`## ${item.role === "user" ? "你" : (item.agentName || "助手")}`);
       if (item.skill?.name) lines.push(`技能：$${item.skill.name}`);
       lines.push("");
       lines.push(item.text || (item.interrupted ? "（已中断）" : ""));

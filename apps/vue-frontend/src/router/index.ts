@@ -10,6 +10,7 @@ const router = createRouter({
     { path: "/plugins", name: "plugins", meta: { title: "插件" }, component: () => import("../views/plugins/index.vue") },
     { path: "/skills", name: "skills", meta: { title: "技能" }, component: () => import("../views/skills/index.vue") },
     { path: "/automations", name: "automations", meta: { title: "自动化" }, component: () => import("../views/automations/index.vue") },
+    { path: "/workflows", name: "workflows", meta: { title: "AI 协作工作流" }, component: () => import("../views/workflows/index.vue") },
     { path: "/model", name: "model", meta: { title: "模型配置" }, component: () => import("../views/model/index.vue") },
     { path: "/settings", name: "settings", meta: { title: "设置" }, component: () => import("../views/settings/index.vue") },
     { path: "/:pathMatch(.*)*", redirect: "/chat" },

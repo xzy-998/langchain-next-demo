@@ -60,7 +60,7 @@ export const agentLoopPlugin: Plugin = {
           personality: input.personality,
           goal: input.goal,
           compactedSummary: input.compactedSummary,
-          extra: skillExtra ? [skillExtra] : [],
+          extra: [skillExtra, input.roleInstruction].filter((item): item is string => Boolean(item)),
         });
         const history = createHistoryMessages(input.history);
         const batches = createImageBatches(input);
@@ -131,7 +131,7 @@ async function* runTurn(
     progress: TurnProgress;
   },
 ): AsyncGenerator<StreamEvent, boolean> {
-  const schemas = options.allowTools ? tools.schemas() : [];
+  const schemas = options.allowTools ? tools.schemas().filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name)) : [];
   let model = llm.create(options.input);
   if (schemas.length && model.bindTools) model = model.bindTools(schemas);
   const messages = [...options.messages];
@@ -198,6 +198,13 @@ async function* runTurn(
       // 审批与界面使用独立标识，避免并行回合复用模型调用标识时互相覆盖。
       const id = randomUUID();
       const args = parseJsonObject(call.args);
+      // 角色工具权限必须在执行入口校验，防止模型返回未声明的工具调用。
+      if (options.input.allowedTools && !options.input.allowedTools.includes(call.name)) {
+        const message = "当前角色没有此工具权限，已跳过执行。";
+        yield { type: "tool", data: { id, name: call.name, status: "blocked", detail: { message, args } } };
+        messages.push(new ToolMessage({ content: message, tool_call_id: callId }));
+        continue;
+      }
       const policy = workspaceToolPolicy(call.name, options.input.permission, Boolean(options.workspace?.available));
       if (policy === "unavailable") {
         const message = options.workspace?.hint || "工作区未接入，已跳过执行。";

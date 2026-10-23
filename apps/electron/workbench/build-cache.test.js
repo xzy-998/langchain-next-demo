@@ -78,6 +78,10 @@ async function main () {
   await fsp.writeFile(path.join(sourceRoot, 'node_modules', 'dependency.js'), 'ignored')
   await fsp.writeFile(path.join(sourceRoot, '.nsis-output', 'index.html'), 'output')
   assert.strictEqual(await createSourceContentFingerprint(sourceRoot), first)
+  // 会话数据变化不属于源码变化，不能让打包缓存失效或被纳入源码摘要。
+  await fsp.mkdir(path.join(sourceRoot, '.chat-data'), { recursive: true })
+  await fsp.writeFile(path.join(sourceRoot, '.chat-data', 'state.json'), '{"draft":"用户草稿"}')
+  assert.strictEqual(await createSourceContentFingerprint(sourceRoot), first)
   await fsp.writeFile(path.join(sourceRoot, 'build', 'build.js'), 'other')
   assert.notStrictEqual(await createSourceContentFingerprint(sourceRoot), first)
   const legacy = decideBuildSkips({ fingerprint: 'abc' }, { sourceContentFingerprint: 'source-abc', packager: 'nsis', targetPlatform: 'win' }, { ...stored, sourceContentFingerprint: '' })

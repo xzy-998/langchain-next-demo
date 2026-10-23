@@ -1,3 +1,5 @@
+import type { WorkflowRunState } from "../../../../src/workflows/workflow-types";
+
 export type ChatMode = "agent" | "chat" | "plan";
 export type Personality = "none" | "friendly" | "pragmatic";
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
@@ -66,6 +68,8 @@ export type ChatItem = {
   streamId?: string;
   interrupted?: boolean;
   createdAt?: number;
+  agentName?: string;
+  workflowAttemptId?: string;
 };
 
 export type QueuedDraft = {
@@ -88,6 +92,7 @@ export type Thread = {
   items: ChatItem[];
   queued: QueuedDraft[];
   compactedSummary: string;
+  workflow?: WorkflowRunState;
 };
 
 export type SlashCommand = {

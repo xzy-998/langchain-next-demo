@@ -36,6 +36,7 @@ async function run () {
     const session = await injectProjectFiles(root)
     assert.equal(await exists(root, 'electron/main.js'), true, '应写入临时 Electron 运行文件')
     assert.equal(await exists(root, 'electron/preload.js'), true, '应写入 preload')
+    assert.equal(await exists(root, 'electron/chat-cache.js'), true, '安装包运行时必须包含会话文件缓存模块')
     assert.match(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), /publicPath:\s*'\.\/'/)
     await cleanupInjectedFiles(root, session)
     assert.equal(await exists(root, 'electron/main.js'), false, '清理后必须删除注入的运行文件')

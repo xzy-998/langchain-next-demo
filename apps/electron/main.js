@@ -10,7 +10,7 @@ const { getProjectName, getProjectRoot } = require("./workbench/project/project-
 const { createAppLogger, registerProcessGuards } = require('./workbench/app-logger')
 const { describeError, showNativeError } = require('./workbench/error-feedback')
 const { openExternalUrl } = require('./workbench/external-links')
-const { bindWorkbenchWindow } = require('./workbench/ipc-guard')
+const { bindWorkbenchWindow, createTrustedIpcHandler } = require('./workbench/ipc-guard')
 const { configureSessionSecurity, registerWorkbenchProtocol, registerWorkbenchScheme } = require('./workbench/app-security')
 const { resolveActivePackDirectory } = require('./workbench/runtime-resource-manager')
 const { applyNotificationIdentity, resolveNotificationAppName, workbenchAppUserModelId } = require('./workbench/notification-identity')
@@ -33,6 +33,7 @@ let processGuardCleanup = null
 let protocolCleanup = null
 let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
+let chatCache = null
 let urlHeaderPage = ''
 const packaged = isPackagedApp(app)
 const appLogger = createAppLogger(packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data'))
@@ -197,6 +198,7 @@ const createWindow = () => {
     : null
   // 将 IPC 权限绑定到启动时确定的业务页面，不能随导航地址变化而重新授权。
   bindWorkbenchWindow(mainWindow, (url) => isAllowedRendererNavigation(url, rendererTarget))
+  chatCache?.attachWindow(mainWindow)
   windowPresentation = attachHiddenWindowReveal(mainWindow, {
     onReveal: () => console.log('[启动进度 4/4] Electron 运行程序窗口已打开')
   })
@@ -308,6 +310,14 @@ if (!hasSingleInstance) {
       rendererUrl: process.env.ELECTRON_RENDERER_URL || ''
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+    if (!businessMode) {
+      const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('./injected-runtime/vue-userList/electron/chat-cache')
+      chatCache = registerChatCacheHandlers(getMainWindow, resolveChatCacheDirectory({
+        packaged,
+        executablePath: app.getPath('exe'),
+        projectRoot: path.resolve(__dirname, '../..')
+      }), createTrustedIpcHandler)
+    }
     showMainWindow()
     if (!businessMode) {
       // 窗口创建后再加载构建服务，减少首屏前的同步模块解析。

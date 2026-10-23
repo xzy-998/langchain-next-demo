@@ -58,7 +58,7 @@ async function copyUnpackedElectronRuntime (runtimeRoot, sourceDir, unusedResour
 
 // 列出业务更新所需的运行文件，更新包由 electron-updater 直接下载。
 const getBusinessRuntimeFiles = () => {
-  return ['main.js', 'preload.js', 'auto-update.js', 'update-config.js', 'update-channel.js', 'update-error.js', 'desktop-protocol.js', 'desktop-security.js']
+  return ['main.js', 'preload.js', 'chat-cache.js', 'auto-update.js', 'update-config.js', 'update-channel.js', 'update-error.js', 'desktop-protocol.js', 'desktop-security.js']
 }
 
 function createBusinessBuilderFiles () {
@@ -321,7 +321,8 @@ const getPackedRuntimeOverlayFiles = (appRoot, bundledRuntimeRoot) => {
     'auto-update.js': path.join(bundledRuntimeRoot, 'auto-update.js'),
     'update-error.js': path.join(bundledRuntimeRoot, 'update-error.js'),
     'desktop-protocol.js': path.join(bundledRuntimeRoot, 'desktop-protocol.js'),
-    'desktop-security.js': path.join(bundledRuntimeRoot, 'desktop-security.js')
+    'desktop-security.js': path.join(bundledRuntimeRoot, 'desktop-security.js'),
+    'chat-cache.js': path.join(bundledRuntimeRoot, 'chat-cache.js')
   }
 }
 

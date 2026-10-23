@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { Delete, DocumentCopy, DArrowLeft, FolderOpened, Plus, Search, Star, StarFilled } from "@element-plus/icons-vue";
+import { Delete, DocumentCopy, FolderOpened, Search, Star, StarFilled } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import type { Thread } from "../../lib/chat-types";
 import { formatRelative, groupThreads } from "../../lib/workbench-helpers";
@@ -37,24 +37,14 @@ function snippet(item: Thread) {
   return `${item.mode} · ${formatRelative(item.updatedAt)}`;
 }
 
-function createAndOpen() {
-  chat.newThread();
-  void router.push("/chat");
-}
 </script>
 
 <template>
   <aside class="inbox-sidebar" aria-label="会话 Inbox">
     <div class="inbox-top">
       <div class="inbox-heading">
-        <strong>会话</strong>
+        <strong>最近会话</strong>
         <span>{{ chat.visibleThreads.length }}</span>
-        <button type="button" class="inbox-add" title="新会话" aria-label="新会话" @click="createAndOpen">
-          <el-icon><Plus /></el-icon>
-        </button>
-        <button type="button" class="inbox-add" title="折叠会话列表 Ctrl+[" aria-label="折叠会话列表" @click="chat.toggleSidebar()">
-          <el-icon><DArrowLeft /></el-icon>
-        </button>
       </div>
       <label class="rail-search">
         <el-icon><Search /></el-icon>
@@ -68,6 +58,7 @@ function createAndOpen() {
           v-for="item in group.items"
           :key="item.id"
           :class="['rail-item', { active: item.id === chat.activeId, pinned: item.pinned }]"
+          :title="snippet(item)"
           role="button"
           tabindex="0"
           @click="openThread(item.id)"
@@ -79,7 +70,6 @@ function createAndOpen() {
               <el-icon v-if="item.pinned" class="pin-mark"><StarFilled /></el-icon>
               {{ item.title }}
             </span>
-            <span class="rail-meta">{{ snippet(item) }}</span>
           </span>
           <span class="rail-actions">
             <button type="button" :title="item.pinned ? '取消置顶' : '置顶'" @click.stop="chat.togglePin(item.id)">

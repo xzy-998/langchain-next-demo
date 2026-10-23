@@ -89,7 +89,7 @@ async function loadModels() {
           type="password"
           show-password
           autocomplete="off"
-          placeholder="必填。只保存在当前页面内存"
+          placeholder="必填。自动保存到本地，重启后恢复"
         />
       </el-form-item>
       <el-form-item label="模型">

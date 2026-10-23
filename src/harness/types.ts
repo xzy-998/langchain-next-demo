@@ -44,6 +44,8 @@ export type LlmConfig = {
   model: string;
   effort?: ReasoningEffort | string;
   fast?: boolean;
+  // 测试报告及动态交接使用 JSON 约束，普通聊天保持原有文本格式。
+  responseFormat?: "json_object";
 };
 
 export type LoopInput = LlmConfig & {
@@ -57,6 +59,8 @@ export type LoopInput = LlmConfig & {
   permission?: PermissionMode;
   threadId?: string;
   turnId?: string;
+  allowedTools?: string[];
+  roleInstruction?: string;
 };
 
 export type SessionEvent = {

@@ -11,6 +11,8 @@ import type { ApprovalGate } from "../harness/plugins/approvals";
 import type { WorkspaceService } from "../harness/plugins/workspace";
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
 import { ModelsRequestDto } from "./dto/models-request.dto";
+import { runWorkflow } from "../workflows/workflow-runner";
+import type { WorkflowRequest } from "../workflows/workflow-types";
 
 export { createImageBatches, createUserMessage, getImageRequestError, getModelSettings } from "../harness/vision";
 export { createChatGraph } from "../harness/plugins/llm";
@@ -23,6 +25,11 @@ export class ChatService {
 
   constructor() {
     this.ctx = createHarness(backendProfile);
+  }
+
+  // 复用现有模型、工具和审批宿主，按角色配置执行协作流程。
+  streamWorkflow(body: WorkflowRequest, signal?: AbortSignal) {
+    return runWorkflow(this.ctx.get<AgentLoop>("agentLoop"), body, signal);
   }
 
   listPlugins() {

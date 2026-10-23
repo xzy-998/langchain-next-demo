@@ -35,7 +35,6 @@ const lightbox = ref<{ src: string; name: string } | null>(null);
 const finding = computed(() => chat.dialog === "find");
 const findNeedle = computed(() => chat.findQuery.trim());
 const hello = computed(() => greeting());
-const recentPrompts = computed(() => chat.promptHistory.filter(Boolean).slice(0, 4));
 
 type Starter = {
   title: string;
@@ -85,11 +84,6 @@ function applyStarter(card: Starter) {
     return;
   }
   chat.input = card.prompt;
-  chat.focusComposer();
-}
-
-function useRecent(text: string) {
-  chat.input = text;
   chat.focusComposer();
 }
 
@@ -253,24 +247,11 @@ function toolPreview(item: ChatItem) {
     </div>
     <div ref="listRef" class="timeline" @scroll="onScroll" @click="onCopyClick">
       <div v-if="!items.length && !chat.loading" class="empty-state">
-        <span class="desk-mark" aria-hidden="true"></span>
-        <p class="eyebrow">会话</p>
         <h1>{{ hello }}</h1>
-        <p>输入 <kbd>/</kbd> 打开命令，<kbd>Ctrl+K</kbd> 打开命令面板。点下面一张卡片，先把问题填进输入框。</p>
-        <ol v-if="!chat.credentialsReady" class="setup-steps">
-          <li><button type="button" @click="router.push('/model')">填写 API Key</button></li>
-          <li>拉取模型列表</li>
-          <li>回到这里开始提问</li>
-        </ol>
-        <div v-if="recentPrompts.length" class="recent-row">
-          <span>最近</span>
-          <button v-for="item in recentPrompts" :key="item" type="button" class="recent-chip" @click="useRecent(item)">
-            {{ item.slice(0, 28) }}
-          </button>
-        </div>
+        <p>描述你的任务，我们一起完成。</p>
         <div class="starter-grid">
           <button
-            v-for="card in starters"
+            v-for="card in starters.slice(0, 3)"
             :key="card.title"
             type="button"
             class="starter-card"
@@ -368,7 +349,7 @@ function toolPreview(item: ChatItem) {
           </span>
           <div class="item-bubble">
             <span class="item-role">
-              {{ item.role === "user" ? "你" : "助手" }}
+              {{ item.role === "user" ? "你" : (item.agentName || "助手") }}
               <em v-if="item.skill?.name" class="kind" data-kind="skill">${{ item.skill.name }}</em>
               <em v-if="item.interrupted" class="kind" data-kind="interrupted">已中断</em>
               <time v-if="item.createdAt" class="item-time">{{ formatClock(item.createdAt) }}</time>
@@ -407,12 +388,12 @@ function toolPreview(item: ChatItem) {
                 <el-icon><EditPen /></el-icon>
               </button>
               <template v-if="item.role === 'assistant'">
-                <button v-if="item.interrupted" type="button" class="resume-inline" title="继续执行" @click="chat.resumeGeneration()">
+                <button v-if="item.interrupted && !item.workflowAttemptId" type="button" class="resume-inline" title="继续执行" @click="chat.resumeGeneration()">
                   <el-icon><VideoPlay /></el-icon>
                   继续执行
                 </button>
                 <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
-                <button type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
+                <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
               </template>
             </div>
           </div>

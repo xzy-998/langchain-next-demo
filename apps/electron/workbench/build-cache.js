@@ -25,7 +25,8 @@ async function createSourceContentFingerprint (projectRoot, signal, outputDirect
     if (fs.existsSync(path.join(directory, '.git'))) { sourceRoot = directory; break }
     if (path.dirname(directory) === directory) break
   }
-  const ignored = new Set(['.git', 'node_modules', '.next', '.nuxt', '.output', '.cache', '.vite', '.turbo', '.nsis-output', '.electron-data'])
+  // 用户聊天缓存只属于运行数据，不参与源码摘要和构建缓存失效判断。
+  const ignored = new Set(['.git', 'node_modules', '.next', '.nuxt', '.output', '.cache', '.vite', '.turbo', '.nsis-output', '.electron-data', '.chat-data'])
   // 仅排除当前项目声明的产物目录，保留其他包的 dist 及旧版 webpack 的 build 源码。
   const outputPaths = new Set([...(outputDirectories?.business || []), ...(outputDirectories?.package || [])].map((directory) => path.resolve(projectRoot, directory)).filter((directory) => {
     const relative = path.relative(projectRoot, directory)
@@ -72,8 +73,8 @@ async function createSourceContentFingerprint (projectRoot, signal, outputDirect
   }
 }
 
-// 路由入口与窗口控制栏修复后，旧页面及应用压缩包必须重新生成。
-const frontendCacheVersion = 'electron-desktop-route-window-5'
+// 聊天缓存运行时接入后，旧应用压缩包必须重新生成以包含新的主进程和预加载接口。
+const frontendCacheVersion = 'electron-chat-cache-6'
 
 function createBuildCache (root) {
   const directory = path.join(root, 'build-cache')

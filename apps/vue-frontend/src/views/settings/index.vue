@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useChatStore } from "../../stores/chat";
 import ModelCredentialsPanel from "../../components/chat/model-credentials-panel.vue";
+import { cacheDirectory } from "../../lib/chat-cache";
 
 const chat = useChatStore();
 const router = useRouter();
@@ -21,7 +22,7 @@ function onImport(event: Event) {
     <div class="page-heading">
       <p class="eyebrow">Settings</p>
       <h1 class="page-title">设置</h1>
-      <p class="page-intro">大模型 Key 单独放在下面这块。先填 Key 再拉取模型，未拉取前不会预填模型名。Key 只留在内存。</p>
+      <p class="page-intro">在下方配置模型连接和 Key，自动保存到本地，刷新或重启后恢复上次配置。</p>
     </div>
     <ModelCredentialsPanel />
     <div class="model-page-actions">
@@ -62,6 +63,9 @@ function onImport(event: Event) {
 
     <section class="settings-block">
       <h2>数据</h2>
+      <!-- 数据存储说明：桌面端展示实际目录，网页预览使用浏览器独立数据库。 -->
+      <p class="muted">{{ cacheDirectory ? `本地缓存目录：${cacheDirectory}` : "网页预览：会话和附件保存在当前浏览器的 IndexedDB 中。" }}</p>
+      <p class="muted">自动保存历史消息、附件草稿、当前会话及模型配置。API Key 随模型配置保存在本地，重启后自动恢复。</p>
       <p class="muted">导出不含 API Key。导入会按会话 id 合并，不会清空现有记录。</p>
       <div class="settings-actions">
         <button type="button" class="chip on" @click="chat.exportBackup()">导出全部会话</button>

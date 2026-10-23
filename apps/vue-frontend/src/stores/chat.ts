@@ -12,14 +12,17 @@ import { getWorkspaceHost, workspaceUnavailableMessage, type WorkspaceFile } fro
 import { findProvider, providerLabelOf } from "../lib/llm-catalog";
 import { downloadBlob, expandStoredUser, parseComposerMeta, safeFileName, threadToMarkdown } from "../lib/workbench-helpers";
 import { applyRuntimeDataset, isElectron } from "../lib/runtime";
+import { getChatCache } from "../lib/chat-cache";
+import { interruptWorkflow } from "../lib/workflow-state";
 
-const THREAD_KEY = "chat-threads-v2";
 const PREF_KEY = "chat-prefs-v2";
 const HISTORY_KEY = "chat-prompt-history";
 const SKILL_KEY = "chat-custom-skills";
 const PLUGIN_KEY = "chat-disabled-plugins";
 const DRAFT_KEY = "chat-drafts-v1";
 const LIGHT_THEME_DEFAULT_KEY = "chat-theme-default-light-v1";
+const ACTIVE_THREAD_KEY = "chat-active-thread-v1";
+type ThreadDraft = { text: string; attachments: ImageAttachment[] };
 const imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const maxRequestImageLength = 48 * 1024 * 1024;
 const maxTextAttachmentBytes = 512 * 1024;
@@ -39,6 +42,7 @@ function isAbortError(error: unknown) {
 type Prefs = {
   provider: ProviderItem;
   baseUrl: string;
+  apiKey?: string;
   model: string;
   effort: ReasoningEffort;
   personality: Personality;
@@ -104,21 +108,31 @@ function composeUserMessage(content: string, files: ImageAttachment[]) {
   return [content.trim(), ...blocks].filter(Boolean).join("\n\n");
 }
 
+// 从应用挂载前已恢复的异步缓存读取偏好，不再同步解析浏览器中的全部会话。
 function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) as T : fallback;
-  } catch {
-    return fallback;
-  }
+  return getChatCache().readValue(key, fallback);
 }
 
+// 合并偏好变更后异步写入，保存错误由统一缓存状态展示。
 function writeJson(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* quota */
-  }
+  getChatCache().writeValue(key, value);
+}
+
+// 恢复重启前的部分回答，清除运行标识并保留可继续执行的中断状态。
+function restoreCachedThreads() {
+  const restored = getChatCache().readThreads().map((thread) => ({
+    ...thread,
+    items: thread.items.map((item) => ({
+      ...item,
+      streamId: undefined,
+      interrupted: item.streamId && item.kind === "message" && item.role === "assistant" ? true : item.interrupted,
+      text: item.kind === "tool" && ["running", "pending"].includes(item.text) ? "interrupted" : item.text,
+    })),
+  })).sort((left, right) => right.updatedAt - left.updatedAt);
+  let interrupted = false;
+  for (const thread of restored) interrupted = interruptWorkflow(thread, "应用已重新打开，工作流已中断；请在协作页面重新运行") || interrupted;
+  if (interrupted) getChatCache().saveThreads(restored);
+  return restored;
 }
 
 export const useChatStore = defineStore("chat", () => {
@@ -126,6 +140,7 @@ export const useChatStore = defineStore("chat", () => {
   const prefs = readJson<Prefs>(PREF_KEY, {
     provider: "custom",
     baseUrl: "",
+    apiKey: "",
     model: "",
     effort: "medium",
     personality: "none",
@@ -133,7 +148,7 @@ export const useChatStore = defineStore("chat", () => {
     fast: false,
     theme: "light",
     vimMode: false,
-    inspectorOpen: true,
+    inspectorOpen: false,
     runTarget: "local",
     sendWithEnter: true,
     density: "comfortable",
@@ -142,18 +157,19 @@ export const useChatStore = defineStore("chat", () => {
     notifyOnDone: false,
   });
 
-  const threads = ref<Thread[]>(readJson(THREAD_KEY, [emptyThread()]));
+  const threads = ref<Thread[]>(restoreCachedThreads());
   if (!threads.value.length) threads.value = [emptyThread()];
-  const activeId = ref(threads.value.find((item) => !item.archived)?.id || threads.value[0].id);
+  const savedActiveId = readJson(ACTIVE_THREAD_KEY, "");
+  const activeId = ref(threads.value.some((item) => item.id === savedActiveId) ? savedActiveId : (threads.value.find((item) => !item.archived)?.id || threads.value[0].id));
   const input = ref("");
   const attachments = ref<ImageAttachment[]>([]);
   const loadingIds = ref<string[]>([]);
   const error = ref("");
   const provider = ref<ProviderItem>(prefs.provider);
   const baseUrl = ref(prefs.baseUrl);
-  const apiKey = ref("");
+  const apiKey = ref(prefs.apiKey || "");
   const lastModel = ref(prefs.model || "");
-  const model = ref("");
+  const model = ref(prefs.model || "");
   const models = ref<string[]>([]);
   const modelsLoading = ref(false);
   const modelsFetched = ref(false);
@@ -165,7 +181,8 @@ export const useChatStore = defineStore("chat", () => {
   const vimMode = ref(prefs.vimMode);
   const vimInsert = ref(true);
   const theme = ref<"light" | "dark">(prefs.theme);
-  const inspectorOpen = ref(prefs.inspectorOpen !== false);
+  // 首次打开收起任务详情，后续沿用用户保存的展开状态。
+  const inspectorOpen = ref(prefs.inspectorOpen === true);
   const runTarget = ref<RunTarget>("local");
   const sendWithEnter = ref(prefs.sendWithEnter !== false);
   const density = ref<UiDensity>(prefs.density === "compact" ? "compact" : "comfortable");
@@ -181,7 +198,10 @@ export const useChatStore = defineStore("chat", () => {
   const threadQuery = ref("");
   const focusThreadSearch = ref(0);
   const composerFocus = ref(0);
-  const drafts = ref<Record<string, string>>(readJson(DRAFT_KEY, {}));
+  // 旧版文字草稿只迁移一次，新版同时保存附件，切换会话时互不串用。
+  const savedDrafts = readJson<Record<string, string | ThreadDraft>>(DRAFT_KEY, {});
+  const drafts = ref<Record<string, ThreadDraft>>(Object.fromEntries(Object.entries(savedDrafts).map(([id, draft]) => [id, typeof draft === "string" ? { text: draft, attachments: [] } : draft])));
+  let restoringDraft = false;
   const usage = ref<TokenUsage | null>(null);
   const hostPlugins = ref<Array<{ name: string; description: string; kind: string }>>([]);
   const hostPluginsReady = ref(false);
@@ -202,7 +222,9 @@ export const useChatStore = defineStore("chat", () => {
   const loading = computed(() => loadingIds.value.includes(thread.value.id));
   const submitDisabled = computed(() => !input.value.trim() && attachments.value.length === 0);
 
+  // 普通聊天允许继续部分回答；工作流由协作页面显式重新运行，避免重复执行工具。
   function pausedTurnOf(target: Thread) {
+    if (target.workflow) return null;
     const items = target.items;
     let lastUser = -1;
     for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -228,7 +250,8 @@ export const useChatStore = defineStore("chat", () => {
     return threads.value.filter((item) => !item.archived && (!query || item.title.toLowerCase().includes(query) || item.items.some((entry) => entry.text.toLowerCase().includes(query))));
   });
   const archivedThreads = computed(() => threads.value.filter((item) => item.archived));
-  const workingCount = computed(() => loadingIds.value.length);
+  // 工作流和普通聊天共用会话列表，统计各自真实运行状态。
+  const workingCount = computed(() => threads.value.filter((item) => loadingIds.value.includes(item.id) || item.workflow?.status === "running").length);
   const queueCount = computed(() => threads.value.reduce((sum, item) => sum + item.queued.length, 0));
   const contextWindow = 128000;
   const contextPercent = computed(() => {
@@ -260,8 +283,9 @@ export const useChatStore = defineStore("chat", () => {
     return loadingIds.value.includes(id);
   }
 
+  // 工作流的阶段执行也显示为运行中，关闭应用后状态由恢复逻辑标为中断。
   function threadActivity(item: Thread): ThreadActivity {
-    if (isThreadLoading(item.id)) return "working";
+    if (isThreadLoading(item.id) || item.workflow?.status === "running") return "working";
     if (item.queued.length) return "queued";
     if (!item.items.length) return "empty";
     return "idle";
@@ -305,25 +329,19 @@ export const useChatStore = defineStore("chat", () => {
   });
   const skillOpen = computed(() => skillQuery.value !== "" || /(^|\s)\$$/.test(input.value));
 
-  function persistThreads() {
-    writeJson(THREAD_KEY, threads.value.map((item) => ({
-      ...item,
-      items: item.items.map((entry) => ({
-        ...entry,
-        images: entry.images?.map((image) => ({
-          ...image,
-          dataUrl: isTextAttachment(image) || image.dataUrl.length <= 200000 ? image.dataUrl : "",
-        })),
-      })),
-    })));
+  // 完整保存会话和附件；流式变更只标记指定会话，不再截断图片或重写全部历史。
+  function persistThreads(changedId?: string) {
+    getChatCache().saveThreads(threads.value, changedId);
   }
 
+  // 保存当前模型及密钥，明确清空模型时不在下次启动恢复旧选择。
   function persistPrefs() {
     if (model.value.trim()) lastModel.value = model.value.trim();
     writeJson(PREF_KEY, {
       provider: provider.value,
       baseUrl: baseUrl.value,
-      model: lastModel.value,
+      apiKey: apiKey.value.trim(),
+      model: model.value.trim(),
       effort: effort.value,
       personality: personality.value,
       permission: permission.value,
@@ -343,13 +361,15 @@ export const useChatStore = defineStore("chat", () => {
     applyRuntimeDataset();
   }
 
+  // 将每个会话的文字和附件草稿交给统一异步缓存。
   function persistDrafts() {
     writeJson(DRAFT_KEY, drafts.value);
   }
 
+  // 输入和附件变化时更新所属会话的草稿，空草稿从索引中移除。
   function captureDraft(id = activeId.value) {
     const value = input.value;
-    if (value.trim()) drafts.value = { ...drafts.value, [id]: value };
+    if (value || attachments.value.length) drafts.value = { ...drafts.value, [id]: { text: value, attachments: attachments.value.slice() } };
     else {
       const next = { ...drafts.value };
       delete next[id];
@@ -358,17 +378,22 @@ export const useChatStore = defineStore("chat", () => {
     persistDrafts();
   }
 
+  // 同步恢复文字和附件，恢复过程中暂停草稿监听，避免上个会话的附件串入新会话。
   function restoreDraft(id: string) {
-    input.value = drafts.value[id] || "";
+    restoringDraft = true;
+    input.value = drafts.value[id]?.text || "";
+    attachments.value = drafts.value[id]?.attachments.slice() || [];
+    restoringDraft = false;
   }
 
   function focusComposer() {
     composerFocus.value += 1;
   }
 
+  // 更新时间并只保存发生变化的会话。
   function touch(target = thread.value) {
     target.updatedAt = Date.now();
-    persistThreads();
+    persistThreads(target.id);
   }
 
   function createItem(partial: Omit<ChatItem, "id"> & { id?: string }): ChatItem {
@@ -768,6 +793,8 @@ export const useChatStore = defineStore("chat", () => {
             if (payload.usage) usage.value = payload.usage as TokenUsage;
           }
           if (event === "error") throw new Error(String(payload.error || "流式请求失败"));
+          // 流式片段按缓存合并窗口保存，刷新或异常退出后可恢复已接收内容。
+          persistThreads(target.id);
         });
         if (!finished && !interrupted && !controller.signal.aborted) throw new Error("回复连接意外结束，请继续或重试当前回合");
         const label = isDeepseekOcr ? `图片 ${index + 1}` : `图片批次 ${index + 1}`;
@@ -830,6 +857,7 @@ export const useChatStore = defineStore("chat", () => {
 
   // 顺序发送草稿；失败时保留未发送队列，只有用户主动引导的消息立即继续。
   async function executeDraft(target: Thread, first: QueuedDraft, options?: { existingUser?: ChatItem; existingAssistant?: ChatItem }) {
+    if (target.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
     if (isThreadLoading(target.id) && controllers.has(target.id)) {
       target.queued.push(first);
       touch(target);
@@ -889,7 +917,9 @@ export const useChatStore = defineStore("chat", () => {
     notify(`已加入队列，当前回复结束后发送（${target.queued.length}）`);
   }
 
+  // 发送普通消息前保护正在交接的协作会话，保留用户尚未发送的草稿。
   async function sendMessage(explicit?: string) {
+    if (thread.value.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
     const content = (explicit ?? input.value).trim();
     if (!explicit && content.startsWith("/") && !content.includes("\n")) {
       const [name, ...rest] = content.slice(1).split(/\s+/);
@@ -1079,6 +1109,8 @@ export const useChatStore = defineStore("chat", () => {
     captureDraft();
     const copy: Thread = JSON.parse(JSON.stringify(thread.value)) as Thread;
     copy.id = createId();
+    // 分叉只复制已有产物，活动工作流不能在新会话中显示为仍在执行。
+    interruptWorkflow(copy, "从运行记录分叉，仅保留已有产物");
     copy.title = `${thread.value.title} 副本`;
     copy.createdAt = Date.now();
     copy.archived = false;
@@ -1470,6 +1502,7 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  // 初始化页面能力，恢复草稿并监听后续用户数据变化。
   function boot() {
     harness = createHarness();
     harness.provide("chat", host);
@@ -1481,7 +1514,19 @@ export const useChatStore = defineStore("chat", () => {
     }
     persistPrefs();
     restoreDraft(activeId.value);
-    if (typeof window !== "undefined") {
+    // 同步捕获连接编辑，关闭前由缓存层合并写入，重启无需重新填写。
+    watch([provider, baseUrl, apiKey, model], () => persistPrefs(), { flush: "sync" });
+    // 初次创建的空会话也进入缓存，确保草稿始终有可恢复的所属会话。
+    if (!getChatCache().readThreads().length) persistThreads();
+    writeJson(ACTIVE_THREAD_KEY, activeId.value);
+    // 当前会话变化时保存选择结果，重启后回到上次所在会话。
+    watch(activeId, (id) => writeJson(ACTIVE_THREAD_KEY, id), { flush: "sync" });
+    // 同步捕获输入和附件最新状态，磁盘写入由缓存层合并处理。
+    watch([input, attachments], () => {
+      if (!restoringDraft) captureDraft();
+    }, { deep: true, flush: "sync" });
+    if (typeof window !== "undefined" && !window.chatCache) {
+      // 网页离开前补捕获输入；桌面由同步监听及退出前刷新负责，避免关闭放行后重复写入。
       window.addEventListener("beforeunload", () => captureDraft());
     }
     void loadHostPlugins();
