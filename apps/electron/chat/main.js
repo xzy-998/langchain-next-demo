@@ -27,7 +27,7 @@ function startBackend () {
     const timer = setTimeout(() => { backend?.kill(); reject(new Error('应用服务启动超时')) }, 45000)
     backend = utilityProcess.fork(path.join(__dirname, 'backend.js'), [], {
       cwd: workspaceDirectory,
-      env: { ...process.env, WORKSPACE_ROOT: workspaceDirectory },
+      env: { ...process.env, WORKSPACE_ROOT: workspaceDirectory, CHAT_DATA_DIRECTORY: dataDirectory },
       stdio: 'pipe',
       serviceName: '对话工作台服务'
     })

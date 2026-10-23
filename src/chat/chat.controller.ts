@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Res } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { writeSse } from "../harness/stream";
@@ -6,11 +6,39 @@ import { ChatService } from "./chat.service";
 import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
+import { BranchWorkspaceDto, WorkspaceGitDto } from "../workspaces/workspace-request.dto";
 
 @ApiTags("LangGraph")
 @Controller("api")
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
+
+  @Get("workspaces/branches")
+  @ApiOperation({ summary: "读取指定仓库的本地分支及工作区占用" })
+  // 仅查询用户给出的仓库，不更改当前分支或自动获取远程代码。
+  repositoryBranches(@Query("repositoryPath") repositoryPath?: string) { return this.chatService.repositoryBranches(repositoryPath || ""); }
+
+  @Post("workspaces/prepare") @HttpCode(200)
+  @ApiOperation({ summary: "为目标分支准备独立工作区" })
+  // 已占用分支和历史目录漂移由服务明确拒绝，不通过强制切换掩盖。
+  prepareBranchWorkspace(@Body() body: BranchWorkspaceDto) { return this.chatService.prepareBranchWorkspace(body); }
+
+  @Post("workspaces/git") @HttpCode(200)
+  @ApiOperation({ summary: "在任务工作区执行完整 Git 命令" })
+  // 用户主动提交的命令在指定分支目录执行，响应保留真实退出码。
+  async runBranchGit(@Body() body: WorkspaceGitDto, @Res({ passthrough: true }) response: Response) {
+    const controller = new AbortController();
+    // 关闭页面或取消命令时终止子进程，不让已失去界面的 Git 操作继续后台运行。
+    const abort = () => controller.abort();
+    response.once("close", abort);
+    try { return await this.chatService.runBranchGit(body, body.command, controller.signal); }
+    finally { response.off("close", abort); }
+  }
+
+  @Post("workspaces/changes") @HttpCode(200)
+  @ApiOperation({ summary: "读取目标分支的已暂存、未暂存及未跟踪变更" })
+  // 审阅使用任务自己的目标，不读取全局默认目录的差异。
+  branchChanges(@Body() body: BranchWorkspaceDto) { return this.chatService.branchChanges(body); }
 
   @Post("workflows/run")
   @ApiOperation({ summary: "按智能体动态交接或顺序模板协作，SSE 返回执行与交接记录" })

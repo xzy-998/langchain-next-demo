@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import type { WorkflowRole, WorkflowTemplate, WorkflowAttempt } from "../../../../../src/workflows/workflow-types";
+import type { WorkflowRole, WorkflowTemplate, WorkflowAttempt, WorkflowMode } from "../../../../../src/workflows/workflow-types";
+import type { BranchWorkspaceTarget } from "../../../../../src/workspaces/workspace-types";
 import { useChatStore } from "../../stores/chat";
 import { createWorkflowId, roleKindLabels, roleToolOptions, toolLabels, useWorkflowStore, workflowStatusLabels } from "../../stores/workflow";
 import { downloadBlob, safeFileName } from "../../lib/workbench-helpers";
 import { renderMarkdown } from "../../lib/markdown";
-import type { ChatItem } from "../../lib/chat-types";
+import type { ChatItem, Thread } from "../../lib/chat-types";
+import { getChatCache } from "../../lib/chat-cache";
+import WorkspacePicker from "./components/workspace-picker.vue";
+import WorkspaceTools from "./components/workspace-tools.vue";
 
 const workflow = useWorkflowStore();
 const chat = useChatStore();
@@ -17,7 +21,15 @@ if (typeof route.query.run === "string" && workflow.runs.some((run) => run.id ==
 const tab = ref("run");
 const goal = ref("");
 const templateId = ref(workflow.templates[0]?.id || "");
-const collaborationMode = ref<"dynamic" | "sequence">("dynamic");
+const collaborationMode = ref<WorkflowMode>("coordinated");
+const creatingTask = ref(!workflow.runs.length);
+const detailTab = ref<"activity" | "changes" | "git">("activity");
+const taskSearch = ref("");
+const taskFilter = ref("all");
+const workspaceTarget = ref<BranchWorkspaceTarget | undefined>(getChatCache().readValue<BranchWorkspaceTarget | null>("chat-workspace-target-v1", null) || undefined);
+const modeLabels: Record<WorkflowMode, string> = { coordinated: "协调调度", dynamic: "自由交接", sequence: "顺序模板" };
+const childStatusLabels = { pending: "待派发", running: "进行中", waiting: "待补充", completed: "已完成", failed: "未通过", interrupted: "已中断" };
+const phaseLabels = { plan: "规划分派", work: "执行子任务", summary: "汇总交付" };
 const participantIds = ref(workflow.roles.map(role => role.id));
 const ownerId = ref(workflow.roles[0]?.id || "");
 const maxTurns = ref(12);
@@ -30,6 +42,25 @@ const roleEditing = ref(false);
 const flowForm = ref<WorkflowTemplate>({ id: createWorkflowId(), name: "", steps: [], maxRepairRounds: 2 });
 const flowEditing = ref(false);
 const nextRoleId = ref("");
+
+// 工作区选择和配置一样本地恢复，不把项目路径绑定到全局聊天执行目录。
+watch(workspaceTarget, value => { getChatCache().writeValue("chat-workspace-target-v1", value || null); }, { deep: true });
+
+// 任务筛选只读取标题和明确状态，保留原会话顺序及历史配置快照。
+const visibleRuns = computed(() => workflow.runs.filter(run => (taskFilter.value === "all" || (taskFilter.value === "attention" ? ["failed", "interrupted"].includes(run.workflow!.status) : run.workflow!.status === taskFilter.value)) && run.title.toLowerCase().includes(taskSearch.value.trim().toLowerCase())));
+// 子任务进度来自实际完成状态，不根据模型文字猜测百分比。
+const taskProgress = computed(() => { const tasks = workflow.selectedRun?.workflow?.tasks || []; return `${tasks.filter(task => task.status === "completed").length}/${tasks.length}`; });
+
+// 运行中显示实际当前执行者，其他状态显示任务首次负责人。
+function ownerLabel(run: Thread) {
+  const state = run.workflow;
+  if (!state) return "";
+  if (state.status === "running") { const active = state.attempts.findLast(attempt => attempt.status === "running"); if (active) return active.roleName; }
+  return state.roles.find(role => role.id === state.steps[0])?.name || "";
+}
+
+// 选择记录后直接查看活动，保持本次新建表单输入以便用户返回继续填写。
+function selectRun(id: string) { workflow.selectedRunId = id; creatingTask.value = false; detailTab.value = "activity"; }
 
 // 流程预览使用保存后的明确角色引用，不为缺失绑定猜测模型。
 const selectedTemplate = computed(() => workflow.templates.find((template) => template.id === templateId.value));
@@ -126,9 +157,13 @@ function removeFlow(id: string) {
 
 // 自由协作只确定首次负责人和参与者，后续由智能体明确交接；顺序模板继续沿用原入口。
 function start() {
-  if (collaborationMode.value === "sequence") { void workflow.start(templateId.value, goal.value, permission.value); return; }
+  if (workspaceTarget.value && (!workspaceTarget.value.repositoryPath.trim() || !workspaceTarget.value.branch.trim())) { ElMessage.error("请填写仓库目录并明确选择目标分支"); return; }
+  if (collaborationMode.value === "sequence") { void workflow.start(templateId.value, goal.value, permission.value, workspaceTarget.value); }
+  else {
   if (!participantIds.value.includes(ownerId.value)) { ElMessage.error("请选择参与智能体中的一位作为首次负责人"); return; }
-  void workflow.start({ id: createWorkflowId(), name: "自由协作", mode: "dynamic", steps: [ownerId.value, ...participantIds.value.filter(id => id !== ownerId.value)], maxTurns: maxTurns.value, maxRepairRounds: repairLimit.value }, goal.value, permission.value);
+  void workflow.start({ id: createWorkflowId(), name: modeLabels[collaborationMode.value], mode: collaborationMode.value, steps: [ownerId.value, ...participantIds.value.filter(id => id !== ownerId.value)], maxTurns: maxTurns.value, maxRepairRounds: repairLimit.value }, goal.value, permission.value, workspaceTarget.value);
+  }
+  if (workflow.runningId) { creatingTask.value = false; detailTab.value = "activity"; }
 }
 
 // 追加委托先保留输入，成功进入当前任务后再清空，配置错误时不丢失用户内容。
@@ -157,7 +192,7 @@ function toolDetail(item: ChatItem) { return JSON.stringify(item.detail || {}, n
 
 // 将工具状态显示为中文，并显式标出命令退出码，执行结束不等于测试通过。
 function toolStatusLabel(item: ChatItem) {
-  if (item.title === "run_command" && typeof item.detail?.result === "string") {
+  if ((item.title === "run_command" || item.title === "git_command") && typeof item.detail?.result === "string") {
     try {
       const result = JSON.parse(item.detail.result);
       if (typeof result.exitCode === "number") return `已执行，退出码 ${result.exitCode}`;
@@ -172,38 +207,45 @@ function toolStatusLabel(item: ChatItem) {
     <!-- 协作入口与配置状态 -->
     <header class="page-heading">
       <h1 class="page-title">AI 协作</h1>
-      <p class="page-intro">把任务交给合适的智能体，由它交接、协作和反馈。你可以随时停止，补充要求后继续。</p>
+      <p class="page-intro">协调者负责拆分、分派和汇总。任务、产物和分支变更集中在同一处。</p>
+      <div class="actions"><button type="button" class="rail-new" aria-label="新建协作任务" @click="creatingTask = !creatingTask; tab = 'run'">{{ creatingTask ? '收起新建' : '新建任务' }}</button><button v-if="workflow.runningId" type="button" class="chip" @click="workflow.stop(workflow.runningId)">停止当前运行</button></div>
     </header>
     <el-alert v-if="workflow.error" :title="workflow.error" type="error" :closable="false" show-icon class="workflow-alert" />
     <el-tabs v-model="tab">
       <el-tab-pane label="任务" name="run">
         <!-- 本次运行目标及权限 -->
-        <form class="workflow-panel" @submit.prevent="start">
+        <form v-if="creatingTask" class="workflow-panel" @submit.prevent="start">
           <h2>新建任务</h2>
           <div class="form-row">
-            <label>协作方式<el-select v-model="collaborationMode" aria-label="协作方式"><el-option value="dynamic" label="自由协作" /><el-option value="sequence" label="按顺序模板" /></el-select></label>
-            <label v-if="collaborationMode === 'dynamic'">首次负责人<el-select v-model="ownerId" aria-label="首次负责人" placeholder="选择先接手的智能体"><el-option v-for="role in workflow.roles.filter(value => participantIds.includes(value.id))" :key="role.id" :value="role.id" :label="role.name" /></el-select></label>
+            <label>协作方式<el-select v-model="collaborationMode" aria-label="协作方式"><el-option value="coordinated" label="协调调度" /><el-option value="dynamic" label="自由交接" /><el-option value="sequence" label="按顺序模板" /></el-select></label>
+            <label v-if="collaborationMode !== 'sequence'">{{ collaborationMode === 'coordinated' ? '协调负责人' : '首次负责人' }}<el-select v-model="ownerId" aria-label="首次负责人" placeholder="明确选择一位"><el-option v-for="role in workflow.roles.filter(value => participantIds.includes(value.id))" :key="role.id" :value="role.id" :label="role.name" /></el-select></label>
             <label v-else>顺序模板<el-select v-model="templateId" aria-label="启动流程"><el-option v-for="template in workflow.templates" :key="template.id" :value="template.id" :label="template.name" /></el-select></label>
           </div>
-          <fieldset v-if="collaborationMode === 'dynamic'" class="participants"><legend>参与智能体</legend><el-checkbox-group v-model="participantIds"><el-checkbox v-for="role in workflow.roles" :key="role.id" :value="role.id">{{ role.name }}</el-checkbox></el-checkbox-group><p class="hint">按需要交给下一位，无需预先编排每一步。</p></fieldset>
+          <fieldset v-if="collaborationMode !== 'sequence'" class="participants"><legend>参与智能体</legend><el-checkbox-group v-model="participantIds"><el-checkbox v-for="role in workflow.roles" :key="role.id" :value="role.id">{{ role.name }}</el-checkbox></el-checkbox-group><p class="hint">{{ collaborationMode === 'coordinated' ? '协调者按职责拆分子任务、安排依赖，完成后统一汇总。' : '按需要交给下一位，无需预先编排每一步。' }}</p></fieldset>
           <p v-else-if="selectedTemplate" class="step-preview">{{ selectedTemplate.steps.map(id => workflow.roles.find(role => role.id === id)?.name || '角色已删除').join(' → ') }} · 最多修复 {{ selectedTemplate.maxRepairRounds }} 轮</p>
           <label>任务目标<el-input v-model="goal" aria-label="协作目标" type="textarea" :rows="3" placeholder="描述目标、已有资料和你希望得到的结果" /></label>
-          <details class="execution-settings"><summary>执行设置 · {{ permission === 'request' ? '写入与命令逐次确认' : '自动执行已授权工具' }}</summary><div class="form-row"><label>工具执行权限<el-select v-model="permission" aria-label="工作流工具权限"><el-option value="request" label="写入与命令逐次确认" /><el-option value="automatic" label="自动执行已授权工具" /></el-select></label><template v-if="collaborationMode === 'dynamic'"><label>最多协作轮数<el-input-number v-model="maxTurns" aria-label="最多协作轮数" :min="1" :max="30" :precision="0" /></label><label>最多修复轮次<el-input-number v-model="repairLimit" aria-label="自由协作修复轮次" :min="0" :max="5" :precision="0" /></label></template></div><p class="hint">工作目录：{{ chat.workspace.cwd || '等待工作区接入' }}</p></details>
+          <WorkspacePicker v-model="workspaceTarget" />
+          <details class="execution-settings"><summary>执行设置 · {{ permission === 'request' ? '写入与命令逐次确认' : '自动执行已授权工具' }}</summary><div class="form-row"><label>工具执行权限<el-select v-model="permission" aria-label="工作流工具权限"><el-option value="request" label="写入与命令逐次确认" /><el-option value="automatic" label="自动执行已授权工具" /></el-select></label><template v-if="collaborationMode !== 'sequence'"><label>最多协作轮数<el-input-number v-model="maxTurns" aria-label="最多协作轮数" :min="1" :max="30" :precision="0" /></label><label>最多修复轮次<el-input-number v-model="repairLimit" aria-label="自由协作修复轮次" :min="0" :max="5" :precision="0" /></label></template></div><p class="hint">工作目录：{{ workspaceTarget?.cwd || (workspaceTarget ? '运行前准备所选分支工作区' : chat.workspace.cwd) }}</p></details>
           <div class="actions"><button type="submit" class="rail-new" :disabled="Boolean(workflow.runningId)">{{ workflow.runningId ? '协作运行中' : '开始协作' }}</button><button v-if="workflow.runningId" type="button" class="chip" @click="workflow.stop(workflow.runningId)">停止当前运行</button></div>
         </form>
 
         <!-- 同一份本地会话中的工作流运行记录 -->
         <div class="run-layout">
-          <aside class="workflow-panel run-history"><h2>任务记录</h2><p v-if="!workflow.runs.length" class="hint">任务、交接和产物自动保存在本地。</p><button v-for="run in workflow.runs" :key="run.id" type="button" class="run-button" :class="{ selected: run.id === workflow.selectedRunId }" @click="workflow.selectedRunId = run.id"><strong>{{ run.title }}</strong><span>{{ workflowStatusLabels[run.workflow!.status] }} · {{ run.workflow!.mode === 'dynamic' ? '自由协作' : '顺序模板' }}</span></button></aside>
+          <aside class="workflow-panel run-history"><h2>任务</h2><el-input v-model="taskSearch" aria-label="查找协作任务" placeholder="搜索任务" clearable /><el-select v-model="taskFilter" aria-label="任务状态筛选" class="task-filter"><el-option value="all" label="全部状态" /><el-option value="running" label="运行中" /><el-option value="waiting" label="等待补充" /><el-option value="completed" label="已完成" /><el-option value="attention" label="需要处理" /></el-select><p v-if="!visibleRuns.length" class="hint">{{ workflow.runs.length ? '没有匹配的任务' : '任务、交接和产物自动保存在本地。' }}</p><button v-for="run in visibleRuns" :key="run.id" type="button" class="run-button" :class="{ selected: run.id === workflow.selectedRunId }" @click="selectRun(run.id)"><strong>{{ run.title }}</strong><span>{{ workflowStatusLabels[run.workflow!.status] }} · {{ modeLabels[run.workflow!.mode || 'sequence'] }}</span><small v-if="ownerLabel(run)">{{ ownerLabel(run) }}</small><small v-if="run.workflow!.workspace">{{ run.workflow!.workspace.branch }}</small></button></aside>
           <section v-if="workflow.selectedRun?.workflow" class="workflow-panel run-detail" aria-live="polite">
-            <div class="panel-heading"><div><h2>{{ workflow.selectedRun.workflow.templateName }}</h2><p class="hint">{{ workflowStatusLabels[workflow.selectedRun.workflow.status] }} · 修复 {{ workflow.selectedRun.workflow.repairRound }}/{{ workflow.selectedRun.workflow.maxRepairRounds }}</p></div><button type="button" class="chip" @click="openChat">在会话中查看</button></div>
-            <p class="run-goal">{{ workflow.selectedRun.goal }}</p>
+            <div class="panel-heading"><div><h2>{{ workflow.selectedRun.title }}</h2><p class="hint">{{ modeLabels[workflow.selectedRun.workflow.mode || 'sequence'] }} · {{ workflowStatusLabels[workflow.selectedRun.workflow.status] }} · 修复 {{ workflow.selectedRun.workflow.repairRound }}/{{ workflow.selectedRun.workflow.maxRepairRounds }}</p></div><button type="button" class="chip" @click="openChat">在会话中查看</button></div>
+            <details class="task-goal"><summary>任务目标</summary><p class="run-goal">{{ workflow.selectedRun.goal }}</p></details>
+            <!-- 子任务显示实际负责人、依赖和完成产物 -->
+            <section v-if="workflow.selectedRun.workflow.tasks?.length" class="child-tasks"><h3>子任务 <small>{{ taskProgress }}</small></h3><details v-for="task in workflow.selectedRun.workflow.tasks" :key="task.id" class="child-task" :data-status="task.status"><summary><span>{{ childStatusLabels[task.status] }}</span><strong>{{ task.title }}</strong><small>{{ workflow.selectedRun.workflow.roles.find(role => role.id === task.assigneeId)?.name }}</small></summary><p>{{ task.description }}</p><p v-if="task.dependsOn.length" class="hint">依赖：{{ task.dependsOn.map(id => workflow.selectedRun!.workflow!.tasks!.find(item => item.id === id)?.title).filter(Boolean).join('、') }}</p><div v-if="task.result" class="markdown-body" v-html="renderMarkdown(task.result)"></div></details></section>
             <el-alert v-if="workflow.selectedRun.workflow.error" :title="workflow.selectedRun.workflow.error" :type="['interrupted', 'waiting'].includes(workflow.selectedRun.workflow.status) ? 'warning' : 'error'" :closable="false" show-icon />
+            <nav class="detail-tabs" aria-label="任务详情视图"><button type="button" :class="{ active: detailTab === 'activity' }" @click="detailTab = 'activity'">活动与产物</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'changes' }" @click="detailTab = 'changes'">变更</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'git' }" @click="detailTab = 'git'">Git</button></nav>
+            <WorkspaceTools v-if="workflow.selectedRun.workflow.workspace && detailTab !== 'activity'" :run-id="workflow.selectedRun.id" :workspace="workflow.selectedRun.workflow.workspace" :view="detailTab === 'changes' ? 'changes' : 'git'" :running="workflow.runningId === workflow.selectedRun.id" :entries="workflow.selectedRun.workflow.gitCommands || []" @entry="workflow.recordGitEntry" />
             <!-- 任务时间线：讨论、产物和交接共用当前会话。 -->
+            <section v-show="detailTab === 'activity'" class="task-activity">
             <template v-for="entry in taskTimeline" :key="entry.id">
             <div v-if="entry.comment" class="task-comment"><strong>你补充了任务</strong><p>{{ entry.comment }}</p></div>
             <article v-for="attempt in entry.attempt ? [entry.attempt] : []" :key="attempt.attemptId" class="attempt" :data-status="attempt.status">
-              <header class="panel-heading"><div><h3>{{ workflow.selectedRun.workflow.mode === 'dynamic' ? attempt.roleName : `${attempt.stepIndex + 1}. ${attempt.roleName}` }}</h3><p class="hint">{{ attempt.model }} · {{ workflowStatusLabels[attempt.status] }}<template v-if="attempt.repairRound"> · 第 {{ attempt.repairRound }} 轮修复</template></p></div><button v-if="attempt.kind === 'document' && attempt.status === 'completed'" type="button" class="chip" @click="exportDocument(attempt)">导出文档</button></header>
+              <header class="panel-heading"><div><p v-if="attempt.phase" class="attempt-phase">{{ phaseLabels[attempt.phase] }}<template v-if="attempt.taskId"> · {{ workflow.selectedRun.workflow.tasks?.find(task => task.id === attempt.taskId)?.title }}</template></p><h3>{{ workflow.selectedRun.workflow.mode && workflow.selectedRun.workflow.mode !== 'sequence' ? attempt.roleName : `${attempt.stepIndex + 1}. ${attempt.roleName}` }}</h3><p class="hint">{{ attempt.model }} · {{ workflowStatusLabels[attempt.status] }}<template v-if="attempt.repairRound"> · 第 {{ attempt.repairRound }} 轮修复</template></p></div><button v-if="attempt.kind === 'document' && attempt.status === 'completed'" type="button" class="chip" @click="exportDocument(attempt)">导出文档</button></header>
               <p v-if="!itemsByAttempt.get(attempt.attemptId)?.length && attempt.status === 'running'" class="hint">等待角色响应…</p>
               <template v-for="item in itemsByAttempt.get(attempt.attemptId) || []" :key="item.id">
                 <div v-if="item.kind === 'message' && !(attempt.kind === 'test' && attempt.report)" class="markdown-body" v-html="renderMarkdown(item.text)"></div>
@@ -215,8 +257,9 @@ function toolStatusLabel(item: ChatItem) {
               <div v-if="attempt.handoff" class="handoff-note"><strong>交给 {{ workflow.selectedRun.workflow.roles.find(role => role.id === attempt.handoff!.targetRoleId)?.name }}</strong><p>{{ attempt.handoff.task }}</p></div>
             </article>
             </template>
+            </section>
             <!-- 本轮结束后由用户明确指定接手人，保留同一任务的全部上下文。 -->
-            <form v-if="workflow.selectedRun.workflow.mode === 'dynamic' && workflow.selectedRun.workflow.status !== 'running'" class="followup-form" @submit.prevent="continueTask"><h3>继续这件事</h3><label>补充任务<el-input v-model="followup" aria-label="追加协作任务" type="textarea" :rows="3" placeholder="补充要求、反馈结果或交给下一位继续" /></label><label>接手的智能体<el-select v-model="followupOwnerId" aria-label="追加任务负责人" placeholder="明确选择一位"><el-option v-for="role in workflow.selectedRun.workflow.roles" :key="role.id" :value="role.id" :label="role.name" /></el-select></label><button type="submit" class="rail-new" :disabled="Boolean(workflow.runningId) || !followup.trim() || !followupOwnerId">交给它继续</button></form>
+            <form v-if="workflow.selectedRun.workflow.mode && workflow.selectedRun.workflow.mode !== 'sequence' && workflow.selectedRun.workflow.status !== 'running'" class="followup-form" @submit.prevent="continueTask"><h3>继续这件事</h3><label>补充任务<el-input v-model="followup" aria-label="追加协作任务" type="textarea" :rows="3" placeholder="补充要求、反馈变更或继续未完成子任务" /></label><label>{{ workflow.selectedRun.workflow.mode === 'coordinated' ? '本轮协调负责人' : '接手的智能体' }}<el-select v-model="followupOwnerId" aria-label="追加任务负责人" placeholder="明确选择一位"><el-option v-for="role in workflow.selectedRun.workflow.roles" :key="role.id" :value="role.id" :label="role.name" /></el-select></label><button type="submit" class="rail-new" :disabled="Boolean(workflow.runningId) || !followup.trim() || !followupOwnerId">交给它继续</button></form>
           </section>
         </div>
       </el-tab-pane>
@@ -253,6 +296,13 @@ label :deep(.el-input), label :deep(.el-select), label :deep(.el-textarea), labe
 .run-button { display: block; width: 100%; text-align: left; padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
 .run-button.selected { border-color: var(--accent); background: var(--surface-2); }
 .run-button strong { display: block; font-size: 13px; overflow-wrap: anywhere; } .run-button span { display: block; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.run-button small { display: inline-block; margin: 7px 12px 0 0; overflow-wrap: anywhere; }
+.task-filter { width: 100%; margin: 10px 0 18px; } .task-goal { margin-bottom: 18px; }
+.detail-tabs { display: flex; border-bottom: 1px solid var(--line); margin-top: 18px; } .detail-tabs button { border: 0; background: transparent; color: var(--muted); padding: 12px 4px; margin-right: 20px; cursor: pointer; border-bottom: 2px solid transparent; }
+.detail-tabs button.active { color: var(--text); border-bottom-color: var(--accent); } .attempt-phase { color: var(--accent); font-size: 12px; margin: 0 0 8px; }
+.child-tasks { padding: 16px 0; border-top: 1px solid var(--line); } .child-tasks h3 { margin-bottom: 12px; } .child-tasks h3 small { margin-left: 8px; }
+.child-task { border-top: 1px solid var(--line); padding: 12px 0; } .child-task summary { display: flex; flex-wrap: wrap; align-items: center; } .child-task summary > * { margin-right: 12px; }
+.child-task summary > span { font-size: 11px; color: var(--muted); min-width: 42px; } .child-task summary > strong { flex: 1; font-weight: 500; } .child-task[data-status="running"] summary > span { color: var(--accent); }
 .panel-heading, .config-row { justify-content: space-between; align-items: flex-start; } .panel-heading > .chip { margin-left: 12px; flex-shrink: 0; }
 .run-goal { white-space: pre-wrap; } .attempt { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 20px; }
 .attempt[data-status="running"] { border-top-color: var(--accent); } .attempt .markdown-body { overflow-wrap: anywhere; }

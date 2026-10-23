@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../src/lib/workflow-state.ts";
 import type { Thread } from "../src/lib/chat-types.ts";
+import type { WorkflowTask } from "../../../src/workflows/workflow-types.ts";
 
 const models = [{ id: "model", name: "模型", baseUrl: "https://example.test/v1", model: "configured-model", apiKey: "should-not-be-saved" }];
 const roles = [{ id: "writer", name: "A 文档", kind: "document" as const, modelId: "model", instructions: "生成文档", tools: [] }];
@@ -55,4 +56,24 @@ assert.equal(JSON.stringify(discussion).includes("saved-model-key"), false);
 applyWorkflowEvent(thread, { type: "workflow", data: { status: "waiting", repairRound: 0 } });
 interruptWorkflow(thread, "已关闭");
 assert.equal(thread.workflow?.status, "waiting");
+// 分支目录与子任务属于本任务快照，事件对象后续变化不能改写已保存记录。
+const branchWorkspace = { repositoryPath: "D:/sample", branch: "feature/a", cwd: "C:/local-cache/worktrees/a" };
+applyWorkflowEvent(thread, { type: "workspace", data: branchWorkspace });
+const childTasks: WorkflowTask[] = [{ id: "implement", title: "实现", description: "完成实现", assigneeId: "writer", dependsOn: [], status: "running" }];
+applyWorkflowEvent(thread, { type: "tasks", data: { tasks: childTasks } });
+assert.equal(thread.workflow?.tasks?.[0].status, "running");
+childTasks[0].status = "completed";
+assert.equal(thread.workflow?.tasks?.[0].status, "running");
+applyWorkflowEvent(thread, { type: "workflow", data: { status: "running", repairRound: 0 } });
+interruptWorkflow(thread, "退出时中断");
+assert.equal(thread.workflow?.tasks?.[0].status, "interrupted");
+const resumed = JSON.parse(JSON.stringify(thread));
+assert.deepEqual(resumed.workflow.workspace, branchWorkspace);
+assert.equal(resumed.workflow.tasks[0].status, "interrupted");
+// 手动 Git 在已完成任务中也可能运行，关闭应用后必须恢复为未知结果，不能一直显示执行中。
+thread.workflow!.status = "completed";
+thread.workflow!.gitCommands = [{ id: "git-operation", command: "status --short", status: "running", output: "", createdAt: Date.now() }];
+assert.equal(interruptWorkflow(thread, "连接中断"), true);
+assert.equal(thread.workflow!.gitCommands[0].status, "interrupted");
+assert.equal(thread.workflow!.gitCommands[0].exitCode, undefined);
 console.log("ok 本地模型密钥恢复、运行快照排除密钥、流式产物、审批更新与重启中断");

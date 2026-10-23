@@ -1,20 +1,21 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
-import type { ModelProfile, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind } from "../../../../src/workflows/workflow-types";
+import type { ModelProfile, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry } from "../../../../src/workflows/workflow-types";
 import { useChatStore } from "./chat";
 import { getChatCache } from "../lib/chat-cache";
 import { readSse } from "../lib/sse";
 import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../lib/workflow-state";
 import type { Thread } from "../lib/chat-types";
+import type { BranchWorkspaceTarget } from "../../../../src/workspaces/workspace-types";
 
 export const roleToolOptions: Record<RoleKind, WorkflowTool[]> = {
-  general: ["read_file", "list_files", "git_diff", "write_file", "run_command"],
+  general: ["read_file", "list_files", "git_diff", "git_command", "write_file", "run_command"],
   document: ["read_file", "list_files", "git_diff"],
-  execute: ["read_file", "list_files", "git_diff", "write_file", "run_command"],
+  execute: ["read_file", "list_files", "git_diff", "git_command", "write_file", "run_command"],
   test: ["read_file", "list_files", "git_diff", "run_command"],
 };
 export const roleKindLabels: Record<RoleKind, string> = { general: "通用协作", document: "文档", execute: "执行", test: "测试" };
-export const toolLabels: Record<WorkflowTool, string> = { read_file: "读取文件", list_files: "列出文件", git_diff: "查看变更", write_file: "写入文件", run_command: "运行命令" };
+export const toolLabels: Record<WorkflowTool, string> = { read_file: "读取文件", list_files: "列出文件", git_diff: "查看变更", git_command: "Git 命令", write_file: "写入文件", run_command: "运行命令" };
 export const workflowStatusLabels = { running: "运行中", waiting: "等待补充", completed: "已完成", failed: "未通过", interrupted: "已中断" };
 
 // 为配置与产物生成独立标识，避免名称相同时互相覆盖。
@@ -71,6 +72,15 @@ export const useWorkflowStore = defineStore("workflow", () => {
   function persistRun(thread: Thread) {
     thread.updatedAt = Date.now();
     getChatCache().saveThreads(chat.threads, thread.id);
+  }
+
+  // 手动 Git 记录固定到发起时的任务，同步状态与真实退出码，切换会话不会串写。
+  function recordGitEntry(threadId: string, entry: WorkflowGitEntry) {
+    const thread = chat.threads.find(item => item.id === threadId);
+    if (!thread?.workflow) return;
+    const entries = thread.workflow.gitCommands || [];
+    thread.workflow.gitCommands = [...entries.filter(item => item.id !== entry.id), { ...entry }];
+    persistRun(thread);
   }
 
   // 新增或编辑明确的模型连接，配置和密钥由统一缓存保存到本地。
@@ -138,7 +148,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
   function deleteTemplate(id: string) { templates.value = templates.value.filter((template) => template.id !== id); }
 
   // 用所选模型的独立凭据启动工作流，所有事件只应用到创建的会话。
-  async function start(templateOrId: string | WorkflowTemplate, goal: string, permission: WorkflowRequest["permission"]) {
+  async function start(templateOrId: string | WorkflowTemplate, goal: string, permission: WorkflowRequest["permission"], workspace?: BranchWorkspaceTarget) {
     error.value = "";
     if (runningId.value) { error.value = "请先停止当前运行，避免同时修改同一工作区"; return; }
     const template = typeof templateOrId === "string" ? templates.value.find((item) => item.id === templateOrId) : templateOrId;
@@ -152,11 +162,12 @@ export const useWorkflowStore = defineStore("workflow", () => {
     const config = workflowConfigSnapshot(selectedModels, selectedRoles, [template]);
     chat.newThread();
     const thread = chat.thread;
-    thread.title = template.mode === "dynamic" ? goal.trim().slice(0, 40) : `${template.name} · ${goal.trim().slice(0, 32)}`;
+    thread.title = template.mode === "dynamic" || template.mode === "coordinated" ? goal.trim().slice(0, 40) : `${template.name} · ${goal.trim().slice(0, 32)}`;
     thread.goal = goal.trim();
     thread.workflow = createWorkflowState(template, config.roles, config.models);
+    if (workspace) thread.workflow.workspace = { ...workspace };
     thread.items.push({ id: createWorkflowId(), role: "user", kind: "message", text: goal.trim(), createdAt: Date.now() });
-    const request: WorkflowRequest = { runId: thread.id, goal: goal.trim(), steps: [...template.steps], maxRepairRounds: template.maxRepairRounds, mode: template.mode, maxTurns: template.maxTurns, roles: config.roles, models: config.models.map((model) => ({ ...model, apiKey: apiKeys.value[model.id] })), permission };
+    const request: WorkflowRequest = { runId: thread.id, goal: goal.trim(), steps: [...template.steps], maxRepairRounds: template.maxRepairRounds, mode: template.mode, maxTurns: template.maxTurns, roles: config.roles, models: config.models.map((model) => ({ ...model, apiKey: apiKeys.value[model.id] })), permission, ...(workspace ? { workspace } : {}) };
     await executeRun(thread, request);
   }
 
@@ -166,7 +177,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
     if (runningId.value) { error.value = "请先停止当前运行，再追加任务"; return; }
     const thread = chat.threads.find(item => item.id === id);
     const run = thread?.workflow;
-    if (!thread || !run || run.mode !== "dynamic" || !message.trim() || !run.steps.includes(ownerId)) { error.value = "请填写追加任务并选择接手的智能体"; return; }
+    if (!thread || !run || (run.mode !== "dynamic" && run.mode !== "coordinated") || !message.trim() || !run.steps.includes(ownerId)) { error.value = "请填写追加任务并选择接手的智能体"; return; }
     const connectedModels: WorkflowRequest["models"] = [];
     for (const model of run.models) {
       const current = models.value.find(item => item.id === model.id);
@@ -174,7 +185,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
       if (!apiKeys.value[model.id]?.trim()) { error.value = `请补充模型「${model.name}」的密钥`; return; }
       connectedModels.push({ ...model, apiKey: apiKeys.value[model.id] });
     }
-    const request: WorkflowRequest = { runId: id, goal: `${thread.goal}\n\n# 用户追加任务\n${message.trim()}`, mode: "dynamic", maxTurns: run.maxTurns, maxRepairRounds: run.maxRepairRounds, steps: [ownerId, ...run.steps.filter(roleId => roleId !== ownerId)], roles: run.roles, models: connectedModels, history: workflowDiscussion(thread), permission };
+    const request: WorkflowRequest = { runId: id, goal: `${thread.goal}\n\n# 用户追加任务\n${message.trim()}`, mode: run.mode, maxTurns: run.maxTurns, maxRepairRounds: run.maxRepairRounds, steps: [ownerId, ...run.steps.filter(roleId => roleId !== ownerId)], roles: run.roles, models: connectedModels, history: workflowDiscussion(thread), permission, ...(run.workspace ? { workspace: run.workspace } : {}), ...(run.mode === "coordinated" ? { tasks: run.tasks, taskContinuation: run.status === "completed" ? "extend" : "resume" } : {}) };
     thread.items.push({ id: createWorkflowId(), role: "user", kind: "message", text: message.trim(), createdAt: Date.now() });
     run.status = "running";
     run.repairRound = 0;
@@ -193,7 +204,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
       const response = await fetch(`${apiBaseUrl}/api/workflows/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal: controller.signal });
       if (!response.ok) throw new Error(`工作流请求失败（${response.status}）`);
       await readSse(response, (type, data) => {
-        if (!["workflow", "step-start", "step-end", "agent"].includes(type)) return;
+        if (!["workspace", "tasks", "workflow", "step-start", "step-end", "agent"].includes(type)) return;
         applyWorkflowEvent(thread, { type, data } as WorkflowEvent);
         if (chat.threads.some((item) => item.id === thread.id)) persistRun(thread);
       });
@@ -222,5 +233,5 @@ export const useWorkflowStore = defineStore("workflow", () => {
     finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
   }
 
-  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, saveModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve };
+  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, saveModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry };
 });

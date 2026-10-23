@@ -8,11 +8,14 @@ import type { SessionLog } from "../harness/plugins/session";
 import { createHistoryMessages } from "../harness/stream";
 import { createImageBatches, createUserMessage, getImageRequestError } from "../harness/vision";
 import type { ApprovalGate } from "../harness/plugins/approvals";
-import type { WorkspaceService } from "../harness/plugins/workspace";
+import { createWorkspaceService, type WorkspaceService } from "../harness/plugins/workspace";
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
 import { ModelsRequestDto } from "./dto/models-request.dto";
-import { runWorkflow } from "../workflows/workflow-runner";
-import type { WorkflowRequest } from "../workflows/workflow-types";
+import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
+import type { WorkflowRequest, WorkflowEvent } from "../workflows/workflow-types";
+import { GitWorkspaceManager } from "../workspaces/git-workspaces";
+import { createWorkspaceHarness } from "../workspaces/workspace-host";
+import type { BranchWorkspaceTarget } from "../workspaces/workspace-types";
 
 export { createImageBatches, createUserMessage, getImageRequestError, getModelSettings } from "../harness/vision";
 export { createChatGraph } from "../harness/plugins/llm";
@@ -22,14 +25,70 @@ export { extractStreamDelta, accumulateToolCallChunks } from "../harness/stream"
 @Injectable()
 export class ChatService {
   private readonly ctx: HarnessContext;
+  private readonly workspaces = new GitWorkspaceManager();
 
   constructor() {
     this.ctx = createHarness(backendProfile);
   }
 
-  // 复用现有模型、工具和审批宿主，按角色配置执行协作流程。
-  streamWorkflow(body: WorkflowRequest, signal?: AbortSignal) {
-    return runWorkflow(this.ctx.get<AgentLoop>("agentLoop"), body, signal);
+  // 分支任务使用独立宿主，避免全局工作目录变化使其他会话的文件和命令串用。
+  async *streamWorkflow(body: WorkflowRequest, signal?: AbortSignal): AsyncGenerator<WorkflowEvent> {
+    let context: HarnessContext | undefined;
+    let release: (() => void) | undefined;
+    try {
+      const invalid = validateWorkflow(body);
+      if (invalid) throw new Error(invalid);
+      if (body.workspace) {
+        const workspace = await this.workspaces.prepare(body.workspace, signal);
+        release = this.workspaces.acquire(workspace.cwd);
+        context = createWorkspaceHarness(this.ctx, workspace.cwd);
+        yield { type: "workspace", data: workspace };
+      }
+      yield* runWorkflow((context || this.ctx).get<AgentLoop>("agentLoop"), body, signal);
+    } catch (error) {
+      yield { type: "workflow", data: { status: signal?.aborted ? "interrupted" : "failed", repairRound: 0, error: error instanceof Error ? error.message : "协作工作区准备失败" } };
+    } finally {
+      context?.dispose();
+      release?.();
+    }
+  }
+
+  // 分支列表显示已有占用，不触发 fetch、创建分支或目录切换。
+  async repositoryBranches(repositoryPath: string) {
+    try { return await this.workspaces.branches(repositoryPath); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取分支失败"); }
+  }
+
+  // 用户确认目标后准备托管目录，已有工作区只校验，不自动恢复或覆盖文件。
+  async prepareBranchWorkspace(target: BranchWorkspaceTarget) {
+    try { return await this.workspaces.prepare(target); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "准备工作区失败"); }
+  }
+
+  // 手动 Git 入口执行完整参数，共用工作区占用锁并保留实际非零退出码。
+  async runBranchGit(target: BranchWorkspaceTarget, command: string, signal?: AbortSignal) {
+    let release: (() => void) | undefined;
+    try {
+      const workspace = await this.workspaces.prepare(target, signal);
+      release = this.workspaces.acquire(workspace.cwd);
+      return { ...await createWorkspaceService(workspace.cwd).gitCommand(command, signal), workspace };
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "Git 命令执行失败"); }
+    finally { release?.(); }
+  }
+
+  // 变更审阅分别返回未暂存、已暂存和未跟踪文件，不能遗漏新建代码文件。
+  async branchChanges(target: BranchWorkspaceTarget) {
+    try {
+      const workspace = await this.workspaces.prepare(target);
+      const service = createWorkspaceService(workspace.cwd);
+      const values: string[] = [];
+      for (const command of ["status --short", "diff --no-ext-diff", "diff --cached --no-ext-diff", "ls-files --others --exclude-standard"]) {
+        const result = await service.gitCommand(command);
+        if (result.exitCode !== 0) throw new Error(result.output || "读取变更失败");
+        values.push(result.output);
+      }
+      return { workspace, status: values[0], unstaged: values[1], staged: values[2], untracked: values[3] };
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取变更失败"); }
   }
 
   listPlugins() {

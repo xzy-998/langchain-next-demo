@@ -1,12 +1,13 @@
 import type { PermissionMode, StreamEvent } from "../harness/types";
+import type { BranchWorkspace, BranchWorkspaceTarget } from "../workspaces/workspace-types";
 
 export type ModelProfile = { id: string; name: string; baseUrl: string; model: string };
-export type WorkflowTool = "read_file" | "list_files" | "git_diff" | "write_file" | "run_command";
+export type WorkflowTool = "read_file" | "list_files" | "git_diff" | "git_command" | "write_file" | "run_command";
 // general 按自定义职责协作；document 产出文档；execute 执行与修复；test 提交真实测试证据。
 export type RoleKind = "general" | "document" | "execute" | "test";
 export type WorkflowRole = { id: string; name: string; kind: RoleKind; modelId: string; instructions: string; tools: WorkflowTool[] };
 // sequence 按模板顺序；dynamic 中 steps 是参与者，第一位是首次负责人。
-export type WorkflowMode = "sequence" | "dynamic";
+export type WorkflowMode = "sequence" | "dynamic" | "coordinated";
 export type WorkflowTemplate = { id: string; name: string; steps: string[]; maxRepairRounds: number; mode?: WorkflowMode; maxTurns?: number };
 export type WorkflowHandoff = { targetRoleId: string; task: string };
 export type WorkflowRequest = {
@@ -20,13 +21,24 @@ export type WorkflowRequest = {
   mode?: WorkflowMode;
   maxTurns?: number;
   history?: Array<{ roleName: string; text: string }>;
+  workspace?: BranchWorkspaceTarget;
+  tasks?: WorkflowTask[];
+  taskContinuation?: "resume" | "extend";
+  // 仅用于协调运行器恢复未解决的真实测试反馈，不由普通聊天请求生成。
+  testFeedback?: TestReport;
 };
 export type TestReport = { passed: boolean; summary: string; issues: string[]; testCommands: string[] };
+// 子任务只在明确追加或继续后重启；completed 的产物不会自动重放。
+export type WorkflowTask = { id: string; title: string; description: string; assigneeId: string; dependsOn: string[]; status: "pending" | "running" | "waiting" | "completed" | "failed" | "interrupted"; result?: string; lastReport?: TestReport };
+// Git 记录保存真实退出码；连接中断时保留未知结果，不虚构成功或回滚。
+export type WorkflowGitEntry = { id: string; command: string; status: "running" | "completed" | "failed" | "interrupted"; output: string; exitCode?: number; createdAt: number };
 // running 运行中；waiting 等待补充；completed 已完成；failed 未通过；interrupted 已中断且不自动重放。
 export type WorkflowStatus = "running" | "waiting" | "completed" | "failed" | "interrupted";
 export type WorkflowEvent =
+  | { type: "workspace"; data: BranchWorkspace }
+  | { type: "tasks"; data: { tasks: WorkflowTask[] } }
   | { type: "workflow"; data: { status: WorkflowStatus; repairRound: number; error?: string } }
-  | { type: "step-start"; data: { attemptId: string; stepIndex: number; roleId: string; roleName: string; kind: RoleKind; model: string; repairRound: number } }
+  | { type: "step-start"; data: { attemptId: string; stepIndex: number; roleId: string; roleName: string; kind: RoleKind; model: string; repairRound: number; taskId?: string; phase?: "plan" | "work" | "summary" } }
   | { type: "agent"; data: { attemptId: string; event: StreamEvent } }
   | { type: "step-end"; data: { attemptId: string; status: "completed" | "failed" | "interrupted"; report?: TestReport; handoff?: WorkflowHandoff; error?: string } };
 
@@ -48,5 +60,8 @@ export type WorkflowRunState = {
   steps: string[];
   models: ModelProfile[];
   attempts: WorkflowAttempt[];
+  workspace?: BranchWorkspaceTarget;
+  tasks?: WorkflowTask[];
+  gitCommands?: WorkflowGitEntry[];
   error?: string;
 };

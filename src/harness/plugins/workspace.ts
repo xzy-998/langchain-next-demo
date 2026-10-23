@@ -6,8 +6,8 @@ import type { Plugin } from "../kernel";
 import type { PermissionMode } from "../types";
 import type { ToolRegistry } from "./tools";
 
-export const WORKSPACE_TOOLS = ["read_file", "write_file", "list_files", "run_command", "git_diff"] as const;
-export const MUTATING_WORKSPACE_TOOLS = ["write_file", "run_command"] as const;
+export const WORKSPACE_TOOLS = ["read_file", "write_file", "list_files", "run_command", "git_diff", "git_command"] as const;
+export const MUTATING_WORKSPACE_TOOLS = ["write_file", "run_command", "git_command"] as const;
 
 const SKIP_DIRS = new Set([
   "node_modules",
@@ -53,6 +53,7 @@ export type WorkspaceService = {
   listFiles: (query?: string) => Promise<WorkspaceFile[]>;
   runCommand: (command: string, signal?: AbortSignal) => Promise<{ command: string; output: string; exitCode: number }>;
   gitDiff: (base?: string, signal?: AbortSignal) => Promise<string>;
+  gitCommand: (command: string, signal?: AbortSignal) => Promise<{ command: string; output: string; exitCode: number }>;
 };
 
 export function isWorkspaceTool(name: string) {
@@ -95,7 +96,7 @@ function skipDir(name: string) {
 }
 
 // 执行子进程并收集输出，取消或超时时终止整个进程树。
-async function runProcess(command: string, args: string[], cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS, windowsVerbatimArguments = false) {
+export async function runProcess(command: string, args: string[], cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS, windowsVerbatimArguments = false) {
   throwIfAborted(signal);
   return new Promise<{ output: string; exitCode: number }>((resolve, reject) => {
     const child = spawn(command, args, { cwd, windowsHide: true, windowsVerbatimArguments, env: process.env, detached: process.platform !== "win32" });
@@ -249,6 +250,13 @@ export function createWorkspaceService(root: string): WorkspaceService {
         return error instanceof Error ? error.message : "git diff 失败";
       }
     },
+    // 交给本机 Git 处理全部子命令和参数，不以白名单限制能力；审批沿用命令工具策略。
+    async gitCommand(command: string, signal?: AbortSignal) {
+      if (!available) throw new Error(DISABLED_HINT);
+      const argumentsText = command.trim();
+      if (!argumentsText) throw new Error("请填写 Git 命令参数");
+      return this.runCommand(`git ${argumentsText}`, signal);
+    },
   };
 }
 
@@ -296,6 +304,12 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
       description: "查看工作区 git diff。",
       parameters: { base: { type: "string", description: "对比基线，可选" } },
       execute: (args, exec) => guard(() => service.gitDiff(String(args.base || ""), exec.signal)),
+    }),
+    tools.register({
+      name: "git_command",
+      description: "在当前任务工作区执行本机 Git 的任意子命令、参数或别名。command 只填 git 后的内容，例如 status --short、add .、commit -m \"修复问题\"。返回真实退出码，失败不代表成功。",
+      parameters: { command: { type: "string", description: "git 后的完整命令参数", required: true } },
+      execute: (args, exec) => guard(() => service.gitCommand(String(args.command || ""), exec.signal)),
     }),
   ];
 }

@@ -22,6 +22,11 @@ export function applyWorkflowEvent(thread: Thread, event: WorkflowEvent) {
   const run = thread.workflow;
   if (!run) return;
   thread.updatedAt = Date.now();
+  if (event.type === "workspace") { run.workspace = { ...event.data }; return; }
+  if (event.type === "tasks") {
+    run.tasks = event.data.tasks.map(task => ({ ...task, dependsOn: [...task.dependsOn], ...(task.lastReport ? { lastReport: { ...task.lastReport, issues: [...task.lastReport.issues], testCommands: [...task.lastReport.testCommands] } } : {}) }));
+    return;
+  }
   if (event.type === "workflow") {
     run.status = event.data.status;
     run.repairRound = event.data.repairRound;
@@ -81,9 +86,12 @@ export function workflowDiscussion(thread: Thread) {
 
 // 页面关闭、连接中断或删除时停止活动状态，重新打开只恢复记录，不重放工具。
 export function interruptWorkflow(thread: Thread, reason: string) {
-  if (thread.workflow?.status !== "running") return false;
+  let changed = false;
+  for (const entry of thread.workflow?.gitCommands || []) if (entry.status === "running") { entry.status = "interrupted"; entry.output = reason; changed = true; }
+  if (thread.workflow?.status !== "running") return changed;
   thread.workflow.status = "interrupted";
   thread.workflow.error = reason;
+  for (const task of thread.workflow.tasks || []) if (task.status === "running") task.status = "interrupted";
   for (const attempt of thread.workflow.attempts) {
     if (attempt.status === "running") { attempt.status = "interrupted"; attempt.error = reason; }
   }

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { WorkflowEvent, WorkflowRequest, WorkflowRole, WorkflowTool, TestReport, WorkflowHandoff } from "./workflow-types";
 import type { AgentLoop } from "../harness/plugins/agent-loop";
+import { runCoordinatedWorkflow } from "./coordinated-workflow";
 
 export const roleTools: Record<WorkflowRole["kind"], WorkflowTool[]> = {
-  general: ["read_file", "list_files", "git_diff", "write_file", "run_command"],
+  general: ["read_file", "list_files", "git_diff", "git_command", "write_file", "run_command"],
   document: ["read_file", "list_files", "git_diff"],
-  execute: ["read_file", "list_files", "git_diff", "write_file", "run_command"],
+  execute: ["read_file", "list_files", "git_diff", "git_command", "write_file", "run_command"],
   test: ["read_file", "list_files", "git_diff", "run_command"],
 };
 
@@ -14,8 +15,8 @@ export function validateWorkflow(body: WorkflowRequest): string | undefined {
   if (!body.runId?.trim() || !body.goal?.trim()) return "请填写工作流目标";
   if (!Number.isInteger(body.maxRepairRounds) || body.maxRepairRounds < 0 || body.maxRepairRounds > 5) return "修复轮次必须是 0～5 的整数";
   if (!["request", "automatic", "full"].includes(body.permission)) return "请选择工具执行权限";
-  if (body.mode !== undefined && !["sequence", "dynamic"].includes(body.mode)) return "协作方式无效";
-  if (body.mode === "dynamic" && (!Number.isInteger(body.maxTurns) || body.maxTurns! < 1 || body.maxTurns! > 30)) return "协作总轮数必须是 1～30 的整数";
+  if (body.mode !== undefined && !["sequence", "dynamic", "coordinated"].includes(body.mode)) return "协作方式无效";
+  if ((body.mode === "dynamic" || body.mode === "coordinated") && (!Number.isInteger(body.maxTurns) || body.maxTurns! < 1 || body.maxTurns! > 30)) return "协作总轮数必须是 1～30 的整数";
   if (body.history !== undefined && (!Array.isArray(body.history) || body.history.length > 60 || body.history.some(item => typeof item.roleName !== "string" || typeof item.text !== "string"))) return "协作讨论格式无效";
   if (!body.steps?.length || !body.roles?.length || !body.models?.length) return "请配置模型、角色和流程步骤";
   if (new Set(body.roles.map((role) => role.id)).size !== body.roles.length || new Set(body.models.map((model) => model.id)).size !== body.models.length) return "角色与模型标识不能重复";
@@ -29,7 +30,7 @@ export function validateWorkflow(body: WorkflowRequest): string | undefined {
     if (!model?.model.trim() || !model.baseUrl.trim() || !model.apiKey.trim()) return `请为角色「${role.name}」配置模型和密钥`;
     try { if (!["http:", "https:"].includes(new URL(model.baseUrl).protocol)) return "模型地址必须使用 HTTP 或 HTTPS"; } catch { return "模型地址格式不正确"; }
     if (role.kind === "execute") hasExecutor = true;
-    if (role.kind === "test" && ((!hasExecutor && body.mode !== "dynamic") || !role.tools.includes("run_command"))) return "测试角色前需要执行角色，且测试角色需要命令权限";
+    if (role.kind === "test" && ((!hasExecutor && body.mode !== "dynamic" && body.mode !== "coordinated") || !role.tools.includes("run_command"))) return "测试角色前需要执行角色，且测试角色需要命令权限";
   }
   return undefined;
 }
@@ -52,6 +53,12 @@ function readTestReport(text: string, commands: Map<string, boolean>): TestRepor
 
 // 按所选方式执行协作；顺序模板测试失败退回最近执行阶段，自由协作使用明确交接。
 export async function* runWorkflow(loop: AgentLoop, body: WorkflowRequest, signal?: AbortSignal): AsyncGenerator<WorkflowEvent> {
+  if (body.mode === "coordinated") {
+    const invalid = validateWorkflow(body);
+    if (invalid) { yield { type: "workflow", data: { status: "failed", repairRound: 0, error: invalid } }; return; }
+    yield* runCoordinatedWorkflow(loop, body, runDynamicWorkflow, signal);
+    return;
+  }
   if (body.mode === "dynamic") { yield* runDynamicWorkflow(loop, body, signal); return; }
   let repairRound = 0;
   const invalid = validateWorkflow(body);
@@ -137,7 +144,7 @@ async function* runDynamicWorkflow(loop: AgentLoop, body: WorkflowRequest, signa
   const history = [...(body.history || [])];
   let ownerId = body.steps[0];
   let task = body.goal;
-  let lastReport: TestReport | undefined;
+  let lastReport: TestReport | undefined = body.testFeedback;
   yield { type: "workflow", data: { status: "running", repairRound } };
   try {
     for (let turn = 0; turn < body.maxTurns!; turn += 1) {
