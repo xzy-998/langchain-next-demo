@@ -7,18 +7,19 @@ const { calculateArtifactDigests, inspectArtifactSignature, validateUpdateMetada
 const { buildNsis } = require('../../nsis-builder')
 const { writeWindowsUpdateMetadata } = require('../../nsis/artifacts')
 const { getProjectOutputRoot } = require("../project/project-output")
-const { detectUseVue3Header, restoreLeftoverHeaderPatches } = require('../project-header-patch')
-const { cleanupInjectedFiles, injectProjectFiles, inspectProjectInjection, restoreLeftoverProjectInjection } = require('../project-injector')
+const { detectUseVue3Header } = require('../project-header-patch')
+const { cleanupInjectedFiles, injectProjectFiles, inspectProjectInjection } = require('../project-injector')
 const { detectProject } = require('../project-detector')
 const { assertAuthorizedProject, assertPathInside } = require('../ipc-guard')
 const { createTaskEvent, readIpcObject } = require('../ipc-contract')
 const { signArtifact } = require('../code-signer')
 const { repairProjectDependencies } = require('../project-dependency-repair')
 const { withProjectMutationGuard } = require('../project-mutation-guard')
+const { assertWorkspaceBuildOutput, getSourceProjectRoot, withProjectWorkspace } = require('../project-workspace')
 const { parseFrontendBuildCommand } = require('../../nsis/frontend-build-command')
 const { evaluateSignatureStatus, sanitizeBuildProfile } = require('./shared')
 
-// 将构建前的恢复、依赖保护及结束清理同步到任务日志和界面阶段。
+// 将独立副本的准备进度同步到任务日志和界面阶段。
 function createBuildPreparationReporter (context, task) {
   return (progress) => {
     context.sendEvent('workbench-build-event', createTaskEvent({ taskId: task.id, buildId: task.id, stepId: 'preparation', status: 'progress', type: 'status', ...progress }))
@@ -30,11 +31,12 @@ function createBuildPreparationReporter (context, task) {
   }
 }
 
+// 业务流水线服务使用隔离目录执行，历史记录继续关联原项目。
 function createOrchestratorServices (history, dependencies = {}) {
   const runNsisBuild = dependencies.buildNsis || buildNsis
   const getWindow = dependencies.getWindow || (() => null)
   const cache = dependencies.cache
-  return {
+  const services = {
     history,
     cache,
     checkpoints: dependencies.checkpoints,
@@ -43,6 +45,8 @@ function createOrchestratorServices (history, dependencies = {}) {
     businessBuild: async (project, profile, context) => {
       if (profile.packager === 'nsis' && profile.targetPlatform === 'win') return { skipped: true, delegatedTo: 'nsis' }
       const parsed = parseFrontendBuildCommand(profile.buildCommand)
+      // 通用页面构建也校验输出参数，不能通过 --dest 或 --outDir 写回原目录。
+      assertWorkspaceBuildOutput(project.root, parsed.extraArgs)
       const command = createPackageCommand(parsed.packageManager, parsed.script)
       const args = parsed.extraArgs.length ? [...command.args, '--', ...parsed.extraArgs] : command.args
       return withProjectMutationGuard(project.root, () => (
@@ -53,7 +57,7 @@ function createOrchestratorServices (history, dependencies = {}) {
       if (profile.packageDesktop === false || project.projectKind !== 'desktop') return { artifacts: [], skipped: true }
       if (profile.packager === 'nsis' && profile.targetPlatform === 'win') {
         const skips = profile.skipPlan || context.skipPlan || {}
-        const result = await runNsisBuild(profile.buildAction || 'installer', { ...profile.nsisConfig, projectRoot: project.root }, getWindow, {
+        const result = await runNsisBuild(profile.buildAction || 'installer', { ...profile.nsisConfig, projectRoot: getSourceProjectRoot(project.root) }, getWindow, {
           ...context,
           // 流水线自行展示步骤结果，避免通用完成弹窗阻塞后续校验。
           showResultDialog: false,
@@ -169,16 +173,44 @@ function createOrchestratorServices (history, dependencies = {}) {
     },
     history
   }
+  // 首次、重试和队列共用同一副本；直接调用服务时也不能落回原项目执行。
+  for (const name of ['diagnostics', 'install', 'businessBuild', 'packageBuild']) {
+    const service = services[name]
+    services[name] = (project, profile, context = {}) => withProjectWorkspace(project.root, (root) => service({ ...project, root }, profile, context), {
+      signal: context.signal,
+      onProgress: (progress) => context.onLog?.(progress.message)
+    })
+  }
+  return services
 }
 
-// 注册打包入口，确保完整任务及重试、继续构建都能撤回项目临时修改。
+// 注入及重新识别只发生在副本，构建记录仍保存原项目身份。
+async function withPreparedBuildProject (sourceProject, allowTemporaryInjection, callback, options) {
+  return withProjectWorkspace(sourceProject.root, async (root) => {
+    let injectionSession = { injected: [], pathPatches: [], createdDirectories: [] }
+    try {
+      if (allowTemporaryInjection) {
+        const inspection = await inspectProjectInjection(root)
+        if (sourceProject.packager !== 'nsis' || inspection.missing.some((file) => file.startsWith('electron/'))) {
+          injectionSession = await injectProjectFiles(root, { useVue3: detectUseVue3Header(root) })
+        }
+      }
+      const detected = await detectProject(root) || sourceProject
+      return await callback({ ...detected, id: sourceProject.id, root: sourceProject.root, fingerprint: sourceProject.fingerprint })
+    } finally {
+      await cleanupInjectedFiles(root, injectionSession)
+    }
+  }, options)
+}
+
+// 注册打包入口，首次、重试及继续构建都在独立副本内执行。
 const registerBuildHandlers = (handle, context) => {
   const orchestrator = context.orchestrator
 
+  // 在独立副本启动已授权项目的构建，任务和产物仍关联原项目。
   handle('workbench:start-build', async (event, payload) => {
     const request = readIpcObject(payload, '构建请求')
     let project = assertAuthorizedProject(request.project, context.selectedProjectRoots)
-    let injectionSession = { injected: [], pathPatches: [], createdDirectories: [] }
     const task = await context.taskRegistry.begin({
       kind: 'build',
       projectId: project.id,
@@ -186,56 +218,27 @@ const registerBuildHandlers = (handle, context) => {
       label: request.profile?.buildAction === 'resources' ? '生成 NSIS 资源' : '生成安装包'
     })
     const onPreparationProgress = createBuildPreparationReporter(context, task)
-    // 刷新识别和恢复残留也属于构建准备，须在耗时操作开始前显示真实阶段。
-    onPreparationProgress({ stage: '构建准备', message: '正在检查项目和中断记录；健康依赖保持原目录，仅在需要修复时创建副本' })
-    // 重新识别保留最新授权项目资料，供临时注入与诊断使用。
-    async function refreshAuthorizedProject () {
-      const latestProject = await detectProject(project.root)
-      if (!latestProject) return project
-      context.selectedProjectRoots.set(path.resolve(latestProject.root), latestProject)
-      return latestProject
-    }
+    onPreparationProgress({ stage: '构建准备', message: '正在准备独立构建目录，原项目不注入、不改写、不自动恢复' })
     try {
-      // 取消或中断后可能留下注入文件，先撤回再决定是否重新注入。
-      const restoredInjection = await restoreLeftoverProjectInjection(project.root)
-      await restoreLeftoverHeaderPatches(project.root)
-      project = await refreshAuthorizedProject()
-      // 已授权的临时运行文件被撤回后，本次 Windows 桌面构建仍需重新注入。
-      const restoreBuildInjection = request.profile?.targetPlatform === 'win' && request.profile?.packageDesktop !== false && restoredInjection.injected.length > 0
-      if (request.allowTemporaryInjection || restoreBuildInjection) {
-        const inspection = await inspectProjectInjection(project.root)
-        const runtimeMissing = inspection.missing.some((relativeFile) => relativeFile.startsWith('electron/'))
-        if (project.packager !== 'nsis' || runtimeMissing) {
-          try {
-            injectionSession = await injectProjectFiles(project.root, {
-              useVue3: detectUseVue3Header(project.root)
-            })
-          } catch (error) {
-            await cleanupInjectedFiles(project.root, injectionSession)
-            throw error
+      const sourceProject = await detectProject(project.root) || project
+      let profile
+      const result = await withPreparedBuildProject(sourceProject, request.allowTemporaryInjection, async (preparedProject) => {
+        project = preparedProject
+        profile = sanitizeBuildProfile(project, request.profile)
+        return orchestrator.start({ project, profile, buildId: task.id }, (buildEvent) => {
+          if (buildEvent.status === 'progress') {
+            // 持久化真实打包进度，避免任务中心在整个打包期间一直停留在“启动”。
+            void context.taskRegistry.setStage(task.id, buildEvent.stage, buildEvent.progress)
           }
-          project = await detectProject(project.root)
-          if (!project || project.packager !== 'nsis') throw new Error('临时注入后仍无法识别为 NSIS 项目')
-          context.selectedProjectRoots.set(path.resolve(project.root), project)
-        }
-      }
-      // 构建前再次读取锁文件和 package.json，避免旧请求档案把 npm 项目带成 Yarn。
-      project = await refreshAuthorizedProject()
-      const profile = sanitizeBuildProfile(project, request.profile)
-      // 整条打包流水线共用依赖恢复边界，确保依赖安装持续到打包结束后再清理。
-      const result = await withProjectMutationGuard(project.root, () => orchestrator.start({ project, profile, buildId: task.id }, (buildEvent) => {
-        if (buildEvent.status === 'progress') {
-          // 持久化真实打包进度，避免任务中心在整个打包期间一直停留在“启动”。
-          void context.taskRegistry.setStage(task.id, buildEvent.stage, buildEvent.progress)
-        }
-        context.sendEvent('workbench-build-event', createTaskEvent({
-          ...buildEvent,
-          taskId: task.id,
-          type: buildEvent.status === 'log' ? 'log' : 'status',
-          message: buildEvent.message
-        }))
-        if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)
-      }, task.signal), { restoreNodeModules: true, lazyNodeModules: true, signal: task.signal, onProgress: onPreparationProgress })
+          context.sendEvent('workbench-build-event', createTaskEvent({
+            ...buildEvent,
+            taskId: task.id,
+            type: buildEvent.status === 'log' ? 'log' : 'status',
+            message: buildEvent.message
+          }))
+          if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)
+        }, task.signal)
+      }, { signal: task.signal, onProgress: onPreparationProgress })
       if (result.status === 'success' && context.buildSnapshots) {
         const artifactPaths = result.steps?.find((step) => step.id === 'package-build')?.output?.artifacts || []
         await context.buildSnapshots.create(project, profile, artifactPaths).catch((error) => {
@@ -247,11 +250,6 @@ const registerBuildHandlers = (handle, context) => {
     } catch (error) {
       await context.taskRegistry.complete(task.id, error?.code === 'build-cancelled' ? 'cancelled' : 'failed', error instanceof Error ? error.message : String(error))
       throw error
-    } finally {
-      const cleanup = await cleanupInjectedFiles(project.root, injectionSession)
-      await restoreLeftoverHeaderPatches(project.root)
-      if (cleanup.skipped.length > 0) console.warn('临时注入文件被修改，已保留以避免覆盖:', cleanup.skipped)
-      await refreshAuthorizedProject()
     }
   })
 
@@ -265,12 +263,12 @@ const registerBuildHandlers = (handle, context) => {
     context.selectedProjectRoots.set(path.resolve(project.root), project)
     const task = await context.taskRegistry.begin({ id: record.id, kind: 'build', projectId: project.id, platform: record.platform, label: '重试构建' })
     try {
-      // 重试也必须创建同样的恢复边界，避免临时依赖在重试结束后残留。
-      const result = await withProjectMutationGuard(project.root, () => orchestrator.retry(record.id, request.stepId, (buildEvent) => {
+      // 重试新建副本，不能重放旧记录来覆盖当前业务源码。
+      const result = await withPreparedBuildProject(project, record.request.project.packager === 'nsis', () => orchestrator.retry(record.id, request.stepId, (buildEvent) => {
         context.sendEvent('workbench-build-event', createTaskEvent({ ...buildEvent, taskId: task.id, type: buildEvent.status === 'log' ? 'log' : 'status', message: buildEvent.message }))
         if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)
         if (buildEvent.status === 'progress') void context.taskRegistry.setStage(task.id, buildEvent.stage, buildEvent.progress)
-      }, project.id, task.signal), { restoreNodeModules: true, lazyNodeModules: true, signal: task.signal, onProgress: createBuildPreparationReporter(context, task) })
+      }, project.id, task.signal), { signal: task.signal, onProgress: createBuildPreparationReporter(context, task) })
       await context.taskRegistry.complete(task.id, result.status, result.error?.message)
       return { ...result, taskId: task.id }
     } catch (error) {
@@ -298,16 +296,18 @@ const registerBuildHandlers = (handle, context) => {
     const authorizedProject = assertAuthorizedProject(request.project, context.selectedProjectRoots)
     const project = await detectProject(authorizedProject.root) || authorizedProject
     context.selectedProjectRoots.set(path.resolve(project.root), project)
-    const profile = sanitizeBuildProfile(project, request.profile || {})
     const checkpoint = await context.checkpoints.get(String(request.buildId || ''))
     if (!checkpoint) throw new Error('没有找到构建检查点')
-    const task = await context.taskRegistry.begin({ id: checkpoint.id, kind: 'build', projectId: project.id, platform: profile.targetPlatform || '', label: '继续构建' })
+    const task = await context.taskRegistry.begin({ id: checkpoint.id, kind: 'build', projectId: project.id, platform: request.profile?.targetPlatform || '', label: '继续构建' })
     try {
-      // 继续中断构建时重新准备依赖，并在任务结束后恢复项目原始状态。
-      const result = await withProjectMutationGuard(project.root, () => orchestrator.resume(checkpoint.id, { project, profile }, request.stepId || '', (buildEvent) => {
-        context.sendEvent('workbench-build-event', createTaskEvent({ ...buildEvent, taskId: task.id, type: buildEvent.status === 'log' ? 'log' : 'status', message: buildEvent.message }))
-        if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)
-      }, task.signal), { restoreNodeModules: true, lazyNodeModules: true, signal: task.signal, onProgress: createBuildPreparationReporter(context, task) })
+      // 中断后从当前项目重新创建副本，旧恢复记录不会写回原目录。
+      const result = await withPreparedBuildProject(project, checkpoint.request?.project?.packager === 'nsis', (preparedProject) => {
+        const profile = sanitizeBuildProfile(preparedProject, request.profile || {})
+        return orchestrator.resume(checkpoint.id, { project: preparedProject, profile }, request.stepId || '', (buildEvent) => {
+          context.sendEvent('workbench-build-event', createTaskEvent({ ...buildEvent, taskId: task.id, type: buildEvent.status === 'log' ? 'log' : 'status', message: buildEvent.message }))
+          if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)
+        }, task.signal)
+      }, { signal: task.signal, onProgress: createBuildPreparationReporter(context, task) })
       await context.taskRegistry.complete(task.id, result.status === 'success' ? 'success' : result.status, result.error?.message)
       return { ...result, taskId: task.id }
     } catch (error) {

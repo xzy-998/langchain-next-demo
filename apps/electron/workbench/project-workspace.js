@@ -1,0 +1,189 @@
+const fs = require('node:fs')
+const fsp = fs.promises
+const os = require('node:os')
+const path = require('node:path')
+const { AsyncLocalStorage } = require('node:async_hooks')
+const { getConfiguredOutputDirectory } = require('./project/project-config')
+
+const workspaceScope = new AsyncLocalStorage()
+const workspacePrefix = 'electron-project-workspace-'
+const excludedDirectories = new Set(['.git', '.hg', '.svn', '.cache', '.vite', '.electron-data', '.nsis-output'])
+
+// 已取消的准备操作不得继续复制或启动业务命令。
+function assertWorkspaceActive (signal) {
+  if (signal?.aborted) throw Object.assign(new Error('构建已取消'), { code: 'build-cancelled' })
+}
+
+// 仅识别工具在系统临时目录内创建的副本，供独立业务子进程复用。
+function readWorkspaceMetadata (projectRoot) {
+  const root = path.resolve(projectRoot)
+  const temporaryRoot = path.resolve(os.tmpdir())
+  let directory = path.dirname(root)
+  while (path.dirname(directory) !== temporaryRoot) {
+    const parent = path.dirname(directory)
+    if (parent === directory) return null
+    directory = parent
+  }
+  if (!path.basename(directory).startsWith(workspacePrefix)) return null
+  try {
+    const metadata = JSON.parse(fs.readFileSync(path.join(directory, 'workspace.json'), 'utf8'))
+    if (!path.isAbsolute(metadata.root) || !path.isAbsolute(metadata.sourceRoot) || metadata.sourceRoot === metadata.root || metadata.sourceRoot === root) return null
+    if (!path.isAbsolute(metadata.copyRoot) || path.dirname(metadata.copyRoot) !== directory) return null
+    for (const projectDirectory of [metadata.root, root]) {
+      const relative = path.relative(metadata.copyRoot, projectDirectory)
+      if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null
+    }
+    if ([root, metadata.root, directory, metadata.copyRoot].some((item) => fs.lstatSync(item).isSymbolicLink())) return null
+    // 子项目沿用完整仓库副本及对应的原路径，不能因副本没有 Git 再次截断复制范围。
+    return { ...metadata, root, sourceRoot: path.resolve(metadata.sourceRoot, path.relative(metadata.root, root)) }
+  } catch {
+    return null
+  }
+}
+
+// 子项目保留同仓库目录关系和父级依赖，避免共享配置丢失或包管理器版本变化。
+function resolveWorkspaceSourceRoot (projectRoot) {
+  let sourceRoot = projectRoot
+  for (let directory = projectRoot; ; directory = path.dirname(directory)) {
+    if (fs.existsSync(path.join(directory, '.git'))) return directory
+    if (fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) sourceRoot = directory
+    try {
+      const config = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'))
+      if (config.workspaces) sourceRoot = directory
+    } catch {}
+    if (path.dirname(directory) === directory) return sourceRoot
+  }
+}
+
+// 配置与明确的构建参数都须限制在副本或本次产物目录，阻止绝对路径及相对路径逃逸。
+function assertWorkspaceBuildOutput (projectRoot, args = [], allowedOutputDirectories = []) {
+  const outputs = [getConfiguredOutputDirectory(projectRoot)].filter(Boolean)
+  for (let index = 0; index < args.length; index += 1) {
+    const match = String(args[index]).match(/^--(?:dest|outDir)(?:=(.*))?$/)
+    if (!match) continue
+    const directory = match[1] === undefined ? args[++index] : match[1]
+    if (!directory || String(directory).startsWith('--')) throw Object.assign(new Error('构建输出目录参数缺少路径'), { code: 'unsafe-build-output' })
+    outputs.push(directory)
+  }
+  const workspaceRoot = readWorkspaceMetadata(projectRoot)?.copyRoot
+  const boundary = workspaceRoot || resolveWorkspaceSourceRoot(projectRoot)
+  for (const directory of outputs) {
+    const target = path.resolve(projectRoot, directory)
+    const relative = path.relative(boundary, target)
+    const isolated = !(path.isAbsolute(directory) && !workspaceRoot) && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+    const allowed = allowedOutputDirectories.some((output) => {
+      const relativeOutput = path.relative(path.resolve(output), target)
+      return relativeOutput !== '..' && !relativeOutput.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeOutput)
+    })
+    if (!isolated && !allowed) throw Object.assign(new Error(`构建输出目录越出独立副本，已停止以保护原项目：${directory}`), { code: 'unsafe-build-output' })
+  }
+}
+
+// 源码摘要沿用副本的仓库边界，不能因排除了 Git 元数据而漏掉共享文件。
+function getProjectWorkspaceRoot (projectRoot) {
+  return readWorkspaceMetadata(projectRoot)?.copyRoot || ''
+}
+
+// 保留原项目身份，避免临时目录改变更新通道、通知标识及产物归属。
+function getSourceProjectRoot (projectRoot) {
+  const root = path.resolve(projectRoot)
+  for (const [sourceRoot, executionRoot] of workspaceScope.getStore() || []) {
+    if (executionRoot === root) return sourceRoot
+  }
+  return readWorkspaceMetadata(root)?.sourceRoot || root
+}
+
+// 在当前任务内解析实际执行目录；历史、授权及缓存仍保存原项目路径。
+function getProjectExecutionRoot (projectRoot) {
+  const root = path.resolve(projectRoot)
+  return workspaceScope.getStore()?.get(root) || root
+}
+
+// 复制源码与独立依赖；目录联接只指向副本，外部依赖链接则复制实体。
+async function copyProjectWorkspace (sourceRoot, executionRoot, options) {
+  const links = []
+  let copiedEntries = 0
+  let reportedAt = Date.now()
+  await fsp.cp(sourceRoot, executionRoot, {
+    recursive: true,
+    verbatimSymlinks: true,
+    // 每个条目检查取消，跳过 Git、构建缓存及历史产物。
+    filter: async (source, target) => {
+      assertWorkspaceActive(options.signal)
+      const relative = path.relative(sourceRoot, source)
+      const parts = relative.split(path.sep)
+      if (parts.some((part) => excludedDirectories.has(part))) return false
+      if (parts.some((part) => /^exe-dist(?:-|$)|^\.electron-node-modules-/.test(part))) return false
+      copiedEntries += 1
+      if (Date.now() - reportedAt >= 1000) {
+        reportedAt = Date.now()
+        options.onProgress?.({ stage: '准备独立构建目录', message: `正在复制项目和依赖，已处理 ${copiedEntries} 个条目` })
+      }
+      if (!(await fsp.lstat(source)).isSymbolicLink()) return true
+      const resolved = await fsp.realpath(source)
+      const relativeTarget = path.relative(sourceRoot, resolved)
+      // 项目内部链接重定位到副本，禁止保留指向原目录的联接。
+      if (relativeTarget !== '..' && !relativeTarget.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeTarget)) {
+        if (relativeTarget.split(path.sep).some((part) => excludedDirectories.has(part))) throw new Error(`项目链接指向不可复制的目录：${relative}`)
+        links.push({ target, resolved: path.join(executionRoot, relativeTarget), directory: (await fsp.stat(source)).isDirectory() })
+      } else {
+        const relativeSource = path.relative(resolved, sourceRoot)
+        if (!relativeSource || (!relativeSource.startsWith(`..${path.sep}`) && relativeSource !== '..' && !path.isAbsolute(relativeSource))) throw new Error(`项目链接回指上层目录，无法安全复制：${relative}`)
+        await fsp.cp(resolved, target, {
+          recursive: true,
+          dereference: true,
+          // 外部链接也必须物化，复制过程中同样支持取消并排除 Git 元数据。
+          filter: (entry) => {
+            assertWorkspaceActive(options.signal)
+            return !path.relative(resolved, entry).split(path.sep).some((part) => excludedDirectories.has(part))
+          }
+        })
+      }
+      return false
+    }
+  })
+  for (const link of links) {
+    assertWorkspaceActive(options.signal)
+    await fsp.mkdir(path.dirname(link.target), { recursive: true })
+    // Windows 文件硬链接仅连接副本内的实体，不共享原项目的文件数据。
+    if (process.platform === 'win32' && !link.directory) await fsp.link(link.resolved, link.target)
+    else await fsp.symlink(link.resolved, link.target, link.directory && process.platform === 'win32' ? 'junction' : undefined)
+  }
+}
+
+// 所有隐式构建修改都在无 Git 的独立副本中执行，结束后只清理本次目录。
+async function withProjectWorkspace (projectRoot, callback, options = {}) {
+  assertWorkspaceActive(options.signal)
+  const root = path.resolve(projectRoot)
+  const activeRoot = getProjectExecutionRoot(root)
+  assertWorkspaceBuildOutput(activeRoot)
+  if (activeRoot !== root) return callback(activeRoot)
+  const inheritedWorkspace = readWorkspaceMetadata(root)
+  if (inheritedWorkspace) {
+    // 独立子进程也建立原路径映射，后续 NSIS 或重试调用复用当前副本。
+    const scope = new Map(workspaceScope.getStore() || [])
+    scope.set(inheritedWorkspace.sourceRoot, root)
+    return workspaceScope.run(scope, () => callback(root))
+  }
+  const directory = await fsp.mkdtemp(path.join(os.tmpdir(), workspacePrefix))
+  const sourceRoot = resolveWorkspaceSourceRoot(root)
+  const copyRoot = path.join(directory, path.basename(sourceRoot))
+  const executionRoot = path.join(copyRoot, path.relative(sourceRoot, root))
+  try {
+    options.onProgress?.({ stage: '准备独立构建目录', message: '正在准备项目和依赖的独立副本，原项目保持不变' })
+    await copyProjectWorkspace(sourceRoot, copyRoot, options)
+    assertWorkspaceActive(options.signal)
+    await fsp.writeFile(path.join(directory, 'workspace.json'), JSON.stringify({ root: executionRoot, sourceRoot: root, copyRoot }))
+    // 复制期间源码可能被编辑，启动前按实际副本再次校验输出路径。
+    assertWorkspaceBuildOutput(executionRoot)
+    const scope = new Map(workspaceScope.getStore() || [])
+    scope.set(root, executionRoot)
+    return await workspaceScope.run(scope, () => callback(executionRoot))
+  } finally {
+    // 删除前核对工具创建的绝对目录，任何情况都不回写或删除原项目。
+    if (path.dirname(directory) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith(workspacePrefix)) throw new Error('构建副本清理路径无效')
+    await fsp.rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+  }
+}
+
+module.exports = { assertWorkspaceBuildOutput, getProjectExecutionRoot, getSourceProjectRoot, getProjectWorkspaceRoot, withProjectWorkspace }

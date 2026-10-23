@@ -6,11 +6,13 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install && npm --prefix apps/electron/vue3-frontend install && npm --prefix apps/electron/vue-userList install",
     "start:all": "node scripts/start-langchain.mjs",
     "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "npm --prefix apps/electron run electron --"
   },
   "scriptDescriptions": {
+    "install:all": "依次安装根项目、Vue 网页前端、Electron、工作台前端和 Vue 2 示例的全部依赖，任一步失败即停止",
     "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "使用用户输入的前端地址打开 Electron，用法：npm run electron -- <前端地址>"

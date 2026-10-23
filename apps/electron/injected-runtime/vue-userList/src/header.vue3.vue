@@ -1,11 +1,13 @@
 <template>
   <div class="header">
+    <!-- 更新入口：发现新版本显示红点，下载时沿用进度与完成标记。 -->
     <el-tooltip class="item" effect="dark" :content="updateTooltip" placement="bottom">
       <span class="no-drag header-update" @click="appUpdate()">
         <el-icon :class="{ spinning: phase === 'checking' || phase === 'verifying' }"><Refresh /></el-icon>
         <span v-if="phase === 'downloading'" class="header-update-badge">{{ progressPercent }}%</span>
         <span v-else-if="phase === 'verifying'" class="header-update-badge">处理中</span>
         <span v-else-if="phase === 'downloaded'" class="header-update-badge is-ready">!</span>
+        <span v-else-if="phase === 'available'" class="header-update-dot" aria-hidden="true"></span>
       </span>
     </el-tooltip>
     <el-tooltip class="item" effect="dark" content="通知" placement="bottom">
@@ -467,6 +469,20 @@ html, body {
 .header-update .spinning,
 .electron-app-update-icon-inner.spinning {
   animation: app-update-spin 0.9s linear infinite;
+}
+
+.header-update .header-update-dot {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #dc2626;
+  box-shadow: 0 0 0 2px #fff;
+  pointer-events: none;
 }
 
 .header-update-badge {

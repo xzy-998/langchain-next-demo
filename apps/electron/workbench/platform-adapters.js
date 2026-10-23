@@ -1,9 +1,10 @@
 const path = require('node:path')
+const fsp = require('node:fs').promises
 const { createPackageCommand, runCommandStep } = require('./build-runner')
 const { mapRuntimePlatform } = require('./host-platform')
 const { collectArtifacts, discoverProjectArtifacts } = require('./artifact-discovery')
 const { prepareVersionedProjectOutputDirectory } = require("./project/project-output")
-const { withProjectMutationGuard } = require('./project-mutation-guard')
+const { withProjectWorkspace } = require('./project-workspace')
 
 // 从配置命令中提取 package.json 脚本名称。
 function getScriptName (command, fallback) {
@@ -25,19 +26,25 @@ function createBuilderAdapter (platform) {
     const startedAt = Date.now()
     const targetFlag = { win: '--win', mac: '--mac', linux: '--linux' }[platform]
     const outputDirectory = await prepareVersionedProjectOutputDirectory(profile.projectRoot, platform)
-    const outputArgument = `--config.directories.output=${outputDirectory}`
     const configuredScript = getScriptName(profile.packageCommand, '')
-    await withProjectMutationGuard(profile.projectRoot, async () => {
+    await withProjectWorkspace(profile.projectRoot, async (projectRoot) => {
+      // 打包器及其钩子先向任务副本输出，成功后才导出到工作台产物目录。
+      const stageDirectory = await fsp.mkdtemp(path.join(projectRoot, '.electron-package-'))
+      const outputArgument = `--config.directories.output=${stageDirectory}`
       if (configuredScript) {
         const command = createPackageCommand(profile.packageManager, configuredScript)
-        await runCommandStep(command.command, [...command.args, '--', outputArgument], { cwd: profile.projectRoot, signal: context.signal, onLog: context.onLog })
-        return
+        await runCommandStep(command.command, [...command.args, '--', outputArgument], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
+      } else {
+        const executable = process.platform === 'win32'
+          ? path.join('node_modules', '.bin', 'electron-builder.cmd')
+          : path.join('node_modules', '.bin', 'electron-builder')
+        // 相对副本 cwd 执行本地工具，避免 Windows cmd 将带空格的绝对路径截断。
+        await runCommandStep(executable, [targetFlag, outputArgument], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
       }
-      const executable = process.platform === 'win32'
-        ? path.join(profile.projectRoot, 'node_modules', '.bin', 'electron-builder.cmd')
-        : path.join(profile.projectRoot, 'node_modules', '.bin', 'electron-builder')
-      await runCommandStep(executable, [targetFlag, outputArgument], { cwd: profile.projectRoot, signal: context.signal, onLog: context.onLog })
-    })
+      if (context.signal?.aborted) throw Object.assign(new Error('构建已取消'), { code: 'build-cancelled' })
+      // 保留安装包目录中的相对链接，避免 macOS 应用内部链接被改成临时目录的绝对路径。
+      await fsp.cp(stageDirectory, outputDirectory, { recursive: true, verbatimSymlinks: true })
+    }, { signal: context.signal, onProgress: (progress) => context.onLog?.(progress.message) })
     const discovery = await discoverProjectArtifacts(profile.projectRoot, platform, [outputDirectory], {
       allowedRoots: [outputDirectory],
       builtAfter: startedAt,

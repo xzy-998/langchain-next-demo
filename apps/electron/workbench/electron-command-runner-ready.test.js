@@ -126,8 +126,81 @@ async function testFrontendUrlCommand () {
   }
 }
 
+// 验证业务命令运行期间原配置不变、失败不覆盖并发编辑，开发服务继续使用原源码。
+async function testProjectCommandIsolation () {
+  const fsp = require('node:fs').promises
+  const os = require('node:os')
+  const path = require('node:path')
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'command-workspace-test-'))
+  const outputRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'command-output-test-'))
+  const previousOutputRoot = process.env.ELECTRON_PROJECT_OUTPUT_ROOT
+  process.env.ELECTRON_PROJECT_OUTPUT_ROOT = outputRoot
+  const configFile = path.join(root, 'vue.config.js')
+  const original = "module.exports = { publicPath: '/web/' }\n"
+  let workspaceRoot
+  try {
+    await fsp.mkdir(path.join(root, 'node_modules'))
+    await fsp.mkdir(path.join(root, '.git'))
+    await fsp.writeFile(path.join(root, 'package.json'), '{"name":"test"}')
+    await fsp.writeFile(configFile, original)
+    const project = { root, frameworks: ['vite'], packageManager: 'npm', commands: { build: 'npm run build' } }
+    const catalog = createCommandCatalog(project)
+    const execute = createDefaultExecutor({
+      // 只替换系统进程边界，真实依赖检查、注入、副本准备和清理照常执行。
+      runCommandStep: async (_command, _args, options) => {
+        workspaceRoot = options.env.ELECTRON_PROJECT_ROOT || options.cwd
+        assert.notEqual(workspaceRoot, root)
+        assert.equal(await fsp.readFile(configFile, 'utf8'), original)
+        assert.equal(await fsp.stat(path.join(workspaceRoot, '.git')).catch(() => null), null)
+        await fsp.writeFile(path.join(workspaceRoot, 'vue.config.js'), '副本构建修改')
+        await fsp.writeFile(configFile, '用户同时编辑')
+        throw new Error('模拟进程失败')
+      }
+    })
+    for (const id of ['project:build', 'start:latest']) {
+      await fsp.writeFile(configFile, original)
+      await assert.rejects(execute(catalog.find((item) => item.id === id), { project, onLog: () => {} }), /模拟进程失败/)
+      assert.equal(await fsp.readFile(configFile, 'utf8'), '用户同时编辑')
+      assert.equal(await fsp.stat(workspaceRoot).catch(() => null), null)
+      assert.equal(await fsp.stat(path.join(root, 'electron')).catch(() => null), null)
+    }
+    let developmentCalled = false
+    const executeDevelopment = createDefaultExecutor({
+      runCommandStep: async (_command, _args, options) => {
+        developmentCalled = true
+        assert.equal(options.env.ELECTRON_PROJECT_ROOT, root, '开发服务需要读取实时业务源码')
+        assert.equal(await fsp.readFile(configFile, 'utf8'), '用户同时编辑')
+        await fsp.writeFile(configFile, '开发期间编辑')
+      }
+    })
+    await executeDevelopment(catalog.find((item) => item.id === 'dev'), { project, onLog: () => {} })
+    assert.equal(developmentCalled, true)
+    assert.equal(await fsp.readFile(configFile, 'utf8'), '开发期间编辑')
+    // 副本清理后仍应交付单独构建的页面，输出保存在工作台产物目录。
+    const executeBuild = createDefaultExecutor({
+      runCommandStep: async (_command, _args, options) => {
+        await fsp.mkdir(path.join(options.cwd, 'dist'))
+        await fsp.writeFile(path.join(options.cwd, 'dist', 'index.html'), '<html>页面产物</html>')
+        return { code: 0 }
+      }
+    })
+    const built = await executeBuild(catalog.find((item) => item.id === 'project:build'), { project, onLog: () => {} })
+    assert.ok(built.outputDirectory, '构建结果不能随副本清理而消失')
+    assert.equal(await fsp.readFile(path.join(built.outputDirectory, 'index.html'), 'utf8'), '<html>页面产物</html>')
+    assert.equal(await fsp.stat(path.join(root, 'dist')).catch(() => null), null)
+  } finally {
+    // 仅删除本测试创建的临时样本。
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    assert.equal(path.dirname(outputRoot), path.resolve(os.tmpdir()))
+    await fsp.rm(root, { recursive: true, force: true })
+    await fsp.rm(outputRoot, { recursive: true, force: true })
+    if (previousOutputRoot === undefined) delete process.env.ELECTRON_PROJECT_OUTPUT_ROOT
+    else process.env.ELECTRON_PROJECT_OUTPUT_ROOT = previousOutputRoot
+  }
+}
+
 // 同时验证原有停止入口和新增手动地址入口，不影响其他运行中的命令。
-Promise.all([testStopProcessHandler(), testFrontendUrlCommand()]).then(() => {
+Promise.all([testStopProcessHandler(), testFrontendUrlCommand(), testProjectCommandIsolation()]).then(() => {
   console.log('electron-command-runner-ready.test.js passed')
 }).catch((error) => {
   console.error(error)

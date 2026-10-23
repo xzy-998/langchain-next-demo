@@ -442,13 +442,21 @@ async function applyProjectAssetPathPatches (projectRoot) {
   return patches
 }
 
-// 无条件恢复本次改写过的配置，避免构建工具二次写入后留下临时路径。
+// 只恢复仍与本次补丁一致的文件，保留用户修改或删除后的状态。
 async function restoreProjectAssetPathPatches (projectRoot, patches = []) {
   const skipped = []
   const restored = []
   for (const patch of patches) {
     const filePath = path.join(projectRoot, patch.relativePath)
     const current = await fsp.readFile(filePath, 'utf8').catch(() => null)
+    if (current === patch.original) {
+      restored.push(patch.relativePath)
+      continue
+    }
+    if (current === null || !patch.hash || getContentHash(current) !== patch.hash) {
+      skipped.push(patch.relativePath)
+      continue
+    }
     if (patch.original === null) {
       if (current !== null) await fsp.rm(filePath, { force: true })
       restored.push(patch.relativePath)

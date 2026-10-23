@@ -4,6 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { applyProjectAssetPathPatches, restoreProjectAssetPathPatches } = require('./project-path-patch')
 const { detectUseVue3Header, getInjectedHeaderPath, withProjectHeaderPatch } = require('./project-header-patch')
+const { withProjectWorkspace } = require('./project-workspace')
 
 // 构建期注入源统一保存在 Electron 独立目录，避免误删 vue-userList 业务源码。
 const injectedRuntimeRoot = path.join(__dirname, '..', 'injected-runtime', 'vue-userList')
@@ -154,7 +155,7 @@ function mergeInjectionSessions (...sessions) {
   return { injected, pathPatches, createdDirectories }
 }
 
-// 清理本次创建的文件并恢复临时改写的资源路径，取消后也会连同上次未撤回的注入一起清掉。
+// 仅撤回仍与注入记录一致的文件和路径补丁，保留用户后来编辑的内容。
 async function cleanupInjectedFiles (projectRoot, session = [], options = {}) {
   const leftover = options.includeLeftover === false ? normalizeInjectionSession([]) : await readInjectionJournal(projectRoot)
   const { injected, pathPatches, createdDirectories } = mergeInjectionSessions(leftover, session)
@@ -164,6 +165,10 @@ async function cleanupInjectedFiles (projectRoot, session = [], options = {}) {
     const targetPath = path.join(projectRoot, item.relativePath)
     const content = await fsp.readFile(targetPath).catch(() => null)
     if (!content) continue
+    if (!item.hash || getContentHash(content) !== item.hash) {
+      skipped.push(item.relativePath)
+      continue
+    }
     await fsp.rm(targetPath, { force: true })
   }
   for (const directory of createdDirectories) {
@@ -189,16 +194,17 @@ async function restoreLeftoverProjectInjection (projectRoot) {
   return leftover
 }
 
-// 在可视化工具启动项目期间注入运行文件和标题栏，进程结束后恢复项目源码。
+// 仅在独立副本注入运行文件和标题栏，整个进程生命周期内不改写原项目。
 async function withProjectInjection (project, callback) {
-  const projectRoot = path.resolve(project?.root || '')
-  const useVue3 = detectUseVue3Header(projectRoot)
-  const session = await injectProjectFiles(projectRoot, { useVue3 })
-  try {
-    return await withProjectHeaderPatch(projectRoot, getInjectedHeaderPath(useVue3), useVue3, callback)
-  } finally {
-    await cleanupInjectedFiles(projectRoot, session)
-  }
+  return withProjectWorkspace(project.root, async (projectRoot) => {
+    const useVue3 = detectUseVue3Header(projectRoot)
+    const session = await injectProjectFiles(projectRoot, { useVue3 })
+    try {
+      return await withProjectHeaderPatch(projectRoot, getInjectedHeaderPath(useVue3), useVue3, () => callback(projectRoot))
+    } finally {
+      await cleanupInjectedFiles(projectRoot, session)
+    }
+  })
 }
 
 module.exports = {

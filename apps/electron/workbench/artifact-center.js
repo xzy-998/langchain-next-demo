@@ -1,6 +1,6 @@
 const fsp = require('node:fs').promises
 const path = require('node:path')
-const { formatWorkbenchOutputPath, getProjectOutputRoot, isBuildStampName, isPlatformOutputDirectory, isVersionedBuildDirectory, migrateLegacyProjectOutput } = require("./project/project-output")
+const { formatWorkbenchOutputPath, getProjectOutputRoot, isBuildStampName, isPlatformOutputDirectory, isVersionedBuildDirectory } = require("./project/project-output")
 const { calculateArtifactDigests, inspectArtifactSignature, validateUpdateMetadata } = require('./artifact-validator')
 const { discoverProjectArtifacts } = require('./artifact-discovery')
 
@@ -143,7 +143,6 @@ function compareArtifacts (left, right) {
 
 // 汇总项目配置目录、标准目录和历史构建目录中的安装包。
 async function listProjectArtifacts (project, historyRecords = []) {
-  await migrateLegacyProjectOutput(project.root)
   const outputRoot = getProjectOutputRoot(project.root)
   const historyDirectories = historyRecords.flatMap((record) => {
     const output = record.steps?.find((step) => step.id === 'package-build')?.output
