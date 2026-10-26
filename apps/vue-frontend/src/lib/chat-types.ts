@@ -1,0 +1,108 @@
+export type ChatMode = "agent" | "chat" | "plan";
+export type Personality = "none" | "friendly" | "pragmatic";
+export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
+export type PermissionMode = "request" | "automatic" | "full";
+export type ProviderItem = string;
+export type RunTarget = "local" | "worktree" | "cloud";
+export type ThreadActivity = "working" | "queued" | "idle" | "empty";
+export type UiDensity = "comfortable" | "compact";
+
+export type ImageAttachment = {
+  id: string;
+  name: string;
+  type: string;
+  dataUrl: string;
+  size: number;
+  kind?: "image" | "text";
+  text?: string;
+};
+
+export function isTextAttachment(item: Pick<ImageAttachment, "kind" | "type">) {
+  return item.kind === "text" || item.type === "application/json" || item.type.startsWith("text/");
+}
+
+export function isImageAttachment(item: Pick<ImageAttachment, "kind" | "type">) {
+  return !isTextAttachment(item);
+}
+
+export function formatAttachmentSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) {
+    const kb = size / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function attachmentSummary(content: string, files: ImageAttachment[] = []) {
+  const trimmed = content.trim();
+  if (trimmed) return trimmed;
+  const texts = files.filter(isTextAttachment);
+  const images = files.filter(isImageAttachment);
+  const parts: string[] = [];
+  if (images.length) parts.push(`${images.length} 张图片`);
+  if (texts.length) parts.push(texts.map((item) => item.name).join("、"));
+  return parts.join(" · ") || "附件";
+}
+
+export type FileMention = { id: string; path: string; name: string };
+export type SkillRef = { name: string; path?: string; displayName?: string };
+export type PlanStep = { step: string; status: "pending" | "inProgress" | "completed" };
+export type TokenUsage = { input: number; cached: number; output: number; reasoning: number };
+
+export type ChatItemKind = "message" | "reasoning" | "plan" | "tool" | "command" | "approval" | "compact" | "system" | "error";
+
+export type ChatItem = {
+  id: string;
+  role: "user" | "assistant" | "system" | "tool" | "error";
+  kind: ChatItemKind;
+  text: string;
+  title?: string;
+  images?: ImageAttachment[];
+  mentions?: FileMention[];
+  skill?: SkillRef;
+  plan?: PlanStep[];
+  detail?: Record<string, unknown>;
+  streamId?: string;
+  interrupted?: boolean;
+  createdAt?: number;
+};
+
+export type QueuedDraft = {
+  id: string;
+  content: string;
+  images: ImageAttachment[];
+  mentions?: FileMention[];
+  skill?: SkillRef;
+};
+
+export type Thread = {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  archived: boolean;
+  pinned?: boolean;
+  mode: ChatMode;
+  goal: string;
+  items: ChatItem[];
+  queued: QueuedDraft[];
+  compactedSummary: string;
+};
+
+export type SlashCommand = {
+  name: string;
+  description: string;
+  args?: string;
+  needsWorkspace?: boolean;
+  desktopOnly?: boolean;
+  plugin: string;
+  run: (args: string) => void | Promise<void>;
+};
+
+export type SkillRecord = {
+  name: string;
+  description: string;
+  prompt: string;
+  enabled: boolean;
+};

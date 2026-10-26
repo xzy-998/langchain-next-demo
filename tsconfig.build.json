@@ -1,0 +1,6 @@
+{
+  // NestJS 生产构建配置，继承通用 TypeScript 设置。
+  "extends": "./tsconfig.json",
+  // 构建时排除依赖、旧产物、前端源码和测试文件。
+  "exclude": ["node_modules", "dist", "apps", "**/*.spec.ts"]
+}

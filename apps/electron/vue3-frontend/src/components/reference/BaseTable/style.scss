@@ -1,0 +1,125 @@
+.el-table--border::after, .el-table--border::before, .el-table--border .el-table__inner-wrapper::after, .el-table__inner-wrapper::before {background-color: transparent;}
+.el-input-number .el-input__inner{text-align: left;}
+
+// 统一表格搜索区、数据区与分页样式，保证所有列表页面保持一致。
+.base-table {
+  width: 100%;
+}
+
+.base-table .table-search,
+.base-table .table-panel {
+  box-sizing: border-box;
+  background-color: #ffffff;
+  border: 1px solid #e4e7ec;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+
+.base-table .table-search {
+  position: relative;
+  padding: 18px 18px 4px;
+  margin-bottom: 16px;
+}
+
+.base-table .table-search .el-form-item__label {
+  width: 120px !important;
+}
+
+.base-table .table-panel {
+  padding: 18px;
+}
+
+.base-table .operation-buttons {
+  padding-bottom: 12px;
+}
+
+.base-table .table-pagination {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.base-table .table-pagination .el-pagination {
+  --el-pagination-button-bg-color: transparent;
+  --el-pagination-hover-color: #168bff;
+  margin-right: auto;
+  margin-left: auto;
+  color: #344054;
+}
+
+.base-table .table-pagination .el-pagination button,
+.base-table .table-pagination .el-pagination li {
+  background-color: transparent;
+}
+
+.base-table .table-pagination .el-pagination li.is-active {
+  color: #168bff;
+  font-weight: 600;
+}
+
+// 操作列空间不足时允许按钮换行，避免内容被省略号截断。
+.base-table .base-table-action-column .cell {
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+.base-table .base-table-action-column .el-button {
+  margin-top: 2px;
+  margin-right: 8px;
+  margin-bottom: 2px;
+}
+
+.base-table .base-table-action-column .el-button + .el-button {
+  margin-left: 0;
+}
+
+// 搜索折叠控件使用非 scoped 样式，确保 TSX 渲染节点能够正确命中。
+.base-table .table-search .search-collapse-toggle-wrap {
+  position: absolute;
+  right: 0;
+  bottom: -12px;
+  left: 0;
+  z-index: 2;
+  width: 100%;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.base-table .table-search .search-collapse-toggle {
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #168bff;
+  background-color: #ffffff;
+  border: 1px solid #d8e6f7;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgb(22 139 255 / 14%);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.base-table .table-search .search-collapse-toggle:hover {
+  color: #0f73d8;
+  background-color: #eef7ff;
+  border-color: #91caff;
+  box-shadow: 0 3px 8px rgb(22 139 255 / 20%);
+}
+
+.base-table .table-search .search-collapse-toggle:focus-visible {
+  outline: 2px solid #168bff;
+  outline-offset: 2px;
+}

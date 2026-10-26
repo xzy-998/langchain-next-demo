@@ -1,0 +1,142 @@
+# LangChain Nest + Vue + Electron
+
+本仓库包含 NestJS 后端、Vue 3 网页前端和 Electron 安装包配置工具。
+
+Electron 子项目是可视化打包工具：第一次请按 [NSIS 可视化打包工具首次使用教程](apps/electron/README.md) 用示例项目 `vue-userList` 打出安装包。接入自己的页面和自动更新时再看 [Electron 使用与功能说明](apps/electron/ELECTRON_GUIDE.md)。
+
+## 项目目录
+
+```text
+langchain-next-demo/
+├─ src/                         NestJS 后端
+├─ apps/
+│  ├─ vue-frontend/             Vue 3 网页前端
+│  └─ electron/                 Electron 可视化打包工具
+│  │  ├─ vue3-frontend/         安装包配置页面
+│  │  └─ vue-userList/          可替换的示例业务应用
+├─ scripts/                     启动和维护脚本
+├─ package.json                 根目录命令
+└─ .env.example                 后端环境变量示例
+```
+
+## 环境要求
+
+- Node.js `22.12` 或更高版本。
+- npm；依赖安装与启动统一使用 npm 命令。
+- Windows 安装包在 Windows 构建，macOS 和 Linux 安装包建议在对应系统或 CI 构建。
+
+## 第一次运行
+
+在仓库根目录执行：
+
+```powershell
+# 一次安装根项目和所有子项目的 npm 依赖
+npm run install:all
+
+# 打开 Electron 可视化工作台
+npm run electron:ui
+```
+
+`npm run install:all` 依次安装根目录、`apps/vue-frontend`、`apps/electron`、`apps/electron/vue3-frontend` 和 `apps/electron/vue-userList` 的依赖，任一步失败即停止。
+
+`npm run electron:ui` 打开 Electron 可视化工作台，缺少依赖时自动安装。项目选择、开发调试、依赖准备和打包操作在工作台内执行。
+
+NestJS 后端和独立 Vue 网页前端需要按下方命令单独启动，默认地址为：
+
+- 后端：`http://localhost:32000`
+- Swagger：`http://localhost:32000/api-docs`
+- Vue 前端：`http://localhost:33000`
+
+本仓库启动的服务不使用 `517` 开头的端口，包括 Vite 默认的 `5173`。Electron 可以连接用户已启动在这些端口上的其他前端。
+
+## 单独启动
+
+```powershell
+# NestJS 后端（首次先在根目录执行 npm install）
+node node_modules/@nestjs/cli/bin/nest.js start --watch
+
+# Vue 网页前端
+npm --prefix apps/vue-frontend run dev
+```
+
+## 环境变量
+
+将根目录 `.env.example` 复制为 `.env`：
+
+```env
+PORT=32000
+```
+
+Vue 前端环境变量位于 `apps/vue-frontend/.env`：
+
+```env
+VITE_API_BASE_URL=http://localhost:32000
+```
+
+不要把 API Key 写入仓库文件。
+
+## 同时启动 LangChain 聊天应用
+
+安装根目录、`apps/vue-frontend` 和 `apps/electron` 的依赖后，在仓库根目录执行：
+
+```powershell
+npm run start:all
+```
+
+此命令并行启动 NestJS 后端（`32000`）和 Vue 聊天前端（`33000`），确认两者可访问后，用 Electron 打开 `http://127.0.0.1:33000/#/chat`。
+
+退出 Electron 或按 `Ctrl+C` 会结束本次启动的前后端；任一进程退出时也会停止其余进程。
+
+## 常用命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run install:all` | 一次安装根项目和所有子项目的 npm 依赖 |
+| `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron |
+| `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
+| `npm run electron -- <前端地址>` | 使用用户输入的完整 URL 打开 Electron 窗口 |
+
+根目录提供以上四个入口。连接自行启动的前端时，填写它实际运行的地址：
+
+```powershell
+# 前端已启动后执行，端口仅为示例。
+npm run electron -- http://localhost:5174/
+```
+
+前端地址由用户明确输入。关闭此命令或 Electron 窗口后，原有前端继续运行；前端端口变化时，使用新地址重新执行命令。浏览器预览仍不具备 Electron 的本机接口。
+
+使用 `npm run electron:ui` 打开工作台后，也可以在「命令中心」或「开发与调试」→「可视化工作台」→「连接前端地址启动 Electron」中填写完整 URL 并启动。此操作不会停止已运行的开发服务。开发模式通过 `loadURL` 加载输入地址，生产安装包继续加载本地 `vue-dist` 页面。
+
+打包、浏览器预览、依赖准备等操作从工作台执行；命令行专用脚本保留在 `apps/electron/package.json`，不再逐一映射到根目录。各平台安装包在对应系统或 CI 构建。
+
+后端和维护工具仍可按需直接调用，以下命令在仓库根目录执行：
+
+```powershell
+# 后端调试
+node node_modules/@nestjs/cli/bin/nest.js start --debug --watch
+
+# 后端构建
+node node_modules/@nestjs/cli/bin/nest.js build
+
+# 运行已构建的后端
+node dist/main
+
+# 后端类型检查
+node node_modules/typescript/bin/tsc --noEmit
+```
+
+原有 `scripts/prepare-start-all.mjs` 和 `scripts/push-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
+
+## 操作文档
+
+- [Vue 3 网页前端](apps/vue-frontend/README.md)
+- [第一次使用可视化打包工具](apps/electron/README.md)（从安装依赖到打出 `.exe`）
+- [Electron 二次接入与功能说明](apps/electron/ELECTRON_GUIDE.md)（标题栏、更新、自己的业务项目）
+
+## 支持作者
+
+如果这个工具对你有帮助，可以自愿打赏，支持后续维护与功能完善。
+
+| 支付宝 | 微信 |
+| :---: | :---: |
+| <img src="./apps/electron/vue3-frontend/src/assets/donation/alipay-reward.jpg" alt="支付宝打赏二维码" width="300" /> | <img src="./apps/electron/vue3-frontend/src/assets/donation/wechat-reward.jpg" alt="微信打赏二维码" width="300" /> |

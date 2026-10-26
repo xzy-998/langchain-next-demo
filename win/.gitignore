@@ -1,0 +1,12 @@
+*
+!.gitignore
+!latest.yml
+!stable.yml
+!beta/
+!dev/
+!beta/.gitignore
+!dev/.gitignore
+!beta/latest.yml
+!beta/beta.yml
+!dev/latest.yml
+!dev/dev.yml

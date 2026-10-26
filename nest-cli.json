@@ -1,0 +1,9 @@
+{
+  "$comment": "Nest CLI 配置：指定源码目录，并在每次编译前清理旧输出。",
+  "$schema": "https://json.schemastore.org/nest-cli",
+  "collection": "@nestjs/schematics",
+  "sourceRoot": "src",
+  "compilerOptions": {
+    "deleteOutDir": true
+  }
+}

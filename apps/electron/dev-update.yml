@@ -1,0 +1,6 @@
+# 自动更新服务类型：使用通用 HTTP 文件服务器。
+provider: generic
+# 开发环境使用的更新缓存目录名称。
+updaterCacheDirName: dev-updater
+# Windows 更新元数据和安装包所在的目录地址。
+url: "http://localhost:8091/packages/win/"

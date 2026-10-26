@@ -1,0 +1,116 @@
+import { Body, Controller, Get, Param, Post, Put, Query, Res } from "@nestjs/common";
+import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import type { Response } from "express";
+import { writeSse } from "../harness/stream";
+import { ChatService } from "./chat.service";
+import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
+import { ModelsRequestDto } from "./dto/models-request.dto";
+
+@ApiTags("LangGraph")
+@Controller("api")
+export class ChatController {
+  constructor(private readonly chatService: ChatService) {}
+
+  @Get("plugins")
+  @ApiOperation({ summary: "列出当前挂载的宿主插件" })
+  listPlugins() {
+    return this.chatService.listPlugins();
+  }
+
+  @Get("turns/:turnId")
+  @ApiOperation({ summary: "读取一次回合的追加式轨迹" })
+  readTurn(@Param("turnId") turnId: string) {
+    return this.chatService.readTurn(turnId);
+  }
+
+  @Post("chat")
+  @ApiOperation({ summary: "调用模型完成对话" })
+  async chat(@Body() body: ChatRequestDto) {
+    return this.chatService.chat(body);
+  }
+
+  @Post("chat/stream")
+  @ApiOperation({ summary: "流式调用插件化 Agent 循环" })
+  // 持续发送模型事件，并在客户端关闭响应连接时取消模型请求。
+  async stream(@Body() body: ChatRequestDto, @Res() res: Response) {
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const controller = new AbortController();
+    // 请求体读取完成也会触发 req.close，不能将它当成客户端断开。
+    const abort = () => controller.abort();
+    res.once("close", abort);
+
+    try {
+      for await (const event of this.chatService.streamChat(body, controller.signal)) {
+        if (res.destroyed || res.writableEnded) break;
+        writeSse(res, event.type, event.data);
+      }
+    } catch (error) {
+      if (!res.destroyed && !res.writableEnded) {
+        writeSse(res, "error", { error: error instanceof Error ? error.message : "流式请求失败" });
+      }
+    } finally {
+      res.off("close", abort);
+      if (!res.destroyed && !res.writableEnded) res.end();
+    }
+  }
+
+  @Post("chat/compact")
+  @ApiOperation({ summary: "压缩当前对话上下文" })
+  async compact(@Body() body: CompactRequestDto) {
+    return this.chatService.compact(body);
+  }
+
+  @Post("models")
+  @ApiOperation({ summary: "获取模型列表" })
+  async getModels(@Body() body: ModelsRequestDto) {
+    return this.chatService.getModels(body);
+  }
+
+  @Get("workspace")
+  @ApiOperation({ summary: "查看工作区是否已接入" })
+  workspace() {
+    return this.chatService.workspace();
+  }
+
+  @Get("workspace/files")
+  @ApiOperation({ summary: "列出工作区文件" })
+  listWorkspaceFiles(@Query("query") query?: string) {
+    return this.chatService.listWorkspaceFiles(query || "");
+  }
+
+  @Get("workspace/file")
+  @ApiOperation({ summary: "读取工作区文件" })
+  readWorkspaceFile(@Query("path") filePath?: string) {
+    return this.chatService.readWorkspaceFile(filePath || "");
+  }
+
+  @Put("workspace/file")
+  @ApiOperation({ summary: "写入工作区文件" })
+  writeWorkspaceFile(@Body() body: WorkspaceWriteDto) {
+    return this.chatService.writeWorkspaceFile(body.path, body.content);
+  }
+
+  @Post("workspace/command")
+  @ApiOperation({ summary: "在工作区运行命令" })
+  runWorkspaceCommand(@Body() body: WorkspaceCommandDto) {
+    return this.chatService.runWorkspaceCommand(body.command);
+  }
+
+  @Get("workspace/diff")
+  @ApiOperation({ summary: "查看工作区 git diff" })
+  workspaceDiff(@Query("base") base?: string) {
+    return this.chatService.workspaceDiff(base);
+  }
+
+  @Post("chat/approve")
+  @ApiOperation({ summary: "批准或跳过等待确认的工具调用" })
+  approveTool(@Body() body: ApproveToolDto) {
+    return this.chatService.approveTool(body.id, body.allow);
+  }
+}
