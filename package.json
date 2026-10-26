@@ -1,0 +1,45 @@
+{
+  "$comment": "根项目提供 NestJS、Vue 与 Electron 联合启动，以及 Electron 工作台和指定前端地址启动入口。",
+  "name": "langchain-nest-backend",
+  "version": "1.0.0",
+  "description": "NestJS 与 LangGraph 的基础模型服务",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install && npm --prefix apps/electron/vue3-frontend install && npm --prefix apps/electron/vue-userList install",
+    "start:all": "node scripts/start-langchain.mjs",
+    "electron:ui": "npm --prefix apps/electron run ui --",
+    "electron": "npm --prefix apps/electron run electron --"
+  },
+  "scriptDescriptions": {
+    "install:all": "依次安装根项目、Vue 网页前端、Electron、工作台前端和 Vue 2 示例的全部依赖，任一步失败即停止",
+    "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
+    "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
+    "electron": "使用用户输入的前端地址打开 Electron，用法：npm run electron -- <前端地址>"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.2.5",
+    "@langchain/langgraph": "^1.4.9",
+    "@langchain/openai": "^1.5.6",
+    "@nestjs/common": "^10.4.15",
+    "@nestjs/config": "^3.3.0",
+    "@nestjs/core": "^10.4.15",
+    "@nestjs/platform-express": "^10.4.15",
+    "@nestjs/swagger": "^8.1.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.4.9",
+    "@nestjs/schematics": "^10.2.3",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.2",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.7.2"
+  }
+}

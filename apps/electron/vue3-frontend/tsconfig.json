@@ -1,0 +1,28 @@
+{
+  // Electron 配套 Vue 3 前端的 TypeScript 配置。
+  "compilerOptions": {
+    // 使用现代浏览器目标和 Vite 的 Bundler 模块解析方式。
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    // wangEditor Vue 包未在 exports 中声明 types，直接指向其自带类型。
+    "paths": {
+      "@wangeditor/editor-for-vue": ["./node_modules/@wangeditor/editor-for-vue/dist/src/index.d.ts"]
+    },
+    "strict": true,
+    "jsx": "preserve",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    // 提供现代 JavaScript、浏览器 DOM 和可迭代 DOM 类型。
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // 加载 Vite 客户端环境变量和资源导入类型。
+    "types": ["vite/client"]
+  },
+  // 纳入 Electron Vue 页面使用的全部源码类型。
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue"],
+  // 参考组件库与原始示例完整保留但默认不参与类型检查；实际页面直接导入的 Base 组件仍会被检查。
+  "exclude": ["src/components/reference/**", "src/views/component-examples/**", "src/**/*.test.ts"]
+}

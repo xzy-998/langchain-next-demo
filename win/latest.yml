@@ -1,0 +1,10 @@
+version: 1.0.11
+files:
+  - url: "https://gitee.com/kuxiao-smile/langchain-next-demo/releases/download/v1.0.11/llamp-web-1.0.11.exe"
+    sha512: "Fhlbp5Odh7Sy0WLWuswCuF/w0n1eGBmi8GJtNEpssLsvQIPx26L1POPuQFg2Cg27HV+wT7tFAQ7BwR64JZvtbQ=="
+    size: 61341
+path: "llamp-web-1.0.11.exe"
+sha512: "Fhlbp5Odh7Sy0WLWuswCuF/w0n1eGBmi8GJtNEpssLsvQIPx26L1POPuQFg2Cg27HV+wT7tFAQ7BwR64JZvtbQ=="
+releaseChannel: "stable"
+rolloutPercentage: 100
+releaseDate: "2026-09-03T07:01:35.791Z"

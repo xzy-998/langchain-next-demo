@@ -1,0 +1,57 @@
+const fs = require('node:fs/promises')
+const path = require('node:path')
+const { createRequire } = require('node:module')
+const { randomBytes } = require('node:crypto')
+
+// 仅为连接 URL 的开发窗口编译现有 Vue 3 标题栏，资源保留在内存中，不写业务项目。
+async function createUrlHeaderPage (appRoot) {
+  const frontendRoot = path.join(appRoot, 'vue3-frontend')
+  const frontendRequire = createRequire(path.join(frontendRoot, 'package.json'))
+  const { parse, compileScript } = frontendRequire('@vue/compiler-sfc')
+  const { build } = frontendRequire('esbuild')
+  const filename = path.join(appRoot, 'injected-runtime', 'vue-userList', 'src', 'header.vue3.vue')
+  const source = await fs.readFile(filename, 'utf8')
+  const { descriptor, errors } = parse(source, { filename })
+  if (errors.length) throw errors[0]
+  const component = compileScript(descriptor, { id: 'url-runtime-header', inlineTemplate: true, genDefaultAs: 'RuntimeHeader' })
+  const componentStyle = descriptor.styles.map((style) => style.content).join('\n')
+  const result = await build({
+    stdin: {
+      resolveDir: frontendRoot,
+      sourcefile: 'url-runtime-header.js',
+      contents: `import { createApp } from 'vue';
+import { ElIcon, ElTooltip } from 'element-plus';
+import baseStyle from 'element-plus/theme-chalk/base.css';
+import iconStyle from 'element-plus/theme-chalk/el-icon.css';
+import tooltipStyle from 'element-plus/theme-chalk/el-tooltip.css';
+import popperStyle from 'element-plus/theme-chalk/el-popper.css';
+import messageStyle from 'element-plus/theme-chalk/el-message.css';
+${component.content}
+// 样式仅作用于独立标题栏页面，不进入目标前端的 DOM。
+const style = document.createElement('style');
+style.textContent = [baseStyle, iconStyle, tooltipStyle, popperStyle, messageStyle, ${JSON.stringify(componentStyle)}].join('\\n');
+document.head.appendChild(style);
+const headerApp = createApp(RuntimeHeader);
+headerApp.component('ElIcon', ElIcon);
+headerApp.component('ElTooltip', ElTooltip);
+headerApp.mount('#app');
+// 页面销毁时释放 Vue 组件及组件订阅。
+window.addEventListener('pagehide', () => headerApp.unmount(), { once: true });`
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    minify: true,
+    charset: 'utf8',
+    loader: { '.css': 'text' },
+    define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' },
+    logLevel: 'silent'
+  })
+  const nonce = randomBytes(16).toString('hex')
+  const script = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:"><title>Electron 标题栏</title></head><body><div id="app"></div><script nonce="${nonce}">${script}</script></body></html>`
+  return `data:text/html;base64,${Buffer.from(html).toString('base64')}`
+}
+
+module.exports = { createUrlHeaderPage }

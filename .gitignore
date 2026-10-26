@@ -1,0 +1,45 @@
+# npm 依赖目录，不提交任何项目的 node_modules。
+node_modules
+
+# NestJS、Vue 和 Next.js 的构建产物。
+dist
+.next/
+
+# 本机环境变量文件，避免提交密钥和本地地址。
+.env
+.env.local
+.env.*.local
+
+# 开发和构建日志文件。
+logs/
+*.log
+
+# TypeScript 增量编译缓存。
+*.tsbuildinfo
+
+# 编辑器配置和操作系统生成的临时文件。
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Electron Builder 本地安装包、解压验证目录和根目录输出目录。
+/output/
+**/exe-dist/
+**/exe-dist-*/
+**/out-dist/
+
+# Electron 工作台独立安装包目录。
+/apps/electron/.nsis-output/
+
+# Electron 工作台历史记录、缓存和构建期本地产物。
+/apps/electron/.electron-data/
+
+# Electron 本机记住的项目目录，不提交 Git。
+/apps/electron/workspace-selection.json
+
+# Playwright 本地调试截图和页面记录。
+/.playwright-cli/
+
+# 本地临时验证目录，不允许提交。
+/tmp-ui-inspect/

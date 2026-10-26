@@ -1,0 +1,106 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { useChatStore } from "../../stores/chat";
+import { BUILTIN_SKILLS } from "../../lib/workbench-helpers";
+
+const chat = useChatStore();
+const renameTitle = ref("");
+const skillName = ref("");
+const skillPrompt = ref("");
+const skillDescription = ref("");
+const visible = computed({
+  get: () => typeof chat.dialog === "string" && chat.dialog !== "find",
+  set: (value) => { if (!value) chat.openDialog(null); },
+});
+const title = computed(() => {
+  const key = typeof chat.dialog === "string" ? chat.dialog : "";
+  return ({
+    status: "会话状态",
+    keymap: "快捷键",
+    feedback: "导出日志",
+    rename: "重命名会话",
+    skills: "技能",
+  } as Record<string, string>)[key] || "对话框";
+});
+
+function saveSkill() {
+  if (!skillName.value.trim() || !skillPrompt.value.trim()) return;
+  chat.addSkill({
+    name: skillName.value.trim().replace(/^\$/, ""),
+    description: skillDescription.value.trim() || skillName.value,
+    prompt: skillPrompt.value.trim(),
+    enabled: true,
+  });
+  skillName.value = "";
+  skillPrompt.value = "";
+  skillDescription.value = "";
+}
+
+function downloadLogs() {
+  const blob = new Blob([JSON.stringify({ thread: chat.thread, plugins: chat.uiPlugins() }, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${chat.thread.title || "thread"}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+
+<template>
+  <el-dialog v-model="visible" :title="title" width="520px" destroy-on-close align-center>
+    <div v-if="chat.dialog === 'status'" class="status-grid">
+      <p><strong>模型</strong>{{ chat.model || "未选择" }}</p>
+      <p><strong>模式</strong>{{ chat.thread.mode }}</p>
+      <p><strong>权限</strong>{{ chat.permission }}</p>
+      <p><strong>推理</strong>{{ chat.effort }} · {{ chat.fast ? "fast" : "normal" }}</p>
+      <p><strong>语气</strong>{{ chat.personality }}</p>
+      <p><strong>目标</strong>{{ chat.thread.goal || "无" }}</p>
+      <p v-if="chat.isElectron"><strong>工作区</strong>{{ chat.workspace.available ? chat.workspace.cwd || "已接入" : "未接入" }}</p>
+      <p v-if="chat.isElectron"><strong>MCP</strong>0 台服务器</p>
+      <p><strong>宿主插件</strong>{{ chat.hostPlugins.length }}</p>
+      <p><strong>界面插件</strong>{{ chat.uiPlugins().length }}</p>
+      <p v-if="chat.usage"><strong>用量</strong>in {{ chat.usage.input }} / out {{ chat.usage.output }}</p>
+    </div>
+
+    <div v-else-if="chat.dialog === 'keymap'" class="keymap-list">
+      <p><kbd>Enter</kbd> 发送；生成中则加入队列</p>
+      <p><kbd>Shift+Enter</kbd> 换行 · <kbd>Ctrl+Enter</kbd> 中断并立即发送</p>
+      <p><kbd>Esc</kbd> 中断当前回复（草稿保留）</p>
+      <p>中断后点 <strong>继续执行</strong>，或空输入按 <kbd>Enter</kbd> / <kbd>/continue</kbd></p>
+      <p>空输入再按 <kbd>Enter</kbd> 会立即发送队列第一条</p>
+      <p><kbd>/</kbd> 斜杠命令 · <kbd>/stop</kbd> 中断<template v-if="chat.isElectron"> · <kbd>@</kbd> 文件</template> · <kbd>$</kbd> 技能</p>
+      <p><kbd>Ctrl+F</kbd> 查找 · <kbd>Enter</kbd> 下一项 · <kbd>Shift+Enter</kbd> 上一项</p>
+      <p><kbd>Ctrl+O</kbd> 复制最近回复 · <kbd>↑</kbd> / <kbd>↓</kbd> 翻看历史输入</p>
+      <p><kbd>Ctrl+K</kbd> 命令面板 · <kbd>Ctrl+N</kbd> 新会话 · <kbd>Ctrl+L</kbd> 聚焦输入</p>
+      <p><kbd>Ctrl+[</kbd> 折叠会话栏 · <kbd>Ctrl+B</kbd> 任务侧栏 · <kbd>Ctrl+Shift+E</kbd> 导出</p>
+      <p><kbd>/</kbd> 斜杠命令 · <kbd>/pin</kbd> 置顶 · <kbd>/export</kbd> 导出 Markdown</p>
+    </div>
+
+    <div v-else-if="chat.dialog === 'feedback'">
+      <p>日志只在本地生成，不会上传。</p>
+      <div class="settings-actions">
+        <el-button type="primary" @click="chat.exportThread('markdown')">导出 Markdown</el-button>
+        <el-button @click="downloadLogs">下载 JSON</el-button>
+      </div>
+    </div>
+
+    <div v-else-if="chat.dialog === 'rename'">
+      <el-input v-model="renameTitle" :placeholder="chat.thread.title" @keyup.enter="chat.renameThread(renameTitle || chat.thread.title)" />
+      <el-button class="dialog-save" type="primary" @click="chat.renameThread(renameTitle || chat.thread.title)">保存</el-button>
+    </div>
+
+    <div v-else-if="chat.dialog === 'skills'">
+      <ul class="skill-list">
+        <li v-for="skill in [...BUILTIN_SKILLS, ...chat.customSkills]" :key="skill.name">
+          <code>${{ skill.name }}</code>
+          <span>{{ skill.description }}</span>
+        </li>
+      </ul>
+      <el-input v-model="skillName" placeholder="技能名" />
+      <el-input v-model="skillDescription" placeholder="简介" />
+      <el-input v-model="skillPrompt" type="textarea" placeholder="技能提示词" :rows="3" />
+      <el-button class="dialog-save" type="primary" @click="saveSkill">添加技能</el-button>
+    </div>
+  </el-dialog>
+</template>
