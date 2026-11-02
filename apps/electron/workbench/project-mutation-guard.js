@@ -2,7 +2,7 @@ const crypto = require('node:crypto')
 const fsp = require('node:fs').promises
 const os = require('node:os')
 const path = require('node:path')
-const { writeFileAtomic } = require('./atomic-write')
+const { writeFileAtomic, renameWithRetry } = require('./atomic-write')
 
 const mutableProjectFiles = [
   'package.json',
@@ -165,7 +165,8 @@ const snapshotNodeModules = async (projectRoot, mutableSnapshot, signal, onProgr
     // 目录存在时保留原目录，符号链接根目录须复制实际内容而非再次链接原目录。
     if (existing) {
       onProgress?.({ stage: '保护待修复的依赖', message: '依赖需要修复，正在保留原始依赖并准备临时副本（不复制构建缓存）' })
-      await fsp.rename(nodeModulesPath, backupPath)
+      // Windows 目录短暂占用时有限等待；持续失败仍抛出，不改用复制或删除原件。
+      await renameWithRetry(nodeModulesPath, backupPath, ['EBUSY', 'EPERM'])
       const copySource = existing.isSymbolicLink() ? resolvedModulesPath : backupPath
       let copiedEntries = 0
       let reportedAt = Date.now()

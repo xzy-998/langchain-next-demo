@@ -34,6 +34,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const originalRoot = ${JSON.stringify(root)}
+if (process.argv.includes('--assert-webpack')) {
+  assert.equal(process.env.ELECTRON_WEBPACK_BUILD_COMPATIBILITY, '1', 'Vue CLI 必须自动启用 webpack 兼容环境')
+  assert.match(process.env.NODE_OPTIONS || '', /--openssl-legacy-provider/)
+  assert.ok(process.argv.includes('--dest'), 'Vue CLI 必须使用 --dest 指定副本输出')
+  assert.equal(process.argv.includes('--outDir'), false)
+  require('node:crypto').createHash('md4').update('安全文本夹具').digest('hex')
+}
 const attempt = fs.existsSync('attempt.txt') ? Number(fs.readFileSync('attempt.txt', 'utf8')) + 1 : 1
 fs.writeFileSync('attempt.txt', String(attempt))
 assert.notEqual(process.cwd(), originalRoot)
@@ -78,7 +85,7 @@ if (process.argv.includes('--wait')) {
       projectRoot: root, targetVueDist, config: { buildCommand: 'npm run build', projectBuildMode: 'webpack' },
       bundledHeader: getInjectedHeaderPath(false),
       // 失败时显示重复输出参数的真实断言，避免只留下外层退出码。
-      onLog: (line) => { if (line.includes('页面输出参数只能出现一次')) console.error(line) }
+      onLog: (line) => { if (line.includes('页面输出参数只能出现一次') || line.includes('Vue CLI 必须自动启用')) console.error(line) }
     }
     await fsp.writeFile(configFile, originalConfig)
     await buildBusinessFrontend(options)
@@ -86,6 +93,20 @@ if (process.argv.includes('--wait')) {
     assert.equal(await fsp.stat(executionRoot).catch(() => null), null)
     assert.equal(await fsp.readFile(configFile, 'utf8'), '用户并发编辑')
     assert.equal(await fsp.readFile(path.join(root, 'src', 'router', 'index.js'), 'utf8'), router)
+    // 原始 IPC 不传构建模式时，按业务项目识别 Vue CLI，不能继承宿主的 Vite 模式。
+    const previousMode = process.env.ELECTRON_FRONTEND_MODE
+    try {
+      process.env.ELECTRON_FRONTEND_MODE = 'vite'
+      await fsp.writeFile(configFile, originalConfig)
+      await buildBusinessFrontend({
+        ...options,
+        targetVueDist: path.join(directory, 'autodetected-webpack'),
+        config: { buildCommand: 'npm run build -- --assert-webpack' }
+      })
+    } finally {
+      if (previousMode === undefined) delete process.env.ELECTRON_FRONTEND_MODE
+      else process.env.ELECTRON_FRONTEND_MODE = previousMode
+    }
     // 自定义脚本及显式的相对输出目录仍须正确导出，不依赖固定 dist 目录。
     for (const [command, buildMode] of [
       ['npm run custom', 'webpack'],
