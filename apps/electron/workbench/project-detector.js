@@ -134,13 +134,18 @@ function detectTargets (packageConfig) {
 }
 
 // 返回项目中常用的业务构建和桌面打包命令。
-function detectCommands (packageConfig, packageManager) {
+function detectCommands (packageConfig, packageManager, electronNative = false) {
   const scripts = packageConfig.scripts || {}
   const run = (script) => script ? `${packageManager} run ${script}` : ''
   const sharedPackageScript = ['package', 'dist', 'make']
     .find((name) => scripts[name])
   const packageScript = sharedPackageScript || ['build:win', 'build:mac', 'build:linux'].find((name) => scripts[name])
-  const frontendBuild = detectFrontendBuildScript(packageConfig)
+  let frontendBuild = detectFrontendBuildScript(packageConfig)
+  if (electronNative) {
+    // 原生桌面打包命令不能再次作为页面构建；已有准备脚本仍保留执行。
+    if (scripts['build:prepare']) frontendBuild = 'build:prepare'
+    else if (isDesktopBuildScript(scripts[frontendBuild])) frontendBuild = ''
+  }
   return {
     install: packageManager === 'yarn' ? 'yarn install' : `${packageManager} install`,
     dev: run(scripts.dev ? 'dev' : scripts.serve ? 'serve' : ''),
@@ -150,6 +155,11 @@ function detectCommands (packageConfig, packageManager) {
     packageMac: run(scripts['build:mac'] ? 'build:mac' : sharedPackageScript),
     packageLinux: run(scripts['build:linux'] ? 'build:linux' : sharedPackageScript)
   }
+}
+
+// 识别桌面打包入口，避免把生成安装包的脚本再次作为前端编译执行。
+function isDesktopBuildScript (scriptBody) {
+  return /\belectron-(?:builder|packager|forge)\b|\bpack-app\.js\b/.test(scriptBody || '')
 }
 
 // 返回业务与安装包输出目录候选项。
@@ -208,10 +218,14 @@ async function detectProject (projectRoot) {
   const frameworks = detectFrameworks(packageConfig)
   const packager = detectPackager(packageConfig)
   const dependencies = getDependencies(packageConfig)
+  // 只有真实 Electron 依赖和项目内已存在的主入口，才使用原生应用打包分支。
+  const mainFile = packageConfig.main ? path.resolve(projectRoot, packageConfig.main) : ''
+  const mainRelative = mainFile ? path.relative(path.resolve(projectRoot), mainFile) : ''
+  const electronNative = Boolean(dependencies.electron && mainRelative && !mainRelative.startsWith('..') && !path.isAbsolute(mainRelative) && (await fsp.stat(mainFile).catch(() => null))?.isFile())
   const electronEntry = await detectElectronEntry(projectRoot)
   const nsisRuntimeFiles = ['electron/main.js', 'electron/preload.js', 'electron/auto-update.js', 'electron/update-config.js', 'electron/update-error.js']
   const nsisCompatible = (await Promise.all(nsisRuntimeFiles.map((file) => pathExists(path.join(projectRoot, file))))).every(Boolean)
-  const resolvedPackager = packager || (nsisCompatible ? 'nsis' : '')
+  const resolvedPackager = packager || (electronNative ? 'electron-builder' : nsisCompatible ? 'nsis' : '')
   const nodeRequirement = detectProjectNodeRequirement(packageConfig)
   const desktop = Boolean(packageConfig.main || dependencies.electron || packager || electronEntry)
   const name = String(packageConfig.name || path.basename(projectRoot))
@@ -227,8 +241,9 @@ async function detectProject (projectRoot) {
     root: path.resolve(projectRoot),
     frameworks,
     projectKind: desktop ? 'desktop' : 'web',
+    electronNative,
     packageManager,
-    commands: detectCommands(packageConfig, packageManager),
+    commands: detectCommands(packageConfig, packageManager, electronNative),
     outputDirectories: detectOutputDirectories(packageConfig),
     packager: resolvedPackager,
     targets: detectTargets(packageConfig),
@@ -283,5 +298,6 @@ async function scanProjects (rootDirectory, options = {}) {
 module.exports = {
   createProjectFingerprint,
   detectProject,
+  isDesktopBuildScript,
   scanProjects
 }

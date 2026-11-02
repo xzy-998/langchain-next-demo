@@ -7,7 +7,7 @@ import { formatErrorMessage } from "../utils/log-search";
 export interface installerConfirmResult {
   version: string;
   updateFeedUrl: string;
-  // 用户填写的页面打包命令，留空时使用 npm run build。
+  // 用户填写的页面构建命令；原生项目留空时直接打包或执行已识别准备步骤。
   buildCommand: string;
 }
 
@@ -15,15 +15,17 @@ const visible = ref(false);
 const version = ref("");
 const updateFeedUrl = ref("");
 const buildCommand = ref("");
+const electronNative = ref(false);
 const errorMessage = ref("");
 const localVersions = ref<localArtifactVersion[]>([]);
 let resolver: ((value: installerConfirmResult | null) => void) | null = null;
 
 // 回显版本、更新地址和打包命令，并返回用户最终确认的配置。
-function open(initial: Partial<installerConfirmResult> & { localVersions?: localArtifactVersion[] } = {}) {
+function open(initial: Partial<installerConfirmResult> & { localVersions?: localArtifactVersion[]; electronNative?: boolean } = {}) {
   version.value = displayInstallerVersion(String(initial.version || ""));
   updateFeedUrl.value = String(initial.updateFeedUrl || "").trim();
   buildCommand.value = initial.buildCommand || "";
+  electronNative.value = Boolean(initial.electronNative);
   localVersions.value = Array.isArray(initial.localVersions) ? initial.localVersions : [];
   errorMessage.value = "";
   visible.value = true;
@@ -78,8 +80,9 @@ defineExpose({ open });
         <local-artifact-versions :versions="localVersions" :current="version" @select="version = $event" />
       </el-form-item>
       <el-form-item label="打包命令">
-        <el-input v-model="buildCommand" placeholder="留空默认 npm run build" clearable @keyup.enter="confirm" />
-        <p class="field-help">用于构建项目页面，留空则执行 npm run build。例如 npm run build:prod、pnpm run build:h5、yarn build。</p>
+        <el-input v-model="buildCommand" :placeholder="electronNative ? '留空直接打包或执行已识别准备步骤' : '留空默认 npm run build'" clearable @keyup.enter="confirm" />
+        <p v-if="electronNative" class="field-help">原生 Electron 项目可填写页面构建命令；留空时直接打包，存在已识别的准备步骤时先执行该步骤。</p>
+        <p v-else class="field-help">用于构建项目页面，留空则执行 npm run build。例如 npm run build:prod、pnpm run build:h5、yarn build。</p>
       </el-form-item>
       <el-form-item label="自动更新地址">
         <el-input v-model="updateFeedUrl" placeholder="留空则使用本地更新" @keyup.enter="confirm" />

@@ -6,6 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "install:all": "npm install && npm --prefix apps/electron install && npm --prefix apps/electron/vue3-frontend install && npm --prefix apps/electron/vue-userList install",
     "start": "node apps/electron/project-manager/launcher.js",
     "dev": "node apps/electron/project-manager/launcher.js",
     "electron:ui": "node apps/electron/project-manager/launcher.js",
@@ -14,6 +15,7 @@
     "test": "node --test apps/electron/project-manager/manager.test.js"
   },
   "scriptDescriptions": {
+    "install:all": "依次安装本分支根目录、Electron、管理界面和 Vue 2 示例的依赖，任一步失败即停止",
     "start": "启动本机项目管理 Electron 桌面工具",
     "dev": "启动开发界面和桌面工具",
     "electron:ui": "启动项目管理桌面入口",

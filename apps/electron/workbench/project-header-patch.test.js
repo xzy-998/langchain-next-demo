@@ -275,7 +275,27 @@ async function testApplyAndRestore () {
   )
 }
 
-testApplyAndRestore().then(() => {
+// 旧恢复记录只能撤回仍由工具持有的文件，用户编辑及删除都需要保留。
+async function testUserEditsSurviveRestore () {
+  await withTempProject(
+    { name: 'edited-header', dependencies: { vue: '^2.6.11' } },
+    { 'src/App.vue': vue2App },
+    async (root) => {
+      const headerFile = path.join(root, 'injected-header.vue')
+      await fsp.writeFile(headerFile, '<template><div class="header">tool</div></template>')
+      const patches = await applyProjectHeaderPatches(root, headerFile, false)
+      await fsp.rm(path.join(root, 'src/App.vue'))
+      await fsp.writeFile(path.join(root, 'src/header.vue'), '<template>用户编辑</template>')
+      const result = await restoreProjectHeaderPatches(root, patches)
+      assert.equal(fs.existsSync(path.join(root, 'src/App.vue')), false)
+      assert.equal(await fsp.readFile(path.join(root, 'src/header.vue'), 'utf8'), '<template>用户编辑</template>')
+      assert.ok(result.skipped.includes('src/App.vue'))
+      assert.ok(result.skipped.includes('src/header.vue'))
+    }
+  )
+}
+
+Promise.all([testApplyAndRestore(), testUserEditsSurviveRestore()]).then(() => {
   console.log('project-header-patch.test.js passed')
 }).catch((error) => {
   console.error(error)

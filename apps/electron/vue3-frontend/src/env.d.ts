@@ -91,6 +91,8 @@ interface projectProfile {
   root: string;
   frameworks: string[];
   projectKind: "desktop" | "web";
+  // 原生 Electron 项目保留自身入口，构建时无需注入网页运行文件。
+  electronNative?: boolean;
   packageManager: string;
   commands: Record<string, string>;
   outputDirectories: { business: string[]; package: string[] };

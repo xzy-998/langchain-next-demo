@@ -4,6 +4,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { writeFileAtomic } = require('./atomic-write')
 const { resolveFrontendBuildCommand } = require('../nsis/frontend-build-command')
+const { getProjectWorkspaceRoot } = require('./project-workspace')
 
 function fileExists (filePath) {
   try {
@@ -16,9 +17,10 @@ function fileExists (filePath) {
 // 在点击构建时流式计算源码摘要，避免项目扫描及首屏加载遍历全部源码。
 async function createSourceContentFingerprint (projectRoot, signal, outputDirectories = {}) {
   if (!projectRoot || !path.isAbsolute(projectRoot)) return ''
-  let sourceRoot = path.resolve(projectRoot)
+  const workspaceRoot = getProjectWorkspaceRoot(projectRoot)
+  let sourceRoot = workspaceRoot || path.resolve(projectRoot)
   // 纳入同仓库的共享源码和构建配置，避免子项目引用父目录文件时误用旧缓存。
-  for (let directory = sourceRoot; ; directory = path.dirname(directory)) {
+  for (let directory = sourceRoot; !workspaceRoot; directory = path.dirname(directory)) {
     let packageConfig = {}
     try { packageConfig = JSON.parse(await fsp.readFile(path.join(directory, 'package.json'), 'utf8')) } catch {}
     if (packageConfig.workspaces || fs.existsSync(path.join(directory, 'pnpm-workspace.yaml'))) sourceRoot = directory
