@@ -65,7 +65,8 @@ async function main () {
   ]))
   outputs.push(await createResourcePack(outputRoot, 'business-sample', version, [
     { path: path.join(appRoot, 'injected-runtime', 'vue-userList', 'electron'), target: 'vue-userlist-runtime' },
-    { path: path.join(appRoot, 'vue-userList', 'dist'), target: 'vue-userlist-dist' }
+    // 使用副本构建后导出的准备产物，原业务目录不再承载工具的编译输出。
+    { path: path.join(appRoot, '.electron-data', 'prepared-business-dist'), target: 'vue-userlist-dist' }
   ]))
   console.log(`资源包已生成：\n${outputs.join('\n')}`)
 }

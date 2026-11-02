@@ -119,6 +119,55 @@ const testLazyDependencyProtection = async () => {
   }
 }
 
+// 首次保留依赖时遇到 Windows 短暂占用须重试，持续失败和其他错误仍完整保留原件。
+const testInitialDependencyRename = async (code, persistent = false, cancel = false) => {
+  if (process.platform !== 'win32') return
+  const projectRoot = await fsp.mkdtemp(path.join(__dirname, '.tmp-dependency-initial-'))
+  const modulesPath = path.join(projectRoot, 'node_modules')
+  const originalRename = fsp.rename
+  const controller = new AbortController()
+  const denied = Object.assign(new Error(`模拟首次依赖移动失败：${code}`), { code })
+  let attempts = 0
+  let callbackRan = false
+  let backupPath = ''
+  try {
+    await writeJson(path.join(projectRoot, 'package.json'), { name: 'initial-rename-project' })
+    const originalFile = path.join(modulesPath, 'original', 'package.json')
+    await writeJson(originalFile, { name: 'original' })
+    // 仅拦截本测试项目的首次备份移动，恢复过程仍操作真实文本文件。
+    fsp.rename = async (source, target) => {
+      if (source === modulesPath && path.basename(target).startsWith('.electron-node-modules-')) {
+        backupPath = target
+        attempts += 1
+        if (cancel && attempts === 1) controller.abort()
+        if (persistent || attempts === 1) throw denied
+      }
+      return originalRename(source, target)
+    }
+    const task = withProjectMutationGuard(projectRoot, async () => {
+      callbackRan = true
+      await writeJson(originalFile, { name: 'temporary-change' })
+    }, { restoreNodeModules: true, signal: controller.signal })
+    if (cancel) {
+      await assert.rejects(task, error => error.code === 'build-cancelled')
+      assert.equal(callbackRan, false, '重试期间取消后不能执行业务修改')
+    } else if (persistent) {
+      await assert.rejects(task, error => error === denied)
+      assert.equal(callbackRan, false, '首次移动持续失败时不能执行业务修改')
+      assert.equal(attempts, ['EPERM', 'EBUSY'].includes(code) ? 6 : 1, '只对已确认的 Windows 瞬时占用错误有界重试')
+    } else {
+      await task
+      assert.equal(callbackRan, true)
+      assert.ok(attempts >= 2 && attempts <= 6)
+    }
+    assert.equal(JSON.parse(await fsp.readFile(originalFile, 'utf8')).name, 'original', '成功或失败后均须保留原依赖字节')
+    assert.equal(await fsp.stat(backupPath).catch(() => null), null, '完成恢复后不能遗留依赖备份目录')
+  } finally {
+    fsp.rename = originalRename
+    await fsp.rm(projectRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+}
+
 // 模拟 Windows 拒绝整目录改名；构建和副本准备失败时均须保留恢复记录，允许下次继续。
 const testDeniedDirectoryRestore = async (failPreparation = false) => {
   const projectRoot = await fsp.mkdtemp(path.join(__dirname, '.tmp-dependency-denied-'))
@@ -201,6 +250,13 @@ const main = async () => {
 
     await fsp.writeFile(path.join(root, 'package-lock.json'), '{}')
     assert.equal(await resolvePackageManager(root, 'yarn'), 'npm')
+    await testInitialDependencyRename('EPERM')
+    await testInitialDependencyRename('EBUSY')
+    await testInitialDependencyRename('EPERM', true)
+    await testInitialDependencyRename('EBUSY', true)
+    await testInitialDependencyRename('EACCES', true)
+    await testInitialDependencyRename('EIO', true)
+    await testInitialDependencyRename('EPERM', false, true)
     await testNodeModulesRestore()
     await testInterruptedDependencyRestore()
     await testLazyDependencyProtection()

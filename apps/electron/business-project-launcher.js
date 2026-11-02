@@ -7,6 +7,8 @@ const { createBuildEnvironment } = require("./workbench/build/vite4-build-compat
 const { withProjectAssetPathPatch } = require('./workbench/project-path-patch')
 const { detectUseVue3Header, getInjectedHeaderPath, withProjectHeaderPatch } = require('./workbench/project-header-patch')
 const { withProjectMutationGuard } = require('./workbench/project-mutation-guard')
+const { withProjectInjection } = require('./workbench/project-injector')
+const { withProjectWorkspace } = require('./workbench/project-workspace')
 
 // 返回目标项目可用的前端开发脚本。
 function getDevelopmentScript (packageConfig) {
@@ -33,13 +35,13 @@ function readProjectPackage (projectRoot) {
   return JSON.parse(fs.readFileSync(packagePath, 'utf8'))
 }
 
-// 构建业务页面时临时注入 Electron 标题栏，并在构建结束后恢复项目源码。
-async function buildBusinessPage (projectRoot, useVue3, callback) {
-  await withProjectMutationGuard(projectRoot, () => (
+// 标题栏和资源适配仅发生在独立副本，调用方必须在该目录执行构建。
+async function buildBusinessPage (sourceProjectRoot, useVue3, callback) {
+  return withProjectWorkspace(sourceProjectRoot, (projectRoot) => withProjectMutationGuard(projectRoot, () => (
     withProjectHeaderPatch(projectRoot, getInjectedHeaderPath(useVue3), useVue3, () => (
-      withProjectAssetPathPatch(projectRoot, callback)
+      withProjectAssetPathPatch(projectRoot, () => callback(projectRoot))
     ))
-  ))
+  )))
 }
 
 // 执行指定命令，并在命令失败时返回明确错误。
@@ -64,8 +66,8 @@ function runNpmScript (projectRoot, script, env = process.env) {
 }
 
 // 使用指定业务项目启动 Electron。
-function runElectron (projectName) {
-  const env = { ...process.env }
+function runElectron (projectName, projectRoot) {
+  const env = { ...process.env, ELECTRON_PROJECT_ROOT: projectRoot }
   delete env.ELECTRON_RENDERER_URL
   delete env.ELECTRON_FRONTEND_MODE
   const nodeOptions = String(env.NODE_OPTIONS || '').replace(/--openssl-legacy-provider/g, '').replace(/\s+/g, ' ').trim()
@@ -84,27 +86,29 @@ async function start () {
     runNpmScript(projectRoot, getDevelopmentScript(packageConfig))
     return
   }
-  const buildScript = detectFrontendBuildScript(packageConfig)
-  if (!buildScript) throw new Error('目标项目 package.json 缺少 build / build:prod / build:h5 / generate 脚本')
-  const useVite = detectProjectBuildMode(projectRoot) === 'vite'
-  const useVue3Header = detectUseVue3Header(projectRoot)
-  await buildBusinessPage(projectRoot, useVue3Header, () => {
-    const env = createBuildEnvironment(projectRoot)
-    if (!useVite) {
-      const nodeOptions = String(env.NODE_OPTIONS || '')
-      if (!nodeOptions.includes('--openssl-legacy-provider')) {
-        env.NODE_OPTIONS = `${nodeOptions} --openssl-legacy-provider`.trim()
+  return withProjectInjection({ root: projectRoot }, async (executionRoot) => {
+    const buildScript = detectFrontendBuildScript(packageConfig)
+    if (!buildScript) throw new Error('目标项目 package.json 缺少 build / build:prod / build:h5 / generate 脚本')
+    const useVite = detectProjectBuildMode(executionRoot) === 'vite'
+    const useVue3Header = detectUseVue3Header(executionRoot)
+    await buildBusinessPage(executionRoot, useVue3Header, (buildRoot) => {
+      const env = createBuildEnvironment(buildRoot)
+      if (!useVite) {
+        const nodeOptions = String(env.NODE_OPTIONS || '')
+        if (!nodeOptions.includes('--openssl-legacy-provider')) {
+          env.NODE_OPTIONS = `${nodeOptions} --openssl-legacy-provider`.trim()
+        }
       }
-    }
-    runNpmScript(projectRoot, buildScript, env)
+      runNpmScript(buildRoot, buildScript, env)
+    })
+    const outputRoot = resolveProjectOutputDirectory(executionRoot)
+    const indexPath = path.join(outputRoot, 'index.html')
+    if (!fs.existsSync(indexPath)) throw new Error(`页面构建完成后未找到 index.html：${indexPath}`)
+    const original = fs.readFileSync(indexPath, 'utf8')
+    const rewritten = rewriteAbsolutePageAssets(original)
+    if (rewritten !== original) fs.writeFileSync(indexPath, rewritten)
+    runElectron(projectName, executionRoot)
   })
-  const outputRoot = resolveProjectOutputDirectory(projectRoot)
-  const indexPath = path.join(outputRoot, 'index.html')
-  if (!fs.existsSync(indexPath)) throw new Error(`页面构建完成后未找到 index.html：${indexPath}`)
-  const original = fs.readFileSync(indexPath, 'utf8')
-  const rewritten = rewriteAbsolutePageAssets(original)
-  if (rewritten !== original) fs.writeFileSync(indexPath, rewritten)
-  runElectron(projectName)
 }
 
 if (require.main === module) {

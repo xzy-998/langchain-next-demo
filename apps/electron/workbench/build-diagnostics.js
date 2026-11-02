@@ -3,6 +3,7 @@ const path = require('node:path')
 const { mapRuntimePlatform } = require('./host-platform')
 const { WIN7_ELECTRON_VERSION, isWin7Runtime } = require('../nsis/windows-runtime')
 const { parseFrontendBuildCommand, resolveFrontendBuildCommand } = require('../nsis/frontend-build-command')
+const { resolveNativeBuilderTool } = require('./platform-adapters')
 
 // 创建统一格式的诊断项。
 function createDiagnosticItem (id, status, title, actual, suggestion = '', file = '') {
@@ -57,14 +58,17 @@ async function runDiagnostics (project, profile = {}, runtime = {}) {
     packageFile
   ))
 
-  const buildCommand = resolveFrontendBuildCommand(profile.buildCommand)
+  const noFrontendBuild = project?.electronNative && !profile.buildCommand
+  const buildCommand = noFrontendBuild ? '' : resolveFrontendBuildCommand(profile.buildCommand)
   // 以当前项目实际声明的脚本为准，缺失或无效命令在安装依赖前直接阻断。
   let buildCommandError = ''
   try {
-    const parsed = parseFrontendBuildCommand(buildCommand)
-    const packageConfig = JSON.parse(await fsp.readFile(packageFile, 'utf8'))
-    if (typeof packageConfig.scripts?.[parsed.script] !== 'string' || !packageConfig.scripts[parsed.script].trim()) {
-      buildCommandError = `package.json 中没有可执行脚本 ${parsed.script}，请重新选择页面构建命令`
+    if (!noFrontendBuild) {
+      const parsed = parseFrontendBuildCommand(buildCommand)
+      const packageConfig = JSON.parse(await fsp.readFile(packageFile, 'utf8'))
+      if (typeof packageConfig.scripts?.[parsed.script] !== 'string' || !packageConfig.scripts[parsed.script].trim()) {
+        buildCommandError = `package.json 中没有可执行脚本 ${parsed.script}，请重新选择页面构建命令`
+      }
     }
   } catch (error) {
     buildCommandError = error.message
@@ -73,8 +77,8 @@ async function runDiagnostics (project, profile = {}, runtime = {}) {
     'build-command',
     buildCommandError ? 'blocked' : 'passed',
     '业务构建命令',
-    buildCommand,
-    buildCommandError || (String(profile.buildCommand || '').trim() ? '' : '未填写时执行 npm run build')
+    noFrontendBuild ? '原生 Electron 应用无需前端构建' : buildCommand,
+    buildCommandError || (noFrontendBuild || String(profile.buildCommand || '').trim() ? '' : '未填写时执行 npm run build')
   ))
 
   const desktopRequired = profile.packageDesktop !== false && project?.projectKind === 'desktop'
@@ -86,6 +90,14 @@ async function runDiagnostics (project, profile = {}, runtime = {}) {
     packager || (desktopRequired ? '未识别' : '仅业务构建'),
     desktopRequired && !packager ? '配置 Electron Builder、Forge 或 Windows NSIS' : ''
   ))
+
+  if (desktopRequired && project.electronNative) {
+    try {
+      items.push(createDiagnosticItem('native-builder-tool', 'passed', '原生 Electron 打包工具', resolveNativeBuilderTool(project.root, runtime.nativeBuilderOptions)))
+    } catch (error) {
+      items.push(createDiagnosticItem('native-builder-tool', 'blocked', '原生 Electron 打包工具', error.message, '在项目安装 electron-builder 后重试'))
+    }
+  }
 
   if (profile.packager === 'nsis' && profile.targetPlatform === 'win') {
     const runtimeFiles = ['electron/main.js', 'electron/preload.js', 'electron/auto-update.js', 'electron/update-config.js']
