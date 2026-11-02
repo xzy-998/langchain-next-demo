@@ -72,7 +72,12 @@ function createDefaultRuntimeResourcePaths (context = {}) {
     templateDemo2: { enumerable: true, get: () => path.join(resolveActivePackDirectory(packRoot, 'nsis-templates') || bundledTemplateRoot, 'UnitySetupSkinNSIS-demo2') },
     businessSample: { enumerable: true, get: () => resolveActivePackDirectory(packRoot, 'business-sample') || bundledBusinessRoot },
     businessRuntime: { enumerable: true, get: () => path.join(resolveActivePackDirectory(packRoot, 'business-sample') || bundledBusinessRoot, isPackaged ? 'vue-userlist-runtime' : 'electron') },
-    businessDist: { enumerable: true, get: () => path.join(resolveActivePackDirectory(packRoot, 'business-sample') || bundledBusinessRoot, isPackaged ? 'vue-userlist-dist' : 'dist') }
+    // 开发态读取工作台导出的准备产物，业务源码目录不承载工具构建输出。
+    businessDist: { enumerable: true, get: () => {
+      const installed = resolveActivePackDirectory(packRoot, 'business-sample')
+      if (installed || isPackaged) return path.join(installed || resourcesPath, 'vue-userlist-dist')
+      return path.join(appRoot, '.electron-data', 'prepared-business-dist')
+    } }
   })
   return paths
 }

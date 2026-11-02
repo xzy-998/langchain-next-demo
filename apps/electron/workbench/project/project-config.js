@@ -128,6 +128,12 @@ function rewriteAbsolutePageAssets (html) {
 function resolveProjectOutputDirectory (projectRoot, extraCandidates = []) {
   const configured = getConfiguredOutputDirectory(projectRoot)
   const candidates = configured ? [configured] : []
+  // Vue2 SSR 的动态输出只补充有标准清单的客户端目录，不执行配置或扫描任意子目录。
+  try {
+    const dependencies = getProjectDependencies(JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')))
+    const client = path.resolve(projectRoot, configured || 'dist', 'client')
+    if (dependencies['vue-server-renderer'] && fs.existsSync(path.join(client, 'vue-ssr-client-manifest.json'))) candidates.push(client)
+  } catch {}
   candidates.push(...defaultOutputDirectoryCandidates, ...extraCandidates)
   const seen = new Set()
   for (const candidate of candidates) {

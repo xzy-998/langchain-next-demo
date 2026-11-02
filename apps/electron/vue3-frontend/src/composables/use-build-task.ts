@@ -46,7 +46,7 @@ export function useBuildTask(options: {
   const buildUnavailableReason = computed(() => {
     if (!electronAvailable.value) return "请在 Electron 窗口中构建";
     if (!options.currentProject.value) return "请先选择项目";
-    if (!options.nsisCompatible.value) return "构建前将检查并临时注入缺少的 NSIS 文件";
+    if (!options.currentProject.value.electronNative && !options.nsisCompatible.value) return "构建前将检查并临时注入缺少的 NSIS 文件";
     return "";
   });
 
@@ -152,19 +152,21 @@ export function useBuildTask(options: {
     buildFailed.value = false;
     progressPercent.value = 0;
     try {
-      // 每次读取实际运行文件，避免清理临时注入后仍沿用旧的 NSIS 识别结果。
-      const inspection = unwrapResult(await window.workbenchApi.inspectProjectInjection(toPlainIpcData(project)));
-      ensureBuildActive(project.id);
-      if (!options.nsisCompatible.value || inspection.missing.some((relativeFile) => relativeFile.startsWith("electron/"))) {
-        const existing = inspection.files.filter((item) => item.exists).map((item) => item.relativePath);
-        const detail = [`当前项目缺少 ${inspection.missing.length} 个临时文件：${inspection.missing.length ? inspection.missing.join("、") : "无"}`, `已存在文件不会覆盖：${existing.length ? existing.join("、") : "无"}`, "确认后仅在本次构建期间注入，构建结束会自动清理本次创建的文件。"].join("\n");
-        try {
-          await ElMessageBox.confirm(detail, "需要临时注入 NSIS 文件", { type: "warning", confirmButtonText: "确认注入并构建", cancelButtonText: "取消" });
-          allowTemporaryInjection = true;
-        } catch {
-          return cancelledBuildResult();
-        }
+      // 原生项目保留自己的主入口；普通网页项目才检查副本需要补充的运行文件。
+      if (!project.electronNative) {
+        const inspection = unwrapResult(await window.workbenchApi.inspectProjectInjection(toPlainIpcData(project)));
         ensureBuildActive(project.id);
+        if (!options.nsisCompatible.value || inspection.missing.some((relativeFile) => relativeFile.startsWith("electron/"))) {
+          const existing = inspection.files.filter((item) => item.exists).map((item) => item.relativePath);
+          const detail = [`构建副本需要补充 ${inspection.missing.length} 个运行文件：${inspection.missing.length ? inspection.missing.join("、") : "无"}`, `已存在文件不会覆盖：${existing.length ? existing.join("、") : "无"}`, "确认后在独立副本中准备运行文件并构建，业务项目源码保持不变。"].join("\n");
+          try {
+            await ElMessageBox.confirm(detail, "准备 NSIS 运行文件", { type: "warning", confirmButtonText: "准备并构建", cancelButtonText: "取消" });
+            allowTemporaryInjection = true;
+          } catch {
+            return cancelledBuildResult();
+          }
+          ensureBuildActive(project.id);
+        }
       }
       if (options.targetPlatform.value !== "win") {
         ElMessage.warning("当前主界面为 Windows NSIS；macOS 和 Linux 请在对应系统使用项目已有构建命令");
@@ -202,12 +204,12 @@ export function useBuildTask(options: {
         ensureBuildActive(project.id);
       }
       progressStage.value = "构建前诊断";
-      buildLogs.value = ["正在检查项目目录、业务构建命令、NSIS 运行文件和平台工具链..."];
+      buildLogs.value = [project.electronNative ? "正在检查原生 Electron 入口、构建命令和平台工具链..." : "正在检查项目目录、业务构建命令、NSIS 运行文件和平台工具链..."];
       if (!allowTemporaryInjection && !flags?.skipReadyConfirm && !await confirmBuildReady()) return cancelledBuildResult();
       ensureBuildActive(project.id);
 
       failedStepId.value = "";
-      buildLogs.value = ["正在准备构建，检查是否有上次中断的项目改动..."];
+      buildLogs.value = ["正在准备独立构建目录，业务项目源码保持不变..."];
       buildSteps.value = createBuildTimeline();
       progressPercent.value = 8;
       progressStage.value = "构建准备";

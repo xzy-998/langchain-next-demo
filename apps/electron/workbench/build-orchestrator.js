@@ -2,6 +2,7 @@ const crypto = require('node:crypto')
 const { createSourceContentFingerprint, decideBuildSkips } = require('./build-cache')
 const { sanitizeLogLine } = require('./diagnostic-report')
 const { canResumeCheckpoint, createRequestDigest } = require('./build-checkpoints')
+const { getProjectExecutionRoot } = require('./project-workspace')
 
 const stepDefinitions = [
   { id: 'diagnostics', title: '构建前诊断', service: 'diagnostics' },
@@ -72,14 +73,14 @@ const createBuildOrchestrator = (services) => {
 
       const dependencyIndex = record.steps.findIndex((step) => step.id === 'dependencies')
       const packageIndex = record.steps.findIndex((step) => step.id === 'package-build')
-      // 构建步骤重试前重新检查已撤回的临时依赖；仅签名或校验时无需安装。
+      // 新副本重试构建时重新准备依赖及页面产物；仅签名或校验时无需重建。
       const recheckDependencies = dependencyIndex >= 0 && startIndex > dependencyIndex && startIndex <= packageIndex
       const executionStartIndex = recheckDependencies ? dependencyIndex : startIndex
 
       for (let index = executionStartIndex; index < record.steps.length; index += 1) {
         const step = record.steps[index]
-        // 补执行依赖检查后保留原本成功的中间步骤，继续从用户选择的失败步骤执行。
-        if (index > dependencyIndex && index < startIndex && step.status === 'success') continue
+        // 上次副本已清理，打包前的业务构建必须重新执行，不能沿用成功标记。
+        if (index > dependencyIndex && index < startIndex && step.status === 'success' && step.id !== 'business-build') continue
         if (controller.signal.aborted) {
           step.status = 'cancelled'
           record.status = 'cancelled'
@@ -176,7 +177,8 @@ const createBuildOrchestrator = (services) => {
   // 启动一条新的构建记录，可由调用方的取消信号中止。
   async function start (request, onEvent, signal) {
     const cacheEntry = request.project?.id && services.cache ? await services.cache.read(request.project.id) : null
-    const sourceContentFingerprint = await createSourceContentFingerprint(request.project?.root, signal, request.project?.outputDirectories)
+    const projectRoot = request.project?.root
+    const sourceContentFingerprint = await createSourceContentFingerprint(projectRoot ? getProjectExecutionRoot(projectRoot) : projectRoot, signal, request.project?.outputDirectories)
     const profile = { ...request.profile, sourceContentFingerprint }
     const skips = decideBuildSkips(request.project, profile, cacheEntry)
     const skipPlan = {
@@ -229,7 +231,8 @@ const createBuildOrchestrator = (services) => {
     if (startIndex < 0) throw new Error('找不到要重试的构建步骤')
     if (record.steps.slice(0, startIndex).some((step) => step.status !== 'success')) throw new Error('前置步骤尚未完成，请先重试失败的步骤')
     if (startIndex <= record.steps.findIndex((step) => step.id === 'package-build')) {
-      const sourceContentFingerprint = await createSourceContentFingerprint(record.request?.project?.root, signal, record.request?.project?.outputDirectories)
+      const projectRoot = record.request?.project?.root
+      const sourceContentFingerprint = await createSourceContentFingerprint(projectRoot ? getProjectExecutionRoot(projectRoot) : projectRoot, signal, record.request?.project?.outputDirectories)
       if (sourceContentFingerprint !== (record.request?.profile?.sourceContentFingerprint || '')) throw new Error('项目源码已经变化，请重新开始构建')
       record.skipPlan = {}
       if (record.request?.profile) {
@@ -250,7 +253,8 @@ const createBuildOrchestrator = (services) => {
     if (!services.checkpoints) throw new Error('当前没有启用构建检查点')
     const checkpoint = await services.checkpoints.get(buildId)
     if (!checkpoint) throw new Error('找不到要继续的构建检查点')
-    const sourceContentFingerprint = await createSourceContentFingerprint(request.project?.root, signal, request.project?.outputDirectories)
+    const projectRoot = request.project?.root
+    const sourceContentFingerprint = await createSourceContentFingerprint(projectRoot ? getProjectExecutionRoot(projectRoot) : projectRoot, signal, request.project?.outputDirectories)
     const profile = { ...request.profile, sourceContentFingerprint }
     const currentRequest = { ...request, profile }
     const validation = canResumeCheckpoint(checkpoint, currentRequest)

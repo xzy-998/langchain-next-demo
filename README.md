@@ -30,10 +30,16 @@ langchain-next-demo/
 在仓库根目录执行：
 
 ```powershell
+# 一次安装根项目和所有子项目的 npm 依赖
+npm run install:all
+
+# 打开 Electron 可视化工作台
 npm run electron:ui
 ```
 
-此命令打开 Electron 可视化工作台，缺少依赖时自动安装。项目选择、开发调试、依赖准备和打包操作在工作台内执行。
+`npm run install:all` 依次安装根目录、`apps/vue-frontend`、`apps/electron`、`apps/electron/vue3-frontend` 和 `apps/electron/vue-userList` 的依赖，任一步失败即停止。
+
+`npm run electron:ui` 打开 Electron 可视化工作台，缺少依赖时自动安装。项目选择、开发调试、依赖准备和打包操作在工作台内执行。
 
 NestJS 后端和独立 Vue 网页前端需要按下方命令单独启动，默认地址为：
 
@@ -85,11 +91,12 @@ npm run start:all
 
 | 命令 | 作用 |
 | --- | --- |
+| `npm run install:all` | 一次安装根项目和所有子项目的 npm 依赖 |
 | `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron |
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
 | `npm run electron -- <前端地址>` | 使用用户输入的完整 URL 打开 Electron 窗口 |
 
-根目录提供以上三个入口。连接自行启动的前端时，填写它实际运行的地址：
+根目录提供以上四个入口。连接自行启动的前端时，填写它实际运行的地址：
 
 ```powershell
 # 前端已启动后执行，端口仅为示例。

@@ -1,8 +1,11 @@
 const { ipcMain } = require('electron')
+const fs = require('node:fs')
+const path = require('node:path')
 const { assertWorkbenchSender } = require('../ipc-guard')
 const { toIpcError, toIpcSuccess } = require('../ipc-contract')
 const { signingEnvironmentNames } = require('../code-signer')
 const { parseFrontendBuildCommand } = require('../../nsis/frontend-build-command')
+const { isDesktopBuildScript } = require('../project-detector')
 
 // 根据产物签名状态和策略返回通过、警告或阻断结果。
 function evaluateSignatureStatus (artifacts, policy) {
@@ -11,24 +14,40 @@ function evaluateSignatureStatus (artifacts, policy) {
   return policy === 'blocked' ? 'blocked' : 'warning'
 }
 
-// 用已识别项目覆盖构建关键字段；页面构建命令允许用户填写，空值回落到 npm run build。
+// 保留原生项目明确选择的页面命令；默认缺失脚本和桌面打包入口改用已识别的准备步骤。
+function resolveNativeBuildCommand (project, value) {
+  if (!String(value || '').trim()) return project.commands?.build || ''
+  const parsed = parseFrontendBuildCommand(value)
+  const packageConfig = JSON.parse(fs.readFileSync(path.join(project.root, 'package.json'), 'utf8'))
+  const scriptBody = packageConfig.scripts?.[parsed.script]
+  const missingDefault = !scriptBody && parsed.script === 'build' && parsed.extraArgs.length === 0
+  return missingDefault || isDesktopBuildScript(scriptBody) ? project.commands?.build || '' : parsed.command
+}
+
+// 用已识别项目覆盖关键字段；原生应用无页面脚本时跳过，网页空命令回落到 npm run build。
 function sanitizeBuildProfile (project, profile) {
-  const parsedBuild = parseFrontendBuildCommand(profile.buildCommand)
+  // 原生项目只运行实际识别的准备或页面脚本，没有时明确保留空值。
+  const nativeBuildCommand = project.electronNative ? resolveNativeBuildCommand(project, profile.buildCommand) : profile.buildCommand
+  const parsedBuild = project.electronNative && !nativeBuildCommand ? { command: '' } : parseFrontendBuildCommand(nativeBuildCommand)
   const allowedPackageCommands = new Set(Object.values(project.commands || {}).filter(Boolean))
-  if (profile.packageCommand && !allowedPackageCommands.has(profile.packageCommand)) {
+  // 原生应用不会执行传入的桌面命令；其他项目仍严格校验识别出的命令。
+  if (!project.electronNative && profile.packageCommand && !allowedPackageCommands.has(profile.packageCommand)) {
     throw new Error(`安装包构建命令未经过项目识别：${profile.packageCommand}`)
   }
   return {
     ...profile,
     packageManager: project.packageManager,
     packager: project.packager,
+    electronNative: Boolean(project.electronNative),
+    // 原生应用统一调用工作台 Builder，避免向 electron-packager 透传 Builder 参数。
+    packageCommand: project.electronNative ? '' : profile.packageCommand,
     buildCommand: parsedBuild.command,
     nsisConfig: profile.nsisConfig ? {
       ...profile.nsisConfig,
       packageManager: project.packageManager,
       // 页面构建与 NSIS 打包使用同一条命令，清空后不会恢复旧配置。
       buildCommand: parsedBuild.command,
-      packageCommand: profile.packageCommand,
+      packageCommand: project.electronNative ? '' : profile.packageCommand,
       packager: project.packager,
       signCertificatePath: profile.nsisConfig.signCertificatePath || '',
       signTimestampUrl: profile.nsisConfig.signTimestampUrl || ''
