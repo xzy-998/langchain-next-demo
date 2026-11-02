@@ -27,6 +27,7 @@ const { copyBuildAssets } = require('./nsis/workspace')
 const { generateSetupScript } = require('./nsis/script-generate')
 const { buildBusinessFrontend, finalizeFrontendOutput } = require('./nsis/frontend-build')
 const { detectUseVue3Header, getInjectedHeaderPath } = require('./workbench/project-header-patch')
+const { getProjectExecutionRoot, withProjectWorkspace } = require('./workbench/project-workspace')
 const { isPackagedApp } = require("./workbench/runtime/runtime-mode")
 const {
   applyExecutableBranding,
@@ -97,7 +98,7 @@ async function prepareApplication (getWindow, tempRoot, config, context = {}) {
     }
     return { sourceDir, exeName, vueDistPath: '' }
   }
-  const configuredProjectRoot = config.projectRoot ? path.resolve(config.projectRoot) : ''
+  const configuredProjectRoot = config.projectRoot ? getProjectExecutionRoot(config.projectRoot) : ''
   const targetProjectRoot = configuredProjectRoot || getProjectRoot(getProjectName())
   const projectLabel = getProjectDisplayName(targetProjectRoot)
   const projectSlug = createProjectSlug(projectLabel)
@@ -169,7 +170,7 @@ async function prepareApplication (getWindow, tempRoot, config, context = {}) {
 }
 
 // 按工作区构建安装包，并将相同标识写入安装登记和更新元数据。
-async function buildNsis (action, rawConfig, getWindow, context = {}) {
+async function buildNsisInWorkspace (action, rawConfig, getWindow, context = {}) {
   if (process.platform !== 'win32') {
     throw new Error('NSIS 可视化打包目前仅支持 Windows，请在 Windows 环境执行。')
   }
@@ -305,8 +306,17 @@ async function buildNsis (action, rawConfig, getWindow, context = {}) {
   } finally {
     buildRunning = false
     await removeNsisTempRoot(tempRoot)
-    sweepStaleNsisTemp(tempRoot)
   }
+}
+
+// 包括直接 NSIS 入口在内，所有业务构建都先创建副本，项目身份和发布位置保持原路径。
+async function buildNsis (action, rawConfig, getWindow, context = {}) {
+  if (process.platform !== 'win32') throw new Error('NSIS 可视化打包目前仅支持 Windows，请在 Windows 环境执行。')
+  const projectRoot = rawConfig.projectRoot || getProjectRoot(getProjectName())
+  return withProjectWorkspace(projectRoot, () => buildNsisInWorkspace(action, rawConfig, getWindow, context), {
+    signal: context.signal,
+    onProgress: (progress) => context.onLog?.(progress.message)
+  })
 }
 
 function diskFs () {
@@ -323,26 +333,11 @@ function removeDirectorySync (target) {
   } catch {}
 }
 
+// 只清理本次创建的 NSIS 目录，不能扫描删除其他进程仍在使用的临时构建。
 async function removeNsisTempRoot (tempRoot) {
   if (!tempRoot) return
   await diskFs().promises.rm(tempRoot, { recursive: true, force: true }).catch(() => {})
   removeDirectorySync(tempRoot)
-}
-
-function sweepStaleNsisTemp (keepPath = '') {
-  const keep = keepPath ? path.resolve(keepPath) : ''
-  let entries = []
-  try {
-    entries = fs.readdirSync(os.tmpdir(), { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory() || !String(entry.name).startsWith('electron-nsis-')) continue
-    const fullPath = path.join(os.tmpdir(), entry.name)
-    if (keep && path.resolve(fullPath) === keep) continue
-    removeDirectorySync(fullPath)
-  }
 }
 
 function registerNsisHandlers (getWindow) {

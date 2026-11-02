@@ -1,9 +1,12 @@
 const path = require('node:path')
+const fsp = require('node:fs').promises
 const { createPackageCommand, runCommandStep } = require('./build-runner')
 const { selectNetworkRoute } = require('./electron-network-monitor')
 const { attachCommandNodeRequirement } = require('./node-requirement')
-const { withProjectAssetPathPatch } = require('./project-path-patch')
 const { withProjectInjection } = require('./project-injector')
+const { getSourceProjectRoot, withProjectWorkspace } = require('./project-workspace')
+const { resolveProjectOutputDirectory } = require('./project/project-config')
+const { prepareVersionedProjectOutputDirectory } = require('./project/project-output')
 const { repairProjectDependencies } = require('./project-dependency-repair')
 const { withProjectMutationGuard } = require('./project-mutation-guard')
 const { sanitizeLogLine } = require('./diagnostic-report')
@@ -16,8 +19,8 @@ function isNoisyCommandLog (text) {
 
 const commandDefinitions = [
   { id: 'start', label: '启动业务应用', group: 'development', scope: 'project', script: 'start', projectArgument: true, projectInjection: true, persistent: true, readyPattern: 'Electron 运行程序窗口已打开' },
-  { id: 'start:latest', label: '构建并启动最新页面', group: 'development', scope: 'project', script: 'start:latest', projectArgument: true, projectInjection: true, persistent: true, readyPattern: 'Electron 运行程序窗口已打开', assetPathPatch: true },
-  { id: 'dev', label: '启动开发服务', group: 'development', scope: 'project', script: 'dev', projectArgument: true, projectInjection: true, persistent: true, readyPattern: 'App running at' },
+  { id: 'start:latest', label: '构建并启动最新页面', group: 'development', scope: 'project', script: 'start:latest', projectArgument: true, projectInjection: true, persistent: true, readyPattern: 'Electron 运行程序窗口已打开' },
+  { id: 'dev', label: '启动开发服务', group: 'development', scope: 'project', script: 'dev', projectArgument: true, persistent: true, readyPattern: 'App running at' },
   { id: 'project:build', label: '构建业务页面', group: 'development', scope: 'project', projectBuild: true },
   { id: 'electron', label: '连接前端地址启动 Electron', group: 'development', scope: 'workbench', script: 'electron', rendererUrlRequired: true, readyPattern: 'Electron 运行程序窗口已打开' },
   { id: 'project:nsis', label: '生成业务安装包', group: 'package', scope: 'project', workbenchAction: 'nsis-installer', confirmRequired: true, platforms: ['win32'] },
@@ -26,11 +29,11 @@ const commandDefinitions = [
   { id: 'web', label: '浏览器预览工作台', group: 'development', scope: 'workbench', script: 'web', persistent: true, readyPattern: '可视化打包页面准备完成' },
   { id: 'setup', label: '安装工作区依赖', group: 'prepare', scope: 'workbench', script: 'setup', confirmRequired: true, networkTarget: 'npm', nodeEngine: true },
   { id: 'ensure:win-icon', label: '生成 Windows 图标', group: 'prepare', scope: 'workbench', script: 'ensure:win-icon', platforms: ['win32'] },
-  { id: 'build:prepare', label: '准备完整构建', group: 'prepare', scope: 'workbench', script: 'build:prepare', confirmRequired: true, networkTarget: 'npm', nodeEngine: true, assetPathPatch: true },
-  { id: 'build', label: '打包可视化工作台', group: 'package', scope: 'workbench', script: 'build', confirmRequired: true, nodeEngine: true, assetPathPatch: true },
-  { id: 'build:win', label: '打包可视化工作台（Windows）', group: 'package', scope: 'workbench', script: 'build:win', confirmRequired: true, platforms: ['win32'], nodeEngine: true, assetPathPatch: true },
-  { id: 'build:mac', label: '打包可视化工作台（macOS）', group: 'package', scope: 'workbench', script: 'build:mac', confirmRequired: true, platforms: ['darwin'], nodeEngine: true, assetPathPatch: true },
-  { id: 'build:linux', label: '打包可视化工作台（Linux）', group: 'package', scope: 'workbench', script: 'build:linux', confirmRequired: true, platforms: ['linux'], nodeEngine: true, assetPathPatch: true }
+  { id: 'build:prepare', label: '准备完整构建', group: 'prepare', scope: 'workbench', script: 'build:prepare', confirmRequired: true, networkTarget: 'npm', nodeEngine: true },
+  { id: 'build', label: '打包可视化工作台', group: 'package', scope: 'workbench', script: 'build', confirmRequired: true, nodeEngine: true },
+  { id: 'build:win', label: '打包可视化工作台（Windows）', group: 'package', scope: 'workbench', script: 'build:win', confirmRequired: true, platforms: ['win32'], nodeEngine: true },
+  { id: 'build:mac', label: '打包可视化工作台（macOS）', group: 'package', scope: 'workbench', script: 'build:mac', confirmRequired: true, platforms: ['darwin'], nodeEngine: true },
+  { id: 'build:linux', label: '打包可视化工作台（Linux）', group: 'package', scope: 'workbench', script: 'build:linux', confirmRequired: true, platforms: ['linux'], nodeEngine: true }
 ]
 
 // 移除终端颜色转义序列，供日志内容识别使用。
@@ -104,7 +107,8 @@ const createDefaultExecutor = (options = {}) => {
   const electronRoot = path.resolve(options.electronRoot || path.join(__dirname, '..'))
   const executeCommand = options.runCommandStep || runCommandStep
   const injectProject = options.withProjectInjection || withProjectInjection
-  return async (definition, context) => {
+  // 业务命令使用调用方传入的副本目录，开发服务保持实时读取用户源码。
+  const execute = async (definition, context) => {
     if (definition.workbenchAction) {
       throw new Error(`请在工作台中执行：${definition.label}`)
     }
@@ -127,9 +131,9 @@ const createDefaultExecutor = (options = {}) => {
       // 将工作台确认过的外部项目根目录传给业务启动器，避免只传项目名导致路径回到 apps/electron。
       env.ELECTRON_PROJECT_ROOT = path.resolve(context.project.root)
     }
-    // 项目命令共用完整恢复边界，依赖安装、构建和临时注入结束后统一撤回。
+    // 构建适配和依赖修复只作用于当前独立副本。
     const runProjectCommand = async () => {
-      if (context.project?.root && (definition.projectBuild || definition.projectInjection || definition.projectArgument)) {
+      if (definition.id !== 'dev' && context.project?.root && (definition.projectBuild || definition.projectInjection || definition.projectArgument)) {
         await withProjectMutationGuard(context.project.root, () => repairProjectDependencies(context.project, {
           onLog: (message) => context.onLog(typeof message === 'string' ? message : message.text),
           signal: context.signal,
@@ -139,13 +143,20 @@ const createDefaultExecutor = (options = {}) => {
       if (definition.projectBuild) {
         const script = getProjectScriptName(context.project.commands?.build, 'build')
         const command = createPackageCommand(context.project.packageManager || 'npm', script)
-        return withProjectMutationGuard(context.project.root, () => executeCommand(command.command, command.args, {
+        const result = await withProjectMutationGuard(context.project.root, () => executeCommand(command.command, command.args, {
           cwd: context.project.root,
           env,
           signal: context.signal,
           onChild: context.onChild,
           onLog: (entry) => context.onLog(typeof entry === 'string' ? entry : entry.text)
         }))
+        // 单独构建的页面在副本删除前导出，业务目录不留下构建产物。
+        const sourceDirectory = resolveProjectOutputDirectory(context.project.root)
+        if (!(await fsp.stat(sourceDirectory).catch(() => null))?.isDirectory()) return result
+        const outputDirectory = await prepareVersionedProjectOutputDirectory(getSourceProjectRoot(context.project.root), 'web')
+        await fsp.cp(sourceDirectory, outputDirectory, { recursive: true })
+        context.onLog(`业务页面已导出：${outputDirectory}`)
+        return { ...result, outputDirectory }
       }
       const command = createPackageCommand('npm', definition.script)
       const args = [...command.args]
@@ -165,29 +176,10 @@ const createDefaultExecutor = (options = {}) => {
           context.onLog(sanitizeLogLine(text))
         }
       })
-      // 需要时临时修正前端资源路径，在命令结束后恢复项目文件。
-      const runWithAssetPathPatch = async () => {
-        if (!definition.assetPathPatch) return run()
-        const patchRoots = []
-        if (definition.projectArgument && context.project?.root && !definition.persistent) {
-          patchRoots.push(context.project.root)
-        }
-        if (!definition.projectArgument) {
-          patchRoots.push(path.join(electronRoot, 'vue-userList'))
-          patchRoots.push(path.join(electronRoot, 'vue3-frontend'))
-        }
-        if (patchRoots.length === 0) return run()
-        // 按目录依次套上临时相对路径，命令结束后由内层补丁自动还原。
-        const runWithPatches = (index) => {
-          if (index >= patchRoots.length) return run()
-          return withProjectAssetPathPatch(patchRoots[index], () => runWithPatches(index + 1))
-        }
-        return runWithPatches(0)
-      }
-      if (!definition.projectInjection) return runWithAssetPathPatch()
-      return injectProject(context.project, runWithAssetPathPatch)
+      if (!definition.projectInjection) return run()
+      return injectProject(context.project, run)
     }
-    if (context.project?.root && (definition.projectBuild || definition.projectInjection || definition.projectArgument)) {
+    if (definition.id !== 'dev' && context.project?.root && (definition.projectBuild || definition.projectInjection || definition.projectArgument)) {
       return withProjectMutationGuard(context.project.root, runProjectCommand, {
         restoreNodeModules: true,
         lazyNodeModules: true,
@@ -197,6 +189,14 @@ const createDefaultExecutor = (options = {}) => {
       })
     }
     return runProjectCommand()
+  }
+  // 打包和构建后启动只操作独立副本；工作台自身命令不再隐式改写内置项目配置。
+  return (definition, context) => {
+    if (definition.id === 'dev' || !context.project?.root || !(definition.projectBuild || definition.projectInjection || definition.projectArgument)) return execute(definition, context)
+    return withProjectWorkspace(context.project.root, (root) => execute(definition, {
+      ...context,
+      project: { ...context.project, root }
+    }), { signal: context.signal, onProgress: (progress) => context.onLog(progress.message) })
   }
 }
 

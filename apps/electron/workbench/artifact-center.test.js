@@ -17,6 +17,7 @@ async function writeInstaller (directory, fileName, content, metadataName, versi
   return installerPath
 }
 
+// 验证产物操作不改写业务目录，并覆盖更新演练与 Windows 占用重试。
 async function main () {
   assert.equal(isRelatedArtifactName('app.exe', 'app.exe'), true)
   assert.equal(isRelatedArtifactName('app.exe', 'app.exe.blockmap'), true)
@@ -58,7 +59,11 @@ async function main () {
   await fsp.utimes(firstPath, stamp, stamp)
   await fsp.utimes(secondPath, new Date('2026-09-03T18:00:00'), new Date('2026-09-03T18:00:00'))
 
+  const legacyDirectory = path.join(projectRoot, 'electron', '.nsis-output')
+  await fsp.mkdir(legacyDirectory, { recursive: true })
+  await fsp.writeFile(path.join(legacyDirectory, 'user-file.txt'), '用户原有产物')
   const listed = await listProjectArtifacts(project)
+  assert.equal(await fsp.readFile(path.join(legacyDirectory, 'user-file.txt'), 'utf8'), '用户原有产物', '只查看产物不能自动搬移或删除业务项目文件')
   assert.strictEqual(listed.length, 2)
   assert.strictEqual(listed[0].path, secondPath)
   assert.equal(listed[0].latest, true)
@@ -162,11 +167,21 @@ async function main () {
   await fsp.writeFile(rollbackMetadata, 'test metadata')
   const originalRename = fsp.rename
   let renameAttempts = 0
+  let injectedRenameFailures = 0
+  let successfulRenames = 0
+  // 精确注入两次占用故障；真实系统可能追加占用重试，最终必须只完成一次替换。
   fsp.rename = async (source, target) => {
-    if (target === path.join(rollbackRoot, 'release-rollbacks', 'qa-project', rollbackId) && renameAttempts++ < 2) {
-      const error = new Error('Windows 目录暂时被占用')
-      error.code = 'EPERM'
-      throw error
+    if (target === path.join(rollbackRoot, 'release-rollbacks', 'qa-project', rollbackId)) {
+      renameAttempts += 1
+      if (injectedRenameFailures < 2) {
+        injectedRenameFailures += 1
+        const error = new Error('Windows 目录暂时被占用')
+        error.code = 'EPERM'
+        throw error
+      }
+      await originalRename(source, target)
+      successfulRenames += 1
+      return
     }
     return originalRename(source, target)
   }
@@ -177,14 +192,17 @@ async function main () {
         steps: [{ id: 'package-build', output: { artifacts: [rollbackArtifact], metadataPath: rollbackMetadata } }]
       })
       assert.equal(staged.status, 'ready')
-      assert.equal(renameAttempts, 3)
+      assert.equal(injectedRenameFailures, 2)
+      assert.ok(renameAttempts >= 3 && renameAttempts <= 6, '重试次数须在生产代码既有上限内')
+      assert.equal(successfulRenames, 1)
+      assert.equal(await fsp.readFile(staged.artifactPath, 'utf8'), 'test artifact')
       assert.equal((await rollbackCenter.listRollbacks('qa-project')).length, 1)
     }
   } finally { fsp.rename = originalRename }
 
-  await fsp.rm(projectRoot, { recursive: true, force: true })
   console.log('artifact-center.test.js passed')
   } finally {
+    await fsp.rm(projectRoot, { recursive: true, force: true })
     await fsp.rm(isolatedOutput, { recursive: true, force: true })
     if (previousOutputRoot === undefined) delete process.env.ELECTRON_PROJECT_OUTPUT_ROOT
     else process.env.ELECTRON_PROJECT_OUTPUT_ROOT = previousOutputRoot

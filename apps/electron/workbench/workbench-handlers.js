@@ -22,7 +22,7 @@ const { isPackagedApp } = require("./runtime/runtime-mode")
 const { createNotificationSettings } = require('./notification-settings')
 const { createWorkspaceSelectionStore, migrateWorkspaceSelectionFile } = require('./workspace-selection-store')
 const { createOrchestratorServices, registerBuildHandlers } = require('./handlers/build-handlers')
-const { withProjectMutationGuard } = require('./project-mutation-guard')
+const { withProjectWorkspace } = require('./project-workspace')
 const { registerProjectHandlers } = require('./handlers/project-handlers')
 const { registerTerminalHandlers } = require('./handlers/terminal-handlers')
 const { registerCommandHandlers } = require('./handlers/command-handlers')
@@ -104,14 +104,12 @@ const registerWorkbenchHandlers = (getWindow) => {
   }
   const buildQueue = createProjectBuildQueue({
     runner: async (task, queueContext) => {
-      // 队列取消须传入编排器，完整流程结束后仍恢复项目依赖和配置。
-      const result = await withProjectMutationGuard(task.project.root, () => orchestrator.start({ project: task.project, profile: task.profile }, (buildEvent) => {
+      // 队列同样在独立副本执行，取消或中断都不会改写原项目。
+      const result = await withProjectWorkspace(task.project.root, () => orchestrator.start({ project: task.project, profile: task.profile }, (buildEvent) => {
         sendEvent('workbench-build-event', { ...buildEvent, taskId: queueContext.queueId, type: buildEvent.status === 'log' ? 'log' : 'status' })
       }, queueContext.signal), {
-        restoreNodeModules: true,
-        lazyNodeModules: true,
         signal: queueContext.signal,
-        // 队列准备和恢复阶段同样输出真实日志，避免排队构建无反馈。
+        // 副本准备阶段输出真实文件复制进度。
         onProgress: (progress) => {
           sendEvent('workbench-build-event', { ...progress, taskId: queueContext.queueId, stepId: 'preparation', status: 'progress', type: 'status' })
           if (progress.message) sendEvent('workbench-build-event', { taskId: queueContext.queueId, stepId: 'preparation', message: progress.message, status: 'log', type: 'log' })
@@ -195,10 +193,12 @@ const registerWorkbenchHandlers = (getWindow) => {
   performance.markStartupPhase('workbench-handlers-registered')
 
   let disposed = false
-  // 释放工作台监听器、网络轮询和终端会话，清除 IPC 注册状态。
+  // 取消队列和运行任务，释放监听器、网络轮询及终端会话，清除 IPC 注册状态。
   const dispose = () => {
     if (disposed) return
     disposed = true
+    // 副本准备阶段尚未进入编排器，退出时也须取消，排队任务不得继续启动。
+    for (const item of buildQueue.list()) buildQueue.cancel(item.id)
     commandRunner.cancel()
     orchestrator.cancelAll()
     taskRegistry.dispose()
