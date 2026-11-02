@@ -247,12 +247,17 @@ async function restoreLeftoverHeaderPatches (projectRoot) {
   await fsp.rm(filePath, { force: true }).catch(() => {})
 }
 
-// 无条件恢复本次补丁涉及的文件，确保构建工具二次写入后也不会把临时内容留在项目中。
+// 只恢复仍与注入结果一致的文件，不能覆盖用户后来修改或删除的源码。
 async function restoreProjectHeaderPatches (projectRoot, patches = []) {
   const skipped = []
   for (const patch of patches) {
     const filePath = path.join(projectRoot, patch.relativePath)
     const current = await fsp.readFile(filePath, 'utf8').catch(() => null)
+    if (current === patch.original) continue
+    if (current === null || !patch.hash || getContentHash(current) !== patch.hash) {
+      skipped.push(patch.relativePath)
+      continue
+    }
     if (patch.original === null) {
       if (current !== null) await fsp.rm(filePath, { force: true })
       continue

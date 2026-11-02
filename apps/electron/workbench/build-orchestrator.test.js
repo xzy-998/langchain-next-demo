@@ -80,7 +80,7 @@ const main = async () => {
   assert.strictEqual(retried.status, 'success')
   assert.strictEqual(retried.steps.find((step) => step.id === 'package-build').status, 'success')
   assert.strictEqual(retried.steps.find((step) => step.id === 'dependencies').attempts, 2, '重试打包前须重新确认已撤回的依赖')
-  assert.strictEqual(retried.steps.find((step) => step.id === 'business-build').attempts, 1, '已成功的业务构建无需重复执行')
+  assert.strictEqual(retried.steps.find((step) => step.id === 'business-build').attempts, 2, '新副本需要重新生成页面产物，不能依赖已删除的上次副本')
 
   // 重试时依赖准备失败必须停止后续打包，不能复用上次成功的依赖状态。
   const repairFailed = await createBuildOrchestrator(createServices({
@@ -91,7 +91,7 @@ const main = async () => {
   assert.strictEqual(repairFailed.failedStepId, 'dependencies')
   assert.strictEqual(repairFailed.steps.find((step) => step.id === 'package-build').attempts, 1)
 
-  // 继续中断的打包步骤同样重新准备依赖，保留已成功的业务构建结果。
+  // 继续中断的打包步骤重新准备依赖和页面产物。
   const checkpoint = JSON.parse(JSON.stringify({ ...failed, status: 'interrupted' }))
   const resumed = await createBuildOrchestrator(createServices({
     checkpoints: { get: async () => checkpoint, save: async () => {} }
@@ -101,7 +101,7 @@ const main = async () => {
   }, 'package-build')
   assert.strictEqual(resumed.status, 'success')
   assert.strictEqual(resumed.steps.find((step) => step.id === 'dependencies').attempts, 2)
-  assert.strictEqual(resumed.steps.find((step) => step.id === 'business-build').attempts, 1)
+  assert.strictEqual(resumed.steps.find((step) => step.id === 'business-build').attempts, 2)
 
   // 已生成安装包后仅重试签名时，无需再次准备构建依赖。
   const signHistory = createHistory()

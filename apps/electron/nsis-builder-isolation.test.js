@@ -1,0 +1,87 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const fsp = fs.promises
+const os = require('node:os')
+const path = require('node:path')
+const vm = require('node:vm')
+const { createRequire } = require('node:module')
+const { getProjectExecutionRoot } = require('./workbench/project-workspace')
+
+// 直接 NSIS/CI 共用入口运行真实页面样本，在原生打包边界失败，禁止清理别的任务目录。
+async function main () {
+  if (process.platform !== 'win32') {
+    console.log('nsis-builder-isolation.test.js skipped: NSIS 入口仅支持 Windows')
+    return
+  }
+  const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'direct-nsis-isolation-'))
+  const root = path.join(directory, 'business')
+  const otherBuild = path.join(directory, 'electron-nsis-other-running-task')
+  const config = "module.exports = { publicPath: '/business/' }\n"
+  let executionRoot
+  let mode
+  let controller
+  try {
+    await fsp.mkdir(path.join(root, 'src'), { recursive: true })
+    await fsp.mkdir(path.join(root, '.git'))
+    await fsp.mkdir(otherBuild)
+    await fsp.writeFile(path.join(otherBuild, 'in-progress.txt'), '其他任务正在使用')
+    await fsp.writeFile(path.join(root, 'src', 'App.vue'), '<template><div>sample</div></template><script>export default {}</script>')
+    await fsp.writeFile(path.join(root, 'package.json'), JSON.stringify({ name: 'fixture', scripts: { build: 'node generate.js' }, dependencies: { vue: '^2.6.11' } }))
+    await fsp.writeFile(path.join(root, 'generate.js'), `
+const fs = require('node:fs')
+const path = require('node:path')
+fs.writeFileSync(path.join(${JSON.stringify(root)}, 'vue.config.js'), '用户并发编辑')
+fs.writeFileSync(path.join(${JSON.stringify(root)}, 'package-lock.json'), '用户新锁文件')
+fs.mkdirSync('dist', { recursive: true })
+fs.writeFileSync('dist/index.html', '<html>sample</html>')
+`)
+    const filename = require.resolve('./nsis-builder')
+    const localRequire = createRequire(filename)
+    const runtime = {
+      materializeAppIcon: async () => '', copyProjectHeader: async () => {},
+      // 页面生成前观察真实执行目录，运行时准备只创建本测试的临时文件。
+      injectBusinessRuntime: async (options) => {
+        executionRoot = getProjectExecutionRoot(root)
+        assert.notEqual(executionRoot, root)
+        assert.equal(options.targetRuntimeRoot, path.join(executionRoot, 'electron'))
+        assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), config)
+        await fsp.mkdir(options.targetAppRoot, { recursive: true })
+      },
+      // 停在实际 Electron/7z 打包之前，用失败或取消核对 finally 的清理范围。
+      preparePackagedApplication: async () => {
+        if (mode === 'cancel') controller.abort()
+        throw new Error('样本原生打包边界失败')
+      }
+    }
+    const sandbox = {
+      module: { exports: {} }, __dirname: path.dirname(filename), process, console,
+      // 将该模块的临时目录限定到本测试范围，避免旧清理逻辑触碰真实历史任务。
+      require: (name) => name === 'os' ? { ...os, tmpdir: () => directory }
+        : name === './nsis/runtime-inject' ? runtime
+          : name === 'electron' ? { app: { isPackaged: false } } : localRequire(name)
+    }
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename })
+    for (mode of ['fail', 'cancel']) {
+      await fsp.writeFile(path.join(root, 'vue.config.js'), config)
+      await fsp.writeFile(path.join(root, 'package-lock.json'), '原锁文件')
+      controller = new AbortController()
+      await assert.rejects(sandbox.module.exports.buildNsis('installer', {
+        template: 'demo1', projectRoot: root, productName: 'fixture', outputName: 'fixture.exe', version: '1.0.0',
+        buildCommand: 'npm run build', projectBuildMode: 'webpack'
+      }, () => null, { signal: controller.signal, onLog: () => {} }), (error) => mode === 'cancel' ? error.code === 'build-cancelled' : /样本原生打包边界失败/.test(error.message))
+      assert.equal(await fsp.stat(executionRoot).catch(() => null), null)
+      assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), '用户并发编辑')
+      assert.equal(await fsp.readFile(path.join(root, 'package-lock.json'), 'utf8'), '用户新锁文件')
+      assert.equal(await fsp.stat(path.join(root, 'dist')).catch(() => null), null)
+      assert.equal(await fsp.stat(path.join(root, 'src', 'header.vue')).catch(() => null), null)
+      assert.equal(await fsp.readFile(path.join(otherBuild, 'in-progress.txt'), 'utf8').catch(() => null), '其他任务正在使用', '本次退出不能清理其他进程正在使用的 NSIS 临时目录')
+      assert.deepEqual((await fsp.readdir(directory)).sort(), ['business', path.basename(otherBuild)])
+    }
+  } finally {
+    assert.equal(path.dirname(directory), path.resolve(os.tmpdir()))
+    await fsp.rm(directory, { recursive: true, force: true })
+  }
+  console.log('nsis-builder-isolation.test.js passed')
+}
+
+main().catch((error) => { console.error(error); process.exitCode = 1 })

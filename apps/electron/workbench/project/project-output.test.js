@@ -10,6 +10,7 @@ const {
   getElectronOutputRoot,
   getProjectOutputRoot,
   getWorkbenchElectronRoot,
+  migrateLegacyProjectOutput,
   isPlatformOutputDirectory,
   isVersionedBuildDirectory,
   outputDirectoryName,
@@ -114,7 +115,10 @@ async function main () {
     await fsp.writeFile(path.join(legacyProject, 'electron', outputDirectoryName, 'demo', 'win', 'old.exe'), 'electron-legacy', 'utf8')
     await fsp.mkdir(path.join(legacyProject, outputDirectoryName, 'demo', 'win'), { recursive: true })
     await fsp.writeFile(path.join(legacyProject, outputDirectoryName, 'demo', 'win', 'root.exe'), 'root-legacy', 'utf8')
-    const migratedRoot = await ensureProjectOutputIgnored(legacyProject)
+    await ensureProjectOutputIgnored(legacyProject)
+    assert.strictEqual(await fsp.readFile(path.join(legacyProject, 'electron', outputDirectoryName, 'demo', 'win', 'old.exe'), 'utf8'), 'electron-legacy', '准备构建不能擅自移动或删除原项目旧文件')
+    assert.strictEqual(await fsp.readFile(path.join(legacyProject, outputDirectoryName, 'demo', 'win', 'root.exe'), 'utf8'), 'root-legacy')
+    const migratedRoot = await migrateLegacyProjectOutput(legacyProject)
     assert.strictEqual(migratedRoot, isolatedRoot)
     assert.strictEqual(await fsp.readFile(path.join(migratedRoot, 'demo', 'win', 'old.exe'), 'utf8'), 'electron-legacy')
     assert.strictEqual(await fsp.readFile(path.join(migratedRoot, 'demo', 'win', 'root.exe'), 'utf8'), 'root-legacy')

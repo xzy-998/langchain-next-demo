@@ -6,13 +6,13 @@ const { setTimeout: delay } = require('node:timers/promises')
 const writeQueues = new Map()
 
 // Windows 文件短暂占用时延迟重试替换，持续占用或其他错误仍向调用方抛出。
-async function renameWithRetry (source, target) {
+async function renameWithRetry (source, target, retryCodes = ['EBUSY', 'EPERM', 'EACCES']) {
   for (let attempt = 0; ; attempt += 1) {
     try {
       await fsp.rename(source, target)
       return
     } catch (error) {
-      if (process.platform !== 'win32' || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code) || attempt >= 5) throw error
+      if (process.platform !== 'win32' || !retryCodes.includes(error.code) || attempt >= 5) throw error
       await delay(100 * (attempt + 1))
     }
   }

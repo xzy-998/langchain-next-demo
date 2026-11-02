@@ -5,6 +5,9 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 const { setupProject } = require('./setup-project')
 const { writeFileAtomic } = require("../workbench/atomic-write")
+const { buildBusinessFrontend } = require('../nsis/frontend-build')
+const { detectProjectBuildMode } = require('../workbench/project/project-config')
+const { detectUseVue3Header, getInjectedHeaderPath } = require('../workbench/project-header-patch')
 
 const electronRoot = path.resolve(__dirname, "..")
 const cacheFile = path.join(electronRoot, '.electron-data', 'prepare-cache.json')
@@ -95,6 +98,18 @@ async function writeCache (cache) {
   await writeFileAtomic(cacheFile, `${JSON.stringify(cache, null, 2)}\n`)
 }
 
+// 内置示例也通过统一副本入口补齐标题栏，成功页面导出到工作台准备目录。
+async function buildPreparedBusinessPage (projectRoot, outputDirectory) {
+  await buildBusinessFrontend({
+    projectRoot,
+    targetVueDist: outputDirectory,
+    config: { buildCommand: 'npm run build', projectBuildMode: detectProjectBuildMode(projectRoot) },
+    bundledHeader: getInjectedHeaderPath(detectUseVue3Header(projectRoot)),
+    // 转发实际构建输出，准备失败由统一入口抛错并清理副本。
+    onLog: line => console.log(line)
+  })
+}
+
 // 按输入变化安装依赖、准备图标并构建页面。
 async function prepareBuild () {
   const fingerprint = await createFingerprint()
@@ -128,10 +143,12 @@ async function prepareBuild () {
     console.log('[构建缓存] 跳过工作台页面构建')
   }
 
-  const businessDist = path.join(electronRoot, 'vue-userList', 'dist', 'index.html')
-  if (cache.business !== fingerprint.business || cache.businessLock !== fingerprint.businessLock || !fs.existsSync(businessDist)) {
+  const businessDirectory = path.join(electronRoot, '.electron-data', 'prepared-business-dist')
+  const businessDist = path.join(businessDirectory, 'index.html')
+  // 示例依赖工具注入的标题栏和资源适配逻辑，运行时代码变化时同步更新准备产物。
+  if (cache.business !== fingerprint.business || cache.businessLock !== fingerprint.businessLock || cache.runtime !== fingerprint.runtime || !fs.existsSync(businessDist)) {
     console.log('[构建缓存] 正在构建业务页面')
-    runNpm(['run', 'build'], path.join(electronRoot, 'vue-userList'))
+    await buildPreparedBusinessPage(path.join(electronRoot, 'vue-userList'), businessDirectory)
   } else {
     console.log('[构建缓存] 跳过业务页面构建')
   }
@@ -149,6 +166,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  buildPreparedBusinessPage,
   createFingerprint,
   prepareBuild,
   sameFingerprint
