@@ -3,7 +3,7 @@ const path = require('node:path')
 const { detectProject } = require('../project-detector')
 const { inspectProjectInjection } = require('../project-injector')
 const { runDiagnostics } = require('../build-diagnostics')
-const { getProjectOutputRoot, migrateLegacyProjectOutput } = require("../project/project-output")
+const { getProjectOutputRoot } = require("../project/project-output")
 const { shell } = require('electron')
 const fs = require('node:fs')
 const { assertAuthorizedProject, assertPathInside, comparablePath } = require('../ipc-guard')
@@ -166,10 +166,10 @@ function registerProjectHandlers (handle, context) {
   handle('workbench:get-network-status', async () => context.networkMonitor.getLatest() || context.networkMonitor.check({ force: true }))
   handle('workbench:check-network', async () => context.networkMonitor.check({ force: true }))
 
+  // 打开工作台产物目录，查看操作不能迁移或删除原项目文件。
   handle('workbench:open-project-output', async (event, payload) => {
     const project = payload?.root ? payload : readIpcObject(payload).project || payload
     const authorizedProject = assertAuthorizedProject(project, context.selectedProjectRoots)
-    await migrateLegacyProjectOutput(authorizedProject.root)
     const outputRoot = getProjectOutputRoot(authorizedProject.root)
     if (!fs.existsSync(outputRoot)) await fs.promises.mkdir(outputRoot, { recursive: true })
     const target = outputRoot

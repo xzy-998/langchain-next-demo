@@ -107,9 +107,8 @@ async function migrateLegacyProjectOutput (projectRoot) {
   return nextRoot
 }
 
-// 在工作台产物根目录写入忽略规则，避免安装包进入工作台 Git。
+// 只准备工作台产物目录，不自动搬移或删除业务项目中的历史文件。
 async function ensureProjectOutputIgnored (projectRoot) {
-  await migrateLegacyProjectOutput(projectRoot)
   const outputRoot = getElectronOutputRoot(projectRoot)
   await fsp.mkdir(outputRoot, { recursive: true })
   const gitignorePath = path.join(outputRoot, '.gitignore')

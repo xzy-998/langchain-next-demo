@@ -115,6 +115,35 @@ module.exports = {
     assert.equal(fs.existsSync(path.join(target, 'app.js')), true)
   })
 
+  // Vue2 SSR 只收集有依赖证据和标准客户端清单的 client 页面，不扫描任意嵌套 index。
+  await withTempRoot(async (root) => {
+    const client = path.join(root, 'dist', 'client')
+    const server = path.join(root, 'dist', 'server')
+    const target = path.join(root, 'vue-dist')
+    await fsp.mkdir(path.join(client, 'js'), { recursive: true })
+    await fsp.mkdir(server)
+    await fsp.writeFile(path.join(root, 'vue.config.js'), "throw new Error('不能执行用户配置')\nconst target = 'client'\nmodule.exports = { outputDir: './dist/' + target }\n")
+    await fsp.writeFile(path.join(client, 'index.html'), '<script src="/js/app.js"></script>')
+    await fsp.writeFile(path.join(client, 'js', 'app.js'), 'window.clientReady = true')
+    await fsp.writeFile(path.join(server, 'index.html'), '不能误选的服务端页面')
+    const manifest = path.join(client, 'vue-ssr-client-manifest.json')
+    await fsp.writeFile(manifest, JSON.stringify({ all: ['js/app.js'], initial: ['js/app.js'], async: [] }))
+    await fsp.writeFile(path.join(root, 'package.json'), JSON.stringify({ dependencies: { vue: '^2.6.11' } }))
+    await assert.rejects(collectFrontendOutput(root, target), /未找到 index.html/, '普通项目不能因为有嵌套页面就被当作 SSR 客户端')
+    const packageConfig = { scripts: { build: 'npm run build:server && npm run build:client' }, dependencies: { 'vue-server-renderer': '^2.6.14' } }
+    const packageText = JSON.stringify(packageConfig)
+    await fsp.writeFile(path.join(root, 'package.json'), packageText)
+    await fsp.unlink(manifest)
+    await assert.rejects(collectFrontendOutput(root, target), /未找到 index.html/, '缺少标准客户端清单时不能猜测目录')
+    await fsp.writeFile(manifest, JSON.stringify({ all: ['js/app.js'], initial: ['js/app.js'], async: [] }))
+    assert.equal(resolveProjectOutputDirectory(root), client)
+    const indexPath = await collectFrontendOutput(root, target)
+    assert.match(await fsp.readFile(indexPath, 'utf8'), /src="\.\/js\/app.js"/)
+    assert.equal(await fsp.readFile(path.join(target, 'js', 'app.js'), 'utf8'), 'window.clientReady = true')
+    assert.equal(await fsp.readFile(path.join(server, 'index.html'), 'utf8'), '不能误选的服务端页面')
+    assert.equal(await fsp.readFile(path.join(root, 'package.json'), 'utf8'), packageText)
+  })
+
   // Nuxt2 静态生成的 200.html 只有在明确的 generate 流程中才能作为 SPA 入口。
   await withTempRoot(async (root) => {
     const dist = path.join(root, 'dist')

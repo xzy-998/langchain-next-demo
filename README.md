@@ -13,6 +13,8 @@ npm run setup
 npm start
 ```
 
+也可以执行 `npm run install:all`，依次安装本分支根目录、`apps/electron`、`apps/electron/vue3-frontend` 和 `apps/electron/vue-userList` 的依赖，任一步失败即停止。原有 `npm run setup` 继续按锁文件安装项目管理桌面依赖。
+
 已安装依赖时直接运行 `npm start`，或双击根目录的 `打开可视化界面.bat`。启动器使用可用的本机端口，不使用 517 开头的端口。`npm run web` 仅预览界面，本机扫描、终端和部署能力需要 Electron。
 
 本次实现位于独立工作区，启动时请使用新目录：

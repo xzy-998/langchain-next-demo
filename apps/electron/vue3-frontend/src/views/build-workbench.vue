@@ -37,7 +37,7 @@ type sectionType = "commands" | "playbook" | "playbook-win7" | "development" | "
 
 const paletteRef = ref<{ open: () => void } | null>(null);
 const guideRef = ref<{ maybeOpen: () => void } | null>(null);
-const installerConfirmRef = ref<{ open: (initial: Partial<installerConfirmResult> & { localVersions?: localArtifactVersion[] }) => Promise<installerConfirmResult | null> } | null>(null);
+const installerConfirmRef = ref<{ open: (initial: Partial<installerConfirmResult> & { localVersions?: localArtifactVersion[]; electronNative?: boolean }) => Promise<installerConfirmResult | null> } | null>(null);
 const { loadTheme, theme, toggleTheme } = useTheme();
 const { formatAction, recordAction } = useRecentActions();
 const activity = useWorkbenchActivity();
@@ -126,6 +126,7 @@ const build = useBuildTask({
     await loadArtifacts();
     return installerConfirmRef.value?.open({
       ...initial,
+      electronNative: Boolean(project.currentProject.value?.electronNative),
       localVersions: listLocalArtifactVersions(artifacts.value),
     }) || Promise.resolve(null);
   },

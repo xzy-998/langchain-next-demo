@@ -42,11 +42,9 @@ function setupProject () {
   }
 }
 
-// 只给尚未安装 npm 包的目录执行 install，已安装的直接跳过。
+// 普通启动只安装工作台自身缺失的依赖，业务项目安装须由明确的 setup 操作触发。
 function ensureWorkbenchDependencies () {
-  const missing = getSetupTargets().filter((target) => target.required && !isTargetInstalled(target))
-  const optionalMissing = getSetupTargets().filter((target) => !target.required && !isTargetInstalled(target))
-  const targets = [...missing, ...optionalMissing]
+  const targets = getSetupTargets().filter((target) => target.required && !isTargetInstalled(target))
   if (targets.length === 0) return false
   console.log('[依赖] 检测到尚未安装 npm 包，开始自动安装')
   for (const target of targets) installTarget(target.cwd)
