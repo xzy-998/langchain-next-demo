@@ -1,6 +1,6 @@
 const fsp = require('fs').promises
 const path = require('path')
-const { collectFrontendOutput, rewriteAbsolutePageAssets } = require("../workbench/project/project-config")
+const { collectFrontendOutput, detectProjectBuildMode, rewriteAbsolutePageAssets } = require("../workbench/project/project-config")
 const { createBuildEnvironment, createViteWorkerSafeConfig } = require("../workbench/build/vite4-build-compatibility")
 const { createWebpackBuildEnvironment } = require("../workbench/build/webpack-build-compatibility")
 const { isWin7Runtime, WIN7_CHROME_TARGET } = require('./windows-runtime')
@@ -84,7 +84,12 @@ async function buildBusinessFrontend ({
             onLog?.('已补齐安装包前端环境变量，接口请求走桌面协议代理')
           }
           const packageConfig = readProjectPackageConfig(projectRoot)
-          const isWebpack = config.projectBuildMode === 'webpack' || (!config.projectBuildMode && process.env.ELECTRON_FRONTEND_MODE === 'webpack')
+          // IPC 和直接调用都按当前业务目录识别构建工具，不能把宿主的 Vite 模式套给 Vue CLI。
+          let projectBuildMode = config.projectBuildMode
+          if (!projectBuildMode) {
+            try { projectBuildMode = detectProjectBuildMode(projectRoot) } catch { projectBuildMode = process.env.ELECTRON_FRONTEND_MODE }
+          }
+          const isWebpack = projectBuildMode === 'webpack'
           const isNuxt = Boolean((packageConfig.dependencies || {}).nuxt || (packageConfig.devDependencies || {}).nuxt)
           const vueBuildEnv = isWebpack
             ? createWebpackBuildEnvironment()

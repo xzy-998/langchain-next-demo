@@ -43,6 +43,7 @@ function createOrchestratorServices (history, dependencies = {}) {
     diagnostics: (project, profile) => runDiagnostics(project, profile),
     install: async (project, profile, context) => withProjectMutationGuard(project.root, () => repairProjectDependencies(project, context)),
     businessBuild: async (project, profile, context) => {
+      if (project.electronNative && !profile.buildCommand) return { skipped: true, reason: '原生 Electron 应用无需前端构建' }
       if (profile.packager === 'nsis' && profile.targetPlatform === 'win') return { skipped: true, delegatedTo: 'nsis' }
       const parsed = parseFrontendBuildCommand(profile.buildCommand)
       // 通用页面构建也校验输出参数，不能通过 --dest 或 --outDir 写回原目录。
@@ -189,7 +190,7 @@ async function withPreparedBuildProject (sourceProject, allowTemporaryInjection,
   return withProjectWorkspace(sourceProject.root, async (root) => {
     let injectionSession = { injected: [], pathPatches: [], createdDirectories: [] }
     try {
-      if (allowTemporaryInjection) {
+      if (allowTemporaryInjection && !sourceProject.electronNative) {
         const inspection = await inspectProjectInjection(root)
         if (sourceProject.packager !== 'nsis' || inspection.missing.some((file) => file.startsWith('electron/'))) {
           injectionSession = await injectProjectFiles(root, { useVue3: detectUseVue3Header(root) })

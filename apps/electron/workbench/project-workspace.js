@@ -1,4 +1,5 @@
-const fs = require('node:fs')
+// 副本中的 ASAR 必须保持普通文件，不能经过 Electron 的虚拟目录补丁。
+const fs = process.versions.electron ? require('original-fs') : require('node:fs')
 const fsp = fs.promises
 const os = require('node:os')
 const path = require('node:path')
@@ -102,52 +103,97 @@ function getProjectExecutionRoot (projectRoot) {
 // 复制源码与独立依赖；目录联接只指向副本，外部依赖链接则复制实体。
 async function copyProjectWorkspace (sourceRoot, executionRoot, options) {
   const links = []
+  const directories = []
+  const pending = new Set()
+  let copyFailure = null
   let copiedEntries = 0
   let reportedAt = Date.now()
-  await fsp.cp(sourceRoot, executionRoot, {
-    recursive: true,
-    verbatimSymlinks: true,
-    // 每个条目检查取消，跳过 Git、构建缓存及历史产物。
-    filter: async (source, target) => {
+
+  // 普通文件和外部链接物化共用八个任务槽，错误由遍历结束后的统一收尾抛出。
+  async function scheduleCopy (source, target, copyOptions) {
+    assertWorkspaceActive(options.signal)
+    if (copyFailure) throw copyFailure
+    while (pending.size >= 8) {
+      await Promise.race(pending)
       assertWorkspaceActive(options.signal)
-      const relative = path.relative(sourceRoot, source)
-      const parts = relative.split(path.sep)
-      if (parts.some((part) => excludedDirectories.has(part))) return false
-      if (parts.some((part) => /^exe-dist(?:-|$)|^\.electron-node-modules-/.test(part))) return false
-      copiedEntries += 1
-      if (Date.now() - reportedAt >= 1000) {
-        reportedAt = Date.now()
-        options.onProgress?.({ stage: '准备独立构建目录', message: `正在复制项目和依赖，已处理 ${copiedEntries} 个条目` })
-      }
-      if (!(await fsp.lstat(source)).isSymbolicLink()) return true
-      const resolved = await fsp.realpath(source)
-      const relativeTarget = path.relative(sourceRoot, resolved)
-      // 项目内部链接重定位到副本，禁止保留指向原目录的联接。
-      if (relativeTarget !== '..' && !relativeTarget.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeTarget)) {
-        if (relativeTarget.split(path.sep).some((part) => excludedDirectories.has(part))) throw new Error(`项目链接指向不可复制的目录：${relative}`)
-        links.push({ target, resolved: path.join(executionRoot, relativeTarget), directory: (await fsp.stat(source)).isDirectory() })
-      } else {
-        const relativeSource = path.relative(resolved, sourceRoot)
-        if (!relativeSource || (!relativeSource.startsWith(`..${path.sep}`) && relativeSource !== '..' && !path.isAbsolute(relativeSource))) throw new Error(`项目链接回指上层目录，无法安全复制：${relative}`)
-        await fsp.cp(resolved, target, {
-          recursive: true,
-          dereference: true,
-          // 外部链接也必须物化，复制过程中同样支持取消并排除 Git 元数据。
-          filter: (entry) => {
-            assertWorkspaceActive(options.signal)
-            return !path.relative(resolved, entry).split(path.sep).some((part) => excludedDirectories.has(part))
-          }
-        })
-      }
-      return false
+      if (copyFailure) throw copyFailure
     }
-  })
+    const operation = fsp.cp(source, target, copyOptions)
+      .catch((error) => { copyFailure = copyFailure || error })
+      .finally(() => pending.delete(operation))
+    pending.add(operation)
+  }
+
+  // 每个条目检查取消，跳过 Git、构建缓存及历史产物。
+  const filter = async (source, target) => {
+    assertWorkspaceActive(options.signal)
+    const relative = path.relative(sourceRoot, source)
+    const parts = relative.split(path.sep)
+    if (parts.some((part) => excludedDirectories.has(part))) return false
+    if (parts.some((part) => /^exe-dist(?:-|$)|^\.electron-node-modules-/.test(part))) return false
+    copiedEntries += 1
+    if (Date.now() - reportedAt >= 1000) {
+      reportedAt = Date.now()
+      options.onProgress?.({ stage: '准备独立构建目录', message: `正在复制项目和依赖，已处理 ${copiedEntries} 个条目` })
+    }
+    const stat = await fsp.lstat(source)
+    if (!stat.isSymbolicLink()) return stat
+    const resolved = await fsp.realpath(source)
+    const relativeTarget = path.relative(sourceRoot, resolved)
+    // 项目内部链接重定位到副本，禁止保留指向原目录的联接。
+    if (relativeTarget !== '..' && !relativeTarget.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeTarget)) {
+      if (relativeTarget.split(path.sep).some((part) => excludedDirectories.has(part))) throw new Error(`项目链接指向不可复制的目录：${relative}`)
+      links.push({ target, resolved: path.join(executionRoot, relativeTarget), directory: (await fsp.stat(source)).isDirectory() })
+    } else {
+      const relativeSource = path.relative(resolved, sourceRoot)
+      if (!relativeSource || (!relativeSource.startsWith(`..${path.sep}`) && relativeSource !== '..' && !path.isAbsolute(relativeSource))) throw new Error(`项目链接回指上层目录，无法安全复制：${relative}`)
+      await scheduleCopy(resolved, target, {
+        recursive: true,
+        dereference: true,
+        // 外部链接也必须物化，复制过程中同样支持取消并排除 Git 元数据。
+        filter: (entry) => {
+          assertWorkspaceActive(options.signal)
+          return !path.relative(resolved, entry).split(path.sep).some((part) => excludedDirectories.has(part))
+        }
+      })
+    }
+    return false
+  }
+
+  // 目录只遍历和创建；文件独立复制，目录权限等全部写入完成后再恢复。
+  async function copyTree (source, target) {
+    if (copyFailure) throw copyFailure
+    const stat = await filter(source, target)
+    if (!stat) return
+    if (!stat.isDirectory()) {
+      // 排队期间源文件即使变为链接，也只复制实体，不把指向原项目的链接带入副本。
+      await scheduleCopy(source, target, { dereference: true })
+      return
+    }
+    await fsp.mkdir(target)
+    directories.push({ target, mode: stat.mode })
+    for (const name of await fsp.readdir(source)) await copyTree(path.join(source, name), path.join(target, name))
+  }
+
+  try {
+    await copyTree(sourceRoot, executionRoot)
+  } catch (error) {
+    copyFailure = copyFailure || error
+  }
+  // 取消或失败时也等在途写入彻底结束，外层 finally 才能安全删除本次副本。
+  await Promise.all(pending)
+  assertWorkspaceActive(options.signal)
+  if (copyFailure) throw copyFailure
   for (const link of links) {
     assertWorkspaceActive(options.signal)
     await fsp.mkdir(path.dirname(link.target), { recursive: true })
     // Windows 文件硬链接仅连接副本内的实体，不共享原项目的文件数据。
     if (process.platform === 'win32' && !link.directory) await fsp.link(link.resolved, link.target)
     else await fsp.symlink(link.resolved, link.target, link.directory && process.platform === 'win32' ? 'junction' : undefined)
+  }
+  for (const directory of directories.reverse()) {
+    assertWorkspaceActive(options.signal)
+    await fsp.chmod(directory.target, directory.mode)
   }
 }
 
