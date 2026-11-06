@@ -9,9 +9,11 @@ import TaskInspector from "../components/chat/task-inspector.vue";
 import CommandPalette from "../components/chat/command-palette.vue";
 import ChatDialogs from "../components/chat/chat-dialogs.vue";
 import { useChatStore } from "../stores/chat";
+import { useAutomationsStore } from "../stores/automations";
 import { cacheReady, cacheError, retryChatCache } from "../lib/chat-cache";
 
 const chat = useChatStore();
+const automations = useAutomationsStore();
 const route = useRoute();
 // 仅会话页面按用户选择展示任务详情，其他页面保持单一内容区。
 const showInspector = computed(() => route.path === "/chat" && chat.inspectorOpen);
@@ -66,8 +68,10 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener("keydown", onKey));
-onUnmounted(() => window.removeEventListener("keydown", onKey));
+// 宿主挂载后注册快捷键，并启动不阻塞首屏的唯一自动化轮询。
+onMounted(() => { window.addEventListener("keydown", onKey); automations.start(); });
+// 离开宿主时同时释放快捷键、自动化轮询和未完成的界面请求。
+onUnmounted(() => { window.removeEventListener("keydown", onKey); automations.stop(); });
 </script>
 
 <template>

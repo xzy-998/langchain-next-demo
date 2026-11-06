@@ -1,36 +1,25 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
-import type { BranchWorkspace, BranchWorkspaceTarget } from "../../../../../../src/workspaces/workspace-types";
-import type { WorkflowGitEntry } from "../../../../../../src/workflows/workflow-types";
+import { defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
+import type { BranchWorkspaceTarget } from "../../../../../../src/workspaces/workspace-types";
+import type { WorkflowGitEntry, WorkflowReviewContext } from "../../../../../../src/workflows/workflow-types";
 import { requestWorkspace } from "./workspace-api";
 
-type WorkspaceChanges = { workspace: BranchWorkspace; status: string; unstaged: string; staged: string; untracked: string };
-const props = defineProps<{ runId: string; workspace: BranchWorkspaceTarget; view: "changes" | "git"; running: boolean; entries: WorkflowGitEntry[] }>();
-const emit = defineEmits<{ entry: [runId: string, entry: WorkflowGitEntry] }>();
+// 文件审阅仅在用户进入变更页时加载，不阻塞任务活动页与 Git 命令入口。
+const WorkspaceChanges = defineAsyncComponent(() => import("./workspace-changes.vue"));
+// 已提交分支对比与未提交审阅分别按需加载，避免活动页预先查询 Git。
+const WorkspaceComparison = defineAsyncComponent(() => import("./workspace-comparison.vue"));
+const props = defineProps<{ runId: string; workspace: BranchWorkspaceTarget; view: "changes" | "compare" | "git"; running: boolean; entries: WorkflowGitEntry[] }>();
+const emit = defineEmits<{ entry: [runId: string, entry: WorkflowGitEntry]; review: [runId: string, context: WorkflowReviewContext] }>();
 const command = ref("status --short");
-const changes = ref<WorkspaceChanges | null>(null);
-const loading = ref(false);
 const executing = ref(false);
 const error = ref("");
 let controller: AbortController | undefined;
 let workspaceKey = "";
 const statusLabels = { running: "执行中", completed: "已完成", failed: "未通过", interrupted: "已中断，结果待检查" };
 
-// 变更只在用户查看或刷新时请求，按明确字段展示暂存和未跟踪状态。
-async function loadChanges() {
-  if (executing.value) return;
-  controller?.abort(); controller = new AbortController(); const current = controller;
-  loading.value = true; error.value = "";
-  try {
-    const result = await requestWorkspace<WorkspaceChanges>("changes", props.workspace, current.signal);
-    if (!current.signal.aborted) changes.value = result;
-  } catch (failure) { if (!current.signal.aborted) error.value = failure instanceof Error ? failure.message : "读取变更失败"; }
-  finally { if (controller === current) loading.value = false; }
-}
-
 // 用户主动点击执行后立即保存待执行记录，最终用同一标识更新实际退出码。
 async function runGit() {
-  if (!command.value.trim() || loading.value || executing.value || props.running) return;
+  if (!command.value.trim() || executing.value || props.running) return;
   controller?.abort(); controller = new AbortController(); const current = controller;
   const runId = props.runId;
   const entry: WorkflowGitEntry = { id: crypto.randomUUID(), command: command.value.trim(), status: "running", output: "", createdAt: Date.now() };
@@ -39,7 +28,6 @@ async function runGit() {
   try {
     const result = await requestWorkspace<{ output: string; exitCode: number }>("git", { ...props.workspace, command: entry.command }, current.signal);
     emit("entry", runId, { ...entry, status: result.exitCode === 0 ? "completed" : "failed", output: result.output, exitCode: result.exitCode });
-    changes.value = null;
   } catch (failure) {
     const output = current.signal.aborted ? "命令已中断，请检查实际 Git 状态后继续。" : failure instanceof Error ? failure.message : "命令连接失败，请检查实际 Git 状态";
     emit("entry", runId, { ...entry, status: "interrupted", output });
@@ -47,11 +35,10 @@ async function runGit() {
   } finally { if (controller === current) executing.value = false; }
 }
 
-// 目标变化先取消旧请求；统一监听避免同一份变更由多个生命周期重复请求。
+// 切换目标或视图时取消当前命令，文件审阅子组件独立管理自己的请求。
 watch([() => props.workspace, () => props.runId, () => props.view], () => {
   const next = JSON.stringify([props.runId, props.workspace.repositoryPath, props.workspace.branch, props.workspace.cwd]);
-  if (next !== workspaceKey) { controller?.abort(); workspaceKey = next; changes.value = null; error.value = ""; loading.value = false; executing.value = false; }
-  if (props.view === "changes" && !changes.value && !loading.value && !executing.value) void loadChanges();
+  if (next !== workspaceKey || props.view !== "git") { controller?.abort(); workspaceKey = next; error.value = ""; executing.value = false; }
 }, { deep: true, immediate: true });
 
 // 离开页面时取消网络请求，服务端响应关闭处理会终止对应 Git 子进程。
@@ -63,17 +50,10 @@ onBeforeUnmount(() => controller?.abort());
   <section class="workspace-tools">
     <div class="target-line"><strong>{{ workspace.branch }}</strong><span>{{ workspace.cwd || workspace.repositoryPath }}</span></div>
     <p v-if="error" role="alert" class="failure-text">{{ error }}</p>
-    <!-- 已暂存、未暂存和新文件一起供用户审阅 -->
-    <template v-if="view === 'changes'">
-      <button type="button" class="chip" :disabled="loading || executing" @click="loadChanges">{{ loading ? '正在读取…' : '刷新变更' }}</button>
-      <template v-if="changes">
-        <p v-if="!changes.status" class="hint">当前工作区没有未提交变更。</p>
-        <pre v-if="changes.status" aria-label="Git 文件状态">{{ changes.status }}</pre>
-        <details v-if="changes.untracked" open><summary>新建且未跟踪的文件</summary><pre>{{ changes.untracked }}</pre></details>
-        <details v-if="changes.unstaged" open><summary>未暂存的修改</summary><pre aria-label="未暂存差异">{{ changes.unstaged }}</pre></details>
-        <details v-if="changes.staged" open><summary>已暂存的修改</summary><pre aria-label="已暂存差异">{{ changes.staged }}</pre></details>
-      </template>
-    </template>
+    <!-- 文件级审阅沿用同一任务的 Git 操作历史 -->
+    <WorkspaceChanges v-if="view === 'changes'" :run-id="runId" :workspace="workspace" :running="running" @entry="(id, entry) => emit('entry', id, entry)" />
+    <!-- 已提交成果单独与明确基线比较，保持只读 -->
+    <WorkspaceComparison v-else-if="view === 'compare'" :run-id="runId" :workspace="workspace" @review="(id, context) => emit('review', id, context)" />
     <!-- 完整 Git 命令及留在当前任务内的实际执行记录 -->
     <template v-else>
       <form @submit.prevent="runGit"><label>Git 命令<span class="git-input"><span>git</span><el-input v-model="command" aria-label="Git 命令参数" placeholder="status --short" :disabled="executing || running" /></span></label><div class="git-actions"><button type="submit" class="rail-new" :disabled="!command.trim() || executing || running">{{ executing ? '执行中…' : '执行命令' }}</button><button v-if="executing" type="button" class="chip" @click="controller?.abort()">停止命令</button></div></form>

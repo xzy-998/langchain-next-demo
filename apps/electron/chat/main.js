@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
 const { bindWorkbenchWindow, createTrustedIpcHandler, createTrustedIpcListener } = require('../workbench/ipc-guard')
+const { stopChatBackend } = require('./backend-lifecycle')
 
 const dataDirectory = resolveChatCacheDirectory({ packaged: app.isPackaged, executablePath: app.getPath('exe'), projectRoot: path.resolve(__dirname, '../../..') })
 const runtimeDirectory = path.join(dataDirectory, 'runtime')
@@ -16,6 +17,7 @@ app.setAppUserModelId('local.dialogue.workbench')
 let mainWindow = null
 let backend = null
 let quitting = false
+let backendStopped = false
 
 // 固定当前桌面主窗口，用于校验缓存与窗口控制请求来源。
 function getWindow () { return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null }
@@ -94,6 +96,14 @@ else {
   })
   // 最后一个窗口正常关闭后退出应用，缓存模块已完成写入。
   app.on('window-all-closed', () => app.quit())
+  // 先尊重缓存模块的保存拦截，再等待调度器取消命令并保存中断结果。
+  app.on('before-quit', event => {
+    if (event.defaultPrevented || backendStopped || !backend) return
+    event.preventDefault()
+    if (quitting) return
+    quitting = true
+    void stopChatBackend(backend).finally(() => { backendStopped = true; app.quit() })
+  })
   // 应用退出后结束内置后端，避免保留监听端口。
   app.on('will-quit', () => { quitting = true; backend?.kill() })
 }

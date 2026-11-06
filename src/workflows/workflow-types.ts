@@ -32,6 +32,10 @@ export type TestReport = { passed: boolean; summary: string; issues: string[]; t
 export type WorkflowTask = { id: string; title: string; description: string; assigneeId: string; dependsOn: string[]; status: "pending" | "running" | "waiting" | "completed" | "failed" | "interrupted"; result?: string; lastReport?: TestReport };
 // Git 记录保存真实退出码；连接中断时保留未知结果，不虚构成功或回滚。
 export type WorkflowGitEntry = { id: string; command: string; status: "running" | "completed" | "failed" | "interrupted"; output: string; exitCode?: number; createdAt: number };
+// 行意见明确区分共同祖先的旧版本与任务提交的新版本，文件意见不保存虚构行号。
+export type WorkflowReviewContext = { path: string; originalPath?: string; baseBranch: string; baseRevision: string; headRevision: string; mergeBase: string; line?: number; side?: "old" | "new"; excerpt?: string };
+// open 待解决、resolved 已解决；仅由用户标记，模型执行和测试结果不自动改变意见状态。
+export type WorkflowReviewNote = WorkflowReviewContext & { id: string; text: string; status: "open" | "resolved"; createdAt: number };
 // running 运行中；waiting 等待补充；completed 已完成；failed 未通过；interrupted 已中断且不自动重放。
 export type WorkflowStatus = "running" | "waiting" | "completed" | "failed" | "interrupted";
 export type WorkflowEvent =
@@ -63,5 +67,6 @@ export type WorkflowRunState = {
   workspace?: BranchWorkspaceTarget;
   tasks?: WorkflowTask[];
   gitCommands?: WorkflowGitEntry[];
+  reviewNotes?: WorkflowReviewNote[];
   error?: string;
 };

@@ -37,6 +37,13 @@ async function main () {
     const changedCredentials = await createChatCacheStore(root).read()
     assert.equal(changedCredentials.values['chat-prefs-v2'].apiKey, '')
     assert.deepEqual(changedCredentials.values['chat-workflows-v1'].apiKeys, { second: 'updated-model-key' })
+    // 桌面文件缓存完整保存审阅快照、重命名原路径及状态，新实例读取不能丢失嵌套字段。
+    const reviewNote = { id: 'review-one', path: 'src/new.ts', originalPath: 'src/old.ts', baseBranch: 'main', baseRevision: 'b'.repeat(40), headRevision: 'a'.repeat(40), mergeBase: 'c'.repeat(40), line: 7, side: 'old', excerpt: '旧逻辑', text: '请保留原校验', status: 'open', createdAt: 1 }
+    const reviewThread = { id: 'two', items: [], workflow: { status: 'completed', reviewNotes: [reviewNote] } }
+    await store.write({ threads: [reviewThread], deletedThreadIds: [], values: {} })
+    assert.deepEqual((await createChatCacheStore(root).read()).threads.find((thread) => thread.id === 'two').workflow.reviewNotes, [reviewNote])
+    await store.write({ threads: [{ ...reviewThread, workflow: { ...reviewThread.workflow, reviewNotes: [{ ...reviewNote, status: 'resolved' }] } }], deletedThreadIds: [], values: {} })
+    assert.equal((await createChatCacheStore(root).read()).threads.find((thread) => thread.id === 'two').workflow.reviewNotes[0].status, 'resolved')
     const savedThread = path.join(root, 'threads', 'two.json')
     const before = await fs.stat(savedThread)
     await store.write({ threads: [{ id: 'three', items: [] }], deletedThreadIds: [], values: {} })
