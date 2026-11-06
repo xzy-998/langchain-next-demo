@@ -1,7 +1,7 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
 
 // 使用屏幕刷新回调和经过时间定位图片，播放速度不依赖定时器累计次数。
-export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId: Ref<string>, count: Ref<number>, fps: Ref<number>, frameUrl: (index: number) => string) {
+export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId: Ref<string>, count: Ref<number>, fps: Ref<number>, frameUrl: (index: number) => string, revision: Ref<number>) {
   const currentFrame = ref(1);
   const playing = ref(false);
   const loading = ref(false);
@@ -14,6 +14,7 @@ export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId:
   let startingFrame = 1;
   let disposed = false;
   let drawing = false;
+  let playbackVersion = 0;
 
   // 限定解码缓存数量，长片段不把全部高清原图同时加载进内存。
   function imageAt(index: number) {
@@ -54,7 +55,7 @@ export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId:
   }
 
   // 停止预览并取消后续刷新回调。
-  function stop() { playing.value = false; cancelAnimationFrame(animation); }
+  function stop() { playbackVersion++; playing.value = false; cancelAnimationFrame(animation); }
 
   // 按真实经过时间映射到目标帧，高帧率预览受屏幕刷新率限制。
   function tick(now: number) {
@@ -75,9 +76,11 @@ export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId:
     if (!count.value) return;
     if (!Number.isInteger(fps.value) || fps.value < 1 || fps.value > 240) { previewError.value = "播放帧率须为 1–240 的整数"; return; }
     if (currentFrame.value >= count.value) currentFrame.value = 1;
+    const version = ++playbackVersion;
+    playing.value = true;
     await draw(currentFrame.value);
-    if (disposed || previewError.value) return;
-    startingFrame = currentFrame.value; startedAt = performance.now(); playing.value = true;
+    if (disposed || previewError.value || version !== playbackVersion || !playing.value) return;
+    startingFrame = currentFrame.value; startedAt = performance.now();
     animation = requestAnimationFrame(tick);
   }
 
@@ -87,10 +90,11 @@ export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId:
     if (count.value) void draw(currentFrame.value);
   }
 
-  // 切换任务清空解码缓存；新帧首次到达后显示首张原图。
-  watch([projectId, count, canvas], ([id, length], [previousId, previousLength]) => {
-    if (id !== previousId) { stop(); renderVersion++; drawing = false; cache.clear(); currentFrame.value = 1; previewError.value = ""; }
-    if (length && canvas.value && (id !== previousId || !previousLength)) void draw(currentFrame.value);
+  // 切换任务或重绘成功后清空旧缓存；重绘保留当前定位，新任务回到首帧。
+  watch([projectId, count, canvas, revision], ([id, length, , version], [previousId, previousLength, , previousVersion]) => {
+    const changed = id !== previousId || version !== previousVersion;
+    if (changed) { stop(); renderVersion++; drawing = false; cache.clear(); previewError.value = ""; if (id !== previousId) currentFrame.value = 1; }
+    if (length && canvas.value && (changed || !previousLength)) void draw(currentFrame.value);
   }, { flush: "post" });
 
   // 调整帧率时暂停，避免把旧时间基准用于新帧率。

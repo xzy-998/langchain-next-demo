@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsIn, IsInt, IsNotEmpty, IsString, Max, MaxLength, Min, ValidateNested } from "class-validator";
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { animeSizes } from "./anime.types";
 
 export class AnimeCredentialsDto {
@@ -9,6 +9,13 @@ export class AnimeCredentialsDto {
   baseUrl: string;
   @IsString() @IsNotEmpty() @MaxLength(256)
   model: string;
+}
+
+export class AnimeContextDto {
+  @IsString() @IsNotEmpty() @MaxLength(36)
+  projectId: string;
+  @IsString() @MaxLength(16000)
+  instruction: string;
 }
 
 export class CreateAnimeDto {
@@ -24,9 +31,16 @@ export class CreateAnimeDto {
   size: string;
   @ValidateNested() @Type(() => AnimeCredentialsDto)
   planner: AnimeCredentialsDto;
+  @IsOptional() @ValidateNested() @Type(() => AnimeContextDto)
+  context?: AnimeContextDto;
 }
 
 export class ExportAnimeDto {
   @IsInt() @Min(1) @Max(240)
   fps: number;
+}
+
+export class RegenerateAnimeFrameDto extends AnimeCredentialsDto {
+  @IsString() @IsNotEmpty() @MaxLength(16000)
+  prompt: string;
 }
