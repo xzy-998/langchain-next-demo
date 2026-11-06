@@ -1,5 +1,15 @@
 # LangChain Nest + Vue + Electron
 
+## 分支说明
+
+- `master`：主干版本，维护当前 NestJS、Vue 和 Electron 项目基础能力及稳定入口。
+- `codex/anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
+- `codex/chatgpt-electron`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
+- `codex/local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
+- `master_A`：旧主干快照，保留较早的主干状态；不是当前主干，也不承载独立功能开发。
+
+三个 `codex/*` 功能分支分别维护其产品能力，按需求整合，不默认合并到 `master`。
+
 本仓库包含 NestJS 后端、Vue 3 网页前端和 Electron 安装包配置工具。
 
 Electron 子项目是可视化打包工具：第一次请按 [NSIS 可视化打包工具首次使用教程](apps/electron/README.md) 用示例项目 `vue-userList` 打出安装包。接入自己的页面和自动更新时再看 [Electron 使用与功能说明](apps/electron/ELECTRON_GUIDE.md)。
