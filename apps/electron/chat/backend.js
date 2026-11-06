@@ -1,5 +1,6 @@
 const path = require('node:path')
 const { bootstrap } = require('../../../dist/main')
+const { registerBackendShutdown } = require('./backend-lifecycle')
 
 // 随 Electron 启动真实 Nest 服务，静态页面与 API 共用随机本机端口。
 async function startBackend () {
@@ -8,6 +9,7 @@ async function startBackend () {
     host: '127.0.0.1',
     frontendRoot: path.resolve(__dirname, '../../vue-frontend/dist')
   })
+  registerBackendShutdown(process.parentPort, () => backend.close())
   process.parentPort.postMessage({ url: await backend.getUrl() })
 }
 

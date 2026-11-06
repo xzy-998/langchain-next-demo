@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import type { WorkflowRole, WorkflowTemplate, WorkflowAttempt, WorkflowMode } from "../../../../../src/workflows/workflow-types";
+import type { WorkflowRole, WorkflowTemplate, WorkflowAttempt, WorkflowMode, WorkflowReviewContext } from "../../../../../src/workflows/workflow-types";
 import type { BranchWorkspaceTarget } from "../../../../../src/workspaces/workspace-types";
 import { useChatStore } from "../../stores/chat";
+import { useAutomationsStore } from "../../stores/automations";
 import { createWorkflowId, roleKindLabels, roleToolOptions, toolLabels, useWorkflowStore, workflowStatusLabels } from "../../stores/workflow";
 import { downloadBlob, safeFileName } from "../../lib/workbench-helpers";
 import { renderMarkdown } from "../../lib/markdown";
@@ -12,6 +13,9 @@ import type { ChatItem, Thread } from "../../lib/chat-types";
 import { getChatCache } from "../../lib/chat-cache";
 import WorkspacePicker from "./components/workspace-picker.vue";
 import WorkspaceTools from "./components/workspace-tools.vue";
+
+// 反馈页只在用户查看或选中评论位置后加载，活动页不预先创建意见表单。
+const ReviewFeedback = defineAsyncComponent(() => import("./components/review-feedback.vue"));
 
 const workflow = useWorkflowStore();
 const chat = useChatStore();
@@ -23,19 +27,28 @@ const goal = ref("");
 const templateId = ref(workflow.templates[0]?.id || "");
 const collaborationMode = ref<WorkflowMode>("coordinated");
 const creatingTask = ref(!workflow.runs.length);
-const detailTab = ref<"activity" | "changes" | "git">("activity");
+const detailTab = ref<"activity" | "changes" | "compare" | "feedback" | "git">("activity");
 const taskSearch = ref("");
 const taskFilter = ref("all");
 const workspaceTarget = ref<BranchWorkspaceTarget | undefined>(getChatCache().readValue<BranchWorkspaceTarget | null>("chat-workspace-target-v1", null) || undefined);
 const modeLabels: Record<WorkflowMode, string> = { coordinated: "协调调度", dynamic: "自由交接", sequence: "顺序模板" };
 const childStatusLabels = { pending: "待派发", running: "进行中", waiting: "待补充", completed: "已完成", failed: "未通过", interrupted: "已中断" };
 const phaseLabels = { plan: "规划分派", work: "执行子任务", summary: "汇总交付" };
+// 自动化结果使用独立的执行状态含义，不把检查成功当作协作任务已完成。
+const automationStatusLabels = { running: "运行中", succeeded: "成功", failed: "失败", interrupted: "已中断" };
 const participantIds = ref(workflow.roles.map(role => role.id));
 const ownerId = ref(workflow.roles[0]?.id || "");
 const maxTurns = ref(12);
 const repairLimit = ref(2);
-const followup = ref("");
-const followupOwnerId = ref("");
+const initialPageDraft = workflow.pageDrafts.get(workflow.selectedRunId);
+const followup = ref(initialPageDraft?.followup || "");
+const followupOwnerId = ref(initialPageDraft?.ownerId || "");
+const reviewContext = ref<WorkflowReviewContext | null>(initialPageDraft?.review || null);
+const reviewText = ref(initialPageDraft?.reviewText || "");
+const pageDrafts = ref(workflow.pageDrafts);
+const pageRunId = ref(workflow.selectedRunId);
+const automationMessage = ref("");
+const automationTargetId = ref("");
 const permission = ref<"request" | "automatic">(chat.permission === "request" ? "request" : "automatic");
 const roleForm = ref<WorkflowRole>({ id: createWorkflowId(), name: "", kind: "general", modelId: "", instructions: "", tools: [] });
 const roleEditing = ref(false);
@@ -46,16 +59,55 @@ const nextRoleId = ref("");
 // 工作区选择和配置一样本地恢复，不把项目路径绑定到全局聊天执行目录。
 watch(workspaceTarget, value => { getChatCache().writeValue("chat-workspace-target-v1", value || null); }, { deep: true });
 
+// 任务切换同步保存并恢复各自草稿，避免审阅反馈或追加要求出现在另一个任务中。
+watch(() => workflow.selectedRunId, (id, previous) => {
+  if (previous) savePageDraft(previous);
+  const draft = pageDrafts.value.get(id);
+  followup.value = draft?.followup || ""; followupOwnerId.value = draft?.ownerId || "";
+  reviewContext.value = draft?.review || null; reviewText.value = draft?.reviewText || "";
+  pageRunId.value = id;
+}, { flush: "sync" });
+
+// 草稿只保存在本次应用内存，不把未保存意见伪装成已经持久化的数据。
+function savePageDraft(id: string) { if (id) pageDrafts.value.set(id, { followup: followup.value, ownerId: followupOwnerId.value, review: reviewContext.value, reviewText: reviewText.value }); }
+
+// 离开协作页面前保留原任务草稿，自动化通知返回时可完整恢复。
+onBeforeUnmount(() => savePageDraft(pageRunId.value));
+
+// 用户从收件箱明确打开的通知只进入所关联任务草稿，页面切换后不接收旧异步结果。
+watch(() => route.query.automationNotice, async (noticeId, _previous, onCleanup) => {
+  if (typeof noticeId !== "string" || typeof route.query.run !== "string") return;
+  const targetId = route.query.run;
+  let cancelled = false;
+  onCleanup(() => { cancelled = true; });
+  const automations = useAutomationsStore();
+  await automations.refresh();
+  if (cancelled || workflow.selectedRunId !== targetId) return;
+  const notice = automations.notices.find(item => item.id === noticeId && item.threadId === targetId);
+  if (!notice) { ElMessage.warning(automations.error || "该自动化通知已不在保留记录中"); return; }
+  const run = automations.runs.find(item => item.id === notice.runId);
+  const message = [`自动化通知：${notice.jobName}`, notice.summary, `通知时间：${new Date(notice.createdAt).toLocaleString()}`, ...(run ? [`执行状态：${automationStatusLabels[run.status]}${run.exitCode === undefined ? "" : `；实际退出码 ${run.exitCode}`}`, run.output] : ["对应执行记录已不在当前保留历史中。"])].filter(Boolean).join("\n\n");
+  automationMessage.value = message; automationTargetId.value = targetId;
+  const mode = workflow.selectedRun?.workflow?.mode;
+  if (mode === "dynamic" || mode === "coordinated") {
+    if (!followup.value.includes(message)) followup.value = [followup.value, message].filter(Boolean).join("\n\n");
+    detailTab.value = "activity";
+    ElMessage.success("自动化结果已填入追加任务，选择负责人后可继续");
+  }
+}, { immediate: true });
+
 // 任务筛选只读取标题和明确状态，保留原会话顺序及历史配置快照。
 const visibleRuns = computed(() => workflow.runs.filter(run => (taskFilter.value === "all" || (taskFilter.value === "attention" ? ["failed", "interrupted"].includes(run.workflow!.status) : run.workflow!.status === taskFilter.value)) && run.title.toLowerCase().includes(taskSearch.value.trim().toLowerCase())));
 // 子任务进度来自实际完成状态，不根据模型文字猜测百分比。
 const taskProgress = computed(() => { const tasks = workflow.selectedRun?.workflow?.tasks || []; return `${tasks.filter(task => task.status === "completed").length}/${tasks.length}`; });
+// 页签数量只统计尚待用户复核的意见，不根据模型文字或任务结果推断解决状态。
+const openReviewCount = computed(() => workflow.selectedRun?.workflow?.reviewNotes?.filter(note => note.status === "open").length || 0);
 
-// 运行中显示实际当前执行者，其他状态显示任务首次负责人。
+// 从最近轮次查找实际执行者，使用当前编译目标支持的方法；其他状态显示首次负责人。
 function ownerLabel(run: Thread) {
   const state = run.workflow;
   if (!state) return "";
-  if (state.status === "running") { const active = state.attempts.findLast(attempt => attempt.status === "running"); if (active) return active.roleName; }
+  if (state.status === "running") { const active = [...state.attempts].reverse().find(attempt => attempt.status === "running"); if (active) return active.roleName; }
   return state.roles.find(role => role.id === state.steps[0])?.name || "";
 }
 
@@ -174,6 +226,28 @@ function continueTask() {
   if (workflow.runningId === run.id) followup.value = "";
 }
 
+// 先设置明确评论目标再打开异步反馈页，已有不同位置的未保存意见必须先保存或取消。
+function beginReview(runId: string, context: WorkflowReviewContext) {
+  if (workflow.selectedRunId !== runId || !workflow.selectedRun?.workflow?.workspace) return;
+  const same = JSON.stringify(reviewContext.value) === JSON.stringify(context);
+  if (reviewContext.value && reviewText.value.trim() && !same) { detailTab.value = "feedback"; ElMessage.warning("请先保存或取消当前未完成的审阅意见"); return; }
+  reviewContext.value = context;
+  if (!same) reviewText.value = "";
+  detailTab.value = "feedback";
+}
+
+// 保存完成或用户明确取消后才清空此任务的评论草稿。
+function clearReviewDraft() { reviewContext.value = null; reviewText.value = ""; }
+
+// 将未解决意见加入原任务草稿，保留已有文字并避免重复填入同一份反馈。
+function prepareReviewFeedback(runId: string, message: string) {
+  const run = workflow.selectedRun;
+  if (!run || run.id !== runId || !message || workflow.runningId || (run.workflow?.mode !== "dynamic" && run.workflow?.mode !== "coordinated")) return;
+  if (!followup.value.includes(message)) followup.value = [followup.value.trim(), message].filter(Boolean).join("\n\n");
+  detailTab.value = "activity";
+  ElMessage.success("审阅意见已填入追加任务，请选择负责人后继续");
+}
+
 // 在普通会话中查看相同产物，避免维护另一份消息历史。
 function openChat() {
   if (!workflow.selectedRun) return;
@@ -238,8 +312,12 @@ function toolStatusLabel(item: ChatItem) {
             <!-- 子任务显示实际负责人、依赖和完成产物 -->
             <section v-if="workflow.selectedRun.workflow.tasks?.length" class="child-tasks"><h3>子任务 <small>{{ taskProgress }}</small></h3><details v-for="task in workflow.selectedRun.workflow.tasks" :key="task.id" class="child-task" :data-status="task.status"><summary><span>{{ childStatusLabels[task.status] }}</span><strong>{{ task.title }}</strong><small>{{ workflow.selectedRun.workflow.roles.find(role => role.id === task.assigneeId)?.name }}</small></summary><p>{{ task.description }}</p><p v-if="task.dependsOn.length" class="hint">依赖：{{ task.dependsOn.map(id => workflow.selectedRun!.workflow!.tasks!.find(item => item.id === id)?.title).filter(Boolean).join('、') }}</p><div v-if="task.result" class="markdown-body" v-html="renderMarkdown(task.result)"></div></details></section>
             <el-alert v-if="workflow.selectedRun.workflow.error" :title="workflow.selectedRun.workflow.error" :type="['interrupted', 'waiting'].includes(workflow.selectedRun.workflow.status) ? 'warning' : 'error'" :closable="false" show-icon />
-            <nav class="detail-tabs" aria-label="任务详情视图"><button type="button" :class="{ active: detailTab === 'activity' }" @click="detailTab = 'activity'">活动与产物</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'changes' }" @click="detailTab = 'changes'">变更</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'git' }" @click="detailTab = 'git'">Git</button></nav>
-            <WorkspaceTools v-if="workflow.selectedRun.workflow.workspace && detailTab !== 'activity'" :run-id="workflow.selectedRun.id" :workspace="workflow.selectedRun.workflow.workspace" :view="detailTab === 'changes' ? 'changes' : 'git'" :running="workflow.runningId === workflow.selectedRun.id" :entries="workflow.selectedRun.workflow.gitCommands || []" @entry="workflow.recordGitEntry" />
+            <nav class="detail-tabs" aria-label="任务详情视图"><button type="button" :class="{ active: detailTab === 'activity' }" @click="detailTab = 'activity'">活动与产物</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'changes' }" @click="detailTab = 'changes'">变更</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'compare' }" @click="detailTab = 'compare'">分支对比</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'feedback' }" @click="detailTab = 'feedback'">审阅反馈 <small>{{ openReviewCount }}</small></button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'git' }" @click="detailTab = 'git'">Git</button></nav>
+            <WorkspaceTools v-if="workflow.selectedRun.workflow.workspace && detailTab !== 'activity' && detailTab !== 'feedback'" :run-id="workflow.selectedRun.id" :workspace="workflow.selectedRun.workflow.workspace" :view="detailTab === 'changes' ? 'changes' : detailTab === 'compare' ? 'compare' : 'git'" :running="workflow.runningId === workflow.selectedRun.id" :entries="workflow.selectedRun.workflow.gitCommands || []" @entry="workflow.recordGitEntry" @review="beginReview" />
+            <!-- 审阅目标与正文在父页面按任务保留，异步子组件只处理当前任务意见 -->
+            <ReviewFeedback v-if="detailTab === 'feedback'" :key="workflow.selectedRun.id" v-model:text="reviewText" :run="workflow.selectedRun" :context="reviewContext" @clear="clearReviewDraft" @prepare="prepareReviewFeedback" />
+            <!-- 用户主动打开的监控结果保留可见，顺序模板也可查看通知原文 -->
+            <details v-if="automationMessage && automationTargetId === workflow.selectedRun.id" class="automation-result" open><summary>自动化检查结果</summary><pre>{{ automationMessage }}</pre></details>
             <!-- 任务时间线：讨论、产物和交接共用当前会话。 -->
             <section v-show="detailTab === 'activity'" class="task-activity">
             <template v-for="entry in taskTimeline" :key="entry.id">

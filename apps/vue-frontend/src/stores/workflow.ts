@@ -1,10 +1,11 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
-import type { ModelProfile, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry } from "../../../../src/workflows/workflow-types";
+import type { ModelProfile, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry, WorkflowReviewContext, WorkflowReviewNote } from "../../../../src/workflows/workflow-types";
 import { useChatStore } from "./chat";
 import { getChatCache } from "../lib/chat-cache";
 import { readSse } from "../lib/sse";
 import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../lib/workflow-state";
+import { addWorkflowReviewNote, setWorkflowReviewNoteStatus } from "../lib/workflow-review";
 import type { Thread } from "../lib/chat-types";
 import type { BranchWorkspaceTarget } from "../../../../src/workspaces/workspace-types";
 
@@ -17,6 +18,7 @@ export const roleToolOptions: Record<RoleKind, WorkflowTool[]> = {
 export const roleKindLabels: Record<RoleKind, string> = { general: "通用协作", document: "文档", execute: "执行", test: "测试" };
 export const toolLabels: Record<WorkflowTool, string> = { read_file: "读取文件", list_files: "列出文件", git_diff: "查看变更", git_command: "Git 命令", write_file: "写入文件", run_command: "运行命令" };
 export const workflowStatusLabels = { running: "运行中", waiting: "等待补充", completed: "已完成", failed: "未通过", interrupted: "已中断" };
+export type WorkflowPageDraft = { followup: string; ownerId: string; review: WorkflowReviewContext | null; reviewText: string };
 
 // 为配置与产物生成独立标识，避免名称相同时互相覆盖。
 export function createWorkflowId(): string { return crypto.randomUUID(); }
@@ -43,6 +45,8 @@ export const useWorkflowStore = defineStore("workflow", () => {
   const error = ref("");
   const controllers = new Map<string, AbortController>();
   const approvingIds = ref<string[]>([]);
+  // 页面离开后仍按任务保留未发送草稿，收件箱返回时先恢复再追加检查结果。
+  const pageDrafts = ref(new Map<string, WorkflowPageDraft>());
 
   // 运行记录来自同一会话数据源，删除会话后同步消失。
   const runs = computed(() => chat.threads.filter((thread) => thread.workflow));
@@ -81,6 +85,24 @@ export const useWorkflowStore = defineStore("workflow", () => {
     const entries = thread.workflow.gitCommands || [];
     thread.workflow.gitCommands = [...entries.filter(item => item.id !== entry.id), { ...entry }];
     persistRun(thread);
+  }
+
+  // 保存意见时锁定明确任务标识，复用已有会话缓存增量落盘。
+  function addReviewNote(threadId: string, context: WorkflowReviewContext, text: string) {
+    const thread = chat.threads.find(item => item.id === threadId);
+    if (!thread?.workflow) return "当前任务不存在";
+    const message = addWorkflowReviewNote(thread.workflow, context, text, createWorkflowId(), Date.now());
+    if (!message) persistRun(thread);
+    return message;
+  }
+
+  // 只修改用户指定意见的解决状态，不联动任务完成或模型运行状态。
+  function setReviewNoteStatus(threadId: string, noteId: string, status: WorkflowReviewNote["status"]) {
+    const thread = chat.threads.find(item => item.id === threadId);
+    if (!thread?.workflow) return "当前任务不存在";
+    const message = setWorkflowReviewNoteStatus(thread.workflow, noteId, status);
+    if (!message) persistRun(thread);
+    return message;
   }
 
   // 新增或编辑明确的模型连接，配置和密钥由统一缓存保存到本地。
@@ -233,5 +255,5 @@ export const useWorkflowStore = defineStore("workflow", () => {
     finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
   }
 
-  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, saveModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry };
+  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, pageDrafts, saveModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry, addReviewNote, setReviewNoteStatus };
 });

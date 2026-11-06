@@ -8,6 +8,8 @@ import { UnifyExceptionFilter } from "./unify-exception.filter";
 // 创建后端；桌面安装版同源提供构建页面，并由宿主选择本机随机端口。
 export async function bootstrap(options: { port?: number; host?: string; frontendRoot?: string } = {}) {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+  // 正常停止开发服务时释放后台调度、网络请求和命令进程树。
+  app.enableShutdownHooks();
 
   // 允许大体积多图片 Base64 请求，图片数量和单张大小不做业务限制。
   app.use(json({ limit: "512mb" }));

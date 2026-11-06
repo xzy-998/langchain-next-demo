@@ -15,7 +15,9 @@ import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
 import type { WorkflowRequest, WorkflowEvent } from "../workflows/workflow-types";
 import { GitWorkspaceManager } from "../workspaces/git-workspaces";
 import { createWorkspaceHarness } from "../workspaces/workspace-host";
-import type { BranchWorkspaceTarget } from "../workspaces/workspace-types";
+import type { BranchWorkspaceTarget, WorkspaceDiffArea, WorkspaceIndexAction } from "../workspaces/workspace-types";
+import { listWorkspaceChanges, readWorkspaceFileDiff, updateWorkspaceIndex } from "../workspaces/workspace-review";
+import { readWorkspaceComparison, readWorkspaceComparisonFile } from "../workspaces/workspace-comparison";
 
 export { createImageBatches, createUserMessage, getImageRequestError, getModelSettings } from "../harness/vision";
 export { createChatGraph } from "../harness/plugins/llm";
@@ -89,6 +91,49 @@ export class ChatService {
       }
       return { workspace, status: values[0], unstaged: values[1], staged: values[2], untracked: values[3] };
     } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取变更失败"); }
+  }
+
+  // 文件列表按任务目录读取，保留索引与工作树的独立状态供部分暂存审阅。
+  async branchFiles(target: BranchWorkspaceTarget, signal?: AbortSignal) {
+    try {
+      const workspace = await this.workspaces.prepare(target, signal);
+      return { workspace, files: await listWorkspaceChanges(workspace.cwd, signal) };
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取文件列表失败"); }
+  }
+
+  // 详情只读取选中文件及明确区域，不把其他文件差异混入当前审阅。
+  async branchFileDiff(target: BranchWorkspaceTarget, filePath: string, area: WorkspaceDiffArea, signal?: AbortSignal) {
+    try {
+      const workspace = await this.workspaces.prepare(target, signal);
+      return await readWorkspaceFileDiff(workspace.cwd, filePath, area, signal);
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取文件差异失败"); }
+  }
+
+  // 索引修改与智能体、手动 Git 共用占用锁，操作结束或取消时总会释放。
+  async updateBranchIndex(target: BranchWorkspaceTarget, filePath: string, action: WorkspaceIndexAction, signal?: AbortSignal) {
+    let release: (() => void) | undefined;
+    try {
+      const workspace = await this.workspaces.prepare(target, signal);
+      release = this.workspaces.acquire(workspace.cwd);
+      return { ...await updateWorkspaceIndex(workspace.cwd, filePath, action, signal), workspace };
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "更新暂存区失败"); }
+    finally { release?.(); }
+  }
+
+  // 已提交成果按明确基线进行只读比较，目录和历史分支仍由原工作区管理器核对。
+  async branchComparison(target: BranchWorkspaceTarget, baseBranch: string, signal?: AbortSignal) {
+    try {
+      const workspace = await this.workspaces.prepare(target, signal);
+      return { workspace, ...await readWorkspaceComparison(workspace.cwd, baseBranch, signal) };
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取分支对比失败"); }
+  }
+
+  // 文件明细携带摘要的完整提交快照，过期时拒绝混用更新后的分支内容。
+  async branchComparisonFile(target: BranchWorkspaceTarget, baseBranch: string, filePath: string, snapshot: { baseRevision: string; headRevision: string }, signal?: AbortSignal) {
+    try {
+      const workspace = await this.workspaces.prepare(target, signal);
+      return await readWorkspaceComparisonFile(workspace.cwd, baseBranch, filePath, snapshot, signal);
+    } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取提交文件差异失败"); }
   }
 
   listPlugins() {

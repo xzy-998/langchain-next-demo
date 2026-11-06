@@ -6,7 +6,7 @@ import { ChatService } from "./chat.service";
 import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
-import { BranchWorkspaceDto, WorkspaceGitDto } from "../workspaces/workspace-request.dto";
+import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto } from "../workspaces/workspace-request.dto";
 
 @ApiTags("LangGraph")
 @Controller("api")
@@ -39,6 +39,66 @@ export class ChatController {
   @ApiOperation({ summary: "读取目标分支的已暂存、未暂存及未跟踪变更" })
   // 审阅使用任务自己的目标，不读取全局默认目录的差异。
   branchChanges(@Body() body: BranchWorkspaceDto) { return this.chatService.branchChanges(body); }
+
+  @Post("workspaces/files") @HttpCode(200)
+  @ApiOperation({ summary: "按文件列出工作区变更与暂存状态" })
+  // 文件列表和差异请求都响应页面取消，切换任务不遗留旧请求。
+  async branchFiles(@Body() body: BranchWorkspaceDto, @Res({ passthrough: true }) response: Response) {
+    const controller = new AbortController();
+    // 只在响应关闭时取消，正常完成后移除监听。
+    const abort = () => controller.abort();
+    response.once("close", abort);
+    try { return await this.chatService.branchFiles(body, controller.signal); }
+    finally { response.off("close", abort); }
+  }
+
+  @Post("workspaces/file-diff") @HttpCode(200)
+  @ApiOperation({ summary: "读取指定文件的暂存差异或新文件预览" })
+  // 路径和区域由 DTO 明确校验，服务不猜测缺失字段。
+  async branchFileDiff(@Body() body: WorkspaceFileDto, @Res({ passthrough: true }) response: Response) {
+    const controller = new AbortController();
+    // 离开文件预览时中止正在读取的 Git 差异。
+    const abort = () => controller.abort();
+    response.once("close", abort);
+    try { return await this.chatService.branchFileDiff(body, body.path, body.area, controller.signal); }
+    finally { response.off("close", abort); }
+  }
+
+  @Post("workspaces/index") @HttpCode(200)
+  @ApiOperation({ summary: "暂存或取消暂存单个文件，保留工作树内容" })
+  // 用户主动点击才修改索引，并保留真实 Git 退出码。
+  async updateBranchIndex(@Body() body: WorkspaceIndexDto, @Res({ passthrough: true }) response: Response) {
+    const controller = new AbortController();
+    // 页面中断时终止索引操作，客户端会提示检查实际状态。
+    const abort = () => controller.abort();
+    response.once("close", abort);
+    try { return await this.chatService.updateBranchIndex(body, body.path, body.action, controller.signal); }
+    finally { response.off("close", abort); }
+  }
+
+  @Post("workspaces/compare") @HttpCode(200)
+  @ApiOperation({ summary: "只读比较任务分支与本地基线，列出提交和文件快照" })
+  // 页面取消或切换任务时中止当前分支比较。
+  async branchComparison(@Body() body: WorkspaceComparisonDto, @Res({ passthrough: true }) response: Response) {
+    const controller = new AbortController();
+    // 响应关闭后不继续收集已离开页面的提交记录。
+    const abort = () => controller.abort();
+    response.once("close", abort);
+    try { return await this.chatService.branchComparison(body, body.baseBranch, controller.signal); }
+    finally { response.off("close", abort); }
+  }
+
+  @Post("workspaces/compare-file") @HttpCode(200)
+  @ApiOperation({ summary: "读取固定分支快照中的单文件差异" })
+  // 明细仅使用 DTO 中明确的路径和两侧提交，不从旧界面状态猜测。
+  async branchComparisonFile(@Body() body: WorkspaceComparisonFileDto, @Res({ passthrough: true }) response: Response) {
+    const controller = new AbortController();
+    // 离开文件或变更基线时终止当前差异读取。
+    const abort = () => controller.abort();
+    response.once("close", abort);
+    try { return await this.chatService.branchComparisonFile(body, body.baseBranch, body.path, { baseRevision: body.baseRevision, headRevision: body.headRevision }, controller.signal); }
+    finally { response.off("close", abort); }
+  }
 
   @Post("workflows/run")
   @ApiOperation({ summary: "按智能体动态交接或顺序模板协作，SSE 返回执行与交接记录" })

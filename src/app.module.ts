@@ -3,6 +3,8 @@ import { ConfigModule } from "@nestjs/config";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { ChatModule } from "./chat/chat.module";
+import { AutomationsModule } from "./automations/automations.module";
+import { CodeReviewModule } from "./code-review/code-review.module";
 
 @Module({
   imports: [
@@ -11,6 +13,8 @@ import { ChatModule } from "./chat/chat.module";
       envFilePath: [".env.local", ".env"],
     }),
     ChatModule,
+    AutomationsModule,
+    CodeReviewModule,
   ],
   controllers: [AppController],
   providers: [AppService],
