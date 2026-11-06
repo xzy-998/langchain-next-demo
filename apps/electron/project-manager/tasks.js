@@ -23,7 +23,7 @@ function createTaskManager({ onEvent = () => {} } = {}) {
     if ([...tasks.values()].some(task => task.root === root && task.state === 'running' && task.label === options.label)) throw new Error('该项目的同一任务正在运行')
     const id = crypto.randomUUID()
     const task = { id, root, label: options.label || executable, state: 'running', output: '', startedAt: new Date().toISOString(), finishedAt: '', exitCode: null, url: options.url || '' }
-    const child = spawnProcess(executable, args, { cwd: root, env: { ...process.env, ...options.env } })
+    const child = spawnProcess(executable, args, { cwd: root, env: { ...process.env, ...options.env }, managed: true })
     tasks.set(id, task)
     processes.set(id, child)
     let finish
@@ -54,7 +54,8 @@ function createTaskManager({ onEvent = () => {} } = {}) {
   }
 
   // 仅运行当前项目真实存在的脚本，安装命令遵循锁文件检测结果。
-  async function startScript(root, request = {}) {
+  async function startScript(root, request = {}, signal) {
+    signal?.throwIfAborted()
     const project = await inspectProject(root)
     if (!project?.hasNode || !project.packageManager) throw new Error('项目没有有效的 package.json')
     const manager = project.packageManager
@@ -77,14 +78,17 @@ function createTaskManager({ onEvent = () => {} } = {}) {
         }
       }
     }
+    // 流程在异步读取项目期间可能被取消，创建进程前再次检查，避免取消后新建任务。
+    signal?.throwIfAborted()
     return start(root, manager, args, { label: request.install ? `${manager} install` : `${manager} run ${request.script}`, env, url: request.service && !request.install ? `http://127.0.0.1:${env.PORT}` : '' })
   }
 
-  // 按任务标识停止该项目进程；已经退出的任务不会再次停止。
+  // 按任务标识停止该项目进程，停止中和已退出的任务不会重复创建终止操作。
   function stop(id) {
     const child = processes.get(id)
-    if (!child) return false
+    if (!child || tasks.get(id).state === 'stopping') return false
     tasks.get(id).state = 'stopping'
+    onEvent({ type: 'task', task: { ...tasks.get(id) } })
     stopProcess(child)
     return true
   }

@@ -9,21 +9,26 @@ const error = ref('');
 const result = ref('');
 const busy = ref(false);
 const checked = ref(false);
+const operation = ref('');
 
 // 任何配置内容或参数变化都会使上一次语法校验失效。
-watch([form, config], () => { checked.value = false; }, { deep: true });
+watch([form, config], () => { checked.value = false; result.value = ''; }, { deep: true, flush: 'sync' });
 
 // 默认按表单本地生成，只有主动选择 AI 增强时才发送当前草稿和增强需求。
 async function generate(source: 'local' | 'ai' = 'local') {
+  if (busy.value) return;
+  operation.value = source === 'ai' ? '正在增强草稿…' : '正在生成配置…';
   busy.value = true; error.value = ''; result.value = '';
   try {
     const value = await managerInvoke<{ config: string; explanation: string }>(source === 'ai' ? 'enhanceNginx' : 'generateNginx', { root: props.project.root, ...form.value, ...(source === 'ai' ? { config: config.value } : {}) });
     config.value = value.config; explanation.value = source === 'ai' ? `AI 增强：${value.explanation}` : value.explanation;
+    result.value = '草稿已生成，可以编辑、复制或导出；应用前请执行真实语法检查。';
   } catch (cause) { error.value = managerError(cause); }
   finally { busy.value = false; }
 }
 // 编辑后的当前内容必须经过真实 Nginx 校验，失败保持不可应用状态。
 async function check() {
+  operation.value = '正在执行 Nginx 语法检查…';
   busy.value = true; checked.value = false; error.value = ''; result.value = '';
   try {
     const value = await managerInvoke<{ valid: boolean; output: string }>('checkNginx', { root: props.project.root, ...form.value, config: config.value });
@@ -33,6 +38,7 @@ async function check() {
 }
 // 主进程在用户确认后重新校验、备份并写入；可单独选择是否重载。
 async function apply(reload = false) {
+  operation.value = reload ? '正在写入并重载…' : '正在备份写入…';
   busy.value = true; error.value = '';
   try {
     const value = await managerInvoke<{ cancelled?: boolean; target?: string; backup?: string; reloaded?: boolean }>('applyNginx', { root: props.project.root, ...form.value, config: config.value, reload });
@@ -42,17 +48,21 @@ async function apply(reload = false) {
 }
 // 导出仅保存草稿，不表示部署完成或通过语法检查。
 async function exportConfig() {
+  if (busy.value) return;
+  busy.value = true; error.value = ''; operation.value = '请选择草稿导出位置…';
   try { const file = await managerInvoke<string>('exportNginx', { root: props.project.root, config: config.value }); if (file) result.value = `草稿已导出：${file}`; }
   catch (cause) { error.value = managerError(cause); }
+  finally { busy.value = false; }
 }
 // 用户主动复制当前草稿，剪贴板失败时显示具体反馈。
 async function copy() {
+  error.value = '';
   try { await navigator.clipboard.writeText(config.value); result.value = '已复制当前草稿'; }
   catch (cause) { error.value = managerError(cause); }
 }
 </script>
 <template>
-  <section class="manager-panel"><div class="section-title"><div><h2>智能 Nginx</h2><p>填写参数 → 本地生成 → 真实校验 → 备份应用。</p></div><span class="outline-tag">默认本地生成 · 无需模型</span></div><div v-if="error" class="manager-error" role="alert">{{ error }}</div>
+  <section class="manager-panel"><div class="section-title"><div><h2>智能 Nginx</h2><p>填写参数 → 本地生成 → 真实校验 → 备份应用。</p></div><span class="outline-tag">默认本地生成 · 无需模型</span></div><div v-if="error" class="manager-error" role="alert">{{ error }}</div><p v-if="busy" class="info-strip" role="status">{{ operation }}</p>
     <div class="nginx-workspace">
       <!-- 明确站点参数，不猜测域名、证书、产物和上游。 -->
       <section class="surface-card"><h3>站点参数</h3>

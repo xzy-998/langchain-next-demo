@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { managerError, managerInvoke, type managerDeployment, type managerDeploymentRecord, type managerDeploymentWorkspace, type managerHealth, type managerProject } from '../../utils/manager-api';
+import { managerError, managerInvoke, type managerDeployment, type managerDeploymentRecord, type managerDeploymentWorkspace, type managerHealth, type managerProject, type managerTask } from '../../utils/manager-api';
 import taskList from './task-list.vue';
+import workflowPanel from './workflow-panel.vue';
 const props = defineProps<{ project: managerProject }>();
 const error = ref('');
 const busy = ref(false);
@@ -12,14 +13,20 @@ const notice = ref('');
 const health = ref<managerHealth | null>(null);
 const checking = ref(false);
 const loading = ref(true);
+const taskListRef = ref<InstanceType<typeof taskList> | null>(null);
 const historyLabels: Record<string, string> = { building: '构建中', deploying: '发布中', succeeded: '成功', failed: '失败' };
 let removeListener: (() => void) | undefined;
 
+// 流程步骤按明确任务标识定位下方日志，历史日志不存在时由日志面板提示。
+function showWorkflowLog(id: string) { taskListRef.value?.showLog(id); }
+
 // 只运行 package.json 中已列出的脚本，安装依赖遵循检测到的包管理器。
 async function run(script = '', install = false, service = false) {
+  if (busy.value) return;
   busy.value = true; error.value = ''; notice.value = '';
   try {
-    await managerInvoke('startScript', { root: props.project.root, script, install, service, port: form.value.servicePort, host: form.value.host });
+    const task = await managerInvoke<managerTask>('startScript', { root: props.project.root, script, install, service, port: form.value.servicePort, host: form.value.host });
+    taskListRef.value?.showLog(task.id);
     notice.value = service ? '服务进程已启动，实际监听地址和就绪状态请查看日志。普通 Node 服务需要读取 PORT/HOST 环境变量。' : '任务已启动，退出码和输出见下方日志。';
   } catch (cause) { error.value = managerError(cause); }
   finally { busy.value = false; }
@@ -56,8 +63,8 @@ async function deploy(skipBuild = false) {
 }
 // 停止当前项目的静态监听，其他项目的服务不受影响。
 async function stopDeployment() {
-  busy.value = true;
-  try { await managerInvoke('stopDeployment', { root: props.project.root }); deployment.value = null; health.value = null; }
+  busy.value = true; error.value = ''; notice.value = '';
+  try { await managerInvoke('stopDeployment', { root: props.project.root }); deployment.value = null; health.value = null; notice.value = '静态服务已停止。'; }
   catch (cause) { error.value = managerError(cause); }
   finally { busy.value = false; }
 }
@@ -94,7 +101,7 @@ onBeforeUnmount(() => removeListener?.());
       <section class="surface-card"><div class="section-title"><h3>项目脚本</h3><button :disabled="busy || !project.hasNode" @click="run('', true)">安装依赖</button></div><div v-for="(command, name) in project.scripts" :key="name" class="script-row"><div><strong>{{ name }}</strong><code>{{ command }}</code></div><button :disabled="busy" @click="run(String(name))">运行</button></div><p v-if="!Object.keys(project.scripts).length" class="empty-copy">package.json 中没有可运行的 scripts。</p></section>
       <!-- 部署方案、构建和直接发布分开，保存动作不会启动服务。 -->
       <section class="surface-card"><h3>本机部署</h3><fieldset class="deployment-fields" :disabled="busy || loading"><label>访问范围<select v-model="form.host"><option value="127.0.0.1">仅本机 · 127.0.0.1</option><option value="0.0.0.0">允许局域网 · 0.0.0.0</option></select></label><label>静态产物目录<input v-model="form.directory" placeholder="填写相对项目路径，例如 dist" /></label><label>静态服务端口<input v-model.number="form.port" type="number" min="1" max="65535" /></label><label>构建脚本<select v-model="form.buildScript"><option value="">不构建，使用现有产物</option><option v-for="(_, name) in project.scripts" :key="name" :value="name">{{ name }}</option></select></label><div class="toolbar"><button class="primary" :disabled="!form.directory || !form.buildScript" @click="deploy(false)">构建并部署</button><button :disabled="!form.directory" @click="deploy(true)">直接部署产物</button><button :disabled="!form.directory" @click="saveProfile">保存方案</button></div></fieldset><p v-if="busy" class="field-help" role="status">操作进行中；构建输出见下方任务日志。</p><div v-if="deployment" class="deployment-result"><b>● 静态服务运行中</b><button class="link-button" @click="openDeployment">{{ deployment.url }} ↗</button><small>绑定：{{ deployment.host }} · 关闭工具时停止</small><div class="toolbar"><button :disabled="checking || busy" @click="checkDeployment">{{ checking ? '检查中…' : '检查健康' }}</button><button :disabled="busy" @click="stopDeployment">停止部署</button></div><p v-if="health" class="field-help">{{ health.healthy ? '检查通过' : '检查未通过' }} · {{ health.statusCode ? `HTTP ${health.statusCode}` : health.error }} · {{ health.latencyMs }} ms · {{ new Date(health.checkedAt).toLocaleTimeString() }}</p></div><hr /><h3>Node 服务部署</h3><label>启动脚本<select v-model="form.script"><option value="" disabled>选择项目真实脚本</option><option v-for="(_, name) in project.scripts" :key="name" :value="name">{{ name }}</option></select></label><label>服务端口（PORT）<input v-model.number="form.servicePort" type="number" min="1" max="65535" /></label><button :disabled="busy || loading || !form.script" @click="run(form.script, false, true)">启动 Node 服务</button><p class="field-help">Vite 使用明确端口参数；其他服务需读取 PORT/HOST。启动后可在“工作台总览”检查实际 HTTP 响应。</p></section>
-    </div><task-list :root="project.root" />
+    </div><workflow-panel :project="project" @show-log="showWorkflowLog" /><task-list ref="taskListRef" :root="project.root" />
     <!-- 历史记录不代表站点仍运行，复用只填参数，不声称恢复旧构建。 -->
     <section class="surface-card deployment-history"><div class="section-title"><div><h3>部署历史</h3><p>保留最近 30 次发布记录；复用参数会重新发布当前产物。</p></div><small>{{ history.length }} 次</small></div><div v-for="record in history" :key="record.id" class="history-row"><div><strong :class="['task-state', record.state]">{{ historyLabels[record.state] }}</strong><span>{{ record.buildSkipped ? '直接部署' : `构建 ${record.profile.buildScript}` }} · {{ record.profile.directory }} · :{{ record.profile.port }}</span><small>{{ new Date(record.startedAt).toLocaleString() }}{{ record.finishedAt ? ` → ${new Date(record.finishedAt).toLocaleTimeString()}` : '' }}</small><p v-if="record.error" class="text-warning">{{ record.error }}</p></div><button :disabled="busy || loading" @click="reuse(record)">复用参数</button></div><p v-if="!history.length" class="empty-copy">发布后会记录开始时间、构建结果及失败原因。应用重启后历史仍保留。</p></section>
   </section>

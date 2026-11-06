@@ -10,11 +10,17 @@ export interface managerDeployment { directory: string; port: number; host: stri
 export interface managerDeploymentProfile { directory: string; port: number; host: string; buildScript: string }
 export interface managerDeploymentRecord { id: string; profile: managerDeploymentProfile; buildSkipped: boolean; state: string; startedAt: string; finishedAt: string; taskId: string; url: string; error: string }
 export interface managerDeploymentWorkspace { profile: managerDeploymentProfile | null; history: managerDeploymentRecord[]; deployment: managerDeployment | null }
+// 流程方案只保存脚本名；每次运行独立记录步骤状态和任务引用，不复制日志。
+export interface managerWorkflow { id: string; name: string; scripts: string[] }
+export interface managerWorkflowStep { script: string; state: string; taskId: string; exitCode: number | null; startedAt: string; finishedAt: string }
+export interface managerWorkflowRecord { id: string; workflowId: string; name: string; state: string; startedAt: string; finishedAt: string; error: string; steps: managerWorkflowStep[] }
+export interface managerWorkflowWorkspace { workflows: managerWorkflow[]; history: managerWorkflowRecord[] }
 export interface managerHealth { url: string; healthy: boolean; statusCode: number | null; latencyMs: number; checkedAt: string; error: string }
 export interface managerWorkspaceSnapshot { deployments: (managerDeployment & { root: string })[]; tasks: Omit<managerTask, 'output'>[]; system: { platform: string; totalMemory: number; freeMemory: number; uptime: number } }
 export interface managerEvent {
   type: string; root?: string; project?: managerProject; task?: managerTask; running?: boolean; directories?: number; skipped?: number;
   found?: number; current?: string; cancelled?: boolean; message?: string; sessionId?: string; eventType?: string; data?: string;
+  record?: managerWorkflowRecord;
 }
 declare global {
   interface Window {
