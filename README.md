@@ -20,11 +20,11 @@ npm start
 本次实现位于独立工作区，启动时请使用新目录：
 
 ```powershell
-cd "C:\Users\xuzhiyong\.codex\worktrees\local-project-manager\langchain-next-demo"
+cd "C:\Users\86132\.codex\worktrees\local-project-manager\langchain-next-demo"
 npm start
 ```
 
-原目录 `D:\实验项目\langchain-next-demo` 保持原分支和原有内容；不要在原目录运行本分支的启动命令。
+原目录 `D:\ai\langchain-next-demo` 保持原分支和原有内容；不要在原目录运行本分支的启动命令。
 
 ## 功能
 
@@ -34,6 +34,7 @@ npm start
 - 工作台总览：集中查看本工具启动的静态站点、Node 服务、运行任务与近期执行结果，显示实际系统可用内存。HTTP 健康检查按需触发，展示响应码、耗时和检查时间；不将进程启动当作服务就绪。
 - Git：查看工作区和暂存区差异、中文路径、重命名、未跟踪文件、分页提交历史和提交补丁；支持暂存、取消暂存、提交、Fetch、Pull、Push。提交和远程写操作有明确确认，Pull 使用 `--ff-only`，不提供自动切分支或强制覆盖。
 - Node：读取真实 scripts 和包管理器，安装依赖、运行和停止任务、查看实时日志。日志支持按行搜索与复制，显示起止时间和退出码。服务模式传入 `PORT/HOST`，Vite 额外传入明确的 host/port/strictPort 参数。
+- 任务流程：把现有 scripts 组合为命名流程，支持添加、编辑、调整步骤顺序、一键串行执行和停止；失败即停，每一步可定位真实任务日志。每项目最多 20 个流程，每流程最多 12 步，保留最近 30 次运行状态和退出码，重启不自动重跑。
 - 本机部署：保存产物目录、构建脚本、端口和绑定地址作为部署方案，支持一键构建并发布、直接发布现有产物、停止及重新部署。只有构建成功才启动新的静态服务；支持 Vue history 路由回退。最近 30 次发布记录保留状态、时间、构建任务及错误，可复用参数。访问范围可选本机或局域网。
 - Docker：检测 CLI 和 daemon，支持已有 Dockerfile 或 Compose 的构建、启动、停止、状态、日志；按项目隔离资源名。没有 Dockerfile 时可为实际静态产物预览并保存 `.local-manager/Dockerfile`。
 - 真实终端：复用 node-pty 与 xterm，支持多会话、调整高度、输入输出。会话固定绑定创建时的项目，隐藏终端保留会话，关闭标签结束该会话。
@@ -47,6 +48,14 @@ npm start
 
 静态服务与 Node 任务由桌面工具持有，关闭工具时停止；本次未配置开机自启。Docker 容器由 Docker 管理，可在面板显式停止。
 
+在「运行与部署 → 任务流程」新建流程，例如依次选择项目自己的 `lint`、`test`、`build`（只有实际存在的脚本才会列出），保存后点击「运行流程」。保存不会执行命令。任一步失败或主动停止后，后续步骤标为跳过；停止单个步骤任务也会结束整条流程。同项目只允许一个流程运行，运行中的方案不能编辑或删除。长驻服务脚本不会自行结束，应使用原有「Node 服务部署」入口。
+
+流程方案和运行记录保存在应用数据中，不改写项目的 package.json。记录中的「查看日志」仅定位任务管理器当前会话中的输出；应用重启或任务日志被淘汰后会明确提示不可用，不显示其他任务日志。编辑或删除方案不改变已有运行快照。
+
+流程取消会在创建进程前检查。Windows 后台任务使用系统 Job Object：独立宿主先入组再启动命令，命令及派生进程继承同组；停止宿主时由系统释放整组，避免 `taskkill` 枚举期间漏掉新派生进程。重复停止返回 false；根命令退出时也释放剩余派生进程。原命令的参数、工作目录、环境变量、日志字节和退出码保持传递。
+
+Windows 任务宿主使用系统自带 Windows PowerShell 与 Win32 Job API，无新增 npm 依赖，不修改系统执行策略。若系统策略禁止该本地脚本或内存编译，任务会失败并在日志中显示错误，不静默降级为原先有竞态的终止方式。短 Git 和环境查询仍沿用原入口。
+
 默认点击「本地生成配置」即可按参数生成草稿，不需要需求描述、模型或网络连接。常用选项包含 Vue history 回退、WebSocket、gzip 和静态资源缓存一天；本地规则只处理表单明确指定的行为。
 
 复杂需求可展开「AI 增强（可选）」，先生成草稿，再填写增强需求。在「连接设置」中按需填写模型 Base URL（包含实际版本路径，例如 `/v1`）、模型名称和 Key；只有主动使用 AI 增强才调用 `{Base URL}/chat/completions`。Key 使用 Electron safeStorage 加密保存，不回传到页面或写入项目。AI 失败会保留当前草稿，本地生成不受影响。
@@ -56,6 +65,8 @@ npm start
 模板指令参考 Nginx 官方的 [静态文件与 try_files](https://nginx.org/en/docs/http/ngx_http_core_module.html#try_files)、[反向代理](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)、[WebSocket](https://nginx.org/en/docs/http/websocket.html) 和 [HTTPS](https://nginx.org/en/docs/http/ngx_http_ssl_module.html) 文档。
 
 本轮工作台流程参考 [Coolify 健康检查](https://coolify.io/docs/applications/configuration/health-checks)和 [Dokploy 应用管理](https://docs.dokploy.com/docs/core/applications)的产品思路，使用现有依赖自行实现，适配本机 Electron 场景。
+
+任务串行执行语义参考 [npm-run-all run-s](https://github.com/mysticatea/npm-run-all/blob/master/docs/run-s.md)，复用本工具的任务与日志管理，自行实现，不增加运行依赖。
 
 ## 演示与验证
 
@@ -69,6 +80,10 @@ node node_modules/vue-tsc/bin/vue-tsc.js --noEmit
 ```
 
 实际验证结果、环境缺项和复现步骤见 [验收记录](docs/superpowers/plans/2026-10-22-local-project-manager-progress.md)。本轮仅构建演示项目，没有打包 Electron 安装包。
+
+2026-10-27 的任务流程扩展、Windows 停止修复和桌面实测见 [本轮实施记录](docs/superpowers/plans/2026-10-27-task-workflows.md)。当前完整测试 39 项通过，Electron 实测保存、排序、执行、失败、停止、日志和重启恢复通过。本轮没有生产构建或打包。
+
+2026-11-04 增加交互反馈：按需面板加载提示、扫描和目录操作防重复、无结果时清空筛选、Git 差异加载与刷新失效、任务启动定位和停止状态、流程删除确认、Docker 目录改变时预览失效、Nginx 结果过期提示清理，以及检测环境期间继续保存设置。重新识别的项目名称和脚本现在同步保存在缓存中。完整测试增至 40 项通过；本轮实测范围和桌面输入阻塞见 [交互优化验收记录](docs/superpowers/plans/2026-11-04-manager-interactions.md)。
 
 ## 目录
 

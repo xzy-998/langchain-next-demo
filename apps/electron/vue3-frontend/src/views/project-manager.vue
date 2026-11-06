@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, defineComponent, h, onBeforeUnmount, onMounted, ref, type Component } from 'vue';
 import { managerError, managerInvoke, type managerEvent, type managerProject, type managerSettings, type managerTheme } from '../utils/manager-api';
 
-const gitPanel = defineAsyncComponent(() => import('../components/project-manager/git-panel.vue'));
-const nodePanel = defineAsyncComponent(() => import('../components/project-manager/node-panel.vue'));
-const dockerPanel = defineAsyncComponent(() => import('../components/project-manager/docker-panel.vue'));
-const nginxPanel = defineAsyncComponent(() => import('../components/project-manager/nginx-panel.vue'));
-const settingsPanel = defineAsyncComponent(() => import('../components/project-manager/settings-panel.vue'));
-const terminalDock = defineAsyncComponent(() => import('../components/project-manager/terminal-dock.vue'));
-const workspacePanel = defineAsyncComponent(() => import('../components/project-manager/workspace-panel.vue'));
+// 页面内复用轻量加载提示，按需模块尚未返回时避免出现没有反馈的空白区。
+const panelLoading = defineComponent({ setup: () => () => h('p', { class: 'info-strip', role: 'status' }, '正在加载功能…') });
+// 只包装本页面的异步面板，不改变各业务的数据请求和加载顺序。
+function loadPanel(loader: () => Promise<{ default: Component }>) { return defineAsyncComponent({ loader, loadingComponent: panelLoading, delay: 0 }); }
+const gitPanel = loadPanel(() => import('../components/project-manager/git-panel.vue'));
+const nodePanel = loadPanel(() => import('../components/project-manager/node-panel.vue'));
+const dockerPanel = loadPanel(() => import('../components/project-manager/docker-panel.vue'));
+const nginxPanel = loadPanel(() => import('../components/project-manager/nginx-panel.vue'));
+const settingsPanel = loadPanel(() => import('../components/project-manager/settings-panel.vue'));
+const terminalDock = loadPanel(() => import('../components/project-manager/terminal-dock.vue'));
+const workspacePanel = loadPanel(() => import('../components/project-manager/workspace-panel.vue'));
 const projects = ref<managerProject[]>([]);
 const settings = ref<managerSettings | null>(null);
 const selectedRoot = ref('');
@@ -28,6 +32,11 @@ const terminalLoaded = ref(false);
 const theme = ref<managerTheme>(window.projectManager?.theme || 'light');
 const changingTheme = ref(false);
 const desktopConnected = Boolean(window.projectManager);
+const scanPending = ref(false);
+const adding = ref(false);
+const refreshing = ref(false);
+const hiding = ref(false);
+const notice = ref('');
 let removeListener: (() => void) | undefined;
 const tabs = [{ id: 'overview', label: '项目概览' }, { id: 'git', label: '代码与 Git' }, { id: 'node', label: '运行与部署' }, { id: 'docker', label: 'Docker' }, { id: 'nginx', label: '智能 Nginx' }];
 
@@ -57,23 +66,35 @@ function receive(event: managerEvent) {
 
 // 包装顶部操作的错误清理，保留真实主进程提示。
 async function scan() {
+  if (scanPending.value) return;
+  scanPending.value = true;
   error.value = '';
   try { await managerInvoke(scanning.value ? 'cancelScan' : 'scan'); } catch (cause) { error.value = managerError(cause); }
+  finally { scanPending.value = false; }
 }
 
 // 手动添加必须经过系统目录选择框，成功后选中该项目。
 async function addProject() {
+  if (adding.value) return;
+  adding.value = true;
   error.value = '';
   try {
     const project = await managerInvoke<managerProject | null>('addProject');
     if (!project) return;
-    if (!projects.value.some(item => item.root === project.root)) projects.value.push(project);
+    const index = projects.value.findIndex(item => item.root === project.root);
+    if (index < 0) projects.value.push(project);
+    else projects.value[index] = project;
+    clearFilters();
     select(project);
   } catch (cause) { error.value = managerError(cause); }
+  finally { adding.value = false; }
 }
 
+// 同时恢复名称、类型、分组和收藏筛选，零结果时无需逐项寻找生效条件。
+function clearFilters() { search.value = ''; projectType.value = 'all'; groupFilter.value = ''; favoritesOnly.value = false; }
+
 // 切换项目时重建业务面板，未结束的任务和终端仍按各自项目保存。
-function select(project: managerProject) { selectedRoot.value = project.root; groupName.value = project.group; if (['settings', 'workspace'].includes(tab.value)) tab.value = 'overview'; }
+function select(project: managerProject) { selectedRoot.value = project.root; groupName.value = project.group; notice.value = ''; error.value = ''; if (['settings', 'workspace'].includes(tab.value)) tab.value = 'overview'; }
 
 // 总览按真实根路径定位项目；已隐藏的运行项目可通过重新添加目录恢复清单。
 function openProject(root: string) {
@@ -92,6 +113,7 @@ async function saveProject(favorite: boolean) {
     const project = await managerInvoke<managerProject>('saveProjectPreferences', { root, favorite, group });
     projects.value = projects.value.map(item => item.root === root ? project : item);
     if (selectedRoot.value === root && groupName.value === group) groupName.value = project.group;
+    if (selectedRoot.value === root) notice.value = '项目整理信息已保存。';
   } catch (cause) { error.value = managerError(cause); }
   finally { savingProject.value = false; }
 }
@@ -125,22 +147,28 @@ async function changeTheme(value: managerTheme) {
 
 // 重新识别当前项目的 scripts 与部署文件，刷新后替换同路径元数据。
 async function refreshProject() {
-  if (!selected.value) return;
+  if (!selected.value || refreshing.value) return;
+  const root = selected.value.root;
+  refreshing.value = true; error.value = ''; notice.value = '';
   try {
-    const project = await managerInvoke<managerProject>('refreshProject', { root: selected.value.root });
+    const project = await managerInvoke<managerProject>('refreshProject', { root });
     if (project) projects.value = projects.value.map(item => item.root === project.root ? project : item);
+    if (selectedRoot.value === root) notice.value = '项目名称、脚本及部署文件已重新识别。';
   } catch (cause) { error.value = managerError(cause); }
+  finally { refreshing.value = false; }
 }
 
 // 隐藏仅从清单移除，不删除项目文件。
 async function hideProject() {
-  if (!selected.value) return;
+  if (!selected.value || hiding.value) return;
+  hiding.value = true; error.value = '';
   const root = selected.value.root;
   try {
     await managerInvoke('hideProject', { root });
     projects.value = projects.value.filter(item => item.root !== root);
     if (selectedRoot.value === root) selectedRoot.value = '';
   } catch (cause) { error.value = managerError(cause); }
+  finally { hiding.value = false; }
 }
 
 // 首屏先恢复清单，再发起后台扫描，不等待全盘遍历完成。
@@ -174,7 +202,7 @@ onBeforeUnmount(() => removeListener?.());
         <button :class="['workspace-entry', { active: tab === 'workspace' }]" @click="tab = 'workspace'">工作台总览 <span>查看任务与服务 →</span></button>
         <div class="sidebar-heading"><span>项目资源管理器</span><b>{{ projects.length }}</b></div>
         <label class="search-field"><span>⌕</span><input v-model="search" placeholder="搜索名称或路径" aria-label="搜索项目" /></label>
-        <div class="sidebar-actions"><button @click="scan" :disabled="initializing">{{ scanning ? '停止扫描' : '重新扫描' }}</button><button @click="addProject">添加目录</button></div>
+        <div class="sidebar-actions"><button @click="scan" :disabled="initializing || scanPending">{{ scanPending ? '处理中…' : scanning ? '停止扫描' : '重新扫描' }}</button><button :disabled="adding" @click="addProject">{{ adding ? '选择中…' : '添加目录' }}</button></div>
         <!-- 筛选只作用于缓存清单，收藏和分组按用户保存的数据展示。 -->
         <div class="sidebar-filters"><select v-model="projectType" aria-label="项目类型筛选"><option value="all">全部类型</option><option value="node">Node</option><option value="git">Git</option><option value="docker">Docker</option></select><select v-model="groupFilter" aria-label="项目分组筛选"><option value="">全部分组</option><option v-for="group in groups" :key="group" :value="group">{{ group }}</option></select></div>
         <label class="checkbox-label favorite-filter"><input v-model="favoritesOnly" type="checkbox" />只看收藏 <small>{{ filtered.length }} 个匹配</small></label>
@@ -183,7 +211,7 @@ onBeforeUnmount(() => removeListener?.());
           <button v-for="project in filtered" :key="project.root" :class="['project-row', { selected: project.root === selectedRoot }]" @click="select(project)">
             <span class="project-icon">{{ project.hasNode ? 'N' : project.hasGit ? 'G' : 'D' }}</span><span class="project-row-content"><strong>{{ project.favorite ? '★ ' : '' }}{{ project.name }}</strong><small :title="project.root">{{ project.root }}</small><span class="project-tags"><i v-if="project.hasGit">Git</i><i v-if="project.hasNode">{{ project.packageManager }}</i><i v-if="project.dockerfile || project.composeFile">Docker</i><i v-if="project.group">{{ project.group }}</i></span></span>
           </button>
-          <div v-if="!filtered.length" class="sidebar-empty">{{ scanning ? '正在寻找代码项目…' : '没有匹配的项目，可手动添加目录' }}</div>
+          <div v-if="!filtered.length" class="sidebar-empty"><p>{{ scanning ? '正在寻找代码项目…' : '没有匹配的项目，可手动添加目录' }}</p><button v-if="search || projectType !== 'all' || groupFilter || favoritesOnly" @click="clearFilters">清空筛选</button></div>
         </div>
         <div class="sidebar-footer"><span>本地文件 · 本地执行</span><small :title="scanInfo.current">{{ scanInfo.current || '扫描设置可在连接设置中调整' }}</small></div>
       </aside>
@@ -194,9 +222,9 @@ onBeforeUnmount(() => removeListener?.());
           <workspace-panel v-if="tab === 'workspace'" :projects="projects" @open-project="openProject" />
           <settings-panel v-else-if="tab === 'settings' && settings" :settings="settings" @saved="settings = $event" />
           <template v-else-if="selected">
-            <section class="project-header"><div><div class="eyebrow">PROJECT WORKSPACE</div><h1>{{ selected.name }}</h1><p>{{ selected.root }}</p></div><div><button :disabled="savingProject" :aria-pressed="selected.favorite" @click="saveProject(!selected.favorite)">{{ selected.favorite ? '★ 已收藏' : '收藏项目' }}</button><button @click="openFolder">打开目录</button><button @click="refreshProject">重新识别</button><button class="muted-button" @click="hideProject">隐藏项目</button></div></section>
+            <section class="project-header"><div><div class="eyebrow">PROJECT WORKSPACE</div><h1>{{ selected.name }}</h1><p>{{ selected.root }}</p></div><div><button :disabled="savingProject" :aria-pressed="selected.favorite" @click="saveProject(!selected.favorite)">{{ selected.favorite ? '★ 已收藏' : '收藏项目' }}</button><button @click="openFolder">打开目录</button><button :disabled="refreshing || savingProject" @click="refreshProject">{{ refreshing ? '识别中…' : '重新识别' }}</button><button class="muted-button" :disabled="hiding" @click="hideProject">{{ hiding ? '隐藏中…' : '隐藏项目' }}</button></div></section>
             <nav class="project-tabs" aria-label="项目功能"><button v-for="item in tabs" :key="item.id" :class="{ active: tab === item.id }" @click="tab = item.id">{{ item.label }}</button></nav>
-            <div v-if="selected.error" class="manager-error">{{ selected.error }}</div>
+            <p v-if="notice" class="info-strip" role="status">{{ notice }}</p><div v-if="selected.error" class="manager-error">{{ selected.error }}</div>
             <section v-if="tab === 'overview'" class="overview-content">
               <div class="section-title"><div><h2>项目概览</h2><p>从代码到部署，在同一个工作区完成。</p></div><span class="outline-tag">本机项目</span></div>
               <div class="project-organization"><label>项目分组<input v-model="groupName" maxlength="40" placeholder="例如：前端业务、个人工具" /></label><button :disabled="savingProject || groupName === selected.group" @click="saveProject(selected.favorite)">保存分组</button><small>分组与收藏仅保存在本工具，不修改项目文件。</small></div>

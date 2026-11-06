@@ -29,7 +29,8 @@ async function freePort() {
 
 // 等待实际 HTTP 响应后再打开 Electron，轮询只用于服务就绪而非组件挂载。
 async function waitForServer(url, child) {
-  const deadline = Date.now() + 30000
+  // 实机首次编译可能超过 30 秒，最多等待 60 秒，收到成功响应后立即继续。
+  const deadline = Date.now() + 60000
   while (Date.now() < deadline && child.exitCode === null) {
     try { const response = await fetch(url, { signal: AbortSignal.timeout(1000) }); await response.body?.cancel(); if (response.ok) return } catch {}
     await new Promise(resolve => setTimeout(resolve, 150))

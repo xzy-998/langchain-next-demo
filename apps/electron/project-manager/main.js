@@ -101,6 +101,8 @@ async function initialize() {
   })
   if (rendererUrl) await window.loadURL(rendererUrl)
   else await window.loadFile(productionFile)
+  // 后台启动器可能继承隐藏窗口状态，页面加载后显式显示真实管理窗口。
+  window.show()
   console.log('本机项目管理窗口已就绪')
 }
 

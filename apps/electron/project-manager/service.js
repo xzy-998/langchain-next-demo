@@ -5,6 +5,7 @@ const crypto = require('node:crypto')
 const { inspectProject, scanProjects, defaultScanRoots, insideProject } = require('./projects')
 const { readGit, readDiff, runGit } = require('./git')
 const { createTaskManager } = require('./tasks')
+const { validateWorkflow, recoverWorkflowHistory, createWorkflowRunner } = require('./workflows')
 const { createStaticDeployment, validateAddress } = require('./deployment')
 const { checkLocalService } = require('./health')
 const { dockerEnvironment, dockerOperation, previewDockerfile } = require('./docker')
@@ -27,10 +28,12 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
   const deployments = new Map()
   const busy = new Set()
   const tasks = createTaskManager({ onEvent })
+  const workflows = createWorkflowRunner({ tasks, history: root => projectWorkspace(root).workflowHistory ||= [], save, onEvent })
   state.workspaces ||= []
   let recovered = false
   // 应用意外退出留下的流程不算成功，也不在重启后自动执行项目命令。
   for (const workspace of state.workspaces) {
+    if (recoverWorkflowHistory(workspace.workflowHistory || [])) recovered = true
     for (const record of workspace.history) {
       if (['building', 'deploying'].includes(record.state)) { Object.assign(record, { state: 'failed', error: '上次应用退出，部署流程未完成', finishedAt: new Date().toISOString() }); recovered = true }
     }
@@ -137,7 +140,7 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
   async function authorizedRoot(root) {
     if (typeof root !== 'string' || !root) throw new Error('请先选择项目')
     const real = await fs.realpath(root)
-    const known = state.projects.some(project => process.platform === 'win32' ? project.root.toLowerCase() === real.toLowerCase() : project.root === real) || deployments.has(real) || tasks.list(real).some(task => ['running', 'stopping'].includes(task.state))
+    const known = state.projects.some(project => process.platform === 'win32' ? project.root.toLowerCase() === real.toLowerCase() : project.root === real) || deployments.has(real) || workflows.isRunning(real) || tasks.list(real).some(task => ['running', 'stopping'].includes(task.state))
     if (!known) throw new Error('项目未经过扫描或手动添加')
     return real
   }
@@ -245,7 +248,53 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
       return true
     }
     const root = await authorizedRoot(request.root)
-    if (action === 'refreshProject') return projectInfo(await inspectProject(root))
+    if (action === 'workflowWorkspace') {
+      const workspace = state.workspaces.find(item => item.root === root)
+      return structuredClone({ workflows: workspace?.workflows || [], history: workspace?.workflowHistory || [] })
+    }
+    if (action === 'saveWorkflow') return exclusive(`workflow:${root}`, async () => {
+      if (request.workflow?.id && workflows.isRunning(root, request.workflow.id)) throw new Error('该流程正在运行，结束后才能编辑')
+      const workflow = await validateWorkflow(root, request.workflow)
+      const workspace = projectWorkspace(root)
+      const previous = workspace.workflows || []
+      const index = previous.findIndex(item => item.id === workflow.id)
+      if (request.workflow.id && index < 0) throw new Error('流程不存在')
+      if (index < 0 && previous.length >= 20) throw new Error('每个项目最多保存 20 个流程')
+      workspace.workflows = index < 0 ? [...previous, workflow] : previous.map(item => item.id === workflow.id ? workflow : item)
+      try { await save() } catch (error) { workspace.workflows = previous; throw error }
+      return structuredClone(workflow)
+    })
+    if (action === 'deleteWorkflow') return exclusive(`workflow:${root}`, async () => {
+      if (workflows.isRunning(root, request.id)) throw new Error('该流程正在运行，结束后才能删除')
+      const workspace = projectWorkspace(root)
+      const previous = workspace.workflows || []
+      if (!previous.some(item => item.id === request.id)) throw new Error('流程不存在')
+      workspace.workflows = previous.filter(item => item.id !== request.id)
+      try { await save() } catch (error) { workspace.workflows = previous; throw error }
+      return true
+    })
+    if (action === 'runWorkflow') return exclusive(`workflow:${root}`, async () => {
+      const workflow = projectWorkspace(root).workflows?.find(item => item.id === request.id)
+      if (!workflow) throw new Error('流程不存在')
+      return workflows.start(root, await validateWorkflow(root, workflow))
+    })
+    if (action === 'stopWorkflow') {
+      if (!projectWorkspace(root).workflowHistory?.some(item => item.id === request.id)) throw new Error('该流程记录不属于当前项目')
+      return workflows.stop(root, request.id)
+    }
+    if (action === 'refreshProject') return exclusive(`workspace:${root}`, async () => {
+      const project = await inspectProject(root)
+      if (!project) throw new Error('项目标记已不存在，请检查目录或从清单隐藏')
+      const index = state.projects.findIndex(item => item.root === root)
+      if (index >= 0) {
+        // 重新识别更新缓存并保留扫描得到的父项目关系，不丢失收藏和分组。
+        const previous = state.projects[index]
+        project.parentRoot = previous.parentRoot
+        state.projects[index] = project
+        try { await save() } catch (error) { state.projects[index] = previous; throw error }
+      }
+      return projectInfo(project)
+    })
     if (action === 'saveProjectPreferences') return exclusive(`workspace:${root}`, async () => {
       if (typeof request.favorite !== 'boolean' || typeof request.group !== 'string' || request.group.trim().length > 40 || /[\r\n\0]/.test(request.group)) throw new Error('收藏必须为开关，分组限 40 字且不能换行')
       const workspace = projectWorkspace(root)
@@ -322,10 +371,15 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
   async function dispose() {
     disposed = true
     scanning?.abort()
+    const closingWorkflows = workflows.dispose()
     tasks.dispose()
-    await scanPromise
-    await Promise.all([...deployments.values()].map(deployment => deployment.close()))
-    await writing.catch(() => {})
+    // 即使流程状态保存失败，也继续关闭扫描和静态监听，避免退出时残留资源。
+    try { await closingWorkflows }
+    finally {
+      await scanPromise
+      await Promise.all([...deployments.values()].map(deployment => deployment.close()))
+      await writing.catch(() => {})
+    }
   }
   if (recovered) await save()
   return { invoke, authorizedRoot, getTheme, dispose }

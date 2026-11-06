@@ -1,9 +1,15 @@
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
+const managedProcesses = new WeakSet()
+
+// 按 Windows 原生 argv 规则保留空参数、引号和末尾反斜线，不通过 shell 拼接普通命令。
+function quoteWindowsArgument(value) { return `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"` }
 
 // Windows 的包管理器为 cmd 脚本，只允许明确的参数字符进入命令解释器。
 function spawnProcess(executable, args, options = {}) {
+  const { managed = false, ...processOptions } = options
+  options = processOptions
   let command = executable
   let parameters = args.map(String)
   if (process.platform === 'win32' && /(?:^|[/\\])(npm|pnpm|yarn|cnpm)(?:\.cmd)?$/i.test(command)) {
@@ -16,12 +22,23 @@ function spawnProcess(executable, args, options = {}) {
     parameters = ['/d', '/s', '/c', `"${values.map(value => `"${value}"`).join(' ')}"`]
     options = { ...options, windowsVerbatimArguments: true }
   }
+  // 只为后台任务启用系统 Job，短 Git/环境查询不增加宿主初始化成本。
+  if (process.platform === 'win32' && managed) {
+    const request = Buffer.from(JSON.stringify({ executable: command, arguments: options.windowsVerbatimArguments ? parameters.join(' ') : parameters.map(quoteWindowsArgument).join(' '), cwd: options.cwd || process.cwd() })).toString('base64')
+    delete options.windowsVerbatimArguments
+    const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'windows-task.ps1'), '-Request', request], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...options })
+    managedProcesses.add(child)
+    return child
+  }
   return spawn(command, parameters, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', ...options })
 }
 
 // 终止本工具创建的整个进程树，不按名称停止用户的其他服务。
 function stopProcess(child) {
   if (!child?.pid || child.exitCode !== null) return
+  // 宿主结束即关闭唯一 Job 句柄，系统原子终止组内后代，无需枚举 PID 或启动额外终止器。
+  if (managedProcesses.has(child)) return child.kill()
   if (process.platform === 'win32') {
     const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
     killer.on('error', () => { try { child.kill() } catch {} })

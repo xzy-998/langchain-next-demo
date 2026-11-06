@@ -232,12 +232,38 @@ test('模型密钥加密失败后仍保留上次保存的设置', async (t) => {
 test('任务停止会结束本工具创建的进程并保留真实停止状态', async (t) => {
   const { createTaskManager } = require('./tasks')
   const root = await fixture(t)
-  const manager = createTaskManager()
+  const states = []
+  const manager = createTaskManager({ onEvent: event => states.push(event.task.state) })
   t.after(() => manager.dispose())
   const started = manager.start(root, process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { label: '停止测试' })
   assert.equal(manager.stop(started.id), true)
+  assert.equal(states.at(-1), 'stopping')
   assert.equal((await manager.wait(started.id)).state, 'stopped')
   assert.equal(manager.stop(started.id), false)
+})
+
+test('重新识别更新缓存清单，重启保留新脚本及原有项目分组', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const project = path.join(root, 'project')
+  await fs.mkdir(project)
+  await fs.writeFile(path.join(project, 'package.json'), '{"name":"before","scripts":{"old":"node old.js"}}')
+  const options = { dataDirectory: path.join(root, 'data'), chooseDirectory: async () => project }
+  const service = await createManagerService(options)
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  await service.invoke('saveProjectPreferences', { root: added.root, favorite: true, group: '验收' })
+  await fs.writeFile(path.join(project, 'package.json'), '{"name":"after","scripts":{"check":"node check.js"}}')
+  const refreshed = await service.invoke('refreshProject', { root: added.root })
+  assert.equal(refreshed.name, 'after')
+  assert.deepEqual((await service.invoke('initialize')).projects[0].scripts, { check: 'node check.js' })
+  await service.dispose()
+  const restored = await createManagerService(options)
+  t.after(() => restored.dispose())
+  const saved = (await restored.invoke('initialize')).projects[0]
+  assert.equal(saved.name, 'after')
+  assert.equal(saved.group, '验收')
+  assert.equal(saved.favorite, true)
 })
 
 test('Nginx 文件事务在受控执行器下备份写入，重载失败恢复原配置', async (t) => {
@@ -505,4 +531,260 @@ test('部署历史限制为 30 次，重启将未完成发布标记失败并持�
   assert.equal(history.length, 30)
   assert.equal(history[0].state, 'succeeded')
   assert.equal(history.at(-1).id, 'old-28')
+})
+
+// 创建含成功、失败和常驻脚本的真实项目，流程测试不以模拟进程代替执行。
+async function workflowFixture(t) {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const project = path.join(root, '中文 项目')
+  await fs.mkdir(project)
+  await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ scripts: { first: 'node step.js first', second: 'node step.js second', fail: 'node step.js fail', hold: 'node step.js hold' } }))
+  await fs.writeFile(path.join(project, 'step.js'), 'const fs=require("node:fs");const step=process.argv[2];fs.appendFileSync("order.txt",step+"\\n");console.log("STEP_"+step);if(step==="fail")process.exitCode=9;if(step==="hold")setInterval(()=>{},1000)')
+  let selectedProject = project
+  const options = { dataDirectory: path.join(root, 'data'), chooseDirectory: async () => selectedProject }
+  const service = await createManagerService(options)
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  // 模拟系统目录选择器，仍通过正式添加接口登记另一个真实测试项目。
+  async function addProject(directory) { selectedProject = directory; return service.invoke('addProject') }
+  return { service, options, root: added.root, addProject }
+}
+
+// 等待可观察到的真实状态，超时报告最后快照，避免依赖固定启动速度。
+async function waitWorkflow(service, root, id, predicate = record => Boolean(record.finishedAt)) {
+  const deadline = Date.now() + 20000
+  let record
+  do {
+    record = (await service.invoke('workflowWorkspace', { root })).history.find(item => item.id === id)
+    if (record && await predicate(record)) return record
+    await new Promise(resolve => setTimeout(resolve, 25))
+  } while (Date.now() < deadline)
+  assert.fail(`流程未达到预期状态：${JSON.stringify(record)}`)
+}
+
+test('流程方案按项目保存、编辑、删除和重启恢复，仅接受真实脚本', async (t) => {
+  const { service, options, root } = await workflowFixture(t)
+  await assert.rejects(service.invoke('saveWorkflow', { root: path.dirname(root), workflow: { name: '越权', scripts: ['first'] } }), /未经过/)
+  for (const workflow of [{ name: '', scripts: ['first'] }, { name: '长'.repeat(41), scripts: ['first'] }, { name: '错误', scripts: [] }, { name: '错误', scripts: ['missing'] }, { name: '错误', scripts: Array(13).fill('first') }]) {
+    await assert.rejects(service.invoke('saveWorkflow', { root, workflow }), /流程|脚本/)
+  }
+  const saved = await service.invoke('saveWorkflow', { root, workflow: { name: '  检查并构建  ', scripts: ['first', 'second'], ignored: '不保存' } })
+  assert.deepEqual(Object.keys(saved).sort(), ['id', 'name', 'scripts'])
+  assert.equal(saved.name, '检查并构建')
+  await service.invoke('saveWorkflow', { root, workflow: { ...saved, name: '新名称' } })
+  await assert.rejects(service.invoke('saveWorkflow', { root, workflow: { ...saved, id: 'unknown' } }), /不存在/)
+  await service.dispose()
+  const restored = await require('./service').createManagerService(options)
+  t.after(() => restored.dispose())
+  assert.equal((await restored.invoke('workflowWorkspace', { root })).workflows[0].name, '新名称')
+  await restored.invoke('deleteWorkflow', { root, id: saved.id })
+  assert.deepEqual((await restored.invoke('workflowWorkspace', { root })).workflows, [])
+})
+
+test('流程按顺序执行真实脚本，每步保留任务、退出码和日志引用', async (t) => {
+  const { service, root } = await workflowFixture(t)
+  const profile = await service.invoke('saveWorkflow', { root, workflow: { name: '完整检查', scripts: ['first', 'second'] } })
+  const started = await service.invoke('runWorkflow', { root, id: profile.id })
+  const result = await waitWorkflow(service, root, started.id)
+  assert.equal(result.state, 'succeeded')
+  assert.deepEqual(result.steps.map(step => step.state), ['succeeded', 'succeeded'])
+  assert.equal(await fs.readFile(path.join(root, 'order.txt'), 'utf8'), 'first\nsecond\n')
+  const tasks = await service.invoke('tasks', { root })
+  for (const step of result.steps) {
+    assert.equal(step.exitCode, 0)
+    assert.ok(step.startedAt && step.finishedAt)
+    assert.match(tasks.find(task => task.id === step.taskId).output, new RegExp(`STEP_${step.script}`))
+  }
+  assert.deepEqual((await service.invoke('workflowWorkspace', { root })).history[0], result)
+})
+
+test('流程失败立即停止后续步骤，保留真实失败退出码', async (t) => {
+  const { service, root } = await workflowFixture(t)
+  const profile = await service.invoke('saveWorkflow', { root, workflow: { name: '失败即停', scripts: ['first', 'fail', 'second'] } })
+  const started = await service.invoke('runWorkflow', { root, id: profile.id })
+  const result = await waitWorkflow(service, root, started.id)
+  assert.equal(result.state, 'failed')
+  assert.deepEqual(result.steps.map(step => step.state), ['succeeded', 'failed', 'skipped'])
+  assert.equal(result.steps[1].exitCode, 9)
+  assert.match(result.error, /fail.*9/)
+  assert.equal(await fs.readFile(path.join(root, 'order.txt'), 'utf8'), 'first\nfail\n')
+})
+
+test('流程运行互斥、禁止编辑删除，隐藏后仍能停止且不启动下一步', async (t) => {
+  const { service, root } = await workflowFixture(t)
+  const profile = await service.invoke('saveWorkflow', { root, workflow: { name: '可停止', scripts: ['hold', 'second'] } })
+  const started = await service.invoke('runWorkflow', { root, id: profile.id })
+  await waitWorkflow(service, root, started.id, async record => record.steps[0].taskId && (await service.invoke('tasks', { root })).some(task => task.output.includes('STEP_hold')))
+  await assert.rejects(service.invoke('runWorkflow', { root, id: profile.id }), /正在运行/)
+  await assert.rejects(service.invoke('saveWorkflow', { root, workflow: profile }), /正在运行/)
+  await assert.rejects(service.invoke('deleteWorkflow', { root, id: profile.id }), /正在运行/)
+  await service.invoke('hideProject', { root })
+  assert.equal(await service.invoke('stopWorkflow', { root, id: started.id }), true)
+  await service.invoke('addProject')
+  const result = await waitWorkflow(service, root, started.id)
+  assert.equal(result.state, 'stopped')
+  assert.deepEqual(result.steps.map(step => step.state), ['stopped', 'skipped'])
+  assert.equal(await fs.readFile(path.join(root, 'order.txt'), 'utf8'), 'hold\n')
+})
+
+test('流程拒绝跨项目停止，单步从任务区停止时整条流程结束', async (t) => {
+  const { service, root, addProject } = await workflowFixture(t)
+  const other = path.join(path.dirname(root), 'other')
+  await fs.mkdir(other)
+  await fs.writeFile(path.join(other, 'package.json'), '{"name":"other"}')
+  const otherProject = await addProject(other)
+  const profile = await service.invoke('saveWorkflow', { root, workflow: { name: '任务停止', scripts: ['hold', 'second'] } })
+  const started = await service.invoke('runWorkflow', { root, id: profile.id })
+  const running = await waitWorkflow(service, root, started.id, async record => record.steps[0].taskId && (await service.invoke('tasks', { root })).some(task => task.output.includes('STEP_hold')))
+  await assert.rejects(service.invoke('stopWorkflow', { root: path.dirname(root), id: started.id }), /未经过/)
+  await assert.rejects(service.invoke('stopWorkflow', { root: otherProject.root, id: started.id }), /不属于/)
+  await service.invoke('stopTask', { root, id: running.steps[0].taskId })
+  const result = await waitWorkflow(service, root, started.id)
+  assert.equal(result.state, 'stopped')
+  assert.equal(result.steps[1].state, 'skipped')
+  assert.equal(await service.invoke('stopWorkflow', { root, id: started.id }), false)
+})
+
+test('流程再次运行前重查脚本，关闭服务等待停止并保存最终结果', async (t) => {
+  const { service, options, root } = await workflowFixture(t)
+  const profile = await service.invoke('saveWorkflow', { root, workflow: { name: '关闭检查', scripts: ['hold', 'second'] } })
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ scripts: { second: 'node step.js second' } }))
+  await assert.rejects(service.invoke('runWorkflow', { root, id: profile.id }), /脚本/)
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ scripts: { hold: 'node step.js hold', second: 'node step.js second' } }))
+  const started = await service.invoke('runWorkflow', { root, id: profile.id })
+  await waitWorkflow(service, root, started.id, async record => record.steps[0].taskId && (await service.invoke('tasks', { root })).some(task => task.output.includes('STEP_hold')))
+  await service.dispose()
+  const restored = await require('./service').createManagerService(options)
+  t.after(() => restored.dispose())
+  const result = (await restored.invoke('workflowWorkspace', { root })).history[0]
+  assert.equal(result.state, 'stopped')
+  assert.ok(result.finishedAt)
+  assert.equal(result.steps[1].state, 'skipped')
+  assert.deepEqual(await restored.invoke('tasks', { root }), [])
+})
+
+test('流程重启恢复中断步骤，历史只保留最近 30 次且方案最多 20 个', async (t) => {
+  const { service, options, root } = await workflowFixture(t)
+  let profile
+  for (let index = 0; index < 20; index++) profile = await service.invoke('saveWorkflow', { root, workflow: { name: `流程${index}`, scripts: ['first'] } })
+  await assert.rejects(service.invoke('saveWorkflow', { root, workflow: { name: '超限', scripts: ['first'] } }), /20/)
+  await service.dispose()
+  const file = path.join(options.dataDirectory, 'projects.json')
+  const state = JSON.parse(await fs.readFile(file, 'utf8'))
+  state.workspaces[0].workflowHistory = Array.from({ length: 30 }, (_, index) => ({ id: `old-${index}`, workflowId: profile.id, name: profile.name, state: index === 0 ? 'running' : 'succeeded', startedAt: '', finishedAt: '', error: '', steps: [{ script: 'first', state: index === 0 ? 'running' : 'succeeded', taskId: '', exitCode: null, startedAt: '', finishedAt: '' }, { script: 'second', state: 'pending', taskId: '', exitCode: null, startedAt: '', finishedAt: '' }] }))
+  await fs.writeFile(file, JSON.stringify(state))
+  const restored = await require('./service').createManagerService(options)
+  t.after(() => restored.dispose())
+  const recovered = (await restored.invoke('workflowWorkspace', { root })).history[0]
+  assert.equal(recovered.state, 'failed')
+  assert.match(recovered.error, /未完成/)
+  assert.equal(recovered.steps[0].state, 'failed')
+  assert.equal(recovered.steps[1].state, 'skipped')
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).workspaces[0].workflowHistory[0].state, 'failed')
+  const started = await restored.invoke('runWorkflow', { root, id: profile.id })
+  await waitWorkflow(restored, root, started.id)
+  const history = (await restored.invoke('workflowWorkspace', { root })).history
+  assert.equal(history.length, 30)
+  assert.equal(history.at(-1).id, 'old-28')
+})
+
+test('流程在第一步创建前取消时不会执行脚本或生成后台任务', async (t) => {
+  const { service, root } = await workflowFixture(t)
+  const profile = await service.invoke('saveWorkflow', { root, workflow: { name: '立即取消', scripts: ['hold', 'second'] } })
+  const started = await service.invoke('runWorkflow', { root, id: profile.id })
+  await service.invoke('stopWorkflow', { root, id: started.id })
+  const result = await waitWorkflow(service, root, started.id)
+  assert.equal(result.state, 'stopped')
+  assert.ok(result.steps.every(step => step.state === 'skipped' || step.state === 'stopped'))
+  assert.deepEqual(await service.invoke('tasks', { root }), [])
+  await assert.rejects(fs.access(path.join(root, 'order.txt')), { code: 'ENOENT' })
+})
+
+test('Windows 任务根进程退出后不遗留继承日志管道的子进程', { skip: process.platform !== 'win32', timeout: 15000 }, async (t) => {
+  const { createTaskManager } = require('./tasks')
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, 'leaf.js'), 'setTimeout(()=>{},60000)')
+  await fs.writeFile(path.join(root, 'parent.js'), 'const {spawn}=require("node:child_process");const fs=require("node:fs");const child=spawn(process.execPath,["leaf.js"],{detached:true,stdio:["ignore","inherit","inherit"]});fs.writeFileSync("child-pid.txt",String(child.pid));child.unref();process.exit(0)')
+  const manager = createTaskManager()
+  // 旧实现失败时也只结束本用例创建、尚未自行退出的子进程。
+  t.after(async () => {
+    const pid = Number(await fs.readFile(path.join(root, 'child-pid.txt'), 'utf8').catch(() => '0'))
+    if (pid) { try { process.kill(pid) } catch {} }
+    manager.dispose()
+  })
+  const task = manager.start(root, process.execPath, ['parent.js'], { label: '根进程退出验证' })
+  let timer
+  try {
+    const result = await Promise.race([manager.wait(task.id), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('根进程已退出，但派生进程仍占用日志管道')), 7000) })])
+    assert.equal(result.state, 'succeeded')
+    const pid = Number(await fs.readFile(path.join(root, 'child-pid.txt'), 'utf8'))
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+  } finally { clearTimeout(timer) }
+})
+
+test('Windows npm 任务在启动阶段停止、重复停止和退出清理均有界', { skip: process.platform !== 'win32', timeout: 30000 }, async (t) => {
+  const { createTaskManager } = require('./tasks')
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ scripts: { hold: 'node -e "setTimeout(()=>{},10000)"' } }))
+  const manager = createTaskManager()
+  t.after(() => manager.dispose())
+  for (const delay of [0, 30, 150]) {
+    const task = await manager.startScript(root, { script: 'hold' })
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    assert.equal(manager.stop(task.id), true)
+    assert.equal(manager.stop(task.id), false)
+    let timer
+    try {
+      const result = await Promise.race([manager.wait(task.id), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('启动阶段停止未释放进程树')), 7000) })])
+      assert.equal(result.state, 'stopped')
+    } finally { clearTimeout(timer) }
+  }
+})
+
+test('Windows 任务保留 PATH 命令、中文日志、特殊参数、工作目录和环境变量', { skip: process.platform !== 'win32' }, async (t) => {
+  const { createTaskManager } = require('./tasks')
+  const root = await fixture(t)
+  const manager = createTaskManager()
+  t.after(() => manager.dispose())
+  const args = ['中文 空格', 'a"b', 'C:\\末尾\\', '']
+  const task = manager.start(root, 'node', ['-e', 'process.stdout.write(JSON.stringify({args:process.argv.slice(1),cwd:process.cwd(),value:process.env.MANAGER_TEST_VALUE}));process.stderr.write("标准错误中文");process.exitCode=7', ...args], { label: '参数验证', env: { MANAGER_TEST_VALUE: '中文环境值' } })
+  const result = await manager.wait(task.id)
+  assert.equal(result.exitCode, 7)
+  assert.equal(result.state, 'failed')
+  assert.match(result.output, /标准错误中文/)
+  const data = JSON.parse(result.output.replace('标准错误中文', ''))
+  assert.deepEqual(data.args, args)
+  assert.equal(data.cwd, root)
+  assert.equal(data.value, '中文环境值')
+})
+
+test('Windows 任务停止覆盖持续派生的脱离控制台子进程，且不误停其他任务', { skip: process.platform !== 'win32', timeout: 20000 }, async (t) => {
+  const { createTaskManager } = require('./tasks')
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, 'leaf.js'), 'setInterval(()=>{},1000)')
+  await fs.writeFile(path.join(root, 'tree.js'), 'const {spawn}=require("node:child_process");const fs=require("node:fs");function leaf(){const child=spawn(process.execPath,["leaf.js"],{detached:true,stdio:["ignore","inherit","inherit"]});fs.appendFileSync("pids.txt",String(child.pid)+"\\n")}leaf();console.log("TREE_READY");setInterval(leaf,10)')
+  let guardReadyResolve
+  let treeReadyResolve
+  const guardReady = new Promise(resolve => { guardReadyResolve = resolve })
+  const treeReady = new Promise(resolve => { treeReadyResolve = resolve })
+  // 通过真实输出确认命令已启动，停止时进程仍在持续派生后代。
+  const manager = createTaskManager({ onEvent: event => {
+    if (event.task.output.includes('GUARD_READY')) guardReadyResolve()
+    if (event.task.output.includes('TREE_READY')) treeReadyResolve()
+  } })
+  // 即使用例失败，也等待本用例持有的任务组真实退出后再清理目录。
+  t.after(async () => { manager.dispose(); await Promise.all(manager.list().map(task => manager.wait(task.id))) })
+  const guard = manager.start(root, process.execPath, ['-e', 'console.log("GUARD_READY");setInterval(()=>{},1000)'], { label: '独立保留任务' })
+  await guardReady
+  const tree = manager.start(root, process.execPath, ['tree.js'], { label: '派生竞态任务' })
+  await treeReady
+  assert.equal(manager.stop(tree.id), true)
+  assert.equal((await manager.wait(tree.id)).state, 'stopped')
+  const pids = (await fs.readFile(path.join(root, 'pids.txt'), 'utf8')).trim().split('\n').map(Number)
+  assert.ok(pids.length)
+  for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+  assert.equal(manager.list(root).find(task => task.id === guard.id).state, 'running')
+  manager.stop(guard.id)
+  assert.equal((await manager.wait(guard.id)).state, 'stopped')
 })
