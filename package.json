@@ -10,15 +10,17 @@
     "start": "node apps/electron/project-manager/launcher.js",
     "dev": "node apps/electron/project-manager/launcher.js",
     "electron:ui": "node apps/electron/project-manager/launcher.js",
+    "electron": "node apps/electron/project-manager/launcher.js",
     "web": "node apps/electron/project-manager/launcher.js --web",
     "setup": "npm --prefix apps/electron ci && npm --prefix apps/electron/vue3-frontend ci",
-    "test": "node --test apps/electron/project-manager/manager.test.js"
+    "test": "node --test apps/electron/project-manager/manager.test.js apps/electron/project-manager/renderer-target.test.js"
   },
   "scriptDescriptions": {
     "install:all": "依次安装本分支根目录、Electron、管理界面和 Vue 2 示例的依赖，任一步失败即停止",
     "start": "启动本机项目管理 Electron 桌面工具",
     "dev": "启动开发界面和桌面工具",
     "electron:ui": "启动项目管理桌面入口",
+    "electron": "无参数时自动启动项目管理前端；传入 URL 时直接连接且不启动前端",
     "web": "仅预览管理界面；本机能力需使用 Electron",
     "setup": "按现有锁文件安装桌面与界面依赖",
     "test": "运行项目管理功能测试"

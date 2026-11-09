@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const net = require('node:net')
 const { spawn } = require('node:child_process')
 const { stopProcess } = require('./process')
+const { resolveRendererUrl } = require('./renderer-target')
 
 const frontend = path.join(__dirname, '..', 'vue3-frontend')
 const vite = path.join(frontend, 'node_modules', 'vite', 'bin', 'vite.js')
@@ -38,16 +39,24 @@ async function waitForServer(url, child) {
   throw new Error('Vue 开发服务未就绪，请查看终端日志')
 }
 
-// 同时启动 Vue 与专用 Electron 入口，当前 Node 路径传给主进程用于环境检测。
+// 按输入选择直连前端或自动启动 Vite，再打开专用 Electron 入口。
 async function start() {
-  if (!fs.existsSync(vite)) throw new Error('请先执行 npm --prefix apps/electron/vue3-frontend ci')
-  const port = await freePort()
-  const url = `http://127.0.0.1:${port}`
-  const ui = spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: frontend, stdio: 'inherit', windowsHide: true, detached: process.platform !== 'win32' })
-  children.push(ui)
-  ui.on('error', error => { console.error(error.message); cleanup(1) })
-  ui.on('exit', code => cleanup(code || 0))
-  await waitForServer(url, ui)
+  const manualAddress = process.argv.slice(2).find(argument => !argument.startsWith('-')) || ''
+  const url = await resolveRendererUrl({
+    manualAddress,
+    startFrontend: async () => {
+      if (!fs.existsSync(vite)) throw new Error('请先执行 npm --prefix apps/electron/vue3-frontend ci')
+      const port = await freePort()
+      const frontendUrl = `http://127.0.0.1:${port}`
+      const ui = spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: frontend, stdio: 'inherit', windowsHide: true, detached: process.platform !== 'win32' })
+      children.push(ui)
+      ui.on('error', error => { console.error(error.message); cleanup(1) })
+      ui.on('exit', code => cleanup(code || 0))
+      await waitForServer(frontendUrl, ui)
+      return frontendUrl
+    },
+  })
+  if (manualAddress) console.log(`连接前端 ${url}`)
   if (process.argv.includes('--web')) { console.log(`浏览器仅预览界面，本机能力请使用 Electron：${url}`); return }
   const electron = require('electron')
   const env = { ...process.env, PROJECT_MANAGER_RENDERER_URL: url, PROJECT_MANAGER_NODE: process.execPath }
