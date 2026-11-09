@@ -14,6 +14,12 @@ function normalizeRendererUrl (value) {
   }
 }
 
+// 手动地址优先直连；未提供地址时启动前端并校验服务报告的实际地址。
+async function resolveRendererUrl ({ hasManualAddress, manualAddress, startFrontend }) {
+  if (hasManualAddress) return normalizeRendererUrl(manualAddress)
+  return normalizeRendererUrl(await startFrontend())
+}
+
 // 返回 Electron 当前需要加载的页面、预加载脚本和运行时目录。
 function resolveRendererTarget (options) {
   const {
@@ -112,5 +118,6 @@ module.exports = {
   isAllowedRendererNavigation,
   normalizeRendererUrl,
   pathToFileURL,
+  resolveRendererUrl,
   resolveRendererTarget
 }
