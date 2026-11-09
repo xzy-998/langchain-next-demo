@@ -94,16 +94,17 @@ npm run start:all
 | `npm run install:all` | 一次安装根项目和所有子项目的 npm 依赖 |
 | `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron |
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
-| `npm run electron -- <前端地址>` | 使用用户输入的完整 URL 打开 Electron 窗口 |
+| `npm run electron` | 启动主 Vue 前端，读取实际地址后打开 Electron 窗口 |
+| `npm run electron -- <前端地址>` | 直接使用指定 URL 打开 Electron，不启动前端 |
 
-根目录提供以上四个入口。连接自行启动的前端时，填写它实际运行的地址：
+根目录提供以上入口。不带地址时，命令启动主 Vue 前端，等待 Vite 就绪后使用实际监听地址打开 Electron；传入地址时直接连接，不启动或接管前端服务：
 
 ```powershell
-# 前端已启动后执行，端口仅为示例。
-npm run electron -- http://localhost:5174/
+# 连接自行启动的前端。
+npm run electron -- http://127.0.0.1:33000/#/chat
 ```
 
-前端地址由用户明确输入。关闭此命令或 Electron 窗口后，原有前端继续运行；前端端口变化时，使用新地址重新执行命令。浏览器预览仍不具备 Electron 的本机接口。
+自动启动的主 Vue 前端会随 Electron 命令退出而关闭；手动传入地址时，前端由用户自行管理。浏览器预览仍不具备 Electron 的本机接口。
 
 使用 `npm run electron:ui` 打开工作台后，也可以在「命令中心」或「开发与调试」→「可视化工作台」→「连接前端地址启动 Electron」中填写完整 URL 并启动。此操作不会停止已运行的开发服务。开发模式通过 `loadURL` 加载输入地址，生产安装包继续加载本地 `vue-dist` 页面。
 
