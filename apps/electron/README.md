@@ -319,8 +319,11 @@ netsh winhttp show proxy
 # 一键启动前端并打开可视化工具
 npm run electron:ui
 
-# 使用自行启动的前端时，填写实际地址（端口仅为示例）
-npm run electron -- http://localhost:5174/
+# 启动主 Vue 前端，读取实际地址后打开 Electron
+npm run electron
+
+# 使用自行启动的前端时，填写实际地址
+npm run electron -- http://127.0.0.1:33000/#/chat
 ```
 
 根目录只保留这两个入口。依赖准备、浏览器预览和打包等操作优先在工作台执行；命令行专用调用仍保留在 Electron 子项目：
@@ -339,7 +342,7 @@ npm --prefix apps/electron run resources:pack
 npm --prefix apps/electron run ui:setup
 ```
 
-`electron` 要求用户填写完整的前端 HTTP(S) 地址，不猜测端口，也不重复启动前端；关闭这个单独打开的 Electron 窗口不会关闭已有前端。浏览器中的页面仍只用于预览。
+`electron` 不带地址时先启动主 Vue 前端，读取 Vite 输出的实际地址，再打开 Electron；关闭窗口时会结束本次创建的前端。传入完整 HTTP(S) 地址时直接连接，不启动或监听前端服务，也不会在关闭窗口时停止用户已有的前端。浏览器中的页面仍只用于预览。
 
 在 `electron:ui` 打开的工作台中，进入「命令中心」或「开发与调试」→「可视化工作台」，点击「连接前端地址启动 Electron」，输入实际 URL 后点击「启动 Electron」。这个启动项可以与已有开发服务同时运行。开发时直接加载输入地址，生产安装包仍加载本地页面。
 

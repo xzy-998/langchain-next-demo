@@ -17,7 +17,7 @@
     "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
     "build:chat:win": "构建包含聊天前后端的独立 Windows 安装包",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
-    "electron": "使用用户输入的前端地址打开 Electron，用法：npm run electron -- <前端地址>"
+    "electron": "无参数时自动启动主 Vue 前端并检测实际地址；传入前端地址时直接连接且不启动前端"
   },
   "dependencies": {
     "@langchain/core": "^1.2.5",
