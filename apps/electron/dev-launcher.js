@@ -1,4 +1,4 @@
-// Electron 开发启动器，负责启动工作台前端、连接用户输入的地址并管理自身创建的进程。
+// Electron 开发启动器，负责启动前端、连接指定地址并管理本次创建的进程。
 const http = require('http')
 const net = require('net')
 const path = require('path')
@@ -7,7 +7,7 @@ const { terminateProcessTree } = require('./workbench/build-runner')
 const { detectProjectBuildMode, getProjectName, getProjectRoot } = require("./workbench/project/project-config")
 const { isForbiddenPort } = require('../../scripts/port-policy')
 const { ensureWorkbenchDependencies, setupProject } = require("./scripts/setup-project")
-const { normalizeRendererUrl } = require('./workbench/runtime/renderer-target')
+const { resolveRendererUrl } = require('./workbench/runtime/renderer-target')
 
 const shouldSetup = process.argv.includes('--setup')
 const electronOnly = process.argv.includes('--electron-only')
@@ -16,6 +16,8 @@ const targetBuildMode = detectProjectBuildMode(getProjectRoot(projectName))
 const uiOnly = process.argv.includes('--ui-only')
 const frontendRoot = path.join(__dirname, 'vue3-frontend')
 const vitePath = path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js')
+const mainFrontendRoot = path.resolve(__dirname, '..', 'vue-frontend')
+const mainVitePath = path.join(mainFrontendRoot, 'node_modules', 'vite', 'bin', 'vite.js')
 
 let frontendProcess = null
 let electronProcess = null
@@ -70,6 +72,49 @@ function startFrontend (port) {
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
   })
+}
+
+// 启动主 Vue 子进程，读取 Vite 实际输出的本机地址并等待 HTTP 服务就绪。
+async function startMainFrontend () {
+  const port = await getFreePort()
+  frontendProcess = spawn(process.execPath, [mainVitePath, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--logLevel', 'info'], {
+    cwd: mainFrontendRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  })
+
+  const baseUrl = await new Promise((resolve, reject) => {
+    let output = ''
+    let addressReceived = false
+    const timer = setTimeout(() => reject(new Error('等待主 Vue 前端实际地址超时')), 30000)
+    // 合并可能分段或带颜色的 Vite 日志，只读取明确标注的 Local 地址。
+    frontendProcess.stdout.on('data', (data) => {
+      process.stdout.write(data)
+      if (addressReceived) return
+      output = (output + String(data)).replace(/\x1b\[[0-9;]*m/g, '').slice(-4096)
+      const match = output.match(/Local:\s+(https?:\/\/[^\s]+)[\r\n]/)
+      if (!match) return
+      addressReceived = true
+      clearTimeout(timer)
+      resolve(match[1])
+    })
+    frontendProcess.stderr.on('data', (data) => process.stderr.write(data))
+    frontendProcess.once('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    // 启动前退出时报错；就绪后退出则关闭本次 Electron，不影响外部服务。
+    frontendProcess.once('exit', (code) => {
+      clearTimeout(timer)
+      if (!addressReceived) reject(new Error(`主 Vue 前端在报告地址前退出，退出码：${code}`))
+      else if (!closing) closeAll(code || 0)
+    })
+  })
+
+  const rendererUrl = new URL(baseUrl)
+  rendererUrl.hash = '/chat'
+  await waitForServer(Number(rendererUrl.port))
+  return rendererUrl.href
 }
 
 // 使用实际 Vue 地址启动 Electron 主进程。
@@ -139,16 +184,23 @@ function closeAll (exitCode = 0) {
   setTimeout(() => process.exit(exitCode), 300).unref()
 }
 
-// 按模式启动前端或加载用户明确输入的 URL，单独启动 Electron 时不接管前端进程。
+// 按启动参数直连手动地址或先启动主 Vue 前端，再打开 Electron。
 async function start () {
   process.env.ELECTRON_PROJECT_NAME = projectName
   let rendererUrl
 
   if (electronOnly) {
-    const addressArgument = process.argv[process.argv.indexOf('--electron-only') + 1]
+    const electronOnlyIndex = process.argv.indexOf('--electron-only')
+    const addressArgument = process.argv[electronOnlyIndex + 1]
     // 工作台通过独立环境字段传地址，避免 URL 中的 & 等字符被系统 Shell 解释。
-    rendererUrl = normalizeRendererUrl(addressArgument === '--from-workbench' ? process.env.ELECTRON_FRONTEND_URL : addressArgument)
-    console.log(`连接前端 ${rendererUrl}`)
+    const isWorkbenchAddress = addressArgument === '--from-workbench'
+    const hasManualAddress = isWorkbenchAddress || process.argv.length > electronOnlyIndex + 1
+    rendererUrl = await resolveRendererUrl({
+      hasManualAddress,
+      manualAddress: isWorkbenchAddress ? process.env.ELECTRON_FRONTEND_URL : addressArgument,
+      startFrontend: startMainFrontend,
+    })
+    console.log(`${hasManualAddress ? '连接前端' : '主 Vue 前端已就绪'} ${rendererUrl}`)
   } else {
     if (shouldSetup) setupProject()
     else ensureWorkbenchDependencies()
@@ -173,6 +225,8 @@ async function start () {
     if (uiOnly) return
   }
 
+  // 用户取消或前端已退出时，不再继续创建 Electron 窗口。
+  if (closing) return
   console.log('[启动进度 3/4] 正在启动 Electron 进程...')
   electronProcess = await startElectron(rendererUrl)
   electronProcess.once('spawn', startElectronProgress)
