@@ -2,7 +2,7 @@
 
 目标：沿用 Vue 3、NestJS 和现有界面，补充分镜复用、局部重绘与原画检查，形成可反复修改的制作流程。
 
-约束：在 `codex/anime-frame-studio` 的独立工作区开发；不改原目录的未提交内容；不提交、不推送；不增加业务依赖；不使用 CSS gap；对象使用 ref；新增方法加中文作用注释；仅匹配协议定义的字段。
+约束：在 `anime-frame-studio` 的独立工作区开发；不改原目录的未提交内容；不提交、不推送；不增加业务依赖；不使用 CSS gap；对象使用 ref；新增方法加中文作用注释；仅匹配协议定义的字段。
 
 设计：
 - 导入现有 `storyboard.json` 或复制当前分镜，直接建立可编辑的新任务，不调用文字或图片模型。导入仅接受 prompt、style、frameCount、fps、size、title、consistency、frames，不复制密钥、原图路径、旧任务状态。旧清单没有 style 时使用空字符串。
