@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 主目录保持 master；工作目录为已建立的 codex/chatgpt-electron 独立工作区。
+- 主目录保持 master；工作目录为已建立的 ai-chat 独立工作区。
 - 按用户后续要求，密钥只写入用户本地缓存，不进入源码、会话导出或日志；开发缓存忽略 Git，不提交、不推送、不打包。
 - 中文用途注释、ref、局部样式、不使用 gap。
 
@@ -77,7 +77,7 @@ Files: `src/workflows/workflow.integration.test.ts`, `apps/vue-frontend/README.m
 - 成功运行会话为 `mvjnu28d-dkutbz`，状态 `completed`，修复次数 1/2，阶段顺序 A→B→C→B→C；首次 C 的 `passed=false`、最终 C 的 `passed=true` 均保存在会话缓存。保留这条成功记录和原有两个会话，清除本次失败及中断的临时演练记录。
 - 真实调用暴露两处协议问题：命令描述未说明 Windows Shell，模型生成了 Linux 命令；测试报告夹带说明导致严格 JSON 校验停止。补充实际 Shell 描述，并且仅为测试角色开启接口级 JSON 输出约束。仍严格校验报告与本轮真实命令，不放宽解析或伪造通过。
 - 本地 HTTP/SDK 集成回归先复现未约束报告的失败，再验证测试请求携带 JSON 输出参数，其他角色保持原请求格式；闭环、越权拒绝、逐次审批和审批中取消四组回归通过。后端类型检查及既有 workspace、agent-loop、workflow-runner 测试通过，前端类型检查和缓存、工作流状态测试通过。
-- 验收后移除本轮协议探针、调试端口、临时工作目录和脱敏协议记录，正常关闭后重新执行 `npm run start:all`；Nest 编译无错误，前端 HTTP 200、Electron 窗口正常打开，工作区恢复为独立开发目录，缓存仍指向成功会话。密钥未写入源码或会话缓存，重启后需重新填写；开发缓存目录仍被 Git 忽略。主目录保持 `master`，开发分支保持 `codex/chatgpt-electron`，未提交、未推送，未打包测试安装版。
+- 验收后移除本轮协议探针、调试端口、临时工作目录和脱敏协议记录，正常关闭后重新执行 `npm run start:all`；Nest 编译无错误，前端 HTTP 200、Electron 窗口正常打开，工作区恢复为独立开发目录，缓存仍指向成功会话。密钥未写入源码或会话缓存，重启后需重新填写；开发缓存目录仍被 Git 忽略。主目录保持 `master`，开发分支保持 `ai-chat`，未提交、未推送，未打包测试安装版。
 
 ## 模型配置与密钥本地恢复（2026-10-22，后续需求）
 
@@ -92,4 +92,4 @@ Files: `src/workflows/workflow.integration.test.ts`, `apps/vue-frontend/README.m
 - 完整关闭上一轮应用后，以 `npm run start:all` 重新启动，执行目录指向独立临时验收目录。真实 Electron 页面自动恢复 DeepSeek 连接及密钥，A、B、C 均恢复绑定 `deepseek-flash`；本轮未编辑或重新填写密钥，直接从界面启动流程，未使用 HTTP 替身。
 - 新运行会话 `mvjotv26-fc2jhg` 完成 A→B→C→B→C：A 读取固定验收文件并生成交接文档；B 首轮创建减法实现；C 单独执行 `node verify.cjs`，真实退出码为 1，报告 `passed=false`，断言为 `0 !== 2`；编排器自动退回 B，B 根据实际反馈将实现改为加法；C 再次单独执行同一命令，退出码为 0，输出“重启配置协作验收通过”，报告 `passed=true`。
 - 整体状态 `completed`，修复次数 1/2。固定 `verify.cjs` 逐字核对未变，最终 `calculator.cjs` 为 `module.exports = (a, b) => a + b;`。成功记录已落盘并保留为当前会话，正常关闭应用后再次核对缓存中的阶段、报告及真实命令结果。
-- 验收后删除临时协议脚本、调试端口和工作目录，再以 `npm run start:all` 正常启动。后端编译无错误，前端 HTTP 200，Electron 窗口已打开，工作区接口确认执行目录恢复为独立开发工作区。开发缓存被 Git 忽略，源码与本地交付文件扫描未发现真实密钥；主目录仍为 `master`，开发分支仍为 `codex/chatgpt-electron`，未提交、未推送。本轮只新增验证记录，未修改业务实现；安装版未打包复测。
+- 验收后删除临时协议脚本、调试端口和工作目录，再以 `npm run start:all` 正常启动。后端编译无错误，前端 HTTP 200，Electron 窗口已打开，工作区接口确认执行目录恢复为独立开发工作区。开发缓存被 Git 忽略，源码与本地交付文件扫描未发现真实密钥；主目录仍为 `master`，开发分支仍为 `ai-chat`，未提交、未推送。本轮只新增验证记录，未修改业务实现；安装版未打包复测。

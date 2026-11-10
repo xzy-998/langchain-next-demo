@@ -56,4 +56,4 @@ Files: 新建 src/code-review/code-review.module.ts、code-review.controller.ts�
 - 代码对比实际展示 count.ts：未暂存 3→4、已暂存 2→3、分支提交 1→2，三者准确区分；自动化命令入口传入明确 cwd。浅色、深色、780px 窄屏已查看，页面 scrollWidth 等于 clientWidth，浏览器错误/警告为空。
 - 截图：C:/Users/86132/.codex/visualizations/2026/10/27/01a17c5c-a4b0-7621-aa31-b18044e62e88/code-comparison-2026-11-04.png 与 automation-inbox-2026-11-04.png。
 - 临时验收进程加载的早期关闭实现，在 SIGINT 与脚本 app.close 同时触发时发生重复解锁，进程退出但目录清理未完成。新版已共享 closePromise，真实 Nest 双关闭复验通过。本轮脚本/HTML已删除、服务停止；对 C:/Users/86132/AppData/Local/Temp/automations-ui-mOZZiU 的递归清理随后被自动审批策略拒绝，未尝试绕过，保留该目录作为已报告未清理项。
-- 原 master 的 HEAD 仍为 611adf1bb92fb64da286e25d4b04c445f7d25cdf，原 nsis-builder.js 修改未触碰；目标 HEAD 仍为 fa2efd2805ad002e05440a79101dab6c7609269a，索引为空。所有新功能以未提交代码交付，独立工作区继续占用 codex/chatgpt-electron；本任务没有调整其他工作区。
+- 原 master 的 HEAD 仍为 611adf1bb92fb64da286e25d4b04c445f7d25cdf，原 nsis-builder.js 修改未触碰；目标 HEAD 仍为 fa2efd2805ad002e05440a79101dab6c7609269a，索引为空。所有新功能以未提交代码交付，独立工作区继续占用 ai-chat；本任务没有调整其他工作区。

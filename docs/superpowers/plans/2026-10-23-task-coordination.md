@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 主目录保持 master，实施目录保持 codex/chatgpt-electron；不提交、不推送、不转交任务。
+- 主目录保持 master，实施目录保持 ai-chat；不提交、不推送、不转交任务。
 - Vue 对象与数组使用 ref，新方法、computed、watch 和生命周期有中文用途注释；新增样式不使用 gap。
 - 开发缓存忽略 Git，安装数据在 exe 同级 chat-data；保留旧会话和原有功能。
 

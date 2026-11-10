@@ -48,4 +48,4 @@ Files: `apps/vue-frontend/README.md`、本计划。
 - 实际切换至另一个任务时基线与旧快照立即清空；选择相同 main 后正确显示领先 0、落后 1、无文件差异。只读内存复验覆盖一次性初始化请求、取消及迟到响应隔离；分支列表失败错误被 watcher 覆盖的问题已采用同步清理修复，复核无待处理 Critical/Important。
 - 1280×720 与 780×700 深浅主题检查完成，窄屏页面 clientWidth/scrollWidth 都为 780，审阅区自动上下排列；控制台无 error/warn。截图保存在聊天可视化目录 `branch-comparison.png`。
 - 已关闭临时浏览器页和前后端服务，删除本轮启动脚本、HTML、运行中的验收仓库 `comparison-ui-21tVXx`、缓存及下载报告。中断首次启动留下的 `C:/Users/86132/AppData/Local/Temp/comparison-ui-JT8V84` 递归清理两次被自动审批拒绝，仅返回 blocked by policy，现保留，不绕过限制。
-- 未安装或升级依赖，锁文件未改；未切换分支、暂存、提交、推送或打包安装版。上一轮所有改动保留，codex/chatgpt-electron 仍由现有独立工作区占用。现有 Rollup 注释和主包体积警告仍在，未扩大到独立性能优化。
+- 未安装或升级依赖，锁文件未改；未切换分支、暂存、提交、推送或打包安装版。上一轮所有改动保留，ai-chat 仍由现有独立工作区占用。现有 Rollup 注释和主包体积警告仍在，未扩大到独立性能优化。
