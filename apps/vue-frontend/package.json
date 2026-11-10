@@ -1,26 +1,24 @@
 {
-  "$comment": "主 Vue 3 前端配置：管理开发、构建、预览命令与页面依赖。",
-  "name": "langchain-vue-frontend",
+  "$comment": "逐帧动漫工坊前端配置：管理独立页面开发、构建和预览命令。",
+  "name": "anime-frame-frontend",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "node scripts/clean-dist.mjs && vue-tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "scriptDescriptions": {
-    "dev": "启动主 Vue 前端开发服务器",
-    "build": "执行类型检查并构建主 Vue 前端生产文件",
-    "preview": "本地预览主 Vue 前端生产构建结果"
+    "dev": "启动逐帧动漫工坊前端开发服务器",
+    "build": "执行类型检查并构建独立动漫前端",
+    "preview": "本地预览独立动漫前端生产构建结果"
   },
   "dependencies": {
     "@antv/x6": "3.1.8",
     "@element-plus/icons-vue": "^2.3.2",
     "element-plus": "^2.9.7",
-    "pinia": "^3.0.1",
-    "vue": "^3.5.13",
-    "vue-router": "^4.5.0"
+    "vue": "^3.5.13"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",

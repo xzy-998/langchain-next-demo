@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
 import { ArrowLeft, ArrowRight, Check, Download, Film, MagicStick, Plus, Refresh, VideoPause, VideoPlay } from "@element-plus/icons-vue";
-import { useChatStore } from "../../stores/chat";
 import { useFramePlayer } from "./use-frame-player";
 import { statusLabels, type ContextInput, type Project, type ProjectSummary } from "./anime-types";
 
@@ -9,10 +8,9 @@ import { statusLabels, type ContextInput, type Project, type ProjectSummary } fr
 const StoryContextGraph = defineAsyncComponent(() => import("./components/story-context-graph.vue"));
 // 剪辑器只在首次进入时加载，离开视图保留本次未保存的时间线。
 const VideoEditor = defineAsyncComponent(() => import("./components/video-editor.vue"));
-const chat = useChatStore();
 const apiBase = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:32000");
 const form = ref({ prompt: "", style: "日系二维动画，清晰线稿，赛璐璐上色", frameCount: 120, fps: 60, size: "1536x864" });
-const planner = ref({ baseUrl: chat.baseUrl, apiKey: chat.apiKey, model: chat.model });
+const planner = ref({ baseUrl: "", apiKey: "", model: "" });
 const imageConfig = ref({ baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-image-2" });
 const project = ref<Project | null>(null);
 const projects = ref<ProjectSummary[]>([]);
@@ -329,8 +327,6 @@ async function saveStoryboard() {
 // 明确复制已配置的文字服务，不隐式猜测图片模型或切换备用接口。
 function reusePlanner() { imageConfig.value.baseUrl = planner.value.baseUrl; imageConfig.value.apiKey = planner.value.apiKey; }
 
-// 使用当前全局文字模型配置填充分镜连接，不修改全局设置。
-function reuseChat() { planner.value = { baseUrl: chat.baseUrl, apiKey: chat.apiKey, model: chat.model }; }
 
 // 清空当前视图并保留历史任务及新建参数。
 function newProject() { if (busy.value || editorBusy.value) return; rememberProjectDraft(); selectedVersion++; clearTimeout(pollTimer); stop(); project.value = null; error.value = ""; feedback.value = ""; storyboardOpen.value = false; continuation.value = null; graphOpen.value = false; editorOpen.value = false; }
@@ -387,7 +383,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
     <section v-if="configOpen && !editorOpen" class="connection-panel" aria-label="模型连接配置">
       <div class="connection-heading"><div><h2>连接你的创作模型</h2><p>文字模型负责分镜，图片模型负责逐帧绘制。API Key 仅供本次会话使用。</p></div><button type="button" class="quiet-button" @click="configOpen = false">收起</button></div>
       <div class="connection-columns">
-        <fieldset><legend>01 / 分镜文字模型 <button type="button" class="text-button" @click="reuseChat">使用已有配置</button></legend><label>API 地址<input v-model="planner.baseUrl" placeholder="https://api.openai.com/v1" type="url" /></label><label>模型名称<input v-model="planner.model" placeholder="填写支持 JSON 输出的文字模型" /></label><label>API Key<input v-model="planner.apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label></fieldset>
+        <fieldset><legend>01 / 分镜文字模型</legend><label>API 地址<input v-model="planner.baseUrl" placeholder="https://api.openai.com/v1" type="url" /></label><label>模型名称<input v-model="planner.model" placeholder="填写支持 JSON 输出的文字模型" /></label><label>API Key<input v-model="planner.apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label></fieldset>
         <fieldset><legend>02 / 连续图片模型 <button type="button" class="text-button" @click="reusePlanner">复制分镜连接</button></legend><label>API 地址<input v-model="imageConfig.baseUrl" type="url" /></label><label>模型名称<input v-model="imageConfig.model" placeholder="gpt-image-2" /></label><label>API Key<input v-model="imageConfig.apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label><p>须支持 Images 生成、多参考图编辑、PNG Base64 返回及所选尺寸。自定义 16:9 尺寸需要模型支持。</p></fieldset>
       </div>
     </section>

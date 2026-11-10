@@ -1,28 +1,21 @@
 {
-  "$comment": "根项目提供 NestJS、Vue 与 Electron 联合启动，以及 Electron 工作台和指定前端地址启动入口。",
-  "name": "langchain-nest-backend",
+  "$comment": "逐帧动漫工坊根项目：提供浏览器和 Electron 两种独立启动入口。",
+  "name": "anime-frame-studio",
   "version": "1.0.0",
-  "description": "NestJS 与 LangGraph 的基础模型服务",
+  "description": "逐帧动漫工坊的 NestJS 后端与桌面启动入口",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
     "anime": "node scripts/start-anime.mjs",
-    "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install && npm --prefix apps/electron/vue3-frontend install && npm --prefix apps/electron/vue-userList install",
-    "start:all": "node scripts/start-langchain.mjs",
-    "electron:ui": "npm --prefix apps/electron run ui --",
-    "electron": "npm --prefix apps/electron run electron --"
+    "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install",
+    "electron": "node scripts/start-anime.mjs --electron"
   },
   "scriptDescriptions": {
-    "anime": "启动逐帧动漫工坊，前端 33200、后端 32200，支持最高 240 fps 的原画序列与 MP4",
-    "install:all": "依次安装根项目、Vue 网页前端、Electron、工作台前端和 Vue 2 示例的全部依赖，任一步失败即停止",
-    "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
-    "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
-    "electron": "无参数时自动启动主 Vue 前端并检测实际地址；传入前端地址时直接连接且不启动前端"
+    "anime": "浏览器启动逐帧动漫工坊，前端 33200、后端 32200，支持最高 240 fps 的原画序列与 MP4",
+    "install:all": "依次安装根项目、动漫前端和 Electron 依赖，任一步失败即停止",
+    "electron": "启动逐帧动漫工坊前后端，就绪后使用 Electron 打开独立应用页面"
   },
   "dependencies": {
-    "@langchain/core": "^1.2.5",
-    "@langchain/langgraph": "^1.4.9",
-    "@langchain/openai": "^1.5.6",
     "@nestjs/common": "^10.4.15",
     "@nestjs/config": "^3.3.0",
     "@nestjs/core": "^10.4.15",
@@ -39,9 +32,7 @@
     "@nestjs/schematics": "^10.2.3",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
-    "concurrently": "^9.1.2",
     "ts-node": "^10.9.2",
-    "tsconfig-paths": "^4.2.0",
     "typescript": "^5.7.2"
   }
 }

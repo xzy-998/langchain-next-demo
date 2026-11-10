@@ -181,7 +181,7 @@ const createWindow = () => {
     width: 1200,
     height: 600,
     frame: false,
-    title: 'Electron 可视化界面',
+    title: process.env.ELECTRON_WINDOW_TITLE || 'Electron 可视化界面',
     icon: getWindowIconPath(),
     resizable: true,
     center: true,
