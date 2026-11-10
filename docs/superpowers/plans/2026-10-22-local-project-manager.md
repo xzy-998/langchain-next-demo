@@ -9,7 +9,7 @@
 
 ## Global Constraints
 
-- 仅 codex/local-project-manager worktree；原目录保持 master。
+- 仅 local-project-manager worktree；原目录保持 master。
 - 不提交、不推送，不操作既有项目的 Git 状态与部署。
 - Vue 数据使用 ref，禁止 gap；中文用途注释；保留错误及资源清理。
 - 不升级依赖或重建锁文件，不默认打包；仅测试项目执行部署必要构建。

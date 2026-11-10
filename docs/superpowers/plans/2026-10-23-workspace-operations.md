@@ -12,7 +12,7 @@
 
 ## 约束与取舍
 
-- 仅修改独立工作区 `codex/local-project-manager`；原目录 master 保留原状。
+- 仅修改独立工作区 `local-project-manager`；原目录 master 保留原状。
 - 不恢复聊天、模型必填或增加远程服务；本轮不自动安装 Docker/Nginx。
 - 保留原有扫描、Git、部署、终端及日夜模式。Vue 使用 ref，禁止 gap，修改的方法和回调用中文说明。
 - 健康检查仅针对本工具启动的静态站点或 Node 服务，固定回环目标、可选相对检查路径、3 秒总超时、不跟随重定向；2xx 为通过。

@@ -59,7 +59,7 @@
 
 - 最终代码再次运行完整 `npm test`：35/35 通过，退出码 0。再次运行本地 vue-tsc：退出码 0。`git diff --check` 通过；新增界面及相关改动未使用 gap/row-gap/column-gap 或 reactive。
 - 开发服务生成的 auto-imports.d.ts、components.d.ts 在 Git 状态中显示修改，但标准化后的 `git diff --numstat` 没有内容差异；未将其作为业务代码改动。锁文件、依赖声明和原有业务入口没有改动。
-- 当前开发目录：`C:\Users\86132\.codex\worktrees\local-project-manager\langchain-next-demo`。HEAD 仍为 `77e918c91920ab47abcb7017da9b076bcdba45b5`，所有本轮改动未提交。该工作区仍占用 `codex/local-project-manager`，未解除占用；没有切换原目录 master。
+- 当前开发目录：`C:\Users\86132\.codex\worktrees\local-project-manager\langchain-next-demo`。HEAD 仍为 `77e918c91920ab47abcb7017da9b076bcdba45b5`，所有本轮改动未提交。该工作区仍占用 `local-project-manager`，未解除占用；没有切换原目录 master。
 - 自动审批拒绝了清理本轮进程和临时目录的组合命令，仅返回 blocked by policy，未提供具体理由。该命令没有执行，也未更换工具重试清理。独立验收数据保留在 `apps/electron/.electron-data/workflow-validation-20261027/`，包含临时入口 ui-validation.cjs 和测试项目；三个诊断目录保留在本机 TEMP 下：workflow-cli-diagnostic-U3qWAY、workflow-kill-diagnostic-FCTvCm、workflow-stop-diagnostic-GoxPu3。
 - 清理前记录的本轮资源为诊断 Node 进程 PID 13580（console.log(654) 的常驻测试）和 Vite 进程 PID 28864（127.0.0.1:61519）。PID 可能随后变化或退出，后续处理必须重新核对命令行与归属；不得按进程名批量结束。没有结束用户已有 Electron、开发服务或其他任务。
 
@@ -102,4 +102,4 @@
 
 - 已重新核对命令行并结束上轮诊断 Node/Vite 进程，以及失败复现遗留的测试进程；未按名称批量终止。
 - 清理旧三个 TEMP 诊断目录和 ui-validation.cjs 的命令仍被自动审批拒绝，仅返回 blocked by policy。未换工具重试删除；这些旧目录/脚本保留。独立桌面验收数据也保留用于核对记录，所在目录仍为 `apps/electron/.electron-data/workflow-validation-20261027/`。
-- 本轮工作区继续占用 `codex/local-project-manager`，基线仍为 77e918c；不提交、不推送、不合并，原目录 master 及其他工作区保持原有内容。
+- 本轮工作区继续占用 `local-project-manager`，基线仍为 77e918c；不提交、不推送、不合并，原目录 master 及其他工作区保持原有内容。

@@ -3,7 +3,7 @@
 - 日期：2026-10-22 开始，2026-10-23 完成验证（Asia/Shanghai）。
 - 用户授权：沿用 Electron，按已确认设计直接实现；不提交、不推送、不转交任务。
 - 基线：`master` 的 `1586e9dcbba05c8ef762e1744a21ae4ac39a06d0`。
-- 交付分支：`codex/local-project-manager`，独立工作区 `C:\Users\xuzhiyong\.codex\worktrees\local-project-manager\langchain-next-demo`。
+- 交付分支：`local-project-manager`，独立工作区 `C:\Users\xuzhiyong\.codex\worktrees\local-project-manager\langchain-next-demo`。
 - 原工作区：`D:\实验项目\langchain-next-demo`，始终保持 `master`，master 提交未改变；本轮未写入其已有源文件。
 
 ## 已实现
@@ -56,7 +56,7 @@ Windows npm.cmd 实测发现必须使用 PATH 内解析后的绝对路径，否�
 
 ## 交付状态
 
-初次交付时保留新分支和独立工作区，所有改动未提交、未推送、未合并。2026-10-23 用户明确授权提交，本次在 `codex/local-project-manager` 提交本轮代码，不推送、不合并，原目录 master 保持原状。提交前重新验证 `npm test` 21/21 通过，本地 vue-tsc 退出码 0。清理本轮临时冒烟脚本、结果文件和浏览器快照日志；保留交付测试、演示源码、独立演示项目、截图与此验证记录。没有性能测量，因此不宣称性能提升。
+初次交付时保留新分支和独立工作区，所有改动未提交、未推送、未合并。2026-10-23 用户明确授权提交，本次在 `local-project-manager` 提交本轮代码，不推送、不合并，原目录 master 保持原状。提交前重新验证 `npm test` 21/21 通过，本地 vue-tsc 退出码 0。清理本轮临时冒烟脚本、结果文件和浏览器快照日志；保留交付测试、演示源码、独立演示项目、截图与此验证记录。没有性能测量，因此不宣称性能提升。
 
 清理限制：自动审批两次拒绝删除本轮 Electron 测试用户数据，仅给出 blocked by policy，没有具体理由。测试缓存仍在新工作区忽略目录 `apps/electron/.electron-data/project-manager-validation`；没有进一步尝试绕过拦截，原用户数据不受影响。
 
