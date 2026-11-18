@@ -60,10 +60,20 @@ function sendProgress (getWindow, stage, message, percent, context) {
   }
 }
 
+// 读取已提供模板的预览，安装版尚未安装按需资源包时不展示图片。
 async function getPreviewImages (template) {
   const current = templateConfig[template]
   if (!current) throw new Error('未知的 NSIS 模板')
   const root = getTemplateRoot(template)
+  if (isPackagedApp(app)) {
+    try {
+      await fsp.access(root)
+    } catch (error) {
+      // 仅允许整个模板尚未安装；权限问题或已安装模板缺图仍交给调用方提示。
+      if (error.code === 'ENOENT') return []
+      throw error
+    }
+  }
   const base = path.join(root, 'SetupScripts', current.skin, 'skin')
   const files = template === 'demo1'
     ? ['form/icon.jpg', 'form/icon.jpg', 'form/icon.jpg', 'form/icon.jpg']
