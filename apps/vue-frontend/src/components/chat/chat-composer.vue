@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ArrowDown, Close, Cpu, Delete, Document, Guide, Picture, Plus, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
+import { Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import type { ChatMode, ImageAttachment, PermissionMode, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
 import { attachmentSummary, formatAttachmentSize, isImageAttachment, isTextAttachment } from "../../lib/chat-types";
@@ -23,25 +23,6 @@ const modes: ChatMode[] = ["agent", "chat", "plan"];
 const personalities: Personality[] = ["none", "friendly", "pragmatic"];
 const efforts: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh"];
 const permissions: PermissionMode[] = ["request", "automatic", "full"];
-const ring = computed(() => {
-  const pct = Math.min(100, chat.contextPercent);
-  const r = 9;
-  const c = 2 * Math.PI * r;
-  return { pct, dash: c, offset: c - (pct / 100) * c };
-});
-const contextTip = computed(() => {
-  const usage = chat.usage;
-  const used = usage ? usage.input + usage.output : 0;
-  return {
-    hasUsage: Boolean(usage),
-    used,
-    remaining: Math.max(0, chat.contextWindow - used),
-  };
-});
-
-function formatCount(value: number) {
-  return value.toLocaleString("zh-CN");
-}
 const slashItems = computed(() => chat.commands.filter(chat.slashQuery));
 const mentionItems = computed(() => chat.workspaceFiles
   .filter((item) => !chat.mentionQuery || item.path.toLowerCase().includes(chat.mentionQuery.toLowerCase()) || item.name.toLowerCase().includes(chat.mentionQuery.toLowerCase()))
@@ -50,21 +31,12 @@ const skills = computed(() => [
   ...BUILTIN_SKILLS,
   ...chat.customSkills,
 ].filter((item) => !chat.skillQuery || item.name.includes(chat.skillQuery.toLowerCase())));
-const hint = computed(() => {
-  if (chat.loading) return "Esc 中断 · Enter 排队 · Ctrl+Enter 立即发送";
-  if (chat.sendWithEnter) {
-    return chat.isElectron
-      ? "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · $ 技能"
-      : "Enter 发送 · Shift+Enter 换行 · / 命令 · $ 技能";
-  }
-  return "Ctrl+Enter 发送 · Enter 换行 · / 命令 · Ctrl+K 面板";
-});
-
+// 根据草稿内容调整输入框高度，控制多行输入的占用空间。
 function resizeComposer() {
   const el = inputRef.value;
   if (!el) return;
   el.style.height = "auto";
-  el.style.height = `${Math.min(220, Math.max(72, el.scrollHeight))}px`;
+  el.style.height = `${Math.min(220, Math.max(48, el.scrollHeight))}px`;
 }
 
 watch(() => chat.input, () => {
@@ -161,15 +133,12 @@ function cycleHistory(direction: 1 | -1) {
   chat.input = next === -1 ? historyStash.value : chat.promptHistory[next];
 }
 
+// 根据生成和中断状态提示接下来可以执行的输入操作。
 const placeholder = computed(() => {
   if (chat.vimMode && !chat.vimInsert) return "-- NORMAL --  按 i 插入";
-  if (chat.loading) {
-    return chat.thread.queued.length
-      ? `生成中，Enter 加入队列（已有 ${chat.thread.queued.length} 条）。Esc 中断，Ctrl+Enter 立即发送`
-      : "生成中：Enter 将下一条排队，Esc 中断，Ctrl+Enter 立即发送";
-  }
-  if (chat.canResume) return "回复已中断。点继续执行接着生成，或输入新消息";
-  return chat.isElectron ? "输入消息，或使用 / 命令、@ 文件、$ 技能" : "输入消息，或使用 / 命令、$ 技能";
+  if (chat.loading) return chat.sendWithEnter ? "回复中，可输入下一条消息排队" : "回复中，可用 Ctrl+Enter 立即发送";
+  if (chat.canResume) return "回复已中断，可以继续或发送新消息";
+  return "输入消息";
 });
 
 function handleKeydown(event: KeyboardEvent) {
@@ -281,6 +250,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 <template>
   <div class="composer-area">
+    <!-- 待发送队列与输入辅助。 -->
     <div v-if="chat.thread.queued.length" class="message-queue" aria-label="等待发送的消息">
       <div class="queue-head">
         <strong>排队 {{ chat.thread.queued.length }}</strong>
@@ -346,11 +316,7 @@ function handleKeydown(event: KeyboardEvent) {
       </button>
     </div>
 
-    <div v-if="chat.canResume && !chat.loading" class="resume-bar">
-      <span>回复已中断</span>
-      <button class="resume-run" type="button" @click="chat.resumeGeneration()">继续执行</button>
-    </div>
-
+    <!-- 附件、输入与发送操作。 -->
     <form
       :class="['composer', { 'is-dragging': draggingImage }]"
       @submit.prevent="chat.sendMessage()"
@@ -386,7 +352,7 @@ function handleKeydown(event: KeyboardEvent) {
         ref="inputRef"
         v-model="chat.input"
         class="composer-input"
-        rows="3"
+        rows="2"
         :placeholder="placeholder"
         aria-label="输入消息"
         @keydown="handleKeydown"
@@ -395,62 +361,24 @@ function handleKeydown(event: KeyboardEvent) {
       <div class="composer-toolbar">
         <input ref="fileInput" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.json,.md,text/plain,application/json" multiple @change="handleImageChange" />
         <button class="composer-icon" type="button" title="添加图片或文本文件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
-        <button class="chip" type="button" v-for="mode in modes" :key="mode" :class="{ on: chat.thread.mode === mode }" @click="chat.setMode(mode)">{{ mode }}</button>
-        <button class="chip" type="button" :class="{ on: showOptions }" @click="showOptions = !showOptions">
-          选项
-          <el-icon><ArrowDown /></el-icon>
-        </button>
+        <button
+          class="composer-icon"
+          type="button"
+          title="对话选项"
+          aria-label="对话选项"
+          :aria-expanded="showOptions"
+          @click="showOptions = !showOptions"
+        ><el-icon aria-hidden="true"><Setting /></el-icon></button>
         <div class="composer-trailing">
-          <el-tooltip
-            placement="top-end"
-            effect="light"
-            :show-after="120"
-            :hide-after="0"
-            :offset="10"
-            :enterable="false"
-            :teleported="true"
-            :popper-options="{ strategy: 'fixed' }"
-            popper-class="ctx-popper"
-          >
-            <button
-              class="ctx-ring-btn"
-              type="button"
-              :class="{ warn: ring.pct >= 80 }"
-              aria-label="查看上下文用量"
-            >
-              <svg class="ctx-ring" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <circle cx="12" cy="12" r="9" :stroke-dasharray="ring.dash" :stroke-dashoffset="ring.offset" />
-              </svg>
-            </button>
-            <template #content>
-              <div class="ctx-popper-card">
-                <div class="ctx-popper-head">
-                  <strong>{{ ring.pct }}%</strong>
-                  <span>上下文已用</span>
-                </div>
-                <div class="ctx-popper-bar" :style="{ '--pct': `${ring.pct}%` }"><i /></div>
-                <template v-if="contextTip.hasUsage && chat.usage">
-                  <dl class="ctx-popper-stats">
-                    <div><dt>输入</dt><dd>{{ formatCount(chat.usage.input) }}</dd></div>
-                    <div><dt>缓存</dt><dd>{{ formatCount(chat.usage.cached) }}</dd></div>
-                    <div><dt>输出</dt><dd>{{ formatCount(chat.usage.output) }}</dd></div>
-                  </dl>
-                  <p class="ctx-popper-foot">窗口 {{ formatCount(chat.contextWindow) }} · 剩余 {{ formatCount(contextTip.remaining) }}</p>
-                </template>
-                <p v-else class="ctx-popper-foot">发送一轮后显示 token 明细。当前按对话轮次估算。</p>
-              </div>
-            </template>
-          </el-tooltip>
           <button
             class="model-status"
             type="button"
             :class="{ warn: !chat.credentialsReady }"
-            :title="chat.credentialsReady ? '打开模型配置' : '先填写 Key 并拉取模型'"
+            :title="chat.credentialsReady ? chat.modelStatusLabel : '配置模型'"
+            aria-label="打开模型配置"
             @click="router.push('/model')"
           >
-            <el-icon><Cpu /></el-icon>
-            {{ chat.modelStatusLabel }}
+            {{ chat.credentialsReady ? chat.modelStatusLabel : "选择模型" }}
           </button>
           <button v-if="chat.loading" class="composer-action stop-action" type="button" title="停止生成" @click="chat.stopGeneration()">
             <el-icon><VideoPause /></el-icon>
@@ -465,20 +393,22 @@ function handleKeydown(event: KeyboardEvent) {
             <el-icon><VideoPlay /></el-icon>
           </button>
           <button
-            v-if="!chat.loading && (!chat.canResume || !chat.submitDisabled)"
+            v-else
             class="composer-action send-action"
-            :class="{ queued: chat.loading }"
             type="submit"
-            :title="chat.loading ? '加入队列，当前回复结束后发送' : '发送消息'"
+            title="发送消息"
             :disabled="chat.submitDisabled"
           >
             <el-icon><Top /></el-icon>
           </button>
         </div>
       </div>
+      <!-- 模式、权限和用量在展开时显示。 -->
       <div v-if="showOptions" class="composer-options">
+        <div class="composer-modes" role="group" aria-label="对话模式">
+          <button v-for="mode in modes" :key="mode" type="button" class="chip" :class="{ on: chat.thread.mode === mode }" :aria-pressed="chat.thread.mode === mode" @click="chat.setMode(mode)">{{ mode }}</button>
+        </div>
         <template v-if="chat.isElectron">
-          <p class="option-note">运行位置仅本地。Worktree / Cloud 尚未接入，不会出现可选项。</p>
           <p class="option-note">{{ chat.workspace.available ? `工作区 ${chat.workspace.cwd}` : "工作区未接入，权限模式不会改动文件。" }}</p>
           <el-dropdown trigger="click" @command="(value: PermissionMode) => chat.setPermission(value)">
             <button class="chip" type="button">权限 {{ chat.permission }}</button>
@@ -506,14 +436,11 @@ function handleKeydown(event: KeyboardEvent) {
           </template>
         </el-dropdown>
         <button class="chip" type="button" :class="{ on: chat.fast }" @click="chat.setFast()">fast</button>
+        <p class="option-note">
+          上下文已用 {{ chat.contextPercent }}%<template v-if="chat.usage"> · 输入 {{ chat.usage.input }} · 缓存 {{ chat.usage.cached }} · 输出 {{ chat.usage.output }}</template>
+        </p>
+        <p class="option-note">{{ chat.sendWithEnter ? "Enter 发送 · Shift+Enter 换行" : "Ctrl+Enter 发送 · Enter 换行" }}</p>
       </div>
     </form>
-    <p class="composer-hint">{{ hint }}</p>
-    <div v-if="chat.usage" class="usage-bar">
-      <span>最近一次</span>
-      <span>输入 {{ chat.usage.input }}</span>
-      <span>缓存 {{ chat.usage.cached }}</span>
-      <span>输出 {{ chat.usage.output }}</span>
-    </div>
   </div>
 </template>

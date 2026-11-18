@@ -6,8 +6,8 @@ import ModelLibrary from "./components/model-library.vue";
 
 <template>
   <section class="desk-page model-page">
+    <!-- 原有模型库和聊天连接表单。 -->
     <div class="page-heading">
-      <h1 class="page-title">模型配置</h1>
       <p class="page-intro">管理聊天与协作使用的模型。连接和密钥保存在本地，重启自动恢复。</p>
     </div>
     <ModelLibrary />

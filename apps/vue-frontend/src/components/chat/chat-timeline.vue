@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, type Component } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
   ArrowDown,
@@ -7,23 +7,19 @@ import {
   Bottom,
   Close,
   CopyDocument,
-  Cpu,
   Document,
   EditPen,
   Flag,
-  MagicStick,
   Opportunity,
   RefreshRight,
   Search,
   Tools,
-  User,
   VideoPlay,
 } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import { renderMarkdown } from "../../lib/markdown";
-import type { ChatItem, ChatMode } from "../../lib/chat-types";
+import type { ChatItem } from "../../lib/chat-types";
 import { formatAttachmentSize, isTextAttachment } from "../../lib/chat-types";
-import { formatClock, greeting } from "../../lib/workbench-helpers";
 
 const chat = useChatStore();
 const router = useRouter();
@@ -34,30 +30,8 @@ const showJump = ref(false);
 const lightbox = ref<{ src: string; name: string } | null>(null);
 const finding = computed(() => chat.dialog === "find");
 const findNeedle = computed(() => chat.findQuery.trim());
-const hello = computed(() => greeting());
-
-type Starter = {
-  title: string;
-  blurb: string;
-  prompt: string;
-  tone: string;
-  icon: Component;
-  mode?: ChatMode;
-};
-
-const starters: Starter[] = [
-  { title: "阅读代码", blurb: "总结结构并标风险", prompt: "请阅读我接下来粘贴的代码，先总结结构，再指出风险。\n\n", tone: "violet", icon: Document },
-  { title: "实现功能", blurb: "按需求拆步实现", prompt: "请帮我实现：", tone: "cyan", icon: MagicStick },
-  { title: "修复问题", blurb: "定位原因并给补丁", prompt: "请帮我定位并修复：", tone: "rose", icon: Tools },
-  { title: "补充测试", blurb: "覆盖主路径和边界", prompt: "请为当前改动补充测试，覆盖主路径和边界情况。", tone: "mint", icon: Flag },
-  { title: "代码审查", blurb: "风险与可简化点", prompt: "请像代码审查一样指出风险、遗漏测试和可简化之处。", tone: "amber", icon: Opportunity },
-  { title: "先做计划", blurb: "切到 plan 再动手", prompt: "请先给出分步计划，确认后再执行。", tone: "sky", icon: Cpu, mode: "plan" },
-];
-
 const items = computed(() => chat.thread.items);
 const lastUserId = computed(() => [...items.value].reverse().find((item) => item.role === "user" && item.kind === "message")?.id);
-const messageCount = computed(() => items.value.filter((item) => item.kind === "message").length);
-const showStarters = computed(() => !chat.loading && !chat.canResume && messageCount.value <= 2);
 const matchIds = computed(() => {
   if (!finding.value || !findNeedle.value) return [] as string[];
   const query = findNeedle.value.toLowerCase();
@@ -75,17 +49,6 @@ const matchLabel = computed(() => {
   if (!matchCount.value) return "无匹配";
   return `${Math.min(chat.findIndex, matchCount.value - 1) + 1}/${matchCount.value}`;
 });
-
-function applyStarter(card: Starter) {
-  if (card.mode) chat.setMode(card.mode);
-  const complete = !/[：:]\s*$/.test(card.prompt.trim()) && !card.prompt.endsWith("\n\n");
-  if (complete && chat.credentialsReady) {
-    void chat.sendPrompt(card.prompt);
-    return;
-  }
-  chat.input = card.prompt;
-  chat.focusComposer();
-}
 
 function jumpFind(delta: number) {
   if (!matchIds.value.length) return;
@@ -170,9 +133,13 @@ function onScroll() {
   showJump.value = !atBottom;
 }
 
-watch(() => [items.value.length, items.value.at(-1)?.text, chat.loading], () => {
+// 新消息与流式更新只在读者停留在底部时自动滚动。
+watch(() => [items.value.length, items.value[items.value.length - 1]?.text, chat.loading], () => {
   if (follow.value) void scrollBottom();
 });
+
+// 切换会话时回到对应会话的最新消息。
+watch(() => chat.activeId, () => { void scrollBottom(); }, { immediate: true });
 
 function onCopyClick(event: MouseEvent) {
   const button = (event.target as HTMLElement).closest("button.md-copy") as HTMLButtonElement | null;
@@ -246,26 +213,13 @@ function toolPreview(item: ChatItem) {
       </button>
     </div>
     <div ref="listRef" class="timeline" @scroll="onScroll" @click="onCopyClick">
+      <!-- 空会话只提示下一步操作。 -->
       <div v-if="!items.length && !chat.loading" class="empty-state">
-        <h1>{{ hello }}</h1>
-        <p>描述你的任务，我们一起完成。</p>
-        <div class="starter-grid">
-          <button
-            v-for="card in starters.slice(0, 3)"
-            :key="card.title"
-            type="button"
-            class="starter-card"
-            :data-tone="card.tone"
-            @click="applyStarter(card)"
-          >
-            <span class="capability-tile" :data-tone="card.tone" aria-hidden="true">
-              <el-icon :size="18"><component :is="card.icon" /></el-icon>
-            </span>
-            <strong>{{ card.title }}</strong>
-            <span>{{ card.blurb }}</span>
-          </button>
-        </div>
+        <h2>{{ chat.credentialsReady ? "今天想聊什么？" : "连接模型后开始聊天" }}</h2>
+        <button v-if="!chat.credentialsReady" type="button" class="empty-model-link" @click="router.push('/model')">配置模型</button>
       </div>
+
+      <!-- 消息与按需展开的运行过程。 -->
       <template v-for="item in items" :key="item.id">
         <div
           v-if="item.kind === 'system' || item.kind === 'compact'"
@@ -280,11 +234,9 @@ function toolPreview(item: ChatItem) {
           :class="{ 'is-find': matchIds[chat.findIndex] === item.id }"
           data-tone="violet"
         >
-          <details :open="Boolean(item.streamId)">
+          <details>
             <summary>
-              <span class="capability-tile" data-tone="violet" aria-hidden="true">
-                <el-icon :size="16"><Opportunity /></el-icon>
-              </span>
+              <el-icon aria-hidden="true"><Opportunity /></el-icon>
               <span>思考过程</span>
               <em v-if="item.streamId">进行中</em>
             </summary>
@@ -318,15 +270,15 @@ function toolPreview(item: ChatItem) {
           :class="[item.text, { 'is-find': matchIds[chat.findIndex] === item.id }]"
           data-tone="amber"
         >
-          <div class="tool-head">
-            <span class="capability-tile" data-tone="amber" aria-hidden="true">
-              <el-icon :size="16"><Tools /></el-icon>
-            </span>
-            <strong>{{ item.title || "工具" }}</strong>
-            <span class="kind" :data-kind="item.text || '工具'">{{ toolStatusLabel[item.text] || item.text || "工具" }}</span>
-          </div>
-          <p v-if="toolMessage(item)" class="tool-message">{{ toolMessage(item) }}</p>
-          <pre v-if="toolPreview(item)">{{ toolPreview(item) }}</pre>
+          <details :open="item.text === 'pending'">
+            <summary class="tool-head">
+              <el-icon aria-hidden="true"><Tools /></el-icon>
+              <strong>{{ item.title || "工具" }}</strong>
+              <span class="kind" :data-kind="item.text || '工具'">{{ toolStatusLabel[item.text] || item.text || "工具" }}</span>
+            </summary>
+            <p v-if="toolMessage(item)" class="tool-message">{{ toolMessage(item) }}</p>
+            <pre v-if="toolPreview(item)">{{ toolPreview(item) }}</pre>
+          </details>
           <div v-if="item.text === 'pending'" class="tool-actions">
             <button type="button" class="chip on" @click="chat.approveTool(item.id, true)">批准</button>
             <button type="button" class="chip" @click="chat.approveTool(item.id, false)">跳过</button>
@@ -344,15 +296,11 @@ function toolPreview(item: ChatItem) {
           class="item"
           :class="[item.role, { streaming: item.streamId, interrupted: item.interrupted, 'is-find': matchIds[chat.findIndex] === item.id }]"
         >
-          <span class="item-avatar" :data-role="item.role" aria-hidden="true">
-            <el-icon :size="16"><User v-if="item.role === 'user'" /><Cpu v-else /></el-icon>
-          </span>
           <div class="item-bubble">
-            <span class="item-role">
-              {{ item.role === "user" ? "你" : (item.agentName || "助手") }}
+            <span v-if="item.agentName || item.skill?.name || item.interrupted" class="item-role">
+              <span v-if="item.agentName">{{ item.agentName }}</span>
               <em v-if="item.skill?.name" class="kind" data-kind="skill">${{ item.skill.name }}</em>
               <em v-if="item.interrupted" class="kind" data-kind="interrupted">已中断</em>
-              <time v-if="item.createdAt" class="item-time">{{ formatClock(item.createdAt) }}</time>
             </span>
             <div v-if="item.images?.length" class="message-images">
               <template v-for="file in item.images" :key="file.id">
@@ -383,52 +331,28 @@ function toolPreview(item: ChatItem) {
             <p v-if="item.role === 'user'" class="message-copy" v-html="highlightHtml(item.text)"></p>
             <p v-else-if="item.interrupted && !item.text.trim()" class="message-copy">已中断。</p>
             <div v-else class="md-body" v-html="html(item)"></div>
-            <div v-if="!item.streamId && (item.role === 'assistant' || item.id === lastUserId)" class="item-actions">
-              <button v-if="item.role === 'user' && item.id === lastUserId" type="button" title="编辑并重发" @click="chat.undoLastTurn()">
-                <el-icon><EditPen /></el-icon>
+            <div v-if="item.role === 'assistant' && !item.streamId" class="item-actions">
+              <button v-if="item.interrupted && !item.workflowAttemptId" type="button" class="resume-inline" title="继续执行" @click="chat.resumeGeneration()">
+                <el-icon><VideoPlay /></el-icon>
+                继续执行
               </button>
-              <template v-if="item.role === 'assistant'">
-                <button v-if="item.interrupted && !item.workflowAttemptId" type="button" class="resume-inline" title="继续执行" @click="chat.resumeGeneration()">
-                  <el-icon><VideoPlay /></el-icon>
-                  继续执行
-                </button>
-                <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
-                <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
-              </template>
+              <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
+              <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
             </div>
+          </div>
+          <div v-if="item.id === lastUserId && !item.streamId" class="item-actions user-actions">
+            <button type="button" title="编辑并重发" @click="chat.undoLastTurn()">
+              <el-icon><EditPen /></el-icon>
+            </button>
           </div>
         </div>
       </template>
       <div v-if="chat.loading && !items.some((item) => item.streamId)" class="item assistant working">
-        <span class="item-avatar" data-role="assistant" aria-hidden="true">
-          <el-icon :size="16"><Cpu /></el-icon>
-        </span>
-        <div class="item-bubble">
-          <span class="item-role">助手</span>
+        <div class="item-bubble" role="status">
           <p class="thinking-line"><i /><i /><i />正在思考</p>
         </div>
       </div>
       <el-alert v-if="chat.error" class="error-alert" :title="chat.error" type="error" :closable="false" show-icon />
-      <p v-if="chat.notice" class="notice-line">{{ chat.notice }}</p>
-      <div v-if="items.length && showStarters" class="timeline-end">
-        <p class="starter-kicker">接下来可以试试</p>
-        <div class="starter-grid compact">
-          <button
-            v-for="card in starters.slice(0, 3)"
-            :key="card.title"
-            type="button"
-            class="starter-card"
-            :data-tone="card.tone"
-            @click="applyStarter(card)"
-          >
-            <span class="capability-tile" :data-tone="card.tone" aria-hidden="true">
-              <el-icon :size="16"><component :is="card.icon" /></el-icon>
-            </span>
-            <strong>{{ card.title }}</strong>
-            <span>{{ card.blurb }}</span>
-          </button>
-        </div>
-      </div>
     </div>
     <button v-if="showJump" class="jump-bottom" type="button" title="跳到最新" @click="scrollBottom(true)">
       <el-icon><Bottom /></el-icon>

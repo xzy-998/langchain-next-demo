@@ -1,93 +1,74 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { Delete, DocumentCopy, FolderOpened, Search, Star, StarFilled } from "@element-plus/icons-vue";
+import { ChatDotRound, Search, StarFilled } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
-import type { Thread } from "../../lib/chat-types";
-import { formatRelative, groupThreads } from "../../lib/workbench-helpers";
 
+const emit = defineEmits<{ navigate: [] }>();
 const chat = useChatStore();
 const router = useRouter();
 const searchRef = ref<HTMLInputElement>();
 
+// 由搜索命令打开侧栏后，将焦点移到会话搜索框。
 watch(() => chat.focusThreadSearch, async () => {
   await nextTick();
   searchRef.value?.focus();
 });
 
+// 搜索结果统一展示，日常按置顶和最近会话区分。
 const grouped = computed(() => {
-  if (chat.threadQuery.trim()) {
-    return [{ id: "search", label: "搜索结果", items: chat.visibleThreads as Thread[] }];
-  }
-  return groupThreads(chat.visibleThreads);
+  if (chat.threadQuery.trim()) return [{ label: "搜索结果", items: chat.visibleThreads }];
+  const pinned = chat.visibleThreads.filter((item) => item.pinned);
+  const recent = chat.visibleThreads.filter((item) => !item.pinned);
+  return [
+    { label: "置顶", items: pinned },
+    { label: "最近会话", items: recent },
+  ].filter((group) => group.items.length);
 });
 
-function openThread(id: string) {
-  chat.selectThread(id);
+// 切换或恢复会话，再回到对话区。
+function openThread(id: string, archived = false) {
+  if (archived) chat.restoreThread(id);
+  else chat.selectThread(id);
+  emit("navigate");
   void router.push("/chat");
 }
-
-function snippet(item: Thread) {
-  if (chat.isThreadLoading(item.id)) return "正在回复…";
-  if (chat.isThreadPaused(item.id)) return "已中断，可继续";
-  if (item.queued.length) return `排队 ${item.queued.length} 条`;
-  const last = [...item.items].reverse().find((entry) => entry.kind === "message" && entry.text.trim());
-  if (last) return last.text.replace(/\s+/g, " ").slice(0, 36);
-  if (item.goal) return item.goal;
-  return `${item.mode} · ${formatRelative(item.updatedAt)}`;
-}
-
 </script>
 
 <template>
-  <aside class="inbox-sidebar" aria-label="会话 Inbox">
-    <div class="inbox-top">
-      <div class="inbox-heading">
-        <strong>最近会话</strong>
-        <span>{{ chat.visibleThreads.length }}</span>
-      </div>
-      <label class="rail-search">
-        <el-icon><Search /></el-icon>
-        <input ref="searchRef" v-model="chat.threadQuery" type="search" placeholder="搜索标题或内容" aria-label="搜索会话" />
-      </label>
-    </div>
+  <nav class="inbox-sidebar" aria-label="会话历史">
+    <!-- 会话搜索。 -->
+    <label class="rail-search">
+      <el-icon aria-hidden="true"><Search /></el-icon>
+      <input ref="searchRef" v-model="chat.threadQuery" type="search" placeholder="搜索会话" aria-label="搜索会话" />
+    </label>
+
+    <!-- 当前会话列表和可恢复的归档会话。 -->
     <div class="rail-list">
-      <section v-for="group in grouped" :key="group.id" class="inbox-group">
+      <section v-for="group in grouped" :key="group.label" class="inbox-group">
         <h2>{{ group.label }}</h2>
-        <div
+        <button
           v-for="item in group.items"
           :key="item.id"
-          :class="['rail-item', { active: item.id === chat.activeId, pinned: item.pinned }]"
-          :title="snippet(item)"
-          role="button"
-          tabindex="0"
+          type="button"
+          class="sidebar-thread"
+          :class="{ active: item.id === chat.activeId }"
+          :aria-current="item.id === chat.activeId ? 'true' : undefined"
+          :title="item.title"
           @click="openThread(item.id)"
-          @keydown.enter="openThread(item.id)"
         >
-          <span class="activity-dot" :data-state="chat.threadActivity(item)"></span>
-          <span class="rail-copy">
-            <span class="rail-title">
-              <el-icon v-if="item.pinned" class="pin-mark"><StarFilled /></el-icon>
-              {{ item.title }}
-            </span>
-          </span>
-          <span class="rail-actions">
-            <button type="button" :title="item.pinned ? '取消置顶' : '置顶'" @click.stop="chat.togglePin(item.id)">
-              <el-icon><StarFilled v-if="item.pinned" /><Star v-else /></el-icon>
-            </button>
-            <button type="button" title="分叉" @click.stop="openThread(item.id); chat.forkThread()"><el-icon><DocumentCopy /></el-icon></button>
-            <button type="button" title="归档" @click.stop="openThread(item.id); chat.archiveThread()"><el-icon><FolderOpened /></el-icon></button>
-            <button type="button" title="删除" @click.stop="openThread(item.id); chat.deleteThread()"><el-icon><Delete /></el-icon></button>
-          </span>
-        </div>
+          <el-icon aria-hidden="true"><StarFilled v-if="item.pinned" /><ChatDotRound v-else /></el-icon>
+          <span>{{ item.title }}</span>
+          <span v-if="chat.threadActivity(item) === 'working'" class="sidebar-running" role="img" aria-label="运行中"></span>
+        </button>
       </section>
-      <p v-if="!chat.visibleThreads.length" class="rail-empty">没有匹配的会话</p>
+      <p v-if="!chat.visibleThreads.length" class="rail-empty">{{ chat.threadQuery.trim() ? "没有匹配的会话" : "暂无会话" }}</p>
+      <details v-if="chat.archivedThreads.length" class="rail-archive">
+        <summary>已归档</summary>
+        <button v-for="item in chat.archivedThreads" :key="item.id" type="button" class="sidebar-thread" @click="openThread(item.id, true)">
+          <span>{{ item.title }}</span>
+        </button>
+      </details>
     </div>
-    <details v-if="chat.archivedThreads.length" class="rail-archive">
-      <summary>已归档 {{ chat.archivedThreads.length }}</summary>
-      <button v-for="item in chat.archivedThreads" :key="item.id" type="button" class="rail-item" @click="chat.restoreThread(item.id); router.push('/chat')">
-        <span class="rail-title">{{ item.title }}</span>
-      </button>
-    </details>
-  </aside>
+  </nav>
 </template>

@@ -64,12 +64,13 @@ const grouped = computed(() => {
   return groups;
 });
 
+// 面板首次按需挂载时，将焦点移到搜索框。
 watch(() => chat.paletteOpen, async (open) => {
   if (!open) return;
   active.value = 0;
   await nextTick();
   inputRef.value?.focus();
-});
+}, { immediate: true });
 
 watch(items, () => {
   if (active.value >= items.value.length) active.value = 0;
