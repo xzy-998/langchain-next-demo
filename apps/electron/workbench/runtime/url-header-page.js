@@ -3,6 +3,31 @@ const path = require('node:path')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
 
+// 悬停提示留在 40px 标题栏内，避免透明原生视图覆盖业务页面。
+const headerTooltipStyle = `
+.el-popper[role="tooltip"] {
+  position: fixed !important;
+  top: 20px !important;
+  right: 248px !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: translateY(-50%) !important;
+  z-index: 6001 !important;
+  pointer-events: none;
+  transition: none !important;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: calc(100% - 256px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.el-popper[role="tooltip"] .el-popper__arrow { display: none; }
+@media (max-width: 280px) {
+  .el-popper[role="tooltip"] { visibility: hidden; }
+}
+`
+
 // 仅为连接 URL 的开发窗口编译现有 Vue 3 标题栏，资源保留在内存中，不写业务项目。
 async function createUrlHeaderPage (appRoot) {
   const frontendRoot = path.join(appRoot, 'vue3-frontend')
@@ -19,7 +44,7 @@ async function createUrlHeaderPage (appRoot) {
     stdin: {
       resolveDir: frontendRoot,
       sourcefile: 'url-runtime-header.js',
-      contents: `import { createApp } from 'vue';
+      contents: `import { createApp, h } from 'vue';
 import { ElIcon, ElTooltip } from 'element-plus';
 import baseStyle from 'element-plus/theme-chalk/base.css';
 import iconStyle from 'element-plus/theme-chalk/el-icon.css';
@@ -29,11 +54,17 @@ import messageStyle from 'element-plus/theme-chalk/el-message.css';
 ${component.content}
 // 样式仅作用于独立标题栏页面，不进入目标前端的 DOM。
 const style = document.createElement('style');
-style.textContent = [baseStyle, iconStyle, tooltipStyle, popperStyle, messageStyle, ${JSON.stringify(componentStyle)}].join('\\n');
+style.textContent = [baseStyle, iconStyle, tooltipStyle, popperStyle, messageStyle, ${JSON.stringify(componentStyle)}, ${JSON.stringify(headerTooltipStyle)}].join('\\n');
 document.head.appendChild(style);
 const headerApp = createApp(RuntimeHeader);
 headerApp.component('ElIcon', ElIcon);
-headerApp.component('ElTooltip', ElTooltip);
+// 相邻按钮共用提示位置，离开按钮立即收起旧提示。
+headerApp.component('ElTooltip', {
+  inheritAttrs: false,
+  setup (_, { attrs, slots }) {
+    return () => h(ElTooltip, { ...attrs, hideAfter: 0, enterable: false }, slots);
+  }
+});
 headerApp.mount('#app');
 // 页面销毁时释放 Vue 组件及组件订阅。
 window.addEventListener('pagehide', () => headerApp.unmount(), { once: true });`
