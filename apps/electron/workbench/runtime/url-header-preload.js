@@ -25,11 +25,11 @@ contextBridge.exposeInMainWorld('electronApi', {
 // 按标题栏实际弹层范围调整原生视图，业务页面始终保留独立视口。
 window.addEventListener('DOMContentLoaded', () => {
   let lastLayout = ''
-  // 弹窗展开时覆盖窗口；普通提示只占用自身高度，关闭后恢复为 40px。
+  // 更新弹窗可覆盖窗口，消息提示按高度展开。悬停提示在标题栏内显示。
   const reportLayout = () => {
     const overlay = Boolean(document.getElementById('electron-app-update-overlay'))
     let height = 40
-    for (const popup of document.querySelectorAll('.el-popper, .el-message')) {
+    for (const popup of document.querySelectorAll('.el-message')) {
       if (getComputedStyle(popup).visibility === 'hidden' || getComputedStyle(popup).display === 'none') continue
       height = Math.max(height, Math.ceil(popup.getBoundingClientRect().bottom))
     }

@@ -2,6 +2,16 @@
 
 基于 Electron + Vue 3 的中文桌面工具，统一发现、查看、运行和部署本机代码项目。本分支已将聊天前后端及其专用入口移除，模型连接仅用于生成 Nginx 配置。
 
+## 分支说明
+
+- `master`：主干版本，维护当前 NestJS、Vue 和 Electron 项目基础能力及稳定入口。
+- `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
+- `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
+- `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
+- `master_A`：旧主干快照，保留较早的主干状态；不是当前主干，也不承载独立功能开发。
+
+三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
+
 ## 启动
 
 需要 Node.js 22.12 或以上、npm。Git、Docker、Nginx 按实际使用功能安装，缺少时页面显示实际错误。

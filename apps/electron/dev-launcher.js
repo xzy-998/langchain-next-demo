@@ -1,4 +1,4 @@
-// Electron 开发启动器，负责启动工作台前端、连接用户输入的地址并管理自身创建的进程。
+// Electron 开发启动器，负责启动前端、连接指定地址并管理本次创建的进程。
 const http = require('http')
 const net = require('net')
 const path = require('path')
@@ -173,6 +173,8 @@ async function start () {
     if (uiOnly) return
   }
 
+  // 用户取消或前端已退出时，不再继续创建 Electron 窗口。
+  if (closing) return
   console.log('[启动进度 3/4] 正在启动 Electron 进程...')
   electronProcess = await startElectron(rendererUrl)
   electronProcess.once('spawn', startElectronProgress)
