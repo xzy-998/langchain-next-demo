@@ -8,11 +8,13 @@
   "scripts": {
     "anime": "node scripts/start-anime.mjs",
     "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install",
+    "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "node scripts/start-anime.mjs --electron"
   },
   "scriptDescriptions": {
     "anime": "浏览器启动逐帧动漫工坊，前端 33200、后端 32200，支持最高 240 fps 的原画序列与 MP4",
     "install:all": "依次安装根项目、动漫前端和 Electron 依赖，任一步失败即停止",
+    "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "启动逐帧动漫工坊前后端，就绪后使用 Electron 打开独立应用页面"
   },
   "dependencies": {
