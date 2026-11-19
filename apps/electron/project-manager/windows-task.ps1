@@ -123,6 +123,9 @@ public static class ManagerTaskJob {
 
 try {
     $taskRequest = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
+    # 安装版专用执行策略只用于加载包装脚本，项目命令继承调用方的策略。
+    $originalPolicy = $taskRequest.PSObject.Properties['originalExecutionPolicy']
+    if ($null -ne $originalPolicy) { $env:PSExecutionPolicyPreference = $originalPolicy.Value }
     [ManagerTaskJob]::initialize()
     $taskExitCode = [ManagerTaskJob]::run($taskRequest.executable, $taskRequest.arguments, $taskRequest.cwd)
     exit $taskExitCode

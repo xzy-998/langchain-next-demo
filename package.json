@@ -13,6 +13,7 @@
     "electron": "node apps/electron/project-manager/launcher.js",
     "web": "node apps/electron/project-manager/launcher.js --web",
     "setup": "npm --prefix apps/electron ci && npm --prefix apps/electron/vue3-frontend ci",
+    "build:electron:win": "npm --prefix apps/electron run build:win --",
     "test": "node --test apps/electron/project-manager/manager.test.js apps/electron/project-manager/renderer-target.test.js"
   },
   "scriptDescriptions": {
@@ -23,6 +24,7 @@
     "electron": "无参数时自动启动项目管理前端；传入 URL 时直接连接且不启动前端",
     "web": "仅预览管理界面；本机能力需使用 Electron",
     "setup": "按现有锁文件安装桌面与界面依赖",
+    "build:electron:win": "构建项目管理界面并生成 Windows 安装包",
     "test": "运行项目管理功能测试"
   }
 }

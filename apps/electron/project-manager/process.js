@@ -24,10 +24,26 @@ function spawnProcess(executable, args, options = {}) {
   }
   // 只为后台任务启用系统 Job，短 Git/环境查询不增加宿主初始化成本。
   if (process.platform === 'win32' && managed) {
-    const request = Buffer.from(JSON.stringify({ executable: command, arguments: options.windowsVerbatimArguments ? parameters.join(' ') : parameters.map(quoteWindowsArgument).join(' '), cwd: options.cwd || process.cwd() })).toString('base64')
+    const request = {
+      executable: command,
+      arguments: options.windowsVerbatimArguments ? parameters.join(' ') : parameters.map(quoteWindowsArgument).join(' '),
+      cwd: options.cwd || process.cwd()
+    }
     delete options.windowsVerbatimArguments
     const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    const child = spawn(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'windows-task.ps1'), '-Request', request], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...options })
+    const powershellArgs = ['-NoLogo', '-NoProfile', '-NonInteractive']
+    const packaged = process.type === 'browser' && require('electron').app.isPackaged
+    // 安装版仅为包装脚本设置进程策略，启动项目命令前恢复继承的值。
+    if (packaged) {
+      const environment = options.env || process.env
+      const policyKey = Object.keys(environment).sort().find(key => key.toUpperCase() === 'PSEXECUTIONPOLICYPREFERENCE')
+      request.originalExecutionPolicy = policyKey ? environment[policyKey] ?? null : null
+      powershellArgs.push('-ExecutionPolicy', 'RemoteSigned')
+    }
+    // 外部 PowerShell 无法读取 ASAR，安装包从 resources 加载任务脚本。
+    const scriptDirectory = packaged ? path.join(process.resourcesPath, 'project-manager') : __dirname
+    powershellArgs.push('-File', path.join(scriptDirectory, 'windows-task.ps1'), '-Request', Buffer.from(JSON.stringify(request)).toString('base64'))
+    const child = spawn(powershell, powershellArgs, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...options })
     managedProcesses.add(child)
     return child
   }

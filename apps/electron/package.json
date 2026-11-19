@@ -5,7 +5,58 @@
   "description": "本机项目管理桌面工具：Git、Node、Docker、终端与智能 Nginx",
   "private": true,
   "main": "project-manager/main.js",
+  "build": {
+    "appId": "com.electron.local-project-manager",
+    "productName": "本机项目管理",
+    "extraMetadata": {
+      "name": "local-project-manager"
+    },
+    "directories": {
+      "output": "exe-dist"
+    },
+    "asar": true,
+    "asarUnpack": ["node_modules/node-pty/**/*"],
+    "afterPack": "./after-pack.js",
+    "npmRebuild": false,
+    "electronLanguages": ["zh-CN", "en-US"],
+    "files": [
+      "project-manager/*.js",
+      "!project-manager/launcher.js",
+      "!project-manager/renderer-target.js",
+      "!project-manager/*.test.js",
+      "injected-runtime/vue-userList/electron/desktop-security.js",
+      "workbench/app-security.js",
+      "workbench/atomic-write.js",
+      "workbench/build-runner.js",
+      "workbench/diagnostic-report.js",
+      "workbench/electron-terminal-session.js",
+      "workbench/ipc-guard.js",
+      "workbench/node-requirement.js",
+      "workbench/project-detector.js",
+      "workbench/project/project-config.js",
+      "workbench/stream-logger.js",
+      "vue-dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "project-manager/windows-task.ps1",
+        "to": "project-manager/windows-task.ps1"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "./icon/icon.ico",
+      "artifactName": "${productName} Setup ${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": null
+  },
   "scripts": {
+    "build:prepare": "npm --prefix vue3-frontend run build",
+    "build:win": "npm run build:prepare && electron-builder --win --publish never",
     "test:electron-filesystem": "node workbench/project-workspace-asar.test.js",
     "start": "node project-manager/launcher.js",
     "dev": "node project-manager/launcher.js",
@@ -15,6 +66,8 @@
     "test:legacy": "node workbench/update/update-feed.test.js && node workbench/update/update-publisher-core.test.js && node workbench/update/updater-runtime.test.js && node injected-runtime/vue-userList/electron/update-error.test.js && node workbench/project/project-output.test.js && node workbench/artifact-center.test.js && node workbench/artifact-validator.test.js && node workbench/project/project-config.test.js && node workbench/runtime/windows-icon.test.js && node workbench/runtime/renderer-target.test.js && node nsis/windows-runtime.test.js && node nsis/runtime-inject.test.js && node nsis/config.test.js && node nsis/frontend-build-command.test.js && node nsis/frontend-build.test.js && node nsis-builder-isolation.test.js && node nsis-process-guard.test.js && node nsis/script-generate.test.js && node workbench/runtime/runtime-mode.test.js && node workbench/host-platform.test.js && node workbench/platform-adapters.test.js && node workbench/project-detector.test.js && node workbench/native-electron.test.js && node workbench/project-dependency-repair.test.js && node workbench/electron-command-runner-ready.test.js && node business-project-launcher.test.js && node scripts/setup-project.test.js && node scripts/prepare-build.test.js && node workbench/project-header-patch.test.js && node workbench/project-path-patch.test.js && node workbench/project-workspace.test.js && node workbench/project-workspace-parallel.test.js && node workbench/project-workspace-exit.test.js && node workbench/project-injector.test.js && node workbench/build/webpack-build-compatibility.test.js && node workbench/ci-generator.test.js && node workbench/build-orchestrator.test.js && node workbench/build-diagnostics.test.js && node workbench/code-signer.test.js && node workbench/build-cache.test.js && node workbench/log-sanitize.test.js && node workbench/stream-logger.test.js && node workbench/notification-identity.test.js && node workbench/notification-settings.test.js && node workbench/build-history.test.js && node workbench/task-registry.test.js && node workbench/handlers/shared.test.js && node workbench/handlers/build-handlers.test.js && node workbench/workbench-queue-isolation.test.js && node workbench/handlers/history-handlers.test.js && node workbench/handlers/project-handlers.test.js && node workbench/app-security.test.js && node workbench/workspace-projects.test.js && node workbench/workspace-selection-store.test.js && node workbench/window-presentation.test.js && node injected-runtime/vue-userList/electron/update-config.test.js && node injected-runtime/vue-userList/electron/desktop-protocol.test.js && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/workbench-terminal-view.test.ts && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/playbook-channel.test.ts && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/playbook-run.test.ts && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/project-selection.test.ts && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/merged-build-command.test.ts && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/version-plan.test.ts && node --experimental-strip-types --no-warnings vue3-frontend/src/utils/artifact-role.test.ts"
   },
   "scriptDescriptions": {
+    "build:prepare": "构建 Electron 使用的项目管理界面",
+    "build:win": "构建项目管理界面并生成 Windows 安装包",
     "test:electron-filesystem": "在真实 Electron 主进程验证项目副本完整复制 ASAR 依赖",
     "start": "启动项目管理桌面工具",
     "dev": "启动管理界面和 Electron",

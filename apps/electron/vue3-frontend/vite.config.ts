@@ -9,7 +9,8 @@ const { createViteForbiddenPortPlugin } = createRequire(import.meta.url)("../../
   createViteForbiddenPortPlugin: () => Plugin;
 };
 
-export default defineConfig({
+// 仅开发服务更新类型声明，生产打包直接使用已维护的声明。
+export default defineConfig(({ command }) => ({
   // 使用相对资源路径，保证生产页面可被 Electron 自定义协议加载。
   base: "./",
   // 注册 Vue 单文件组件编译插件，并禁止 517 开头端口。
@@ -25,11 +26,11 @@ export default defineConfig({
     createViteForbiddenPortPlugin(),
     AutoImport({
       resolvers: [ElementPlusResolver()],
-      dts: "src/auto-imports.d.ts",
+      dts: command === "serve" && "src/auto-imports.d.ts",
     }),
     Components({
       resolvers: [ElementPlusResolver({ importStyle: "css" })],
-      dts: "src/components.d.ts",
+      dts: command === "serve" && "src/components.d.ts",
       dirs: ["src/components"],
       deep: false,
     }),
@@ -55,4 +56,4 @@ export default defineConfig({
     // 构建时不额外统计压缩体积，缩短打包过程。
     reportCompressedSize: false,
   },
-});
+}));

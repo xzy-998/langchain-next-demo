@@ -1,8 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, protocol, safeStorage, shell } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
-const { pathToFileURL } = require('node:url')
 const { createManagerService } = require('./service')
+const { registerWorkbenchProtocol, registerWorkbenchScheme, workbenchScheme } = require('../workbench/app-security')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 
 app.setName('本机项目管理')
@@ -12,14 +12,22 @@ let service = null
 let terminal = null
 let closing = false
 const terminalRoots = new Map()
-const productionFile = path.join(__dirname, '..', 'vue-dist', 'index.html')
+const productionRoot = path.join(__dirname, '..', 'vue-dist')
+const productionUrl = `${workbenchScheme}://app/index.html`
 const rendererUrl = process.env.PROJECT_MANAGER_RENDERER_URL || ''
+
+// 就绪前声明本地协议，安装版通过主进程读取 ASAR 中的页面和资源。
+if (!rendererUrl) registerWorkbenchScheme(protocol)
+
+// 开发时使用指定服务器的同源页面，生产环境仅信任固定入口及其哈希路由。
+function isTrustedPage(url) {
+  return rendererUrl ? new URL(url).origin === new URL(rendererUrl).origin : url.split('#')[0] === productionUrl
+}
 
 // IPC 必须来自当前窗口的可信主页面，iframe 和外部导航都不能调用。
 function assertSender(event) {
   const url = event.senderFrame?.url || ''
-  const trusted = rendererUrl ? new URL(url).origin === new URL(rendererUrl).origin : url.split('#')[0] === pathToFileURL(productionFile).href
-  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !trusted) throw new Error('请求来源不是项目管理主窗口')
+  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isTrustedPage(url)) throw new Error('请求来源不是项目管理主窗口')
 }
 
 // 窗口存在时发送事件，不把失效的 webContents 留在服务回调中。
@@ -48,6 +56,7 @@ async function exportFile(config) {
 
 // 初始化专用项目管理服务与真实 PTY，首屏不加载旧打包工作台服务。
 async function initialize() {
+  if (!rendererUrl) app.once('will-quit', registerWorkbenchProtocol({ protocolModule: protocol, rootDirectory: productionRoot }))
   service = await createManagerService({
     dataDirectory: app.getPath('userData'), chooseDirectory, confirm, exportFile, onEvent: sendEvent,
     secureStore: { available: () => safeStorage.isEncryptionAvailable(), encrypt: value => safeStorage.encryptString(value).toString('base64'), decrypt: value => safeStorage.decryptString(Buffer.from(value, 'base64')) }
@@ -88,8 +97,9 @@ async function initialize() {
     try { assertSender(event); if (terminalRoots.has(id)) terminal.resize(id, cols, rows) } catch (error) { sendEvent({ type: 'error', message: error.message }) }
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // 拦截离开当前开发服务器或安装版入口的跳转。
   window.webContents.on('will-navigate', (event, target) => {
-    if (rendererUrl ? new URL(target).origin !== new URL(rendererUrl).origin : target.split('#')[0] !== pathToFileURL(productionFile).href) event.preventDefault()
+    if (!isTrustedPage(target)) event.preventDefault()
   })
   // 拦截首次关闭并等待资源释放，完成后再真正退出。
   window.on('close', event => {
@@ -99,8 +109,7 @@ async function initialize() {
     terminal.dispose()
     service.dispose().catch(error => console.error(error.message)).finally(() => app.quit())
   })
-  if (rendererUrl) await window.loadURL(rendererUrl)
-  else await window.loadFile(productionFile)
+  await window.loadURL(rendererUrl || productionUrl)
   // 后台启动器可能继承隐藏窗口状态，页面加载后显式显示真实管理窗口。
   window.show()
   console.log('本机项目管理窗口已就绪')

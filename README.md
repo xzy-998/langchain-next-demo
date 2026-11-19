@@ -25,6 +25,8 @@ npm start
 
 也可以执行 `npm run install:all`，依次安装本分支根目录、`apps/electron`、`apps/electron/vue3-frontend` 和 `apps/electron/vue-userList` 的依赖，任一步失败即停止。原有 `npm run setup` 继续按锁文件安装项目管理桌面依赖。
 
+安装依赖后，在仓库根目录执行 `npm run build:electron:win`，Windows 安装包输出到 `apps/electron/exe-dist`。使用共享打包工作台时，导入本分支的 `apps/electron` 目录。
+
 已安装依赖时直接运行 `npm start`，或双击根目录的 `打开可视化界面.bat`。启动器使用可用的本机端口，不使用 517 开头的端口。`npm run web` 仅预览界面，本机扫描、终端和部署能力需要 Electron。
 
 执行 `npm run electron` 会启动管理前端并自动读取实际端口；连接已运行的前端时传入完整 HTTP(S) 地址，例如 `npm run electron -- http://127.0.0.1:33000/`。手动传入地址时不会启动或监听前端服务，Electron 关闭时也不会停止该前端。
@@ -66,7 +68,7 @@ npm start
 
 流程取消会在创建进程前检查。Windows 后台任务使用系统 Job Object：独立宿主先入组再启动命令，命令及派生进程继承同组；停止宿主时由系统释放整组，避免 `taskkill` 枚举期间漏掉新派生进程。重复停止返回 false；根命令退出时也释放剩余派生进程。原命令的参数、工作目录、环境变量、日志字节和退出码保持传递。
 
-Windows 任务宿主使用系统自带 Windows PowerShell 与 Win32 Job API，无新增 npm 依赖，不修改系统执行策略。若系统策略禁止该本地脚本或内存编译，任务会失败并在日志中显示错误，不静默降级为原先有竞态的终止方式。短 Git 和环境查询仍沿用原入口。
+Windows 任务宿主使用系统自带 Windows PowerShell 与 Win32 Job API，无新增 npm 依赖，不修改系统执行策略。安装版为自身的 PowerShell 包装进程设置 `RemoteSigned`，项目命令继承原有进程策略，组策略优先生效。若组策略禁止该本地脚本或系统禁用内存编译，任务会失败并在日志中显示错误，不静默降级为原先有竞态的终止方式。短 Git 和环境查询仍沿用原入口。
 
 默认点击「本地生成配置」即可按参数生成草稿，不需要需求描述、模型或网络连接。常用选项包含 Vue history 回退、WebSocket、gzip 和静态资源缓存一天；本地规则只处理表单明确指定的行为。
 
