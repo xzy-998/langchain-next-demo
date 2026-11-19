@@ -14,7 +14,8 @@ module.exports = {
   files: [
     'package.json', 'dist/**/*.js', '!dist/**/*.test.js',
     'apps/vue-frontend/dist/**/*',
-    'apps/electron/chat/main.js', 'apps/electron/chat/backend.js', 'apps/electron/chat/preload.js',
+    'apps/electron/chat/main.js', 'apps/electron/chat/backend.js', 'apps/electron/chat/backend-lifecycle.js',
+    'apps/electron/chat/preload.js', 'apps/electron/chat/loading.html',
     'apps/electron/injected-runtime/vue-userList/electron/chat-cache.js',
     'apps/electron/injected-runtime/vue-userList/electron/desktop-security.js',
     'apps/electron/workbench/ipc-guard.js', 'apps/electron/icon/icon.ico'

@@ -28,6 +28,25 @@ async function main () {
   missing.kill = () => { killed++; missing.pid = undefined; missing.emit('exit', 1) }
   await stopChatBackend(missing, 10)
   assert.equal(killed, 1)
+
+  // 加载页关窗时进程可能还在派生，必须等到可发送关停请求。
+  const starting = new EventEmitter()
+  let stopped = false
+  let shutdownRequests = 0
+  starting.postMessage = ({ requestId }) => {
+    shutdownRequests++
+    starting.emit('message', { type: 'chat-backend:stopped', requestId })
+  }
+  starting.kill = () => { killed++ }
+  const startingStop = stopChatBackend(starting, 1000).then(() => { stopped = true })
+  await Promise.resolve()
+  assert.equal(stopped, false)
+  starting.pid = 987
+  starting.emit('spawn')
+  await startingStop
+  assert.equal(shutdownRequests, 1)
+  assert.equal(starting.listenerCount('spawn'), 0)
+  assert.equal(killed, 1)
   console.log('ok 内置后端关停握手、监听释放、重复关闭和超时结束')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

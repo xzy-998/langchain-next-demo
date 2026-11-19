@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto')
 
 // 先请求后端释放调度器和子进程，收到对应确认或实际退出后才结束主应用。
 function stopChatBackend (child, timeoutMs = 10000) {
-  if (!child?.pid) return Promise.resolve()
+  if (!child) return Promise.resolve()
   return new Promise(resolve => {
     const requestId = randomUUID()
     let finished = false
@@ -13,15 +13,21 @@ function stopChatBackend (child, timeoutMs = 10000) {
       clearTimeout(timer)
       child.removeListener('message', onMessage)
       child.removeListener('exit', finish)
+      child.removeListener('spawn', requestShutdown)
       resolve()
     }
     // 只接收本次关停请求的确认，不把启动地址或旧消息当成已释放。
     function onMessage (message) { if (message?.type === 'chat-backend:stopped' && message.requestId === requestId) finish() }
+    // 进程派生后才发送消息，加载中关窗也会等待本次子进程停止。
+    function requestShutdown () {
+      try { child.postMessage({ type: 'chat-backend:shutdown', requestId }) }
+      catch { child.kill(); finish() }
+    }
     const timer = setTimeout(() => { child.kill(); finish() }, timeoutMs)
     child.on('message', onMessage)
     child.once('exit', finish)
-    try { child.postMessage({ type: 'chat-backend:shutdown', requestId }) }
-    catch { child.kill(); finish() }
+    if (child.pid) requestShutdown()
+    else child.once('spawn', requestShutdown)
   })
 }
 

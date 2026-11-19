@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, utilityProcess } = require('electron')
+const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
@@ -16,6 +17,7 @@ app.setAppUserModelId('local.dialogue.workbench')
 
 let mainWindow = null
 let backend = null
+let windowClosing = false
 let quitting = false
 let backendStopped = false
 
@@ -48,6 +50,7 @@ function startBackend () {
     })
     // 已显示窗口时服务意外停止，通知用户并正常保存会话后退出。
     backend.once('exit', code => {
+      backend = null
       clearTimeout(timer)
       if (!ready) reject(new Error(`应用服务启动失败，退出码 ${code}`))
       else if (!quitting) { dialog.showErrorBox('应用服务已停止', `退出码 ${code}，请重新打开应用。`); app.quit() }
@@ -55,26 +58,31 @@ function startBackend () {
   })
 }
 
-// 服务就绪后创建独立聊天窗口，沿用真实文件缓存与退出前保存机制。
+// 先显示本地加载页面，后端就绪后再切换到聊天界面。
 async function startDesktop () {
-  const origin = await startBackend()
-  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createTrustedIpcHandler)
+  const loadingHtml = await fs.promises.readFile(path.join(__dirname, 'loading.html'))
+  const loadingUrl = `data:text/html;charset=utf-8;base64,${loadingHtml.toString('base64')}`
+  let loading = true
+  let origin = ''
   mainWindow = new BrowserWindow({
     width: 1280, height: 840, minWidth: 780, minHeight: 560,
     title: '对话工作台', frame: false, show: false, backgroundColor: '#fafaf9',
     icon: path.join(__dirname, '../icon/icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
-  // 页面固定在本次服务来源，随机端口变化不影响独立文件缓存。
-  const trusted = url => { try { return new URL(url).origin === origin } catch { return false } }
+  // 记录真正开始的关闭，切页被关窗取消时不提示启动故障。
+  mainWindow.on('close', event => { if (!event.defaultPrevented) windowClosing = true })
+  // 加载页可关闭窗口，业务页面只信任本次启动的服务地址。
+  const trusted = url => {
+    if (loading && url === loadingUrl) return true
+    try { return Boolean(origin) && new URL(url).origin === origin } catch { return false }
+  }
   bindWorkbenchWindow(mainWindow, trusted)
-  cache.attachWindow(mainWindow)
   // 所有窗口操作均校验发送者为当前可信主页面。
   ipcMain.on('chat-window:ready', createTrustedIpcListener(getWindow, () => mainWindow.show()))
   ipcMain.on('chat-window:minimize', createTrustedIpcListener(getWindow, () => mainWindow.minimize()))
   ipcMain.on('chat-window:maximize', createTrustedIpcListener(getWindow, () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize()))
   ipcMain.on('chat-window:close', createTrustedIpcListener(getWindow, () => mainWindow.close()))
-  mainWindow.once('ready-to-show', () => mainWindow.show())
   mainWindow.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault() })
   mainWindow.webContents.on('will-redirect', (event, url) => { if (!trusted(url)) event.preventDefault() })
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -82,7 +90,20 @@ async function startDesktop () {
     return { action: 'deny' }
   })
   mainWindow.webContents.session.setPermissionRequestHandler((contents, permission, callback) => callback(false))
+
+  // 首帧绘制后立即显示加载页，再启动内置服务。
+  const firstFrame = once(mainWindow, 'ready-to-show')
+  await Promise.all([mainWindow.loadURL(loadingUrl), firstFrame])
+  if (windowClosing || quitting || !getWindow()) return
+  mainWindow.show()
+
+  origin = await startBackend()
+  if (windowClosing || quitting || !getWindow()) return
+  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createTrustedIpcHandler)
+  cache.attachWindow(mainWindow)
   await mainWindow.loadURL(`${origin}/#/chat`)
+  loading = false
+  getWindow()?.webContents.navigationHistory.clear()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -91,6 +112,7 @@ else {
   app.on('second-instance', () => { if (getWindow()) { mainWindow.restore(); mainWindow.show(); mainWindow.focus() } })
   // 初始化失败直接显示安装数据目录中的诊断位置。
   app.whenReady().then(startDesktop).catch(error => {
+    if (windowClosing || quitting) return
     dialog.showErrorBox('启动失败', `${error.message}\n数据与日志目录：${dataDirectory}`)
     app.quit()
   })
