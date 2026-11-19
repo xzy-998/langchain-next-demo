@@ -10,16 +10,21 @@ const { detectProjectBuildMode } = require('../workbench/project/project-config'
 const { detectUseVue3Header, getInjectedHeaderPath } = require('../workbench/project-header-patch')
 
 const electronRoot = path.resolve(__dirname, "..")
+const projectRoot = path.resolve(electronRoot, '../..')
 const cacheFile = path.join(electronRoot, '.electron-data', 'prepare-cache.json')
+const nestDirectory = path.join(electronRoot, '.electron-data', 'nest-backend')
+const nestBuildFiles = ['package.json', 'package-lock.json', 'nest-cli.json', 'tsconfig.json', 'tsconfig.build.json']
 const sourceExtensions = new Set(['.js', '.ts', '.vue', '.css', '.json', '.html', '.scss', '.less'])
 
 // 在目标目录执行构建需要的 npm 命令。
-function runNpm (args, cwd) {
+function runNpm (args, cwd, env = process.env) {
   const command = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'npm'
   const npmArgs = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm.cmd', ...args] : args
-  const result = spawnSync(command, npmArgs, { cwd, stdio: 'inherit', windowsHide: true })
+  const result = spawnSync(command, npmArgs, { cwd, env, stdio: 'inherit', windowsHide: true })
   if (result.error) throw result.error
-  if (result.status !== 0) process.exit(result.status || 1)
+  if (result.status !== 0) {
+    throw Object.assign(new Error(`npm ${args.join(' ')} 执行失败：${result.signal || result.status}`), { exitCode: result.status || 1 })
+  }
 }
 
 // 计算单个输入文件的内容指纹。
@@ -61,11 +66,12 @@ async function hashRuntimeSources () {
   return crypto.createHash('sha256').update(JSON.stringify(hashes)).digest('hex')
 }
 
-// 汇总依赖、页面和 Electron 运行时的构建输入。
+// 汇总依赖、页面、动漫后端和 Electron 运行时的构建输入。
 async function createFingerprint () {
   const vueFrontend = path.join(electronRoot, 'vue3-frontend')
   const business = path.join(electronRoot, 'vue-userList')
   const packageConfig = JSON.parse(await fsp.readFile(path.join(electronRoot, 'package.json'), 'utf8'))
+  const nestInputs = await Promise.all(nestBuildFiles.map(file => hashFile(path.join(projectRoot, file))))
   return {
     runtime: await hashRuntimeSources(),
     electronLock: await hashFile(path.join(electronRoot, 'package-lock.json')),
@@ -74,7 +80,8 @@ async function createFingerprint () {
     vueFrontend: await hashDirectory(vueFrontend),
     vueFrontendLock: await hashFile(path.join(vueFrontend, 'package-lock.json')),
     business: await hashDirectory(business),
-    businessLock: await hashFile(path.join(business, 'package-lock.json'))
+    businessLock: await hashFile(path.join(business, 'package-lock.json')),
+    nestBackend: [...nestInputs, await hashDirectory(path.join(projectRoot, 'src')), await hashFile(__filename)]
   }
 }
 
@@ -108,6 +115,45 @@ async function buildPreparedBusinessPage (projectRoot, outputDirectory) {
     // 转发实际构建输出，准备失败由统一入口抛错并清理副本。
     onLog: line => console.log(line)
   })
+}
+
+// 在隔离目录按锁文件编译后端，并为目标平台准备运行资源。
+async function preparePackagedNest (target, inputs) {
+  const platform = { win: 'win32', mac: 'darwin', linux: 'linux' }[target]
+  const fingerprint = JSON.stringify({ inputs, platform, arch: process.arch })
+  const marker = '.build-inputs.json'
+  const packageConfig = JSON.parse(await fsp.readFile(path.join(projectRoot, 'package.json'), 'utf8'))
+  const required = ['dist/main.js', 'node_modules/@nestjs/core/package.json']
+  const hasFfmpeg = Boolean(packageConfig.dependencies?.['ffmpeg-static'])
+  if (hasFfmpeg) required.push(`node_modules/ffmpeg-static/ffmpeg${platform === 'win32' ? '.exe' : ''}`)
+  const previous = await fsp.readFile(path.join(nestDirectory, marker), 'utf8').catch(() => '')
+  if (previous === fingerprint && required.every(file => fs.existsSync(path.join(nestDirectory, file)))) {
+    console.log('[构建缓存] 跳过动漫 NestJS 后端构建')
+    return
+  }
+
+  console.log('[构建缓存] 正在构建动漫 NestJS 后端')
+  await fsp.mkdir(path.dirname(nestDirectory), { recursive: true })
+  const stagingDirectory = await fsp.mkdtemp(`${nestDirectory}-`)
+  try {
+    await Promise.all(nestBuildFiles.map(file => fsp.copyFile(path.join(projectRoot, file), path.join(stagingDirectory, file))))
+    await fsp.cp(path.join(projectRoot, 'src'), path.join(stagingDirectory, 'src'), { recursive: true })
+    runNpm(['ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], stagingDirectory)
+    runNpm(['exec', '--no', '--', 'nest', 'build'], stagingDirectory)
+    runNpm(['prune', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], stagingDirectory)
+    // 仅在后端依赖 FFmpeg 时运行对应安装脚本，跨平台打包仍使用目标平台的二进制。
+    if (hasFfmpeg) {
+      runNpm(['rebuild', 'ffmpeg-static', '--ignore-scripts=false', '--no-audit', '--no-fund'], stagingDirectory, {
+        ...process.env, npm_config_platform: platform, npm_config_arch: process.arch
+      })
+    }
+    await Promise.all(required.map(file => fsp.access(path.join(stagingDirectory, file))))
+    await fsp.writeFile(path.join(stagingDirectory, marker), fingerprint)
+    await fsp.rm(nestDirectory, { recursive: true, force: true })
+    await fsp.rename(stagingDirectory, nestDirectory)
+  } finally {
+    await fsp.rm(stagingDirectory, { recursive: true, force: true })
+  }
 }
 
 // 按输入变化安装依赖、准备图标并构建页面。
@@ -161,13 +207,14 @@ async function prepareBuild () {
 if (require.main === module) {
   prepareBuild().catch((error) => {
     console.error(error instanceof Error ? error.message : error)
-    process.exit(1)
+    process.exitCode = error.exitCode || 1
   })
 }
 
 module.exports = {
   buildPreparedBusinessPage,
   createFingerprint,
+  preparePackagedNest,
   prepareBuild,
   sameFingerprint
 }

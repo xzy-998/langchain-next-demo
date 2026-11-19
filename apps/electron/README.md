@@ -7,6 +7,8 @@
 
 更细的接入说明（标题栏、自动更新、自己改主进程）见 [ELECTRON_GUIDE.md](ELECTRON_GUIDE.md)。那份是给已经打通过的人看的。
 
+从仓库根目录运行 `npm --prefix apps/electron run build:win`，工作台安装包会包含本分支的动漫 NestJS 后端。打开安装版后会自动启动服务，可以访问 `http://127.0.0.1:32200/api-docs`。关闭最后一个工作台窗口时，工作台和后端一起退出。
+
 ---
 
 ## 你打开后会看到什么

@@ -1,5 +1,5 @@
 // Electron 应用主进程，负责应用生命周期和窗口管理。
-const { app, Menu, BaseWindow, BrowserWindow, shell, protocol, session } = require('electron')
+const { app, Menu, BaseWindow, BrowserWindow, shell, protocol, session, utilityProcess } = require('electron')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -33,10 +33,12 @@ let processGuardCleanup = null
 let protocolCleanup = null
 let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
+let nestProcess = null
 let urlHeaderPage = ''
 const packaged = isPackagedApp(app)
 const appLogger = createAppLogger(packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data'))
 const businessMode = process.argv.includes('--business')
+const packagedWorkbench = packaged && !businessMode
 const businessProjectName = getProjectName()
 const businessProjectRoot = getProjectRoot(businessProjectName)
 const businessDebugPort = String(process.env.ELECTRON_BUSINESS_DEBUG_PORT || '').trim()
@@ -285,6 +287,38 @@ function showMainWindow () {
   return window
 }
 
+// 安装版工作台使用 Electron 自带的 Node 运行时启动随包动漫后端。
+function startPackagedNest () {
+  if (!packagedWorkbench || nestProcess) return
+  try {
+    const entry = path.join(process.resourcesPath, 'nest-backend', 'dist', 'main.js')
+    if (!fs.existsSync(entry)) throw new Error('未找到随包动漫后端，请重新安装完整版本')
+    const cwd = app.getPath('userData')
+    fs.mkdirSync(cwd, { recursive: true })
+    const child = utilityProcess.fork(entry, ['--electron-local'], {
+      cwd,
+      env: { ...process.env, ANIME_PACKAGED: '1', ANIME_SETTINGS_DIR: process.env.ANIME_SETTINGS_DIR || path.join(cwd, 'config') },
+      serviceName: '动漫 NestJS',
+      stdio: 'pipe'
+    })
+    nestProcess = child
+    // 保留启动和异常日志，便于定位端口冲突及缺失依赖。
+    child.stdout.on('data', data => appLogger.info('nest-output', { detail: String(data).trim() }))
+    child.stderr.on('data', data => appLogger.error('nest-error', { detail: String(data).trim() }))
+    child.once('error', (type, location) => appLogger.error('nest-process-error', { type, location }))
+    // 仅在后端意外退出时提示，正常关闭由应用统一释放。
+    child.once('exit', code => {
+      if (nestProcess !== child) return
+      nestProcess = null
+      appLogger.error('nest-exit', { code })
+      void showNativeError(new Error(`动漫 NestJS 已退出，状态码：${code}`), getMainWindow, appLogger.file)
+    })
+  } catch (error) {
+    appLogger.error('nest-start-failed', { detail: String(error) })
+    void showNativeError(error, getMainWindow, appLogger.file)
+  }
+}
+
 // 生产环境保持单实例，开发环境每次命令都创建新的 Electron 运行程序窗口。
 const hasSingleInstance = !packaged || app.requestSingleInstanceLock()
 
@@ -293,7 +327,7 @@ if (!hasSingleInstance) {
 } else {
   if (packaged) app.on('second-instance', showMainWindow)
 
-  // 连接地址时按需编译标题栏到内存，关闭应用后随进程释放。
+  // 初始化窗口和随包后端，连接地址时按需编译标题栏。
   app.whenReady().then(async () => {
     processGuardCleanup = registerProcessGuards(appLogger, app, getMainWindow)
     const rendererTarget = getRendererTarget()
@@ -309,6 +343,7 @@ if (!hasSingleInstance) {
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate(template))
     showMainWindow()
+    startPackagedNest()
     if (!businessMode) {
       // 窗口创建后再加载构建服务，减少首屏前的同步模块解析。
       const { registerNsisHandlers } = require('./nsis-builder')
@@ -331,7 +366,11 @@ if (!hasSingleInstance) {
     }
 
     app.on('activate', showMainWindow)
+    // 退出工作台时释放本次启动的动漫后端。
     app.on('before-quit', () => {
+      const child = nestProcess
+      nestProcess = null
+      if (child) child.kill()
       if (eventCleanup) eventCleanup()
       if (typeof workbenchCleanup === 'function') workbenchCleanup()
       if (typeof nsisCleanup === 'function') nsisCleanup()
@@ -348,8 +387,9 @@ if (!hasSingleInstance) {
     void showNativeError(error, getMainWindow, appLogger.file)
   })
 
+  // 安装版工作台关闭最后一个窗口即退出，后端随同停止。
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    if (process.platform !== 'darwin' || packagedWorkbench) app.quit()
   })
 }
 

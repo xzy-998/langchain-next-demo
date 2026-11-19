@@ -13,7 +13,7 @@
   "asarUnpack": [
     "node_modules/node-pty/**/*"
   ],
-  // 打包完成且签名前写入 Electron Fuse，并裁剪非目标平台原生文件。
+  // 签名前确认动漫后端资源、写入 Electron Fuse 并裁剪非目标平台原生文件。
   "afterPack": "./after-pack.js",
   // node-pty 1.1.0 已提供 N-API 预编译文件，避免本机重复编译原生模块。
   "npmRebuild": false,
@@ -63,6 +63,18 @@
   ],
   // 需要由系统直接执行或访问的资源放在 app.asar 外部。
   "extraResources": [
+    {
+      // 动漫 NestJS 由 Electron 子进程加载，仅交付编译后的运行文件。
+      "from": ".electron-data/nest-backend/dist",
+      "to": "nest-backend/dist",
+      "filter": ["**/*.js", "!**/*.test.js"]
+    },
+    {
+      // electron-builder 会跳过资源根处的 node_modules，生产依赖从独立目录映射。
+      "from": ".electron-data/nest-backend/node_modules",
+      "to": "nest-backend/node_modules",
+      "filter": ["**/*", "!.bin/**", "!.package-lock.json"]
+    },
     {
       "from": "微信多开.bat",
       "to": "微信多开.bat"

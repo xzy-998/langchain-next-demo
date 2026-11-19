@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
-const { createFingerprint, sameFingerprint } = require("./scripts/prepare-build")
+const { createFingerprint, preparePackagedNest, sameFingerprint } = require("./scripts/prepare-build")
 
 // 从命令参数或当前系统确定目标平台。
 function resolveTarget (argv = process.argv.slice(2)) {
@@ -32,7 +32,7 @@ function installerExists (target) {
   return fs.readdirSync(directory).some((name) => extension.test(name))
 }
 
-// 仅在源码指纹和目标产物均有效时复用已有安装包。
+// 仅在源码指纹和目标产物均有效时复用安装包，否则先准备目标平台的动漫后端。
 async function packApp () {
   const target = resolveTarget()
   const fingerprint = await createFingerprint()
@@ -47,6 +47,7 @@ async function packApp () {
     console.log(`[构建缓存] 跳过 electron-builder（${target} 安装包仍有效）`)
     return
   }
+  await preparePackagedNest(target, fingerprint.nestBackend)
   const builder = path.join(__dirname, 'node_modules', 'electron-builder', 'cli.js')
   const result = spawnSync(process.execPath, [builder, ...createBuilderArgs(target), '--publish', 'never'], {
     cwd: __dirname,

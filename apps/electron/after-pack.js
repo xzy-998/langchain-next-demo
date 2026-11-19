@@ -52,10 +52,17 @@ function resolveElectronExecutable (context) {
   return path.join(context.appOutDir, context.packager.executableName || productName)
 }
 
-// 在签名前写入 Electron Fuse，并裁剪非目标架构的原生模块。
+// 在签名前校验后端随包资源、写入 Electron Fuse 并裁剪非目标架构的模块。
 async function afterPack (context) {
-  const { flipFuses, FuseVersion, FuseV1Options } = await import('@electron/fuses')
   const executable = resolveElectronExecutable(context)
+  const resources = context.electronPlatformName === 'darwin'
+    ? path.resolve(path.dirname(executable), '../Resources')
+    : path.join(context.appOutDir, 'resources')
+  await Promise.all(['dist/main.js', 'node_modules/@nestjs/core/package.json'].map(async file => {
+    try { await fs.access(path.join(resources, 'nest-backend', file)) }
+    catch (error) { throw new Error(`安装包缺少动漫后端资源 ${file}，请通过 npm run build 打包`, { cause: error }) }
+  }))
+  const { flipFuses, FuseVersion, FuseV1Options } = await import('@electron/fuses')
   await flipFuses(executable, {
     version: FuseVersion.V1,
     resetAdHocDarwinSignature: context.electronPlatformName === 'darwin' && normalizeArch(context.arch) === 'arm64',
