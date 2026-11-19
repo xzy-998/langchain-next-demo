@@ -72,7 +72,7 @@ Windows 任务宿主使用系统自带 Windows PowerShell 与 Win32 Job API，�
 
 默认点击「本地生成配置」即可按参数生成草稿，不需要需求描述、模型或网络连接。常用选项包含 Vue history 回退、WebSocket、gzip 和静态资源缓存一天；本地规则只处理表单明确指定的行为。
 
-复杂需求可展开「AI 增强（可选）」，先生成草稿，再填写增强需求。在「连接设置」中按需填写模型 Base URL（包含实际版本路径，例如 `/v1`）、模型名称和 Key；只有主动使用 AI 增强才调用 `{Base URL}/chat/completions`。Key 使用 Electron safeStorage 加密保存，不回传到页面或写入项目。AI 失败会保留当前草稿，本地生成不受影响。
+复杂需求可展开「AI 增强（可选）」，先生成草稿，再填写增强需求。在「连接设置」中填写模型 Base URL（包含实际版本路径，例如 `/v1`）、模型名称和 Key。主动使用 AI 增强时，独立 NestJS 子进程会请求 `{Base URL}/chat/completions`。Key 使用 Electron safeStorage 加密保存，不回传到页面或写入项目。模型服务随桌面应用启动和退出。AI 失败会保留当前草稿，本地生成不受影响。
 
 生成、编辑、复制和导出草稿无需安装 Nginx；语法检查及应用时，需要填写实际 Nginx 可执行文件、安装目录 prefix 和目标配置绝对路径。本地与 AI 输出都需要真实 `nginx -t` 校验，不能把生成成功当作部署成功。写入前会重新校验并在目标旁保存 `.backup-时间戳` 文件；不会自动安装 Nginx、Docker、WSL 或修改本机防火墙。
 

@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, protocol, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, protocol, safeStorage, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const { createManagerService } = require('./service')
+const { startModelClient } = require('./model-client')
 const { registerWorkbenchProtocol, registerWorkbenchScheme, workbenchScheme } = require('../workbench/app-security')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 
@@ -10,6 +11,7 @@ app.setPath('userData', process.env.PROJECT_MANAGER_DATA_DIRECTORY || path.join(
 let window = null
 let service = null
 let terminal = null
+let modelClient = null
 let closing = false
 const terminalRoots = new Map()
 const productionRoot = path.join(__dirname, '..', 'vue-dist')
@@ -54,11 +56,16 @@ async function exportFile(config) {
   return result.filePath
 }
 
-// 初始化专用项目管理服务与真实 PTY，首屏不加载旧打包工作台服务。
+// 初始化专用项目管理服务、真实 PTY 和独立模型服务。
 async function initialize() {
   if (!rendererUrl) app.once('will-quit', registerWorkbenchProtocol({ protocolModule: protocol, rootDirectory: productionRoot }))
   service = await createManagerService({
     dataDirectory: app.getPath('userData'), chooseDirectory, confirm, exportFile, onEvent: sendEvent,
+    // 窗口 IPC 沿用主进程的授权检查，模型请求交给专用子进程。
+    enhanceWithModel: (request, settings) => {
+      if (!modelClient) throw new Error('模型服务未就绪')
+      return modelClient.enhance(request, settings)
+    },
     secureStore: { available: () => safeStorage.isEncryptionAvailable(), encrypt: value => safeStorage.encryptString(value).toString('base64'), decrypt: value => safeStorage.decryptString(Buffer.from(value, 'base64')) }
   })
   const theme = service.getTheme()
@@ -106,15 +113,23 @@ async function initialize() {
     if (closing) return
     event.preventDefault()
     closing = true
+    modelClient?.stop()
     terminal.dispose()
     service.dispose().catch(error => console.error(error.message)).finally(() => app.quit())
   })
   await window.loadURL(rendererUrl || productionUrl)
   // 后台启动器可能继承隐藏窗口状态，页面加载后显式显示真实管理窗口。
   window.show()
+  // 首屏显示后启动模型子进程，模型组件初始化与本地功能互相独立。
+  if (!closing) {
+    try { modelClient = startModelClient(utilityProcess, app.getPath('userData')) }
+    catch (error) { console.error('模型服务启动失败：', error.message) }
+  }
   console.log('本机项目管理窗口已就绪')
 }
 
 // 启动失败显示具体原因，避免只留下白屏窗口。
 app.whenReady().then(initialize).catch(error => { dialog.showErrorBox('项目管理启动失败', error.message); app.quit() })
+// 应用退出路径也清理模型子进程。
+app.on('will-quit', () => modelClient?.stop())
 app.on('window-all-closed', () => app.quit())

@@ -82,38 +82,6 @@ async function generateNginx(request) {
   return { config, explanation: `本地生成，无需模型。已启用：${features.join('、')}。配置来自当前表单参数，应用前仍需真实 Nginx 校验。` }
 }
 
-// 仅在用户主动增强当前草稿时调用兼容模型；请求不携带项目根路径和本机执行设置。
-async function enhanceNginx(request, settings) {
-  validateSite(request)
-  if (!request.description?.trim()) throw new Error('请填写 AI 增强需求')
-  if (!request.config?.trim()) throw new Error('请先生成本地配置，再使用 AI 增强')
-  validateConfig(request.config)
-  if (!settings.baseUrl || !settings.model || !settings.apiKey) throw new Error('AI 增强需要在连接设置中配置模型地址、模型名和 Key；本地生成无需配置')
-  const base = new URL(settings.baseUrl)
-  if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) throw new Error('模型地址必须是 HTTP(S) 地址')
-  const response = await fetch(`${base.toString().replace(/\/$/, '')}/chat/completions`, {
-    method: 'POST', signal: AbortSignal.timeout(90000),
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.apiKey}` },
-    body: JSON.stringify({
-      model: settings.model,
-      messages: [
-        { role: 'system', content: '你是 Nginx 配置工程师。根据明确站点参数和增强需求修改当前配置，返回可直接 nginx -t 检查的完整 nginx.conf，保留 events 和 http。仅输出 JSON 对象，字段 config（配置字符串）、explanation（中文理由字符串）、missingParameters（缺少的关键参数字符串数组）。不得编造域名、路径、证书、端口和上游。需要额外参数时返回空 config 并填写 missingParameters。不得生成 shell 命令、load_module、include、Lua、Perl、JS 或其他可执行扩展指令。使用相对日志路径 logs/error.log、logs/access.log 和 logs/nginx.pid，MIME 类型直接写在配置中。static 使用指定目录，proxy 使用指定上游。只添加用户明确要求的行为，并说明相对当前草稿的改动。' },
-        { role: 'user', content: JSON.stringify({ description: request.description, config: request.config, site: { mode: request.mode, serverName: request.serverName, port: request.port, directory: request.directory, upstream: request.upstream, tls: request.tls, certificate: request.certificate, certificateKey: request.certificateKey, historyFallback: request.historyFallback, websocket: request.websocket, gzip: request.gzip, cacheStatic: request.cacheStatic } }) }
-      ], temperature: 0.2
-    })
-  })
-  if (!response.ok) { await response.body?.cancel(); throw new Error(`模型请求失败，HTTP ${response.status}；请检查模型配置及网络`) }
-  const data = await response.json()
-  const content = data.choices?.[0]?.message?.content
-  if (typeof content !== 'string') throw new Error('模型没有返回可用文本')
-  let result
-  try { result = JSON.parse(content.replace(/^\s*```(?:json)?\s*/, '').replace(/\s*```\s*$/, '')) } catch { throw new Error('模型未返回约定的 JSON 配置，请重新生成') }
-  if (Array.isArray(result.missingParameters) && result.missingParameters.length) throw new Error(`请补充：${result.missingParameters.join('、')}`)
-  if (typeof result.config !== 'string' || !result.config.trim() || typeof result.explanation !== 'string') throw new Error('模型返回的配置字段不完整')
-  validateConfig(result.config)
-  return { config: result.config, explanation: result.explanation }
-}
-
 // 限制配置体积及可执行扩展；真正语法与证书校验仍交给 Nginx。
 function validateConfig(config) {
   if (typeof config !== 'string' || !config.trim()) throw new Error('配置内容为空')
@@ -165,4 +133,4 @@ async function applyNginx(request, execute = runProcess) {
   return { ...checked, target, backup, reloaded: Boolean(request.reload) }
 }
 
-module.exports = { generateNginx, enhanceNginx, checkNginx, applyNginx, validateConfig }
+module.exports = { generateNginx, checkNginx, applyNginx, validateConfig, validateSite }

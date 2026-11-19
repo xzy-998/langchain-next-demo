@@ -9,11 +9,11 @@ const { validateWorkflow, recoverWorkflowHistory, createWorkflowRunner } = requi
 const { createStaticDeployment, validateAddress } = require('./deployment')
 const { checkLocalService } = require('./health')
 const { dockerEnvironment, dockerOperation, previewDockerfile } = require('./docker')
-const { generateNginx, enhanceNginx, checkNginx, applyNginx } = require('./nginx')
+const { generateNginx, checkNginx, applyNginx } = require('./nginx')
 const { runProcess } = require('./process')
 
-// 所有本机能力在主进程统一处理，项目清单、任务和部署各只有一处持有状态。
-async function createManagerService({ dataDirectory, secureStore, onEvent = () => {}, confirm = async () => true, chooseDirectory = async () => '', exportFile = async () => '' }) {
+// 主进程维护项目状态，并通过调用方提供的模型通道处理 AI 增强。
+async function createManagerService({ dataDirectory, secureStore, enhanceWithModel, onEvent = () => {}, confirm = async () => true, chooseDirectory = async () => '', exportFile = async () => '' }) {
   await fs.mkdir(dataDirectory, { recursive: true })
   const storeFile = path.join(dataDirectory, 'projects.json')
   let state
@@ -353,10 +353,12 @@ async function createManagerService({ dataDirectory, secureStore, onEvent = () =
       return { file: '.local-manager/Dockerfile', config }
     })
     if (action === 'generateNginx') return generateNginx(request)
+    // 仅为主动增强解密模型 Key，并把连接字段传给独立服务。
     if (action === 'enhanceNginx') {
-      const encrypted = state.model.encryptedKey
-      const apiKey = encrypted && secureStore?.available() ? secureStore.decrypt(encrypted) : ''
-      return enhanceNginx(request, { ...state.model, apiKey })
+      if (!enhanceWithModel) throw new Error('模型服务未就绪')
+      const { baseUrl, model, encryptedKey } = state.model
+      const apiKey = encryptedKey && secureStore?.available() ? secureStore.decrypt(encryptedKey) : ''
+      return enhanceWithModel(request, { baseUrl, model, apiKey })
     }
     if (action === 'checkNginx') return checkNginx(request)
     if (action === 'applyNginx') {

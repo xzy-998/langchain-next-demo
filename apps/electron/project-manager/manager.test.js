@@ -107,10 +107,28 @@ test('任务执行真实 Node 脚本，按项目登记结果与退出状态', as
   await assert.rejects(manager.startScript(root, { script: 'does-not-exist' }), /不存在/)
 })
 
-test('AI 增强仅在明确请求且具备草稿、描述和模型配置时执行', async () => {
-  const { enhanceNginx } = require('./nginx')
-  await assert.rejects(enhanceNginx({ description: '部署我的 Vue 网站' }, {}), /端口|域名|模型/)
-  await assert.rejects(enhanceNginx({ description: '网站', serverName: 'localhost', port: 8080, mode: 'static', directory: 'D:/web/dist', config: 'events {} http {}' }, {}), /模型/)
+// 创建真实 Nest 容器并模拟 Electron 两端消息，便于覆盖实际接口与错误传递。
+async function modelClientFixture(t) {
+  const { EventEmitter } = require('node:events')
+  const { startModelBackend } = require('./model-backend')
+  const { startModelClient } = require('./model-client')
+  const child = new EventEmitter()
+  const parentPort = new EventEmitter()
+  child.pid = 1
+  child.kill = () => child.emit('exit', 0)
+  child.postMessage = data => parentPort.emit('message', { data })
+  parentPort.postMessage = data => child.emit('message', data)
+  const client = startModelClient({ fork: () => child }, process.cwd())
+  t.after(() => client.stop())
+  const application = await startModelBackend(parentPort)
+  t.after(() => application.close())
+  return client
+}
+
+test('AI 增强仅在明确请求且具备草稿、描述和模型配置时执行', async (t) => {
+  const client = await modelClientFixture(t)
+  await assert.rejects(client.enhance({ description: '部署我的 Vue 网站' }, {}), /端口|域名|模型/)
+  await assert.rejects(client.enhance({ description: '网站', serverName: 'localhost', port: 8080, mode: 'static', directory: 'D:/web/dist', config: 'events {} http {}' }, {}), /模型/)
 })
 
 test('Nginx 语法校验失败时保持已有文件且不触发重载', async (t) => {
@@ -156,8 +174,8 @@ test('扫描不跟随目录链接，静态服务不泄露链接到产物外的�
   assert.equal((await fetch(`${server.url}/leak/package.json`)).status, 403)
 })
 
-test('可选 AI 增强调用真实 HTTP 兼容接口，只发送站点参数和当前草稿', async (t) => {
-  const { enhanceNginx } = require('./nginx')
+test('独立模型服务调用真实 HTTP 兼容接口，只发送站点参数和当前草稿', async (t) => {
+  const client = await modelClientFixture(t)
   const http = require('node:http')
   let received = null
   const server = http.createServer(async (request, response) => {
@@ -170,13 +188,37 @@ test('可选 AI 增强调用真实 HTTP 兼容接口，只发送站点参数和�
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
   const config = 'events {} http { server { listen 8080; } }'
-  const result = await enhanceNginx({ description: 'Vue history 站点', mode: 'static', serverName: 'localhost', port: 8080, directory: 'D:/web/dist', config, root: 'D:/private-project', executable: 'private-nginx.exe', target: 'private-nginx.conf' }, { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'test-model', apiKey: 'test-key' })
+  const result = await client.enhance({ description: 'Vue history 站点', mode: 'static', serverName: 'localhost', port: 8080, directory: 'D:/web/dist', config, root: 'D:/private-project', executable: 'private-nginx.exe', target: 'private-nginx.conf' }, { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: 'test-model', apiKey: 'test-key' })
   assert.equal(received.url, '/v1/chat/completions')
   assert.equal(received.authorization, 'Bearer test-key')
   assert.match(received.body.messages[1].content, /Vue history/)
   assert.equal(JSON.parse(received.body.messages[1].content).config, config)
   assert.equal(received.body.messages[1].content.includes('private-'), false)
   assert.match(result.config, /listen 8080/)
+  client.stop()
+  await assert.rejects(client.enhance({}, {}), /模型服务已停止/)
+})
+
+test('AI 增强把已保存的模型设置交给独立服务，主进程不请求模型', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const project = path.join(root, 'project')
+  await fs.mkdir(project)
+  await fs.writeFile(path.join(project, 'package.json'), '{"name":"model-service-test"}')
+  const modelRequest = t.mock.fn(async () => ({ config: 'events {} http {}', explanation: '已增强' }))
+  const mainFetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('主进程直接请求了模型') })
+  const service = await createManagerService({
+    dataDirectory: path.join(root, 'data'), chooseDirectory: async () => project, enhanceWithModel: modelRequest,
+    secureStore: { available: () => true, encrypt: () => 'encrypted-key', decrypt: () => 'test-key' }
+  })
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  const settings = await service.invoke('saveSettings', { scanRoots: [root], baseUrl: 'http://127.0.0.1:33519/v1', model: 'test-model', apiKey: 'test-key' })
+  const request = { root: added.root, mode: 'static', directory: root, port: 8080, serverName: 'localhost', description: '增强当前配置', config: 'events {} http {}' }
+  assert.equal((await service.invoke('enhanceNginx', request)).explanation, '已增强')
+  assert.deepEqual(modelRequest.mock.calls[0].arguments, [request, { baseUrl: settings.model.baseUrl, model: settings.model.model, apiKey: 'test-key' }])
+  assert.deepEqual(Object.keys(settings.model).sort(), ['baseUrl', 'hasKey', 'model'])
+  assert.equal(mainFetch.mock.callCount(), 0)
 })
 
 test('Git 未跟踪子目录按文件列出，分离 HEAD 不显示命令错误', async (t) => {
