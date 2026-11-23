@@ -3,6 +3,7 @@ const fsp = require('node:fs').promises
 const os = require('node:os')
 const path = require('node:path')
 const { detectProject, scanProjects } = require('./project-detector')
+const { sanitizeBuildProfile } = require('./handlers/shared')
 
 async function writePackage (directory, name) {
   await fsp.mkdir(directory, { recursive: true })
@@ -71,6 +72,27 @@ async function main () {
   const named = await scanProjects(root, { maxDepth: 5, directoryName: 'vue3_demo_vite' })
   assert.equal(named.length, 1, '按目录名过滤时只应返回匹配项目')
   assert.equal(path.normalize(named[0].root), path.normalize(demoVite))
+
+  // 只有显式选择独立模式时才改用项目脚本，Win7 使用单独的入口。
+  const standaloneRoot = path.join(root, 'standalone')
+  await writePackage(standaloneRoot, 'standalone')
+  await fsp.writeFile(path.join(standaloneRoot, 'package.json'), JSON.stringify({
+    name: 'standalone',
+    version: '1.0.0',
+    workbench: { standalonePackage: true },
+    scripts: { build: 'vite build', 'build:win': 'node pack', 'build:win7': 'node pack --win7' }
+  }))
+  const standaloneProject = await detectProject(standaloneRoot)
+  const profile = { targetPlatform: 'win', buildAction: 'installer', buildCommand: 'npm run build' }
+  assert.equal(standaloneProject.standalonePackage, true)
+  assert.equal(sanitizeBuildProfile(standaloneProject, profile).packager, '')
+  const modern = sanitizeBuildProfile(standaloneProject, { ...profile, standalonePackage: true })
+  assert.equal(modern.packager, 'electron-builder')
+  assert.equal(modern.buildCommand, '')
+  assert.equal(modern.packageCommand, 'npm run build:win')
+  const win7 = sanitizeBuildProfile(standaloneProject, { ...profile, standalonePackage: true, nsisConfig: { windowsRuntime: 'win7' } })
+  assert.equal(win7.packageCommand, 'npm run build:win7')
+  assert.throws(() => sanitizeBuildProfile(mixedLock, { ...profile, standalonePackage: true }), /不支持独立/)
 
   await fsp.rm(root, { recursive: true, force: true })
   console.log('project-detector.test.js passed')

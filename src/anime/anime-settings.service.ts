@@ -1,0 +1,180 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { BadGatewayException, BadRequestException, GatewayTimeoutException, Injectable } from "@nestjs/common";
+import { readFileSync } from "node:fs";
+import { animeImageApis, animePlannerApis, type ModelCredentials, type PlannerCredentials } from "./anime.types";
+import { isAnimePackaged, resolveAnimeRuntimeRoot } from "./anime-storage";
+
+// 后端保存的模型连接完整值；空值表示尚未配置。
+type PlannerSettings = PlannerCredentials & { imageVerified?: boolean; textVerified?: boolean };
+export type AnimeSettings = { planner: PlannerSettings; image: ModelCredentials };
+// 返回不含密钥内容的保存位置，便于页面确认配置确实落在本机。
+export type AnimeSettingsStorage = { scope: "project" | "installed" | "custom"; root: string; settingsFile: string; keyFile: string };
+export type AnimeSettingsPayload = AnimeSettings & { storage: AnimeSettingsStorage };
+// 加密文件结构固定，读写端都校验版本与认证标签。
+type EncryptedSettingsFile = { version: 1; algorithm: "aes-256-gcm"; iv: string; authTag: string; ciphertext: string };
+
+// 本地启动写入项目 config；安装运行写入安装位置 config；环境变量可显式覆盖。
+function resolveSettingsStorage(): AnimeSettingsStorage {
+  const override = process.env.ANIME_SETTINGS_DIR?.trim();
+  const root = join(resolve(resolveAnimeRuntimeRoot(), override || "."), "config");
+  const scope = override ? "custom" : isAnimePackaged() ? "installed" : "project";
+  return { scope, root, settingsFile: join(root, "anime-model-settings.json.enc"), keyFile: join(root, "anime-model-settings.key") };
+}
+
+// 仅保存约定的连接字段，旧配置未选择生图方式时保留原有结构。
+function normalizeCredentials(value: Partial<ModelCredentials> | undefined): ModelCredentials {
+  const imageApi = value?.imageApi;
+  return {
+    baseUrl: typeof value?.baseUrl === "string" ? value.baseUrl.trim() : "",
+    apiKey: typeof value?.apiKey === "string" ? value.apiKey.trim() : "",
+    model: typeof value?.model === "string" ? value.model.trim() : "",
+    ...(imageApi !== undefined && animeImageApis.includes(imageApi) ? { imageApi } : {}),
+  };
+}
+
+// 文字验连和旧图片检测分别保存，避免将其中一种能力当作另一种。
+function normalizePlanner(value: (Partial<PlannerSettings> & { useExternalImageTool?: boolean }) | undefined): PlannerSettings {
+  const plannerApi = value?.plannerApi;
+  const imageVerified = value?.imageVerified ?? (value?.useExternalImageTool === false);
+  return {
+    ...normalizeCredentials(value),
+    ...(plannerApi !== undefined && animePlannerApis.includes(plannerApi) ? { plannerApi } : {}),
+    ...(imageVerified === true ? { imageVerified } : {}),
+    ...(value?.textVerified === true ? { textVerified: true } : {}),
+  };
+}
+
+@Injectable()
+export class AnimeSettingsService {
+  private readonly storage = resolveSettingsStorage();
+  private readonly root = this.storage.root;
+  private readonly settingsFile = this.storage.settingsFile;
+  private readonly keyFile = this.storage.keyFile;
+
+  // 首次使用返回空配置；文件损坏时明确要求重新保存，不静默用半份数据。
+  async load(): Promise<AnimeSettingsPayload> {
+    const empty = { planner: normalizeCredentials(undefined), image: normalizeCredentials(undefined) };
+    let raw: string;
+    try { raw = await readFile(this.settingsFile, "utf8"); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...empty, storage: this.storage };
+      throw new Error("读取模型连接配置失败，请检查配置目录权限");
+    }
+    try { return { ...this.decrypt(raw), storage: this.storage }; }
+    catch { throw new Error("模型连接配置已损坏或密钥不匹配，请重新填写并保存"); }
+  }
+
+  // 代理模型目录请求，按明确协议读取服务商公布的路径和字段。
+  async listModels(input: Pick<ModelCredentials, "baseUrl" | "imageApi"> & { apiKey?: string }): Promise<{ models: string[] }> {
+    let url: URL;
+    try { url = new URL(input.baseUrl); } catch { throw new BadRequestException("请填写包含协议的模型 API 地址"); }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new BadRequestException("模型 API 地址格式无效");
+    const imageCatalog = input.imageApi === "openrouter";
+    const isZhipuCodingPlan = !imageCatalog && url.hostname === "open.bigmodel.cn" && url.pathname.replace(/\/+$/, "") === "/api/v1";
+    const endpoint = `${input.baseUrl.trim().replace(/\/+$/, "")}/${imageCatalog ? "images/models" : "models"}`;
+    const apiKey = input.apiKey?.trim() || "";
+    try {
+      const response = await fetch(endpoint, {
+        method: "GET",
+        headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+        signal: AbortSignal.timeout(15000),
+      });
+      const bodyText = await response.text();
+      let value: unknown;
+      try { value = JSON.parse(bodyText); }
+      catch {
+        if (response.ok) throw new BadGatewayException("模型接口返回的 JSON 格式无效");
+      }
+
+      const body = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+      const sanitize = (message: string) => message.split(apiKey || "\0").join("[已隐藏]").replace(/\s+/g, " ").trim().slice(0, 240);
+      if (!response.ok) {
+        const apiError = body.error;
+        const errorMessage = typeof apiError === "string" ? apiError
+          : apiError && typeof apiError === "object" && "message" in apiError && typeof apiError.message === "string" ? apiError.message
+            : typeof body.message === "string" ? body.message
+              : typeof body.msg === "string" ? body.msg : bodyText;
+        const detail = sanitize(errorMessage);
+        throw new BadGatewayException(`模型接口返回 HTTP ${response.status}${detail ? `：${detail}` : ""}`);
+      }
+
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new BadGatewayException("模型接口响应格式无效：预期包含 data[].id");
+      if (body.success === false) {
+        const code = typeof body.code === "string" || typeof body.code === "number" ? ` ${sanitize(String(body.code))}` : "";
+        const message = typeof body.msg === "string" ? sanitize(body.msg) : typeof body.message === "string" ? sanitize(body.message) : "";
+        throw new BadGatewayException(`模型接口返回业务错误${code}${message ? `：${message}` : ""}`);
+      }
+      const modelField = isZhipuCodingPlan ? "slug" : "id";
+      const modelList = isZhipuCodingPlan ? body.models : body.data;
+      const expectedFormat = isZhipuCodingPlan ? "models[].slug" : "data[].id";
+      if (!Array.isArray(modelList)) throw new BadGatewayException(`模型接口响应格式无效：预期包含 ${expectedFormat}`);
+      const models = [...new Set(modelList.map(item => item && typeof item === "object" && modelField in item ? (item as Record<string, unknown>)[modelField] : undefined)
+        .filter((id): id is string => typeof id === "string" && id.trim() !== "").map(id => id.trim()))];
+      return { models };
+    } catch (error) {
+      if (error instanceof BadGatewayException) throw error;
+      if (error instanceof Error && error.name === "TimeoutError") throw new GatewayTimeoutException("获取模型列表超时，请检查网络连接");
+      const cause = error as Error & { cause?: { code?: unknown } };
+      const code = typeof cause.cause?.code === "string" ? cause.cause.code : "";
+      const message = cause.message ? cause.message.split(apiKey || "\0").join("[已隐藏]").replace(/\s+/g, " ").trim().slice(0, 180) : "";
+      if (["EAI_AGAIN", "ENOTFOUND", "EAI_FAIL", "ESERVFAIL"].includes(code)) {
+        throw new BadGatewayException(`模型接口域名解析失败${code ? `（${code}）` : ""}，请检查本机 DNS 或网络连接`);
+      }
+      if (code === "ECONNREFUSED") throw new BadGatewayException(`模型接口连接被拒绝${code ? `（${code}）` : ""}`);
+      if (code === "ECONNRESET") throw new BadGatewayException(`模型接口连接中断${code ? `（${code}）` : ""}`);
+      throw new BadGatewayException(`无法连接模型接口${code || message ? `（${[code, message].filter(Boolean).join("：")}）` : "，请检查本机网络连接"}`);
+    }
+  }
+
+  // 明文只在本次加密前短暂存在，保存后的磁盘文件不包含模型 API Key 原文。
+  async save(input: { planner?: Partial<PlannerSettings>; image?: Partial<ModelCredentials> }): Promise<AnimeSettingsPayload> {
+    const settings = { planner: normalizePlanner(input.planner), image: normalizeCredentials(input.image) };
+    await mkdir(this.root, { recursive: true });
+    const key = await this.loadOrCreateKey();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const ciphertext = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(settings), "utf8")), cipher.final()]);
+    const file: EncryptedSettingsFile = { version: 1, algorithm: "aes-256-gcm", iv: iv.toString("hex"), authTag: cipher.getAuthTag().toString("hex"), ciphertext: ciphertext.toString("hex") };
+    const temporary = `${this.settingsFile}.tmp`;
+    await writeFile(temporary, JSON.stringify(file), { encoding: "utf8" });
+    await rename(temporary, this.settingsFile);
+    return { ...settings, storage: this.storage };
+  }
+
+  // 加密密钥只保存在被 Git 忽略的本机文件，不随仓库或安装包分发。
+  private async loadOrCreateKey(): Promise<Buffer> {
+    try {
+      const saved = (await readFile(this.keyFile, "utf8")).trim();
+      const key = Buffer.from(saved, "hex");
+      if (key.length === 32) return key;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("读取模型连接密钥失败，请检查配置目录权限");
+    }
+    const temporary = `${this.keyFile}.tmp`;
+    await writeFile(temporary, randomBytes(32).toString("hex"), { encoding: "utf8" });
+    await rename(temporary, this.keyFile);
+    return Buffer.from(await readFile(this.keyFile, "utf8"), "hex");
+  }
+
+  // AES-256-GCM 同时提供机密性与完整性，认证标签不匹配时拒绝返回明文。
+  private decrypt(raw: string): AnimeSettings {
+    const file = JSON.parse(raw) as Partial<EncryptedSettingsFile>;
+    if (file.version !== 1 || file.algorithm !== "aes-256-gcm" || typeof file.iv !== "string" || typeof file.authTag !== "string" || typeof file.ciphertext !== "string") {
+      throw new Error("配置文件格式无效");
+    }
+    const decipher = createDecipheriv("aes-256-gcm", this.keySync(), Buffer.from(file.iv, "hex"));
+    decipher.setAuthTag(Buffer.from(file.authTag, "hex"));
+    const plaintext = Buffer.concat([decipher.update(Buffer.from(file.ciphertext, "hex")), decipher.final()]).toString("utf8");
+    const value = JSON.parse(plaintext) as Partial<AnimeSettings>;
+    return { planner: normalizePlanner(value.planner), image: normalizeCredentials(value.image) };
+  }
+
+  // 解密是同步短操作，直接读取已校验长度的本地密钥。
+  private keySync() {
+    const key = Buffer.from(readFileSync(this.keyFile, "utf8").trim(), "hex");
+    if (key.length !== 32) throw new Error("模型连接密钥无效");
+    return key;
+  }
+}

@@ -17,10 +17,12 @@ const configFields = [
   'windowsRuntime', 'windowsArch', 'updateFeedUrl'
 ]
 
-// 保留已知表单的字符串字段及显式空值，防止清空的配置在重新加载时恢复旧值。
+// 保留已知表单字段和明确选择的打包模式，避免历史配置覆盖用户选择。
 function pickProjectBuildConfig (config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('项目构建配置格式无效')
-  return Object.fromEntries(configFields.filter((key) => typeof config[key] === 'string').map((key) => [key, config[key]]))
+  const picked = Object.fromEntries(configFields.filter((key) => typeof config[key] === 'string').map((key) => [key, config[key]]))
+  if (typeof config.standalonePackage === 'boolean') picked.standalonePackage = config.standalonePackage
+  return picked
 }
 
 // 内置资源相对当前工作台解析，自选资源相对项目配置目录解析，项目换位置后仍可读取。

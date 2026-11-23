@@ -287,17 +287,16 @@ function showMainWindow () {
   return window
 }
 
-// 安装版工作台使用 Electron 自带的 Node 运行时启动随包动漫后端。
+// 安装版工作台以内置 Node 运行随包动漫后端，并传递 EXE 所在目录。
 function startPackagedNest () {
   if (!packagedWorkbench || nestProcess) return
   try {
     const entry = path.join(process.resourcesPath, 'nest-backend', 'dist', 'main.js')
     if (!fs.existsSync(entry)) throw new Error('未找到随包动漫后端，请重新安装完整版本')
-    const cwd = app.getPath('userData')
-    fs.mkdirSync(cwd, { recursive: true })
+    const installDir = path.dirname(app.getPath('exe'))
     const child = utilityProcess.fork(entry, ['--electron-local'], {
-      cwd,
-      env: { ...process.env, ANIME_PACKAGED: '1', ANIME_SETTINGS_DIR: process.env.ANIME_SETTINGS_DIR || path.join(cwd, 'config') },
+      cwd: installDir,
+      env: { ...process.env, ANIME_PACKAGED: '1', ANIME_INSTALL_DIR: installDir },
       serviceName: '动漫 NestJS',
       stdio: 'pipe'
     })

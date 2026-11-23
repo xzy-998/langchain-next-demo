@@ -31,7 +31,6 @@
         v-if="dialogVisible"
         id="electron-app-update-overlay"
         data-theme="light"
-        @click.self="onOverlayClick"
       >
         <div class="electron-app-update-card" role="dialog" aria-modal="true" aria-labelledby="electron-app-update-title">
           <div class="electron-app-update-icon" :class="'is-' + view.tone">
@@ -283,11 +282,6 @@ function applyStatus (next) {
 
 function closeDialog () {
   dialogVisible.value = false
-}
-
-// 下载或准备过程中禁止点击遮罩关闭。
-function onOverlayClick () {
-  if (!['downloading', 'verifying'].includes(phase.value)) closeDialog()
 }
 
 function hideDownload () {

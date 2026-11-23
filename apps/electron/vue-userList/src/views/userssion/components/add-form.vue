@@ -4,6 +4,8 @@
   :title="ids!=='' ? '修改' : '新增'"
   :visible="dialogVisible"
   width="70%"
+  :close-on-click-modal="false"
+  :close-on-press-escape="false"
   @close="handleClose"
   v-loading="loading">
   <el-form ref="ruleForm" :model="ruleForm" :rules="rules" label-width="80px">

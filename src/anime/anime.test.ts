@@ -18,6 +18,278 @@ import { createAnimeUploadStorage } from "./anime-upload.storage";
 // 构造少量分镜，验证模型返回的序号和完整性。
 const makeFrames = (count: number) => Array.from({ length: count }, (_, index) => ({ index: index + 1, prompt: `小猫向右行走，第 ${index + 1} 个连续姿态` }));
 
+// 用真实 WebGL 截图验证 Three.js 原画，并检查可重试、重绘及导出的生成方式。
+test("Three.js 原画可渲染、补帧、重绘及导出", { skip: !process.env.ANIME_BROWSER_PATH }, async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "anime-three-"));
+  const service = new AnimeService(root);
+  const planner = { apiKey: "test-key", baseUrl: "https://model.example/v1", model: "three-test" };
+  let color = "0xff0000";
+  let failSecondFrame = true;
+  const prompts: string[] = [];
+  context.mock.method(globalThis, "fetch", async (_url: RequestInfo | URL, options?: RequestInit) => {
+    const body = JSON.parse(String(options?.body));
+    prompts.push(JSON.stringify(body.messages));
+    const invalidScene = failSecondFrame && body.messages[1].content.includes("当前帧：2/2");
+    const html = `<!doctype html><html><head></head><body><script id="anime-three-scene">
+      function createScene(THREE) {
+        let isolated = false;
+        try { void parent.document; } catch { isolated = true; }
+        if (!isolated) throw new Error("缺少沙箱");
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 20);
+        camera.position.z = 4;
+        scene.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial({ color: ${color} })));
+        return { scene, camera };
+      }
+    </script><script>throw new Error("与场景无关的脚本")</script></body></html>`;
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ html: invalidScene ? "<html><head></head><body></body></html>" : html }) } }] });
+  });
+  try {
+    const created = await service.create({ prompt: "一个方块旋转", style: "", frameCount: 2, fps: 8, size: "1024x1024", planner, directHtml: true, frameRenderer: "three" });
+    await service.waitForIdle(created.id);
+    assert.match((await service.get(created.id)).error, /Three\.js/);
+    assert.equal((await service.get(created.id)).completedFrames, 1);
+    failSecondFrame = false;
+    await service.generate(created.id, planner);
+    await service.waitForIdle(created.id);
+    assert.equal((await service.get(created.id)).error, "");
+    assert.equal((await service.get(created.id)).videoReady, true);
+    assert.match(prompts[0], /Three\.js/);
+    assert.match(prompts[2], /第 1 帧.*anime-three-source/);
+    const file = await service.frameFile(created.id, 1);
+    const binary = process.env.ANIME_FFMPEG_PATH || require("ffmpeg-static");
+    // 裁取画面中心像素，确认截图来自实体几何体。
+    const pixel = async () => (await promisify(execFile)(binary, ["-v", "error", "-i", file, "-vf", "format=rgb24,crop=1:1:512:512", "-f", "rawvideo", "-threads", "1", "pipe:1"], { encoding: "buffer", windowsHide: true })).stdout;
+    assert.deepEqual(await pixel(), Buffer.from([255, 0, 0]));
+    const manifest = await service.manifest(created.id);
+    assert.equal(manifest.frameRenderer, "three");
+    assert.equal((await service.duplicate(created.id)).frameRenderer, "three");
+    const imported = await service.importStoryboard(manifest);
+    assert.equal(imported.frameRenderer, "three");
+    const draft = await service.importStoryboard({ ...manifest, directHtml: undefined, frameRenderer: undefined, consistency: "固定机位", frames: makeFrames(2) });
+    await service.updateStoryboard(draft.id, { ...draft, frameRenderer: "three" });
+    assert.equal((await service.duplicate(draft.id)).frameRenderer, "three");
+    color = "0x00ff00";
+    await service.regenerate(created.id, 1, { ...planner, prompt: "改成绿色" });
+    await service.waitForIdle(created.id);
+    assert.equal((await service.get(created.id)).error, "");
+    assert.deepEqual(await pixel(), Buffer.from([0, 255, 0]));
+    const archive = await readFile(await service.archive(created.id));
+    assert.ok(archive.includes(Buffer.from("frames/three-runtime.js")));
+    assert.ok(archive.includes(Buffer.from("frames/frame-0001.html")));
+    assert.doesNotMatch(await readFile(file.replace(/\.png$/, ".html"), "utf8"), /与场景无关的脚本/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+// 智谱原画从流式终态取得 HTML，停滞时只中断当前帧，已渲染图片可补帧和重绘。
+test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { skip: !process.env.ANIME_BROWSER_PATH }, async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "anime-html-sequence-"));
+  let service = new AnimeService(root);
+  const credential = { baseUrl: "https://open.bigmodel.cn/api/v1", apiKey: "html-test-key", model: "glm-5.3" };
+  const generation = { ...credential, frameRenderer: "html" as const };
+  const calls: { frame: number; input: string }[] = [];
+  let failSecondFrame = true;
+  let externalRequests = 0;
+  const assetServer = createServer((_request, response) => { externalRequests++; response.end(); });
+  await new Promise<void>(resolve => assetServer.listen(0, "127.0.0.1", resolve));
+  const assetPort = (assetServer.address() as { port: number }).port;
+  // 只缩短模型等待时间，浏览器和编码器仍用真实时钟。
+  const setRealTimeout = globalThis.setTimeout;
+  context.mock.method(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) =>
+    setRealTimeout(callback, delay === 300000 ? 400 : delay, ...args));
+  context.mock.method(globalThis, "fetch", async (address: RequestInfo | URL, options?: RequestInit) => {
+    assert.equal(String(address), "https://open.bigmodel.cn/api/v1/responses");
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.model, credential.model);
+    assert.equal(body.tools, undefined);
+    const input = String(body.input);
+    if (input === '返回 {"ok":true}。') {
+      assert.equal(body.stream, undefined);
+      return Response.json({ output: [{ type: "message", content: [{ type: "output_text", text: '{"ok":true}' }] }] });
+    }
+    assert.equal(body.stream, true);
+    assert.deepEqual(body.reasoning, { effort: "low" });
+    const frame = Number(/当前帧：(\d+)/.exec(input)?.[1]);
+    assert.ok(frame);
+    calls.push({ frame, input });
+    const changing = /^(本帧要求|本次调整)：.*改为绿色/m.test(input);
+    const value = { html: `<!doctype html><html><head><style>body { margin: 0; background: ${changing ? "#00ff00" : frame === 1 ? "#ff0000" : "#0000ff"}; }</style></head><body><img hidden src="http://127.0.0.1:${assetPort}/asset"><script>document.body.style.background="#000000"</script></body></html>` };
+    const encode = new TextEncoder();
+    const signal = options?.signal;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    // 请求结束时取消测试服务尚未发送的分片。
+    const cancelChunks = () => timers.forEach(timer => clearTimeout(timer));
+    return new Response(new ReadableStream<Uint8Array>({
+      // 首帧持续输出并跨过总超时，第二帧首次请求只有心跳。
+      start(controller) {
+        signal?.addEventListener("abort", () => { cancelChunks(); controller.error(signal.reason); }, { once: true });
+        controller.enqueue(encode.encode(": keep-alive\r\n\r\n"));
+        if (frame === 2 && failSecondFrame) return;
+        const response = { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }] };
+        const finished = encode.encode(`event: response.completed\r\ndata: ${JSON.stringify({ type: "response.completed", response })}\r\n\r\n`);
+        // 完成事件被拆成两段，且连接不会主动关闭。
+        const finish = () => {
+          controller.enqueue(finished.subarray(0, finished.length - 3));
+          controller.enqueue(finished.subarray(finished.length - 3));
+        };
+        if (frame === 1) {
+          timers.push(setRealTimeout(() => controller.enqueue(encode.encode('data: {"type":"response.output_text.delta","delta":"{"}\n\n')), 250));
+          timers.push(setRealTimeout(finish, 500));
+        } else finish();
+      },
+      cancel: cancelChunks,
+    }), { headers: { "Content-Type": "text/event-stream" } });
+  });
+  try {
+    assert.deepEqual(await service.checkTextModel(credential, new AbortController().signal), { supported: true });
+    const draft = await service.importStoryboard({ prompt: "小猫连续移动", title: "独立原画", consistency: "固定机位", style: "矢量", frameCount: 2, fps: 8, size: "1024x1024", frames: makeFrames(2) });
+    await service.generate(draft.id, generation);
+    await service.waitForIdle(draft.id);
+    const failed = await service.get(draft.id);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.completedFrames, 1, failed.error);
+    assert.match(failed.error, /第 2 帧.*超时/);
+    const firstFile = await service.frameFile(draft.id, 1);
+    const first = await readFile(firstFile);
+    assert.doesNotMatch(await readFile(firstFile.replace(/\.png$/, ".html"), "utf8"), /<script>/i);
+    failSecondFrame = false;
+    service = new AnimeService(root);
+    await service.generate(draft.id, credential);
+    await service.waitForIdle(draft.id);
+    const complete = await service.get(draft.id);
+    assert.equal(complete.status, "complete", complete.error);
+    assert.deepEqual(await readFile(firstFile), first);
+    const secondFile = await service.frameFile(draft.id, 2);
+    const second = await readFile(secondFile);
+    await service.regenerate(draft.id, 2, { ...credential, prompt: "把背景改为绿色" });
+    await service.waitForIdle(draft.id);
+    const repainted = await service.get(draft.id);
+    assert.equal(repainted.status, "complete", repainted.error);
+    assert.notDeepEqual(await readFile(secondFile), second);
+    assert.deepEqual(calls.map(call => call.frame), [1, 2, 2, 2]);
+    assert.match(calls[2].input, /#ff0000/);
+    assert.match(calls[3].input, /#0000ff/);
+    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", firstFile, "-frames:v", "1", "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    assert.ok(stdout[0] > 245 && stdout[1] < 10 && stdout[2] < 10, "页面脚本不能修改渲染结果");
+    assert.equal(externalRequests, 0);
+    await service.exportVideo(draft.id, 8);
+    await service.waitForIdle(draft.id);
+    const exported = await service.get(draft.id);
+    assert.equal(exported.videoReady, true, exported.error);
+    assert.deepEqual(exported.video, { frameCount: 2, fps: 8, duration: 0.25 });
+    assert.equal((await service.manifest(draft.id)).frames[1].htmlFile, "frames/frame-0002.html");
+    assert.ok((await readFile(await service.archive(draft.id))).includes(Buffer.from("frames/frame-0002.html")));
+    const next = await service.importStoryboard({ prompt: "小猫继续前进", title: "续接", consistency: "固定机位", style: "矢量", frameCount: 1, fps: 8, size: "1024x1024", frames: makeFrames(1) });
+    const linked = await service.updateContext(next.id, { projectId: draft.id, instruction: "延续上一帧" });
+    assert.equal(linked.context?.htmlReference, true);
+    assert.match(await readFile(join(root, next.id, `context-${draft.id}.html`), "utf8"), /#00ff00/);
+    const copy = await service.duplicate(next.id);
+    assert.match(await readFile(join(root, copy.id, `context-${draft.id}.html`), "utf8"), /#00ff00/);
+    await service.generate(next.id, generation); await service.waitForIdle(next.id);
+    const nextComplete = await service.get(next.id);
+    assert.equal(nextComplete.status, "complete", nextComplete.error);
+    assert.match(calls.at(-1)!.input, /上文剧情：小猫连续移动/);
+    assert.match(calls.at(-1)!.input, /上文收尾画面：把背景改为绿色/);
+
+    // 同一次批量重绘更新 HTML 与 PNG，已保存的上下文末帧保留原快照。
+    await service.regenerateBatch(draft.id, { ...credential, indices: [2, 1], prompt: "把背景改为绿色" });
+    await service.waitForIdle(draft.id);
+    const batch = await service.get(draft.id);
+    assert.equal(batch.status, "complete", batch.error);
+    assert.deepEqual(batch.frames.map(frame => frame.revision), [1, 2]);
+    assert.deepEqual(calls.slice(-2).map(call => call.frame), [1, 2]);
+    for (const { input } of calls.slice(-2)) {
+      assert.match(input, /下文 1：续接/);
+      assert.match(input, /下文剧情：小猫继续前进/);
+      assert.match(input, /"label":"下文 1 首帧","html":"[^\n]*#ff0000/);
+      assert.match(input, /下文 2：续接 · 副本/);
+    }
+    assert.match(await readFile(firstFile.replace(/\.png$/, ".html"), "utf8"), /#00ff00/);
+    assert.notDeepEqual(await readFile(firstFile), first);
+    assert.equal(batch.videoReady, false);
+  } finally {
+    assetServer.closeAllConnections();
+    await new Promise<void>(resolve => assetServer.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// 新片段直接请求各帧 HTML，含重复画面的原画补齐后按时间顺序自动合成影片。
+test("新建片段直接生成 HTML 并在补齐含重复画面的原画后自动合成 MP4", { skip: !process.env.ANIME_BROWSER_PATH }, async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "anime-direct-html-"));
+  let service = new AnimeService(root);
+  const planner = { baseUrl: "https://model.example/v1", apiKey: "test-key", model: "html-test" };
+  const input = { prompt: "画面从红色变成蓝色再回到红色", style: "纯色", frameCount: 3, fps: 8, size: "1024x1024", directHtml: true as const, planner };
+  const requests: string[] = [];
+  let failSecond = true;
+  context.mock.method(globalThis, "fetch", async (_address: RequestInfo | URL, options: RequestInit) => {
+    const { messages } = JSON.parse(String(options.body));
+    const prompt: string = messages[1].content;
+    requests.push(prompt);
+    const second = prompt.includes("当前帧：2/3");
+    const color = second ? "#0000ff" : "#ff0000";
+    const value = second && failSecond ? {} : { html: `<!doctype html><html><head></head><body style="background:${color}"></body></html>` };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(value) } }] });
+  });
+  try {
+    const created = await service.create(input);
+    await service.waitForIdle(created.id);
+    assert.equal(created.status, "generating");
+    const failed = await service.get(created.id);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.completedFrames, 1, failed.error);
+    assert.equal(failed.videoReady, false);
+
+    failSecond = false;
+    service = new AnimeService(root);
+    const ffmpegPath = process.env.ANIME_FFMPEG_PATH;
+    try {
+      process.env.ANIME_FFMPEG_PATH = join(root, "missing-ffmpeg.exe");
+      await service.generate(created.id, planner);
+      await service.waitForIdle(created.id);
+      const encodingFailed = await service.get(created.id);
+      assert.equal(encodingFailed.status, "failed");
+      assert.equal(encodingFailed.completedFrames, 3, encodingFailed.error);
+      assert.equal(encodingFailed.videoReady, false);
+      assert.match(encodingFailed.error, /找不到 FFmpeg/);
+    } finally {
+      if (ffmpegPath === undefined) delete process.env.ANIME_FFMPEG_PATH;
+      else process.env.ANIME_FFMPEG_PATH = ffmpegPath;
+    }
+
+    const browserPath = process.env.ANIME_BROWSER_PATH!;
+    try {
+      process.env.ANIME_BROWSER_PATH = join(root, "missing-browser.exe");
+      await service.generate(created.id, planner);
+      await service.waitForIdle(created.id);
+    } finally { process.env.ANIME_BROWSER_PATH = browserPath; }
+    const complete = await service.get(created.id);
+    assert.equal(complete.status, "complete", complete.error);
+    assert.equal(complete.videoReady, true);
+    assert.deepEqual(complete.video, { frameCount: 3, fps: 8, duration: 0.375 });
+    assert.deepEqual(requests.map(prompt => /当前帧：(\d+)\/3/.exec(prompt)?.[1]), ["1", "2", "2", "3"]);
+    assert.match(requests[0], /画面从红色变成蓝色/);
+    assert.match(requests[2], /#ff0000/);
+    assert.deepEqual(await readFile(await service.frameFile(created.id, 1)), await readFile(await service.frameFile(created.id, 3)));
+
+    const film = await service.videoFile(created.id);
+    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", film, "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    assert.equal(stdout.length, 9);
+    assert.ok(stdout[0] > 245 && stdout[2] < 10 && stdout[3] < 10 && stdout[5] > 245, "先编码红色，再编码蓝色");
+    assert.deepEqual(stdout.subarray(6, 9), stdout.subarray(0, 3));
+
+    const manifest = await service.manifest(created.id);
+    assert.equal(manifest.directHtml, true);
+    for (const draft of [await service.importStoryboard(manifest), await service.duplicate(created.id)]) {
+      assert.equal(draft.directHtml, true);
+      assert.equal(draft.status, "ready");
+      assert.equal(draft.completedFrames, 0);
+      assert.deepEqual(draft.frames, complete.frames);
+    }
+    assert.equal(requests.length, 4, "导入和复制只建立待生成任务");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 // 上传中途取消必须关闭真实文件写流并清除已写入的半文件。
 test("取消 multipart 上传会释放文件流和半文件", async () => {
   const root = await mkdtemp(join(tmpdir(), "anime-upload-"));
@@ -42,6 +314,295 @@ test("SRT 字幕导入导出保留时间和纯文本并拒绝无效格式", asyn
   assert.equal(cues.length, 2); assert.equal(cues[0].startTime, 0.5); assert.equal(cues[0].endTime, 1.75); assert.equal(cues[0].text, "你好 100% {文本}\n第二行");
   assert.deepEqual(parseSrt(subtitlesToSrt(cues)).map(({ id, ...cue }) => cue), cues.map(({ id, ...cue }) => cue));
   for (const invalid of ["", "plain text", "1\n00:00:03,000 --> 00:00:02,000\n倒序", "1\n00:61:00,000 --> 01:02:00,000\n错误时间"]) assert.throws(() => parseSrt(invalid));
+});
+
+// 智谱 Responses 地址必须使用 Responses 协议，并从 output 文本中生成分镜。
+test("智谱 Responses 接口按官方协议请求并生成分镜", async (context) => {
+  let requestedUrl = "";
+  let requestBody: Record<string, any> = {};
+  context.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    requestedUrl = String(input);
+    requestBody = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({
+      id: "response-1", object: "response", status: "completed", error: null,
+      output: [{ id: "message-1", type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ title: "小猫奔跑", consistency: "橙猫，固定机位", frames: makeFrames(2) }) }] }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  const root = await mkdtemp(join(tmpdir(), "anime-zhipu-responses-"));
+  const service = new AnimeService(root);
+  try {
+    const created = await service.create({
+      prompt: "小猫奔跑", style: "水彩", frameCount: 2, fps: 24, size: "1024x1024",
+      planner: { baseUrl: "https://open.bigmodel.cn/api/v1", apiKey: "mock-api-secret", model: "glm-5.3-flash" },
+    });
+    await service.waitForIdle(created.id);
+    const project = await service.get(created.id);
+    assert.equal(requestedUrl, "https://open.bigmodel.cn/api/v1/responses");
+    assert.equal(requestBody.model, "glm-5.3-flash");
+    assert.match(requestBody.instructions, /只返回 JSON/);
+    assert.match(requestBody.input, /小猫奔跑/);
+    assert.equal(requestBody.text.format.type, "json_object");
+    assert.equal(project.status, "ready", project.error);
+    assert.equal(project.title, "小猫奔跑");
+    assert.deepEqual(project.frames, makeFrames(2));
+  } finally {
+    for (const item of await service.list()) await service.pause(item.id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// 长分镜逐批校验全局帧号，失败后在原任务上使用当前连接重试。
+test("长分镜按批次生成并可在原任务重试", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "anime-batched-storyboard-"));
+  const service = new AnimeService(root);
+  const planner = { baseUrl: "https://provider.example/v1", apiKey: "first-key", model: "writer" };
+  const calls: { first: number; last: number; key: string | null }[] = [];
+  const frameCount = 239;
+  const frames = makeFrames(frameCount);
+  let fail = true;
+  context.mock.method(globalThis, "fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    const prompt = body.messages[1].content as string;
+    const range = /本批只生成第 (\d+) 至 (\d+) 帧/.exec(prompt);
+    assert.ok(range, "每次请求必须明确本批的全局帧范围");
+    const first = Number(range[1]);
+    const last = Number(range[2]);
+    calls.push({ first, last, key: new Headers(init?.headers).get("Authorization") });
+    if (first > 1) {
+      assert.ok(prompt.includes("橙猫，固定机位"));
+      assert.ok(prompt.includes(frames[first - 2].prompt));
+    }
+    if (fail && first === 25) {
+      return Response.json({ error: { message: "请求被拒绝" } }, { status: 403 });
+    }
+    const content = JSON.stringify({ title: first === 1 ? "小猫奔跑" : "本批标题", consistency: "橙猫，固定机位", frames: frames.slice(first - 1, last) });
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  try {
+    const created = await service.create({ prompt: "小猫奔跑", style: "水彩", frameCount, fps: 60, size: "1024x1024", planner });
+    await service.waitForIdle(created.id);
+    const failed = await service.get(created.id);
+    assert.equal(failed.status, "failed");
+    assert.match(failed.error, /25.*48.*HTTP 403.*请求被拒绝/);
+    assert.deepEqual(failed.frames, []);
+
+    fail = false;
+    const retried = await service.plan(created.id, { ...planner, apiKey: "current-key" });
+    assert.equal(retried.id, created.id);
+    assert.equal(retried.status, "planning");
+    assert.equal(retried.error, "");
+    await service.waitForIdle(created.id);
+    const done = await service.get(created.id);
+    assert.equal(done.status, "ready", done.error);
+    assert.equal(done.title, "小猫奔跑");
+    assert.equal(done.completedFrames, 0);
+    assert.deepEqual(done.frames, frames);
+    assert.deepEqual(calls, [
+      { first: 1, last: 24, key: "Bearer first-key" }, { first: 25, last: 48, key: "Bearer first-key" },
+      ...Array.from({ length: 10 }, (_, index) => ({ first: index * 24 + 1, last: Math.min((index + 1) * 24, frameCount), key: "Bearer current-key" })),
+    ]);
+    await assert.rejects(() => service.plan(created.id, planner), /仅可重新生成/);
+  } finally {
+    for (const item of await service.list()) await service.pause(item.id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// HTTP 失败需保留厂商错误说明，且错误回显不能泄漏 API Key。
+test("模型请求失败时显示已脱敏的厂商错误", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: { message: "权限不足 mock-api-secret", code: "access_denied" } }), {
+    status: 403, headers: { "Content-Type": "application/json" },
+  }));
+  const root = await mkdtemp(join(tmpdir(), "anime-provider-error-"));
+  const service = new AnimeService(root);
+  try {
+    const created = await service.create({
+      prompt: "小猫奔跑", style: "水彩", frameCount: 1, fps: 24, size: "1024x1024",
+      planner: { baseUrl: "https://provider.example/v1", apiKey: "mock-api-secret", model: "model-test" },
+    });
+    await service.waitForIdle(created.id);
+    const project = await service.get(created.id);
+    assert.equal(project.status, "failed");
+    assert.match(project.error, /HTTP 403.*权限不足/);
+    assert.equal(project.error.includes("mock-api-secret"), false);
+  } finally {
+    for (const item of await service.list()) await service.pause(item.id);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// 图片检测必须用当前模型真实请求一张指定画幅的 PNG，并保留可读的失败原因。
+test("模型连接检测验证 PNG 原图并拒绝不支持的返回", async (context) => {
+  const service = new AnimeService();
+  const binary = process.env.ANIME_FFMPEG_PATH || "ffmpeg";
+  const { stdout } = await promisify(execFile)(binary, ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=1024x1024", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+  const input = { baseUrl: "https://provider.example/v1", apiKey: "check-image-secret", model: "current-model", size: "1024x1024" };
+  let response = { status: 200, body: { data: [{ b64_json: stdout.toString("base64") }] } as unknown };
+  context.mock.method(globalThis, "fetch", async (address: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(address), "https://provider.example/v1/images/generations");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, "current-model");
+    assert.equal(body.size, "1024x1024");
+    assert.equal(body.n, 1);
+    return new Response(JSON.stringify(response.body), { status: response.status });
+  });
+  const { signal } = new AbortController();
+  assert.deepEqual(await service.checkImageModel(input, signal), { supported: true });
+  response = { status: 200, body: { data: [{ url: "https://provider.example/sample.png" }] } };
+  await assert.rejects(() => service.checkImageModel(input, signal), /data\[0\]\.b64_json/);
+  response = { status: 400, body: { error: { message: "模型不支持图片生成 check-image-secret" } } };
+  await assert.rejects(() => service.checkImageModel(input, signal), /模型不支持图片生成 \[已隐藏\]/);
+  response = { status: 403, body: { error: { message: "No permission to access model" } } };
+  await assert.rejects(() => service.checkImageModel(input, signal), { status: 422, message: /HTTP 403/ });
+  response = { status: 429, body: { error: { message: "Too many requests" } } };
+  await assert.rejects(() => service.checkImageModel(input, signal), { status: 400, message: /HTTP 429/ });
+});
+
+// 通用模型通过服务商的生图工具返回原图，纯文本响应不能通过检测。
+test("Responses 生图工具检测只接受完成的 PNG 原图", async (context) => {
+  const service = new AnimeService();
+  const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=1536x864", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+  const input = { baseUrl: "https://provider.example/v1", apiKey: "tool-image-secret", model: "gpt-6.1-sol", imageApi: "responses" as const, size: "1536x864" };
+  const message = { type: "message", content: [{ type: "output_text", text: "已完成" }] };
+  let output: unknown[] = [message, { type: "image_generation_call", status: "completed", result: stdout.toString("base64") }];
+  const fetchMock = context.mock.method(globalThis, "fetch", async (address: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(address), "https://provider.example/v1/responses");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, input.model);
+    assert.equal(body.tools[0].size, input.size);
+    assert.equal(body.tools[0].action, "generate");
+    assert.deepEqual(body.tool_choice, { type: "image_generation" });
+    assert.equal(body.max_tool_calls, 1);
+    return new Response(JSON.stringify({ output }));
+  });
+  const { signal } = new AbortController();
+  assert.deepEqual(await service.checkImageModel(input, signal), { supported: true });
+  output = [message];
+  await assert.rejects(() => service.checkImageModel(input, signal), /image_generation/);
+  assert.equal(fetchMock.mock.callCount(), 2);
+});
+
+// 尚未通过检测的 Sol 连接以 Responses 试生成，成功后把实际使用的协议交给前端保存。
+test("GPT-6.2 Sol 试生成会纠正旧的 OpenRouter 协议", async (context) => {
+  const service = new AnimeService();
+  const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=1536x864", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+  const input = { baseUrl: "https://gateway.example", apiKey: "model-key", model: "gpt-6.2-sol", imageApi: "openrouter" as const, size: "1536x864" };
+  let upstreamHtml = false;
+  let expectedEndpoint = "responses";
+  const fetchMock = context.mock.method(globalThis, "fetch", async (address: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(address), `${input.baseUrl}/${expectedEndpoint}`);
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, input.model);
+    if (expectedEndpoint === "images") return Response.json({ data: [{ b64_json: stdout.toString("base64") }] });
+    assert.equal(body.tools[0].type, "image_generation");
+    assert.equal(body.stream, false);
+    if (upstreamHtml) return new Response("<html>网关页面</html>", { headers: { "content-type": "text/html" } });
+    return Response.json({ output: [{ type: "image_generation_call", status: "completed", result: stdout.toString("base64") }] });
+  });
+  const { signal } = new AbortController();
+  assert.deepEqual(await service.checkImageModel(input, signal), { supported: true, imageApi: "responses" });
+  upstreamHtml = true;
+  await assert.rejects(() => service.checkImageModel(input, signal), /模型接口 \/responses 返回了 HTML 页面/);
+  expectedEndpoint = "images";
+  assert.deepEqual(await service.checkImageModel({ ...input, imageVerified: true }, signal), { supported: true });
+  assert.equal(fetchMock.mock.callCount(), 3);
+});
+
+// 分镜、首帧、后续帧和重绘可共用 Responses 连接，多张参考图保持既有含义。
+test("Responses 模型生成分镜、原画并携参考图重绘", async (context) => {
+  const fixtures = await Promise.all(["red", "green", "blue"].map(async (color) => {
+    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    return stdout;
+  }));
+  const calls: Array<{ action: string; references: string[] }> = [];
+  const credentials = { baseUrl: "https://provider.example/v1", apiKey: "tool-frame-secret", model: "gpt-6.1-sol", imageApi: "responses" as const };
+  const fetchMock = context.mock.method(globalThis, "fetch", async (address: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(address), "https://provider.example/v1/responses");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, credentials.model);
+    if (body.text?.format?.type === "json_object") {
+      const storyboard = { title: "小猫散步", consistency: "橙猫，固定机位", frames: makeFrames(2) };
+      return new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(storyboard) }] }] }));
+    }
+    const result = fixtures[calls.length].toString("base64");
+    const references = Array.isArray(body.input) ? body.input[0].content.filter((item: { type: string }) => item.type === "input_image").map((item: { image_url: string }) => item.image_url) : [];
+    calls.push({ action: body.tools[0].action, references });
+    return new Response(JSON.stringify({ output: [{ type: "image_generation_call", status: "completed", result }] }));
+  });
+  const root = await mkdtemp(join(tmpdir(), "anime-image-tool-"));
+  const service = new AnimeService(root);
+  try {
+    const created = await service.create({ prompt: "橙猫散步", style: "动画", frameCount: 2, fps: 24, size: "1024x1024", planner: credentials });
+    await service.waitForIdle(created.id);
+    const planned = await service.get(created.id);
+    assert.equal(planned.status, "ready", planned.error);
+    await service.generate(created.id, credentials);
+    await service.waitForIdle(created.id);
+    const generated = await service.get(created.id);
+    assert.equal(generated.status, "complete", generated.error);
+    const restored = new AnimeService(root);
+    const { imageApi, ...imagesCredentials } = { ...credentials, prompt: "改成蓝色背景" };
+    await assert.rejects(() => restored.regenerate(created.id, 2, imagesCredentials), /生图方式/);
+    const regenerateInput = { ...imagesCredentials, imageApi };
+    await restored.regenerate(created.id, 2, regenerateInput);
+    await restored.waitForIdle(created.id);
+    const regenerated = await restored.get(created.id);
+    assert.equal(regenerated.status, "complete", regenerated.error);
+    assert.equal(regenerated.frames[1].prompt, "改成蓝色背景");
+    assert.deepEqual(await readFile(await restored.frameFile(created.id, 2)), fixtures[2]);
+    const first = `data:image/png;base64,${fixtures[0].toString("base64")}`;
+    const second = `data:image/png;base64,${fixtures[1].toString("base64")}`;
+    assert.deepEqual(calls, [{ action: "generate", references: [] }, { action: "edit", references: [first] }, { action: "edit", references: [first, second] }]);
+    assert.equal(fetchMock.mock.callCount(), 4);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+// OpenRouter 的统一图片接口同时处理生成与编辑，参考原图须通过 input_references 传入。
+test("OpenRouter 图片接口生成和重绘使用同一连接", async (context) => {
+  const fixtures = await Promise.all(["red", "blue"].map(async (color) => {
+    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    return stdout;
+  }));
+  const calls: Array<unknown> = [];
+  const planner = { baseUrl: "https://planner.example/v1", apiKey: "writer-key", model: "writer", plannerApi: "responses" as const };
+  const tool = { baseUrl: "https://openrouter.ai/api/v1", apiKey: "tool-key", model: "test/painter", imageApi: "openrouter" as const };
+  context.mock.method(globalThis, "fetch", async (address: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.model === planner.model) {
+      assert.equal(String(address), `${planner.baseUrl}/responses`);
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer writer-key");
+      const storyboard = { title: "小猫散步", consistency: "固定机位", frames: makeFrames(1) };
+      return new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(storyboard) }] }] }));
+    }
+    assert.equal(String(address), `${tool.baseUrl}/images`);
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer tool-key");
+    assert.equal(body.model, tool.model);
+    assert.equal(body.n, 1);
+    assert.equal(body.output_format, "png");
+    assert.equal(body.size, "1024x1024");
+    const b64_json = fixtures[calls.length].toString("base64");
+    calls.push(body.input_references);
+    return new Response(JSON.stringify({ data: [{ b64_json }] }));
+  });
+  const root = await mkdtemp(join(tmpdir(), "anime-openrouter-"));
+  const service = new AnimeService(root);
+  try {
+    const created = await service.create({ prompt: "橙猫散步", style: "动画", frameCount: 1, fps: 24, size: "1024x1024", planner });
+    await service.waitForIdle(created.id);
+    const planned = await service.get(created.id);
+    assert.equal(planned.status, "ready", planned.error);
+    await service.generate(created.id, tool);
+    await service.waitForIdle(created.id);
+    const generated = await service.get(created.id);
+    assert.equal(generated.status, "complete", generated.error);
+    const repaint = { ...tool, prompt: "背景改成蓝色" };
+    await service.regenerate(created.id, 1, repaint);
+    await service.waitForIdle(created.id);
+    const regenerated = await service.get(created.id);
+    assert.equal(regenerated.status, "complete", regenerated.error);
+    assert.deepEqual(await readFile(await service.frameFile(created.id, 1)), fixtures[1]);
+    assert.deepEqual(calls, [undefined, [{ type: "image_url", image_url: { url: `data:image/png;base64,${fixtures[0].toString("base64")}` } }]]);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 // 使用本地生成的有声视频和音乐，验证媒体导入、混音及字幕真正进入成品。
@@ -187,6 +748,34 @@ function makeManifest() {
   return { title: "小猫散步", prompt: "橙猫向右行走", style: "水彩动画", frameCount: 3, fps: 24, size: "1024x1024", consistency: "橙猫，固定机位", frames: makeFrames(3) };
 }
 
+// 已被引用的片段保留，删除只清理目标目录，重启后不会重新出现在列表。
+test("删除制作记录时保全剪辑和上下文引用", async () => {
+  const root = await mkdtemp(join(tmpdir(), "anime-remove-project-"));
+  try {
+    const initial = new AnimeService(root);
+    const source = await initial.importStoryboard(makeManifest());
+    const next = await initial.importStoryboard(makeManifest());
+    const unrelated = await initial.importStoryboard(makeManifest());
+    await fileSystem.writeFile(join(root, source.id, "project.json"), JSON.stringify({ ...source, status: "complete", completedFrames: 3 }));
+    await fileSystem.writeFile(join(root, source.id, "frames", "frame-0001.png"), "fixture");
+    await fileSystem.writeFile(join(root, next.id, "project.json"), JSON.stringify({ ...next, context: { projectId: source.id } }));
+    const service = new AnimeService(root);
+    const edits = new AnimeEditService(service, new AnimeMediaService(root), root);
+    const edit = await edits.create({ title: "保留剪辑", fps: 24, size: "1024x1024", clips: [{ id: "clip", projectId: source.id, sourceFps: 24, startFrame: 1, endFrame: 1, speed: 1 }] });
+
+    await assert.rejects(() => edits.removeSourceProject(source.id), /后续片段/);
+    assert.deepEqual(await edits.removeSourceProject(next.id), { deleted: true });
+    await assert.rejects(() => edits.removeSourceProject(source.id), /保留剪辑/);
+    assert.equal(await readFile(join(root, source.id, "frames", "frame-0001.png"), "utf8"), "fixture");
+    await edits.update(edit.id, { ...edit, clips: [] });
+    assert.deepEqual(await edits.removeSourceProject(source.id), { deleted: true });
+    await assert.rejects(() => edits.removeSourceProject(source.id), /任务不存在/);
+    await assert.rejects(() => fileSystem.stat(join(root, source.id)), { code: "ENOENT" });
+    assert.deepEqual((await new AnimeService(root).list()).map(project => project.id), [unrelated.id]);
+    assert.equal((await edits.get(edit.id)).title, "保留剪辑");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 // 导入与复制均只保存明确的分镜字段，不继承外来状态或请求模型。
 test("导入清单可编辑、可重新导出，复制分镜不会继承密钥和原图状态", async () => {
   const root = await mkdtemp(join(tmpdir(), "anime-import-"));
@@ -238,6 +827,7 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
   }
   const calls: Array<{ url: string; body: string }> = [];
   let nextImage = 0;
+  let failAt = 0;
   let mode: "ok" | "fail" | "duplicate" | "block" = "ok";
   let imageRequested!: () => void;
   const server = createServer(async (req, res) => {
@@ -246,7 +836,7 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
     calls.push({ url: req.url || "", body: Buffer.concat(chunks).toString() });
     if (mode === "block") { imageRequested(); return; }
     res.setHeader("Content-Type", "application/json");
-    if (mode === "fail") { res.writeHead(429); res.end("{}"); return; }
+    if (mode === "fail" || calls.length === failAt) { res.writeHead(429); res.end("{}"); return; }
     res.end(JSON.stringify({ data: [{ b64_json: fixtures[mode === "duplicate" ? 0 : nextImage++].toString("base64") }] }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -295,10 +885,6 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
     const replacement = await readFile(await service.frameFile(id, 2));
     assert.notDeepEqual(replacement, oldSecond);
     await assert.rejects(() => service.videoFile(id));
-    mode = "duplicate";
-    await service.regenerate(id, 2, { ...credentials, prompt: "重复图片不应生效" }); await service.waitForIdle(id);
-    assert.match((await service.get(id)).error, /重复|相同/);
-    assert.deepEqual(await readFile(await service.frameFile(id, 2)), replacement);
     mode = "fail";
     await service.regenerate(id, 2, { ...credentials, prompt: "失败不应生效" }); await service.waitForIdle(id);
     assert.equal((await service.get(id)).frames[1].prompt, "橙猫抬起前爪");
@@ -366,6 +952,47 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
     assert.equal(copy.frames[1].revision, undefined);
     assert.equal(copy.imageModel, undefined);
     assert.equal((await readFile(join(root, id, "project.json"), "utf8")).includes(credentials.apiKey), false);
+
+    mode = "duplicate";
+    await service.regenerate(id, 2, { ...credentials, prompt: "保持第一帧的姿势" }); await service.waitForIdle(id);
+    const held = await service.get(id);
+    assert.equal(held.status, "complete", held.error);
+    assert.equal(held.frames[1].prompt, "保持第一帧的姿势");
+    assert.equal(held.frames[1].revision, 2);
+    assert.deepEqual(await readFile(await service.frameFile(id, 2)), first);
+    await service.exportVideo(id, 24); await service.waitForIdle(id);
+    const reexported = await service.get(id);
+    assert.equal(reexported.videoReady, true, reexported.error);
+    assert.equal(reexported.video?.frameCount, 3);
+
+    // 所有帧号先校验，按时间顺序重绘。中途失败后只重试尚未完成的帧。
+    const batchInput = { ...credentials, prompt: "把背景改为夜晚" };
+    const beforeBatch = calls.length;
+    await assert.rejects(() => service.regenerateBatch(id, { ...batchInput, indices: [1, 4] }));
+    await assert.rejects(() => service.regenerateBatch(id, { ...batchInput, indices: [1, 1] }));
+    assert.equal(calls.length, beforeBatch);
+    mode = "ok"; nextImage = 1; failAt = beforeBatch + 2;
+    await service.regenerateBatch(id, { ...batchInput, indices: [3, 1] });
+    await service.waitForIdle(id);
+    const partial = await new AnimeService(root).get(id);
+    assert.equal(partial.status, "failed");
+    assert.match(partial.error, /第 3 帧/);
+    assert.deepEqual(partial.frames.map(frame => frame.revision), [1, 2, undefined]);
+    assert.equal(partial.videoReady, false);
+    assert.match(calls[beforeBatch].body, /第 1 个连续姿态[\s\S]*把背景改为夜晚/);
+    assert.match(calls[beforeBatch + 1].body, /第 3 个连续姿态[\s\S]*把背景改为夜晚/);
+    assert.notDeepEqual(await readFile(await service.frameFile(id, 1)), first);
+    assert.deepEqual(await readFile(await service.frameFile(id, 2)), first);
+    assert.deepEqual(await readFile(await service.frameFile(id, 3)), third);
+
+    nextImage = 3;
+    await service.regenerateBatch(id, { ...batchInput, indices: [3] });
+    await service.waitForIdle(id);
+    const finished = await service.get(id);
+    assert.equal(finished.status, "complete", finished.error);
+    assert.equal(finished.regeneratingFrame, undefined);
+    assert.deepEqual(finished.frames.map(frame => frame.revision), [1, 2, 1]);
+    assert.notDeepEqual(await readFile(await service.frameFile(id, 3)), third);
   } finally {
     if (id) await service.pause(id);
     server.closeAllConnections();
@@ -378,7 +1005,7 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
 test("上下文连线独立保存每段要求，并用于分镜、首帧编辑和重绘", async () => {
   const root = await mkdtemp(join(tmpdir(), "anime-context-"));
   const fixtures: Buffer[] = [];
-  for (const color of ["red", "green", "blue", "yellow", "purple"]) {
+  for (const color of ["red", "green", "blue", "yellow", "purple", "orange"]) {
     const result = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     fixtures.push(result.stdout);
   }
@@ -427,12 +1054,33 @@ test("上下文连线独立保存每段要求，并用于分镜、首帧编辑�
     const copy = await service.duplicate(first.id);
     assert.equal(copy.context?.instruction, "把背景改为黄昏，保留服装");
     assert.deepEqual(await readFile(await service.contextFile(copy.id)), snapshot);
+    const next = await service.create({ ...createInput, prompt: "草地尽头准备起跳", context: { projectId: first.id, instruction: "下一段走向河岸" } });
+    await service.waitForIdle(next.id);
+    assert.match(calls.at(-1)!.body.toString(), /上文剧情：继续小猫的故事/);
+    assert.doesNotMatch(calls.at(-1)!.body.toString(), /小猫散步|橙猫向右行走|镜头拉近/);
+    await service.updateStoryboard(next.id, { title: "河岸入口", consistency: "保留橙色服装", frames: [{ index: 1, prompt: "开场时左脚先落地" }] });
+    await service.generate(next.id, credentials); await service.waitForIdle(next.id);
+    assert.match(calls.at(-1)!.body.toString(), /上文剧情：继续小猫的故事/);
+    assert.doesNotMatch(calls.at(-1)!.body.toString(), /小猫散步|橙猫向右行走|镜头拉近/);
+    const branch = await service.importStoryboard({ ...makeManifest(), prompt: "备用分支沿岸奔跑", title: "沿岸奔跑", frameCount: 1, frames: makeFrames(1) });
+    await service.updateContext(branch.id, { projectId: first.id, instruction: "站到路灯下" });
+    const farther = await service.importStoryboard({ ...makeManifest(), prompt: "隔段的森林情节", frameCount: 1, frames: makeFrames(1) });
+    await service.updateContext(farther.id, { projectId: next.id, instruction: "走入森林" });
     // 上文后来重绘不会改变已复制给下文的末帧快照。
     await service.regenerate(source.id, 1, { ...credentials, prompt: "上文换一个姿态" }); await service.waitForIdle(source.id);
     assert.deepEqual(await readFile(await service.contextFile(first.id)), snapshot);
+    assert.match(calls.at(-1)!.body.toString(), /下文剧情：继续小猫的故事/);
+    assert.doesNotMatch(calls.at(-1)!.body.toString(), /草地尽头准备起跳/);
     await service.regenerate(first.id, 1, { ...credentials, prompt: "小猫在黄昏跳跃" }); await service.waitForIdle(first.id);
-    assert.match(calls.at(-1)!.body.toString(), /把背景改为黄昏，保留服装/);
-    assert.ok(calls.at(-1)!.body.includes(snapshot));
+    const redraw = calls.at(-1)!.body;
+    assert.match(redraw.toString(), /上文剧情：橙猫向右行走/);
+    assert.match(redraw.toString(), /把背景改为黄昏，保留服装/);
+    assert.match(redraw.toString(), /下文剧情：草地尽头准备起跳/);
+    assert.match(redraw.toString(), /下文开场画面：开场时左脚先落地/);
+    assert.match(redraw.toString(), /下文剧情：备用分支沿岸奔跑/);
+    assert.doesNotMatch(redraw.toString(), /隔段的森林情节|镜头拉近，角色回头/);
+    assert.ok(redraw.includes(snapshot));
+    assert.ok(redraw.includes(fixtures[3]));
     const backup = await readFile(await service.archive(first.id));
     assert.ok(backup.includes(Buffer.from("context.png")));
     assert.ok(backup.includes(snapshot));

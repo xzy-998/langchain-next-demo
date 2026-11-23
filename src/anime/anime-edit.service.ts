@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { AnimeService, runFfmpeg } from "./anime.service";
 import { animeSizes } from "./anime.types";
 import { clipOutputFrames, type AnimeAudioClip, type AnimeClip, type AnimeEdit, type AnimeEditDraft, type AnimeSubtitle } from "./anime-edit.types";
 import { AnimeMediaService } from "./anime-media.service";
+import { resolveAnimeOutputRoot } from "./anime-storage";
 
 @Injectable()
 export class AnimeEditService {
@@ -13,11 +14,12 @@ export class AnimeEditService {
   private readonly edits = new Map<string, AnimeEdit>();
   private readonly locks = new Set<string>();
   private readonly runs = new Map<string, { controller: AbortController; promise: Promise<void> }>();
+  private creatingDrafts = 0;
   private loading?: Promise<void>;
 
-  // 剪辑存入独立子目录，原片段状态和原始 MP4 不受影响。
+  // 剪辑草稿及成品存入统一输出目录的 edits 子目录。
   constructor(private readonly anime: AnimeService, private readonly media: AnimeMediaService, @Optional() root?: string) {
-    this.root = join(resolve(root || process.env.ANIME_OUTPUT_DIR || join(process.cwd(), "output", "anime")), "edits");
+    this.root = join(resolveAnimeOutputRoot(root), "edits");
   }
 
   // 按需读取持久草稿；进程重启只恢复编辑状态，不自行重启导出。
@@ -64,6 +66,16 @@ export class AnimeEditService {
   async list() {
     await this.load();
     return [...this.edits.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ clips, audio, subtitles, ...edit }) => ({ ...edit, clipCount: clips.length }));
+  }
+
+  // 删除前核对已落盘的剪辑引用，同时避开正在校验和写入的草稿。
+  async removeSourceProject(id: string) {
+    await this.load();
+    return this.anime.remove(id, () => {
+      if (this.creatingDrafts || this.locks.size) throw new ConflictException("剪辑草稿正在保存，请稍后再删除片段");
+      const edit = [...this.edits.values()].find(item => item.clips.some(clip => clip.projectId === id));
+      if (edit) throw new ConflictException(`片段正在被剪辑草稿「${edit.title}」使用，请先从时间线移除并保存`);
+    });
   }
 
   // 严格接受明确字段，并向原项目核验裁剪边界；不读取外来文件地址。
@@ -125,11 +137,14 @@ export class AnimeEditService {
   // 新建独立剪辑草稿，不调用模型，不复制或修改原项目。
   async create(input: unknown) {
     await this.load();
-    const draft = await this.validate(input);
-    const now = new Date().toISOString();
-    const edit: AnimeEdit = { ...draft, id: randomUUID(), revision: 1, createdAt: now, updatedAt: now, status: "draft", completedClips: 0, error: "" };
-    await mkdir(this.directory(edit.id), { recursive: true }); await this.save(edit); this.edits.set(edit.id, edit);
-    return this.get(edit.id);
+    this.creatingDrafts++;
+    try {
+      const draft = await this.validate(input);
+      const now = new Date().toISOString();
+      const edit: AnimeEdit = { ...draft, id: randomUUID(), revision: 1, createdAt: now, updatedAt: now, status: "draft", completedClips: 0, error: "" };
+      await mkdir(this.directory(edit.id), { recursive: true }); await this.save(edit); this.edits.set(edit.id, edit);
+      return this.get(edit.id);
+    } finally { this.creatingDrafts--; }
   }
 
   // 乐观版本防止其他页面覆盖新草稿；落盘成功后才发布新内存状态。

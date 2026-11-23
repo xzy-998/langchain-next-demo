@@ -15,6 +15,7 @@ type iconKey = "appIcon" | "installIcon" | "uninstallIcon";
 const props = defineProps<{
   modelValue: nsisConfig;
   disabled: boolean;
+  standaloneMode: boolean;
   configSaving?: boolean;
   canSaveConfig?: boolean;
   defaultIcons?: { appIcon: string; installIcon: string; uninstallIcon: string };
@@ -200,30 +201,36 @@ function canResetIcon(key: iconKey) {
 <template>
   <div class="nsis-config-content">
     <div class="section-heading">
-      <div><h1>安装包配置</h1><p>保存到当前项目 .electron-workbench/config.json，不纳入 Git；普通打包与流水线共用。</p></div>
+      <div>
+        <h1>{{ standaloneMode ? "内置 NestJS 安装包" : "安装包配置" }}</h1>
+        <p v-if="standaloneMode">安装包包含动漫前端和 NestJS，打开应用时自动启动后端。</p>
+        <p v-else>保存到当前项目 .electron-workbench/config.json，不纳入 Git；普通打包与流水线共用。</p>
+      </div>
       <!-- 模板切换与项目本机配置保存入口。 -->
       <div class="project-config-actions">
         <el-button type="primary" plain :loading="configSaving" :disabled="disabled || !canSaveConfig" @click="emit('saveConfig')">保存配置</el-button>
-        <el-segmented v-model="localConfig.template" :options="[{ label: 'Demo 1', value: 'demo1' }, { label: 'Demo 2', value: 'demo2' }]" :disabled="disabled" @change="changeTemplate" />
+        <el-segmented v-if="!standaloneMode" v-model="localConfig.template" :options="[{ label: 'Demo 1', value: 'demo1' }, { label: 'Demo 2', value: 'demo2' }]" :disabled="disabled" @change="changeTemplate" />
       </div>
     </div>
 
     <el-form :model="localConfig" :disabled="disabled || licenseImporting" label-position="top">
       <div class="form-section">
         <h2>产品信息</h2>
-        <p class="section-help">设置应用名称、版本及发布者信息。</p>
+        <p v-if="!standaloneMode" class="section-help">设置应用名称、版本及发布者信息。</p>
         <div class="form-grid">
-          <el-form-item label="产品名称" required><el-input v-model="localConfig.productName" /><p class="field-help">显示在安装界面、开始菜单和卸载列表中。</p></el-form-item>
+          <el-form-item v-if="!standaloneMode" label="产品名称" required><el-input v-model="localConfig.productName" /><p class="field-help">显示在安装界面、开始菜单和卸载列表中。</p></el-form-item>
           <el-form-item label="产品版本" required>
             <el-input v-model="localConfig.version" placeholder="例如 1.0.12" />
-            <p class="field-help">只允许三段，例如 1.0.12。写入安装包、latest.yml 和应用内版本比较。</p>
+            <p class="field-help">{{ standaloneMode ? "只允许三段，例如 1.0.12。写入逐帧动漫工坊安装包。" : "只允许三段，例如 1.0.12。写入安装包、latest.yml 和应用内版本比较。" }}</p>
             <local-artifact-versions :versions="localVersions || []" :current="localConfig.version" :loading="localVersionsLoading" @select="localConfig.version = $event" />
           </el-form-item>
-          <el-form-item label="系统通知名称"><el-input v-model="localConfig.notificationTitle" placeholder="通知" /><p class="field-help">显示在系统通知左上角。留空则为「通知」，通知内容不再重复该名称。</p></el-form-item>
-          <el-form-item label="发布者"><el-input v-model="localConfig.publisher" /><p class="field-help">显示在系统应用与功能中。</p></el-form-item>
-          <el-form-item label="工作区标识"><el-input model-value="按项目工作区自动生成" disabled /><p class="field-help">同一工作区保持一致，名称与安装信息可修改，禁止跨工作区更新。</p></el-form-item>
-          <el-form-item label="法律声明"><el-input v-model="localConfig.legal" /><p class="field-help">写入主程序版本信息。</p></el-form-item>
-          <el-form-item class="full-width-field" label="页面构建命令">
+          <template v-if="!standaloneMode">
+            <el-form-item label="系统通知名称"><el-input v-model="localConfig.notificationTitle" placeholder="通知" /><p class="field-help">显示在系统通知左上角。留空则为「通知」，通知内容不再重复该名称。</p></el-form-item>
+            <el-form-item label="发布者"><el-input v-model="localConfig.publisher" /><p class="field-help">显示在系统应用与功能中。</p></el-form-item>
+            <el-form-item label="工作区标识"><el-input model-value="按项目工作区自动生成" disabled /><p class="field-help">同一工作区保持一致，名称与安装信息可修改，禁止跨工作区更新。</p></el-form-item>
+            <el-form-item label="法律声明"><el-input v-model="localConfig.legal" /><p class="field-help">写入主程序版本信息。</p></el-form-item>
+          </template>
+          <el-form-item v-if="!standaloneMode" class="full-width-field" label="页面构建命令">
             <el-input v-model="localConfig.buildCommand" placeholder="留空默认 npm run build" clearable />
             <p class="field-help">打包时用来构建业务页面。留空则执行 npm run build。可填写 npm run build:prod、pnpm run build:h5、yarn build 等。</p>
             <p v-if="projectNodeHint" class="field-help">{{ projectNodeHint }}</p>
@@ -232,8 +239,8 @@ function canResetIcon(key: iconKey) {
       </div>
 
       <div class="form-section">
-        <h2>安装与更新</h2>
-        <p class="section-help">配置目标系统、安装位置和应用更新目录。</p>
+        <h2>{{ standaloneMode ? "目标系统" : "安装与更新" }}</h2>
+        <p v-if="!standaloneMode" class="section-help">配置目标系统、安装位置和应用更新目录。</p>
         <div class="form-grid">
           <el-form-item label="Windows 兼容">
             <el-radio-group :model-value="localConfig.windowsRuntime || 'current'" @update:model-value="changeWindowsRuntime">
@@ -249,14 +256,16 @@ function canResetIcon(key: iconKey) {
             </el-radio-group>
             <p class="field-help">老电脑如果是 32 位系统，选 32 位。产物和更新目录会与 64 位分开。</p>
           </el-form-item>
-          <el-form-item label="安装包文件名" required><el-input v-model="localConfig.outputName" /><p class="field-help">Windows 安装程序建议以 .exe 结尾。</p></el-form-item>
-          <el-form-item label="安装目录名称"><el-input v-model="localConfig.installAppendPath" /><p class="field-help">追加到用户选择安装路径后的目录名。</p></el-form-item>
-          <el-form-item label="默认安装路径"><el-input v-model="localConfig.defaultSetupPath" placeholder="留空使用系统默认安装目录" /><p class="field-help">填写完整路径可自定义安装目录；留空时由安装程序读取系统 Program Files 目录。</p></el-form-item>
-          <el-form-item class="full-width-field" label="自动更新地址"><el-input v-model="localConfig.updateFeedUrl" placeholder="留空则使用本地更新" /><p class="field-help">填写 http(s) 更新目录，应用从中下载更新信息和安装包；留空使用本机更新目录。</p></el-form-item>
+          <template v-if="!standaloneMode">
+            <el-form-item label="安装包文件名" required><el-input v-model="localConfig.outputName" /><p class="field-help">Windows 安装程序建议以 .exe 结尾。</p></el-form-item>
+            <el-form-item label="安装目录名称"><el-input v-model="localConfig.installAppendPath" /><p class="field-help">追加到用户选择安装路径后的目录名。</p></el-form-item>
+            <el-form-item label="默认安装路径"><el-input v-model="localConfig.defaultSetupPath" placeholder="留空使用系统默认安装目录" /><p class="field-help">填写完整路径可自定义安装目录；留空时由安装程序读取系统 Program Files 目录。</p></el-form-item>
+            <el-form-item class="full-width-field" label="自动更新地址"><el-input v-model="localConfig.updateFeedUrl" placeholder="留空则使用本地更新" /><p class="field-help">填写 http(s) 更新目录，应用从中下载更新信息和安装包；留空使用本机更新目录。</p></el-form-item>
+          </template>
         </div>
       </div>
 
-      <div class="form-section">
+      <div v-if="!standaloneMode" class="form-section">
         <h2>许可协议</h2>
         <p class="section-help">设置安装向导中的协议入口与正文。</p>
         <div class="form-grid">
@@ -304,7 +313,7 @@ function canResetIcon(key: iconKey) {
         </div>
       </div>
 
-      <div class="form-section background-section">
+      <div v-if="!standaloneMode" class="form-section background-section">
         <h2>应用图标</h2>
         <p class="section-help">可分别更换应用、安装程序和卸载程序图标。支持 ICO、PNG、JPG、BMP；未上传时继续使用默认图标。</p>
         <div class="background-grid">
@@ -320,7 +329,7 @@ function canResetIcon(key: iconKey) {
         </div>
       </div>
 
-      <div class="form-section background-section">
+      <div v-if="!standaloneMode" class="form-section background-section">
         <h2>安装界面背景</h2>
         <p class="section-help">选择图片后立即更新下方预览，构建只修改临时皮肤目录。</p>
         <div class="background-grid">

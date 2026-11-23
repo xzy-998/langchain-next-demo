@@ -43,6 +43,7 @@ function createOrchestratorServices (history, dependencies = {}) {
     diagnostics: (project, profile) => runDiagnostics(project, profile),
     install: async (project, profile, context) => withProjectMutationGuard(project.root, () => repairProjectDependencies(project, context)),
     businessBuild: async (project, profile, context) => {
+      if (profile.standalonePackage) return { skipped: true, reason: '独立打包脚本会构建应用前后端' }
       if (project.electronNative && !profile.buildCommand) return { skipped: true, reason: '原生 Electron 应用无需前端构建' }
       if (profile.packager === 'nsis' && profile.targetPlatform === 'win') return { skipped: true, delegatedTo: 'nsis' }
       const parsed = parseFrontendBuildCommand(profile.buildCommand)
@@ -55,7 +56,7 @@ function createOrchestratorServices (history, dependencies = {}) {
       ))
     },
     packageBuild: async (project, profile, context) => {
-      if (profile.packageDesktop === false || project.projectKind !== 'desktop') return { artifacts: [], skipped: true }
+      if (profile.packageDesktop === false || (!profile.standalonePackage && project.projectKind !== 'desktop')) return { artifacts: [], skipped: true }
       if (profile.packager === 'nsis' && profile.targetPlatform === 'win') {
         const skips = profile.skipPlan || context.skipPlan || {}
         const result = await runNsisBuild(profile.buildAction || 'installer', { ...profile.nsisConfig, projectRoot: getSourceProjectRoot(project.root) }, getWindow, {
@@ -223,7 +224,7 @@ const registerBuildHandlers = (handle, context) => {
     try {
       const sourceProject = await detectProject(project.root) || project
       let profile
-      const result = await withPreparedBuildProject(sourceProject, request.allowTemporaryInjection, async (preparedProject) => {
+      const result = await withPreparedBuildProject(sourceProject, request.allowTemporaryInjection && request.profile?.standalonePackage !== true, async (preparedProject) => {
         project = preparedProject
         profile = sanitizeBuildProfile(project, request.profile)
         return orchestrator.start({ project, profile, buildId: task.id }, (buildEvent) => {
@@ -302,8 +303,11 @@ const registerBuildHandlers = (handle, context) => {
     const task = await context.taskRegistry.begin({ id: checkpoint.id, kind: 'build', projectId: project.id, platform: request.profile?.targetPlatform || '', label: '继续构建' })
     try {
       // 中断后从当前项目重新创建副本，旧恢复记录不会写回原目录。
-      const result = await withPreparedBuildProject(project, checkpoint.request?.project?.packager === 'nsis', (preparedProject) => {
-        const profile = sanitizeBuildProfile(preparedProject, request.profile || {})
+      const previousProfile = checkpoint.request?.profile
+      // 独立安装包恢复原来确认的版本和 Windows 通道，避免重试时切回普通模式。
+      const resumeProfile = previousProfile?.standalonePackage ? previousProfile : request.profile || {}
+      const result = await withPreparedBuildProject(project, !resumeProfile.standalonePackage && checkpoint.request?.project?.packager === 'nsis', (preparedProject) => {
+        const profile = sanitizeBuildProfile(preparedProject, resumeProfile)
         return orchestrator.resume(checkpoint.id, { project: preparedProject, profile }, request.stepId || '', (buildEvent) => {
           context.sendEvent('workbench-build-event', createTaskEvent({ ...buildEvent, taskId: task.id, type: buildEvent.status === 'log' ? 'log' : 'status', message: buildEvent.message }))
           if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)

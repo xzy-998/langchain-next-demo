@@ -35,6 +35,10 @@ const output = args.find((arg) => arg.startsWith('--config.directories.output=')
 assert.ok(path.isAbsolute(output))
 const relativeOutput = path.relative(process.cwd(), output)
 assert.ok(relativeOutput && relativeOutput !== '..' && !relativeOutput.startsWith('..' + path.sep) && !path.isAbsolute(relativeOutput), '打包器必须先向任务副本输出')
+if (args.includes('--standalone')) {
+  assert.ok(args.includes('--arch=ia32'), '独立 Win7 安装包沿用工作台选择的 32 位架构')
+  assert.ok(args.includes('--version=1.2.3'), '独立安装包沿用确认版本')
+}
 fs.mkdirSync(output, { recursive: true })
 fs.writeFileSync(path.join(output, 'partial.txt'), '构建中的半成品')
 console.log('fixture:running')
@@ -97,6 +101,22 @@ else {
         assert.equal(await fsp.readFile(path.join(root, '.git', 'HEAD'), 'utf8'), 'ref: refs/heads/master')
       }
     }
+    // 独立打包执行已识别的项目脚本，并将产物归入 Win7 32 位通道。
+    await fsp.writeFile(path.join(root, 'vue.config.js'), config)
+    await fsp.writeFile(path.join(root, 'package.json'), JSON.stringify({
+      name: 'fixture',
+      scripts: { 'build:win7': 'node pack.js --platform win --standalone' }
+    }))
+    const win7 = await getPlatformAdapter('win').build({
+      projectRoot: root,
+      packageManager: 'npm',
+      packageCommand: 'npm run build:win7',
+      standalonePackage: true,
+      version: '1.2.3',
+      nsisConfig: { windowsRuntime: 'win7', windowsArch: 'ia32' }
+    })
+    assert.equal(win7.artifacts.length, 1)
+    assert.equal(path.basename(path.dirname(win7.outputDirectory)), 'win7-ia32')
   } finally {
     if (previousOutputRoot === undefined) delete process.env.ELECTRON_PROJECT_OUTPUT_ROOT
     else process.env.ELECTRON_PROJECT_OUTPUT_ROOT = previousOutputRoot

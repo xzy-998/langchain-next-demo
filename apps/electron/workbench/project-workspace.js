@@ -193,6 +193,8 @@ async function copyProjectWorkspace (sourceRoot, executionRoot, options) {
   }
   for (const directory of directories.reverse()) {
     assertWorkspaceActive(options.signal)
+    // Windows 新建目录的权限已一致时只核对存在性，避免再次写入相同的目录权限。
+    if (process.platform === 'win32' && (await fsp.stat(directory.target)).mode === directory.mode) continue
     await fsp.chmod(directory.target, directory.mode)
   }
 }

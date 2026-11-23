@@ -75,7 +75,7 @@
       </el-container>
     </el-container>
     <!-- 退出弹框提示 -->
-    <el-dialog title="退出" :visible.sync="dialogVisible" width="30%">
+    <el-dialog title="退出" :visible.sync="dialogVisible" width="30%" :close-on-click-modal="false" :close-on-press-escape="false">
       <span>是否确认退出</span>
       <span slot="footer" class="dialog-footer">
         <el-button @click="dialogVisible = false">取 消</el-button>

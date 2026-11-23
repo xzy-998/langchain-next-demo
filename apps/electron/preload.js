@@ -111,6 +111,8 @@ contextBridge.exposeInMainWorld('workbenchApi', {
   saveProjectBuildConfig: (payload) => ipcRenderer.invoke('workbench:save-project-build-config', toPlainData(payload)),
   // 扫描默认示例与本机登记的有效项目，返回项目列表和当前选择目录。
   scanProjects: () => ipcRenderer.invoke('workbench:scan-projects'),
+  // 由主进程选择当前源码仓库，渲染页无需提供项目路径。
+  selectStandaloneProject: () => ipcRenderer.invoke('workbench:select-standalone-project'),
   // 保存 payload.root 指定的工作区项目，供下次启动恢复当前选择。
   setWorkspaceSelection: (payload) => ipcRenderer.invoke('workbench:set-workspace-selection', toPlainData(payload)),
   // 订阅主进程新增项目事件；回调接收项目详情，返回的函数用于取消监听。

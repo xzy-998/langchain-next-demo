@@ -21,10 +21,11 @@ export function useBuildTask(options: {
   formData: Ref<nsisConfig>;
   targetPlatform: Ref<platformType>;
   workbenchProfile: Ref<buildProfile>;
+  projectReady: Ref<boolean>;
   onHistoryReload?: () => Promise<void> | void;
   onProjectsReload?: () => Promise<void> | void;
   onSuccess?: (action: buildAction, result: buildRecord) => Promise<void> | void;
-  collectInstallerConfirm?: (initial: { version: string; updateFeedUrl: string; buildCommand: string }) => Promise<{ version: string; updateFeedUrl: string; buildCommand: string } | null>;
+  collectInstallerConfirm?: (initial: { version: string; updateFeedUrl: string; buildCommand: string; standalonePackage: boolean }) => Promise<{ version: string; updateFeedUrl: string; buildCommand: string } | null>;
 }) {
   const { begin, end, schedule } = useWorkbenchActivity();
   const building = ref(false);
@@ -46,12 +47,14 @@ export function useBuildTask(options: {
   const buildUnavailableReason = computed(() => {
     if (!electronAvailable.value) return "请在 Electron 窗口中构建";
     if (!options.currentProject.value) return "请先选择项目";
+    if (!options.projectReady.value) return "等待项目配置加载完成";
+    if (options.workbenchProfile.value.standalonePackage) return "";
     if (!options.currentProject.value.electronNative && !options.nsisCompatible.value) return "构建前将检查并临时注入缺少的 NSIS 文件";
     return "";
   });
 
   // 执行诊断并保存失败报告，避免页面继续显示上次的通过结果。
-  async function runDiagnostics() {
+  async function runDiagnostics(profile = options.workbenchProfile.value) {
     if (!window.workbenchApi) {
       diagnostics.value = {
         status: "warning",
@@ -73,7 +76,7 @@ export function useBuildTask(options: {
     try {
       diagnostics.value = unwrapResult(await window.workbenchApi.runDiagnostics(toPlainIpcData({
         project: options.currentProject.value,
-        profile: options.workbenchProfile.value,
+        profile,
       })));
       return diagnostics.value;
     } catch (error) {
@@ -93,8 +96,8 @@ export function useBuildTask(options: {
   }
 
   // 执行构建前诊断，阻断错误并确认需要继续的警告。
-  async function confirmBuildReady() {
-    const report = await runDiagnostics();
+  async function confirmBuildReady(profile: buildProfile) {
+    const report = await runDiagnostics(profile);
     if (report.status === "blocked") {
       buildLogs.value.push(...formatBlockedDiagnostics(report.items));
       showWorkbenchError("构建诊断存在阻断项");
@@ -142,6 +145,12 @@ export function useBuildTask(options: {
       ElMessage.warning("请在 Electron 窗口中选择项目");
       return;
     }
+    if (!options.projectReady.value) {
+      ElMessage.warning("请等待项目配置加载完成");
+      return;
+    }
+    const standalonePackage = options.workbenchProfile.value.standalonePackage === true;
+    if (standalonePackage && action === "resources") return;
     if (!schedule(action === "installer" ? "生成安装包" : "生成资源", () => runBuild(action, overrides, flags), flags?.inPlaybook)) return;
     const project = options.currentProject.value;
     let allowTemporaryInjection = false;
@@ -152,8 +161,31 @@ export function useBuildTask(options: {
     buildFailed.value = false;
     progressPercent.value = 0;
     try {
-      // 原生项目保留自己的主入口；普通网页项目才检查副本需要补充的运行文件。
-      if (!project.electronNative) {
+      const windowsConfig = mergeWindowsRuntimeConfig(options.formData.value, overrides);
+      if (options.targetPlatform.value !== "win") {
+        ElMessage.warning("当前主界面为 Windows NSIS；macOS 和 Linux 请在对应系统使用项目已有构建命令");
+        return null;
+      }
+      if (action === "installer") {
+        const command = windowsConfig.windowsRuntime === "win7" ? project.commands.packageWin7 : project.commands.packageWin;
+        if (standalonePackage && (!project.standalonePackage || !command)) throw new Error("当前项目未声明此 Windows 通道的内置打包脚本");
+        const confirmed = await options.collectInstallerConfirm?.({
+          version: options.formData.value.version || "",
+          updateFeedUrl: options.formData.value.updateFeedUrl || "",
+          buildCommand: options.formData.value.buildCommand || "",
+          standalonePackage,
+        });
+        ensureBuildActive(project.id);
+        if (!confirmed) return cancelledBuildResult();
+        options.formData.value = {
+          ...options.formData.value,
+          version: confirmed.version,
+          // 独立打包使用项目脚本，保留原有模式的更新地址和页面构建命令。
+          ...(standalonePackage ? {} : { updateFeedUrl: confirmed.updateFeedUrl, buildCommand: confirmed.buildCommand }),
+        };
+      }
+      // 只为原有的网页打包模式检查副本需要补充的运行文件。
+      if (!project.electronNative && !standalonePackage) {
         const inspection = unwrapResult(await window.workbenchApi.inspectProjectInjection(toPlainIpcData(project)));
         ensureBuildActive(project.id);
         if (!options.nsisCompatible.value || inspection.missing.some((relativeFile) => relativeFile.startsWith("electron/"))) {
@@ -168,27 +200,7 @@ export function useBuildTask(options: {
           ensureBuildActive(project.id);
         }
       }
-      if (options.targetPlatform.value !== "win") {
-        ElMessage.warning("当前主界面为 Windows NSIS；macOS 和 Linux 请在对应系统使用项目已有构建命令");
-        return null;
-      }
-      if (action === "installer") {
-        const confirmed = await options.collectInstallerConfirm?.({
-          version: options.formData.value.version || "",
-          updateFeedUrl: options.formData.value.updateFeedUrl || "",
-          buildCommand: options.formData.value.buildCommand || "",
-        });
-        ensureBuildActive(project.id);
-        if (!confirmed) return cancelledBuildResult();
-        options.formData.value = {
-          ...options.formData.value,
-          version: confirmed.version,
-          updateFeedUrl: confirmed.updateFeedUrl,
-          // 同步确认框的命令，供流水线和 NSIS 构建使用。
-          buildCommand: confirmed.buildCommand,
-        };
-      }
-      if (!options.formData.value.productName || !options.formData.value.version || !options.formData.value.outputName) {
+      if (!standalonePackage && (!options.formData.value.productName || !options.formData.value.version || !options.formData.value.outputName)) {
         ElMessage.warning("请先填写产品名称、版本和安装包文件名");
         return null;
       }
@@ -204,8 +216,9 @@ export function useBuildTask(options: {
         ensureBuildActive(project.id);
       }
       progressStage.value = "构建前诊断";
-      buildLogs.value = [project.electronNative ? "正在检查原生 Electron 入口、构建命令和平台工具链..." : "正在检查项目目录、业务构建命令、NSIS 运行文件和平台工具链..."];
-      if (!allowTemporaryInjection && !flags?.skipReadyConfirm && !await confirmBuildReady()) return cancelledBuildResult();
+      const profile = { ...options.workbenchProfile.value, buildAction: action, standalonePackage, nsisConfig: mergeWindowsRuntimeConfig({ ...options.formData.value }, overrides) };
+      buildLogs.value = [project.electronNative || standalonePackage ? "正在检查桌面打包入口、构建命令和平台工具链..." : "正在检查项目目录、业务构建命令、NSIS 运行文件和平台工具链..."];
+      if (!allowTemporaryInjection && !flags?.skipReadyConfirm && !await confirmBuildReady(profile)) return cancelledBuildResult();
       ensureBuildActive(project.id);
 
       failedStepId.value = "";
@@ -215,7 +228,6 @@ export function useBuildTask(options: {
       progressStage.value = "构建准备";
       options.formData.value.projectRoot = project.root;
       options.formData.value.projectBuildMode = project.frameworks.includes("vite") ? "vite" : "webpack";
-      const profile = { ...options.workbenchProfile.value, buildAction: action, nsisConfig: mergeWindowsRuntimeConfig({ ...options.formData.value }, overrides) };
       const result = unwrapResult(await window.workbenchApi.startBuild(toPlainIpcData({ project, profile, allowTemporaryInjection })));
       activeBuildId.value = result.id;
       buildFailed.value = result.status === "failed";
@@ -346,6 +358,16 @@ export function useBuildTask(options: {
     removeBuildEventListener?.();
   });
 
+  // 切换模式后清空上一次构建的重试入口，历史记录继续可用。
+  function resetBuildStatus() {
+    activeBuildId.value = "";
+    failedStepId.value = "";
+    buildFailed.value = false;
+    progressStage.value = "等待操作";
+    progressPercent.value = 0;
+    buildSteps.value = createBuildTimeline();
+  }
+
   return {
     activeBuildId,
     buildFailed,
@@ -361,6 +383,7 @@ export function useBuildTask(options: {
     progressPercent,
     progressStage,
     registerBuildEvents,
+    resetBuildStatus,
     retryBuild,
     runBuild,
     runDiagnostics,

@@ -2,8 +2,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createProxyEnvironment } from "./system-proxy.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const serviceEnvironment = createProxyEnvironment();
 
 // 使用独立端口启动动漫前后端，不占用现有聊天服务 32000/33000，Electron 模式打开独立前端根地址。
 const frontendUrl = "http://127.0.0.1:33200/";
@@ -117,7 +119,7 @@ async function runManagedMode(openElectron) {
   };
 
   for (const service of services) {
-    children.push(startManagedProcess(service.name, service.executable, service.args, service.cwd, service.env, (code) => {
+    children.push(startManagedProcess(service.name, service.executable, service.args, service.cwd, { ...serviceEnvironment, ...service.env }, (code) => {
       if (code !== 0) console.error(`[${service.name}] 异常退出，状态码：${code}`);
       shutdown(code);
     }));

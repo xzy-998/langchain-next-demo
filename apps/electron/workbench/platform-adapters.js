@@ -8,6 +8,7 @@ const { collectArtifacts, discoverProjectArtifacts } = require('./artifact-disco
 const { prepareVersionedProjectOutputDirectory } = require("./project/project-output")
 const { withProjectWorkspace } = require('./project-workspace')
 const { alignBuilderArtifactNames } = require('./builder-artifact-names')
+const { getWindowsOutputType, normalizeWindowsArch, isWin7Runtime } = require('../nsis/windows-runtime')
 
 // 从配置命令中提取 package.json 脚本名称。
 function getScriptName (command, fallback) {
@@ -89,7 +90,9 @@ function createBuilderAdapter (platform, dependencies = {}) {
   async function build (profile, context = {}) {
     const startedAt = Date.now()
     const targetFlag = { win: '--win', mac: '--mac', linux: '--linux' }[platform]
-    const outputDirectory = await prepareVersionedProjectOutputDirectory(profile.projectRoot, platform)
+    const standaloneWindows = profile.standalonePackage && platform === 'win'
+    const outputType = standaloneWindows ? getWindowsOutputType(profile.nsisConfig) : platform
+    const outputDirectory = await prepareVersionedProjectOutputDirectory(profile.projectRoot, outputType)
     const configuredScript = getScriptName(profile.packageCommand, '')
     await withProjectWorkspace(profile.projectRoot, async (projectRoot) => {
       // 打包器及其钩子先向任务副本输出，成功后才导出到工作台产物目录。
@@ -100,7 +103,13 @@ function createBuilderAdapter (platform, dependencies = {}) {
         await run(command.command, command.args, { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
       } else if (configuredScript) {
         const command = createPackageCommand(profile.packageManager, configuredScript)
-        await run(command.command, [...command.args, '--', outputArgument], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
+        const packageArgs = [outputArgument]
+        // 独立安装包使用工作台确认过的版本和旧版架构，并生成到对应通道目录。
+        if (standaloneWindows) {
+          if (profile.version) packageArgs.push(`--version=${profile.version}`)
+          if (isWin7Runtime(profile.nsisConfig)) packageArgs.push(`--arch=${normalizeWindowsArch(profile.nsisConfig.windowsArch, 'win7')}`)
+        }
+        await run(command.command, [...command.args, '--', ...packageArgs], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
       } else {
         const executable = process.platform === 'win32'
           ? path.join('node_modules', '.bin', 'electron-builder.cmd')

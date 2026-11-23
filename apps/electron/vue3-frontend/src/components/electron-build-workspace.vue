@@ -11,6 +11,7 @@ const props = defineProps<{
   config: nsisConfig;
   project: projectProfile | null;
   targetPlatform: platformType;
+  standaloneMode: boolean;
   previewImages: string[];
   previewVersion: number;
   previewLoading?: boolean;
@@ -53,9 +54,12 @@ const projectNodeHint = computed(() => formatProjectNodeHint(props.project));
   <section class="electron-build-workspace">
     <div class="electron-build-content">
       <template v-if="targetPlatform === 'win'">
+        <!-- 内置模式保留版本、Windows 通道和签名，普通模式显示完整安装配置。 -->
         <nsis-product-config
+          :key="standaloneMode ? 'standalone' : 'regular'"
           :model-value="config"
-          :disabled="building"
+          :standalone-mode="standaloneMode"
+          :disabled="building || (standaloneMode && !available)"
           :config-saving="configSaving"
           :can-save-config="Boolean(project)"
           :default-icons="defaultIcons"
@@ -72,11 +76,11 @@ const projectNodeHint = computed(() => formatProjectNodeHint(props.project));
           @reset-certificate="emit('reset-certificate')"
           @save-config="emit('save-config')"
         />
-        <div class="auto-resource-note">
+        <div v-if="!standaloneMode" class="auto-resource-note">
           <strong>项目资源自动准备</strong>
           <p>当前项目：{{ project?.displayName || project?.name || "未选择" }}。生成时自动准备 Electron 运行目录、皮肤、协议和图标。</p>
         </div>
-        <nsis-installer-preview :config="config" :images="previewImages" :version="previewVersion" :loading="previewLoading" />
+        <nsis-installer-preview v-if="!standaloneMode" :config="config" :images="previewImages" :version="previewVersion" :loading="previewLoading" />
       </template>
 
       <section v-else class="platform-panel">
@@ -110,6 +114,7 @@ const projectNodeHint = computed(() => formatProjectNodeHint(props.project));
       :building="building"
       :failed="failed"
       :available="available"
+      :standalone-mode="standaloneMode"
       :unavailable-reason="unavailableReason"
       :project-name="project?.displayName || project?.name || ''"
       :target-platform="targetPlatform"

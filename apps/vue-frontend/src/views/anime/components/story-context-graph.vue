@@ -38,11 +38,13 @@ function canConnect(sourceId: string, targetId: string) {
   return true;
 }
 
-// 选中一个片段并建立其独立表单，已有草稿继续保留。
+// 更新选中片段和节点高亮，清空选择时保留已有草稿。
 function selectNode(id: string) {
-  const item = props.projects.find((project) => project.id === id);
-  if (!item) return;
-  if (!drafts.value[id]) drafts.value[id] = { projectId: item.context?.projectId || "", instruction: item.context?.instruction || "" };
+  if (id) {
+    const item = props.projects.find((project) => project.id === id);
+    if (!item) return;
+    if (!drafts.value[id]) drafts.value[id] = { projectId: item.context?.projectId || "", instruction: item.context?.instruction || "" };
+  }
   selectedId.value = id;
   graph?.getNodes().forEach((node) => node.attr("body/stroke", node.id === id ? "#8759ed" : "#c3cad8"));
 }
@@ -90,10 +92,18 @@ function renderGraph() {
         context: { x: 14, y: 105, text: item.context ? `承接 · ${item.context.title}` : "独立片段 · 可作为故事起点", textWrap: { width: 220, height: 18, ellipsis: true }, fontSize: 10, fill: "#7956bc", textAnchor: "start" },
         changes: { x: 14, y: 132, text: item.context?.instruction ? `改动：${item.context.instruction}` : "选中后配置上文与本段改动", textWrap: { width: 220, height: 18, ellipsis: true }, fontSize: 10, fill: "#67758d", textAnchor: "start" },
       },
-      ports: { groups: { input: { position: "top", attrs: { circle: { r: 6, magnet: "passive", fill: "#fff", stroke: "#8759ed", strokeWidth: 2 } } }, output: { position: "bottom", attrs: { circle: { r: 6, magnet: true, fill: "#8759ed", stroke: "#fff", strokeWidth: 2 } } } }, items: [{ id: "input", group: "input" }, { id: "output", group: "output" }] },
+      ports: {
+        groups: {
+          input: { position: "top", attrs: { circle: { r: 6, magnet: "passive", fill: "#fff", stroke: "#8759ed", strokeWidth: 2 } } },
+          // 放大底部连线起点，降低拖线被误识别为平移的概率。
+          output: { position: "bottom", attrs: { circle: { r: 12, magnet: true, fill: "#8759ed", stroke: "#fff", strokeWidth: 2 } } },
+        },
+        items: [{ id: "input", group: "input" }, { id: "output", group: "output" }],
+      },
     });
   });
-  const edges = props.projects.filter((item) => item.context && props.projects.some((source) => source.id === item.context!.projectId)).map((item) => new Shape.Edge({ id: `context-${item.id}`, source: { cell: item.context!.projectId, port: "output" }, target: { cell: item.id, port: "input" }, router: { name: "manhattan", args: { startDirections: ["bottom"], endDirections: ["top"], padding: 20 } }, connector: { name: "rounded", args: { radius: 12 } }, attrs: { line: { stroke: "#8759ed", strokeWidth: 2, targetMarker: { name: "classic", size: 7 } } }, labels: [{ attrs: { label: { text: "上下文", fontSize: 10, fill: "#7956bc" }, body: { fill: "#f8faff", stroke: "#d8c9f5", rx: 4, ry: 4 } } }] }));
+  // 已保存的连线画在节点下方，避免连线的点击区域挡住分叉拖动。
+  const edges = props.projects.filter((item) => item.context && props.projects.some((source) => source.id === item.context!.projectId)).map((item) => new Shape.Edge({ id: `context-${item.id}`, zIndex: 0, source: { cell: item.context!.projectId, port: "output" }, target: { cell: item.id, port: "input" }, attrs: { line: { stroke: "#8759ed", strokeWidth: 2, targetMarker: { name: "classic", size: 7 } } }, labels: [{ attrs: { label: { text: "上下文", fontSize: 10, fill: "#7956bc" }, body: { fill: "#f8faff", stroke: "#d8c9f5", rx: 4, ry: 4 } } }] }));
   graph.resetCells([...nodes, ...edges]);
   rendering = false;
 }
@@ -152,8 +162,12 @@ watch(() => props.projects, (items, previous) => {
     const old = previous.find((entry) => entry.id === item.id); const local = drafts.value[item.id];
     if (old && local && local.projectId === (old.context?.projectId || "") && local.instruction === (old.context?.instruction || "")) drafts.value[item.id] = { projectId: item.context?.projectId || "", instruction: item.context?.instruction || "" };
   }
-  if (!items.some((item) => item.id === selectedId.value)) selectedId.value = props.activeProjectId || items[0]?.id || "";
-  selectNode(selectedId.value); renderGraph();
+  // 首次收到片段或当前片段被移除时选择可用片段，保留主动取消的状态。
+  if ((!previous.length || selectedId.value) && !items.some((item) => item.id === selectedId.value)) {
+    const next = items.find((item) => item.id === props.activeProjectId) || items[0];
+    selectNode(next?.id || "");
+  }
+  renderGraph();
 });
 
 // 仅在真实可见且容器尺寸就绪时初始化，慢加载后已切走的画布不会被 X6 写入零宽度。
@@ -162,30 +176,39 @@ function initializeGraph() {
   try { const saved = JSON.parse(localStorage.getItem("anime-context-positions") || "{}"); if (saved && typeof saved === "object" && !Array.isArray(saved)) positions = saved; } catch { /* 无有效坐标时按故事层级整理。 */ }
   graph = new Graph({ container: container.value, width: surface.value.clientWidth, height: surface.value.clientHeight, background: { color: "#edf1f8" }, grid: { visible: true, size: 20, type: "dot", args: { color: "#bec8d8", thickness: 1 } },
     panning: true, mousewheel: { enabled: true, modifiers: "ctrl", minScale: 0.25, maxScale: 1.6 }, interacting: { edgeMovable: false, arrowheadMovable: false },
-    connecting: { allowBlank: false, allowLoop: false, allowNode: false, allowEdge: false, allowMulti: false, snap: { radius: 24 }, highlight: true,
-      // 连线只允许从下方输出到上方输入，不能把已有成片当成可覆盖的草稿。
-      validateConnection: ({ sourceCell, targetCell, sourcePort, targetPort }) => sourcePort === "output" && targetPort === "input" && canConnect(sourceCell?.id || "", targetCell?.id || ""),
-      // 使用内置 Edge 形状生成连接路径，保证拖动和持久连线均可见。
+    connecting: { allowBlank: false, allowLoop: false, allowNode: true, allowEdge: false, allowMulti: false, snap: false, highlight: true,
+      // 拖动和保存后的连线共用纵向贝塞尔曲线，落在卡片上时仍从顶部接入。
+      connector: { name: "smooth", args: { direction: "V" } }, targetAnchor: "top",
+      // 接受下文卡片或顶部接点，仍按原规则校验片段状态和关联方向。
+      validateConnection: ({ sourceCell, targetCell, sourcePort, targetPort }) => sourcePort === "output" && (targetPort === "input" || targetPort == null) && canConnect(sourceCell?.id || "", targetCell?.id || ""),
+      // 创建拖动预览，保存成功后由服务端关联绘制正式曲线。
       createEdge: () => new Shape.Edge({ attrs: { line: { stroke: "#8759ed", strokeWidth: 2, targetMarker: "classic" } } }),
     },
   });
-  // 单击查看节点要求，双击回到该片段的原画工作台。
-  graph.on("node:click", ({ node }) => selectNode(node.id));
-  graph.on("node:dblclick", ({ node }) => { if (!props.busy) emit("open", node.id); });
-  // 拖线结束后交由页面统一请求，图组件不重复读取任务或自己写入业务状态。
+  // 单击切换选中状态，再次点击同一个节点时清空选择。
+  graph.on("node:click", ({ node }) => selectNode(selectedId.value === node.id ? "" : node.id));
+  // 双击打开制作页，并保留该片段供返回画布时查看。
+  graph.on("node:dblclick", ({ node }) => {
+    if (props.busy) return;
+    selectNode(node.id);
+    emit("open", node.id);
+  });
+  // 松手后先把预览接到顶部，保存结束再按服务端状态绘制正式曲线。
   graph.on("edge:connected", async ({ edge, isNew }) => {
     if (!isNew) return;
     const sourceId = edge.getSourceCellId(); const targetId = edge.getTargetCellId();
-    graph?.removeEdge(edge);
+    edge.setTarget({ cell: targetId, port: "input" });
     selectNode(targetId);
     const value = { projectId: sourceId, instruction: drafts.value[targetId]?.instruction.trim() || "" };
-    if (await props.saveContext(targetId, value)) { drafts.value[targetId] = value; placeDownstream(sourceId, targetId); }
+    const saved = await props.saveContext(targetId, value);
+    graph?.removeEdge(edge);
+    if (saved) { drafts.value[targetId] = value; placeDownstream(sourceId, targetId); }
     renderGraph(); savePositions(); fitGraph();
   });
   // 拖动仅更新浏览器坐标；缩放事件同步工具栏读数。
   graph.on("node:moved", savePositions);
   graph.on("scale", ({ sx }) => { zoom.value = Math.round(sx * 100); });
-  selectNode(selectedId.value || props.projects[0]?.id || ""); renderGraph(); fitGraph();
+  selectNode(selected.value?.id || props.projects[0]?.id || ""); renderGraph(); fitGraph();
 }
 
 // 再次进入保留草稿的画布时，等本轮可见布局提交后创建或更新图形尺寸。
@@ -205,7 +228,7 @@ onUnmounted(() => { savePositions(); observer?.disconnect(); graph?.dispose(); g
 <template>
   <section class="context-canvas" aria-label="短视频上下文画布">
     <!-- 画布工具与连接方向说明 -->
-    <div class="canvas-toolbar"><div><h2>让故事顺着连线生长</h2><p>从上文底部圆点拖到下文顶部。每个片段独立设置改动要求。</p></div><div class="canvas-tools"><label class="node-picker">选择片段<select aria-label="选择画布片段" :value="selectedId" @change="selectNode(($event.target as HTMLSelectElement).value)"><option v-for="item in projects" :key="item.id" :value="item.id">{{ item.title }}</option></select></label><button type="button" aria-label="缩小画布" @click="graph?.zoom(-0.1)">−</button><span>{{ zoom }}%</span><button type="button" aria-label="放大画布" @click="graph?.zoom(0.1)">＋</button><button type="button" @click="fitGraph">适应画布</button><button type="button" @click="arrangeGraph">按上下文整理</button></div></div>
+    <div class="canvas-toolbar"><div><h2>让故事顺着连线生长</h2><p>从原画齐全片段的底部圆点拖到下文卡片。下文须尚未生成原画。</p></div><div class="canvas-tools"><label class="node-picker">选择片段<select aria-label="选择画布片段" :value="selectedId" @change="selectNode(($event.target as HTMLSelectElement).value)"><option value="">选择一个片段</option><option v-for="item in projects" :key="item.id" :value="item.id">{{ item.title }}</option></select></label><button type="button" aria-label="缩小画布" @click="graph?.zoom(-0.1)">−</button><span>{{ zoom }}%</span><button type="button" aria-label="放大画布" @click="graph?.zoom(0.1)">＋</button><button type="button" @click="fitGraph">适应画布</button><button type="button" @click="arrangeGraph">按上下文整理</button></div></div>
     <div class="canvas-workspace"><div ref="surface" class="canvas-surface"><div ref="container" class="graph-container" /><div v-if="!projects.length" class="graph-empty"><h3>先创建第一个故事片段</h3><p>完成原画后，可从它续接后续视频，或把草稿连到它的下方。</p><button type="button" @click="emit('create')">创建片段</button></div><span class="canvas-legend">拖动空白处平移 · Ctrl + 滚轮缩放 · 双击节点打开片段</span></div>
       <!-- 每个被链接片段各自的上下文与改动要求 -->
       <aside class="node-inspector" aria-label="片段上下文设置"><template v-if="selected && draft"><p class="inspector-eyebrow">SELECTED CLIP</p><h3>{{ selected.title }}</h3><p class="node-state">{{ statusLabels[selected.status] }} · {{ selected.completedFrames }}/{{ selected.frameCount }} 帧</p><div class="node-actions"><button type="button" :disabled="busy" @click="emit('open', selected.id)">打开片段</button><button type="button" :disabled="locked || selected.completedFrames !== selected.frameCount" @click="emit('continue', selected.id)">续接下一片段</button><button type="button" :disabled="locked || !selected.frameCount" @click="duplicateSelected">复制新版本</button><button type="button" :disabled="locked || selected.completedFrames !== selected.frameCount" @click="emit('edit', selected.id)">加入视频剪辑</button></div><label>承接哪个上文<select aria-label="承接哪个上文" v-model="draft.projectId" :disabled="locked || Boolean(selected.completedFrames)"><option value="">选择上文片段</option><option v-for="source in sources" :key="source.id" :value="source.id">{{ source.title }}</option></select></label><label>本段改动要求 <span v-if="dirty" class="unsaved">未保存</span><textarea aria-label="本段改动要求" v-model="draft.instruction" rows="6" maxlength="16000" :readonly="locked" placeholder="例如：沿用人物和服装，把背景改为黄昏；镜头拉近，角色转身回望。" /></label><p class="instruction-help">仅对这个片段生效，保存不会自动调用模型。生成与重绘使用当前要求；原有画面保留，整段修改可复制新版本。</p><div class="save-actions"><button type="button" class="save-button" :disabled="locked || !draft.projectId || (!selected.context && Boolean(selected.completedFrames))" @click="saveSelected">{{ busy ? '正在保存…' : '保存关联与改动要求' }}</button><button v-if="dirty" type="button" :disabled="locked" @click="resetDraft">还原输入</button></div><button v-if="selected.context" type="button" class="disconnect-button" :disabled="locked || Boolean(selected.completedFrames)" @click="disconnectSelected">解除上下文连线</button><p v-if="selected.completedFrames" class="instruction-help">已有原画后固定上文快照，改动要求仍可独立修改。</p></template><template v-else><h3>选择一个片段</h3><p class="instruction-help">节点上方接收上文，下方可分叉连接多个后续片段。点击节点配置各自的改动要求。</p></template></aside>
@@ -216,31 +239,32 @@ onUnmounted(() => { savePositions(); observer?.disconnect(); graph?.dispose(); g
 <style scoped>
 .context-canvas { margin-top: 24px; min-width: 0; }
 .canvas-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
-.canvas-toolbar h2 { margin: 0; font-size: 17px; font-weight: 600; }
-.canvas-toolbar p { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.canvas-toolbar h2 { margin: 0; font-size: 19px; font-weight: 600; }
+.canvas-toolbar p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .canvas-tools { display: flex; flex-wrap: wrap; align-items: center; margin: 12px 0; }
 .canvas-tools > * + * { margin-left: 6px; }
-.canvas-tools > span { min-width: 38px; color: var(--muted); font: 11px monospace; text-align: center; }
-button { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 11px; cursor: pointer; }
+.canvas-tools > span { min-width: 38px; color: var(--muted); font: 13px monospace; text-align: center; }
+button { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 13px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button:not(:disabled):hover { border-color: var(--accent); }
 .canvas-workspace { display: flex; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.canvas-surface { position: relative; flex: 1; min-width: 0; background: #edf1f8; }
+/* 尺寸同步前将图层限制在画布内，避免覆盖侧栏控件。 */
+.canvas-surface { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #edf1f8; }
 .graph-container { width: 100%; height: min(68vh, 760px); min-height: 480px; }
-.canvas-legend { position: absolute; left: 12px; bottom: 10px; padding: 6px 9px; border: 1px solid #d6ddea; border-radius: 6px; background: #f8faffeb; color: #69778d; font-size: 10px; pointer-events: none; }
+.canvas-legend { position: absolute; left: 12px; bottom: 10px; padding: 6px 9px; border: 1px solid #d6ddea; border-radius: 6px; background: #f8faffeb; color: #69778d; font-size: 12px; pointer-events: none; }
 .graph-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #35425a; background: #edf1f8e6; }
-.graph-empty h3 { font-size: 16px; }.graph-empty p { max-width: 300px; font-size: 12px; line-height: 1.8; }.graph-empty button { margin-top: 10px; }
+.graph-empty h3 { font-size: 18px; }.graph-empty p { max-width: 300px; font-size: 14px; line-height: 1.8; }.graph-empty button { margin-top: 10px; }
 .node-inspector { width: 280px; flex-shrink: 0; min-width: 0; padding: 20px; border-left: 1px solid var(--line); background: var(--bg-2); }
-.inspector-eyebrow { margin: 0 0 10px; color: var(--muted); font: 9px monospace; letter-spacing: 2px; }
-.node-inspector h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }.node-state { margin: 9px 0 17px; color: var(--muted); font-size: 11px; }
-.node-actions { display: flex; flex-wrap: wrap; margin: -3px -3px 18px; }.node-actions button { margin: 3px; padding: 7px 8px; font-size: 10px; }
-label { display: block; margin: 18px 0 8px; color: var(--muted); font-size: 11px; }
+.inspector-eyebrow { margin: 0 0 10px; color: var(--muted); font: 12px monospace; letter-spacing: 2px; }
+.node-inspector h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }.node-state { margin: 9px 0 17px; color: var(--muted); font-size: 13px; }
+.node-actions { display: flex; flex-wrap: wrap; margin: -3px -3px 18px; }.node-actions button { margin: 3px; padding: 7px 8px; font-size: 12px; }
+label { display: block; margin: 18px 0 8px; color: var(--muted); font-size: 13px; }
 select, textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 9px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; line-height: 1.8; }
-textarea { resize: vertical; }.unsaved { margin-left: 6px; color: var(--warn); font-size: 10px; }
-.node-picker { display: flex; align-items: center; margin: 4px 8px 4px 0; white-space: nowrap; font-size: 10px; }.node-picker select { width: 150px; margin: 0 0 0 8px; padding: 6px; font-size: 10px; }
-.instruction-help { color: var(--muted); font-size: 10px; line-height: 1.9; }
+textarea { resize: vertical; }.unsaved { margin-left: 6px; color: var(--warn); font-size: 12px; }
+.node-picker { display: flex; align-items: center; margin: 4px 8px 4px 0; white-space: nowrap; font-size: 12px; }.node-picker select { width: 150px; margin: 0 0 0 8px; padding: 6px; font-size: 12px; }
+.instruction-help { color: var(--muted); font-size: 12px; line-height: 1.9; }
 .save-actions { display: flex; flex-wrap: wrap; margin: 16px -3px 0; }.save-actions button { margin: 3px; }.save-button { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .disconnect-button { margin-top: 17px; color: var(--danger); background: transparent; }
 @media (max-width: 1000px) { .canvas-workspace { display: block; }.node-inspector { width: auto; border-left: 0; border-top: 1px solid var(--line); }.graph-container { min-height: 390px; height: 52vh; } }
-@media (max-width: 760px) { .canvas-toolbar h2 { font-size: 15px; }.canvas-tools button { padding: 7px; font-size: 10px; }.canvas-tools .node-picker { width: 100%; margin-bottom: 10px; }.canvas-legend { left: 6px; right: 6px; font-size: 8px; }.node-inspector { padding: 16px; } }
+@media (max-width: 760px) { .canvas-toolbar h2 { font-size: 17px; }.canvas-tools button { padding: 7px; font-size: 12px; }.canvas-tools .node-picker { width: 100%; margin-bottom: 10px; }.canvas-legend { left: 6px; right: 6px; font-size: 11px; }.node-inspector { padding: 16px; } }
 </style>

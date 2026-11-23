@@ -10,6 +10,7 @@ const props = defineProps<{
   building: boolean;
   failed: boolean;
   available: boolean;
+  standaloneMode: boolean;
   unavailableReason: string;
   projectName: string;
   targetPlatform: platformType;
@@ -67,16 +68,17 @@ const outputPath = computed(() => `${props.outputDirectory || "apps/electron/.ns
       </ol>
     </section>
 
+    <!-- 普通模式可生成资源，内置模式直接运行独立安装包构建。 -->
     <section class="build-actions">
       <p v-if="unavailableReason" class="build-unavailable">{{ unavailableReason }}</p>
-      <base-button :icon="Box" :loading="building" :disabled="!available" @click="emit('build', 'resources')">生成资源</base-button>
+      <base-button v-if="!standaloneMode" :icon="Box" :loading="building" :disabled="!available" @click="emit('build', 'resources')">生成资源</base-button>
       <p v-if="targetPlatform === 'win'" class="build-hint">{{ windowsRuntime === 'win7' ? '生成 Windows 7 独立安装包，按 32 / 64 位分别保存。' : '生成 Windows 10+ 64 位安装包。需要 Win7 或 32 位时，可在「安装与更新」中切换。' }}</p>
-      <base-button type="primary" :icon="Promotion" :loading="building" :disabled="!available" @click="emit('build', 'installer')">{{ windowsRuntime === 'win7' ? '生成 Windows 7 安装包' : '生成安装包' }}</base-button>
+      <base-button type="primary" :icon="Promotion" :loading="building" :disabled="!available" @click="emit('build', 'installer')">{{ standaloneMode ? '生成内置 NestJS 安装包' : windowsRuntime === 'win7' ? '生成 Windows 7 安装包' : '生成安装包' }}</base-button>
       <base-button v-if="failed" :icon="RefreshRight" :disabled="building" @click="emit('retry')">重试失败步骤</base-button>
       <base-button v-if="building" type="danger" plain :icon="CloseBold" @click="emit('cancel')">取消构建</base-button>
     </section>
 
-    <section class="build-panel-section">
+    <section v-if="!standaloneMode" class="build-panel-section">
       <strong>自动更新</strong>
       <p class="build-hint">点「生成安装包」后会弹出对话框，请填写本次版本号。自动更新地址可留空走本地更新，或填写 http(s) 目录。</p>
     </section>

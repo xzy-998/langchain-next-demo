@@ -64,9 +64,17 @@ function pickIconPath(previous: string, previousDefault: string, nextDefault: st
 export function useProjectSelection(options: { onProjectLoaded?: (project: projectProfile) => Promise<void> | void } = {}) {
   const projects = ref<projectProfile[]>([]);
   const currentProjectId = ref("");
+  const standaloneProject = ref<projectProfile | null>(null);
+  const repositoryModeAvailable = ref(false);
+  const switchingStandaloneMode = ref(false);
   const previousProject = ref<projectProfile | null>(null);
   const hostTargetPlatform = detectHostTargetPlatform();
-  const targetPlatform = ref<platformType>(hostTargetPlatform);
+  const regularTargetPlatform = ref<platformType>(hostTargetPlatform);
+  // 内置打包使用 Windows，切回普通模式时继续使用业务项目的目标平台。
+  const targetPlatform = computed<platformType>({
+    get: () => standaloneProject.value ? "win" : regularTargetPlatform.value,
+    set: (value) => { regularTargetPlatform.value = value; },
+  });
   const formData = ref<nsisConfig>(createPreviewDefaults("demo1", hostTargetPlatform));
   const previewImages = ref<string[]>([]);
   const defaultPreviewImages = ref<string[]>([]);
@@ -79,8 +87,8 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
   const configSaving = ref(false);
   let projectLoadVersion = 0;
 
-  // 根据当前选中标识取得项目详情。
-  const currentProject = computed(() => projects.value.find((item) => item.id === currentProjectId.value) || null);
+  // 内置模式临时使用当前仓库，普通模式的选中标识继续保留。
+  const currentProject = computed(() => standaloneProject.value || projects.value.find((item) => item.id === currentProjectId.value) || null);
   // 计算当前项目在界面中的展示名称。
   const currentProjectName = computed(() => currentProject.value ? getProjectDisplayName(currentProject.value) : "");
   // 判断当前项目是否使用 NSIS 打包。
@@ -149,6 +157,10 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
     const visible = excludeHiddenWorkspaceProjects(scanned.projects, readHiddenWorkspaceRoots(), scanned.selectedRoot);
     projects.value = visible.projects;
     currentProjectId.value = selectPreferredProjectId(visible.projects, preferredId, visible.selectedRoot);
+    if (standaloneProject.value) {
+      const latest = visible.projects.find((item) => item.id === standaloneProject.value?.id);
+      if (latest) standaloneProject.value = latest;
+    }
     if (currentProject.value && previousProject.value?.id === currentProject.value.id) {
       const latest = visible.projects.find((item) => item.id === currentProject.value?.id);
       if (latest) {
@@ -187,7 +199,9 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
         return;
       }
       await flushHiddenWorkspaceRoots();
-      applyWorkspaceProjects(normalizeWorkspaceScanResult(unwrapResult(await window.workbenchApi.scanProjects())));
+      const scanned = unwrapResult(await window.workbenchApi.scanProjects());
+      repositoryModeAvailable.value = !Array.isArray(scanned) && scanned.repositoryModeAvailable === true;
+      applyWorkspaceProjects(normalizeWorkspaceScanResult(scanned));
     } catch (error) {
       showWorkbenchError(error, "扫描项目失败");
     } finally {
@@ -205,14 +219,37 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
     }
   }
 
-  // 将新识别项目加入或更新到列表，并保存当前选择。
-  function rememberProject(selected: projectProfile) {
+  // 加入或更新识别后的项目，内置模式登记项目时保留普通模式的选择。
+  function rememberProject(selected: projectProfile, select = true) {
     unhideWorkspaceRoot(selected.root);
     const index = projects.value.findIndex((item) => item.id === selected.id);
     if (index >= 0) projects.value.splice(index, 1, selected);
     else projects.value.push(selected);
+    if (!select) return;
     currentProjectId.value = selected.id;
     void persistWorkspaceSelection(selected);
+  }
+
+  // 源码工作台自动选择仓库，安装版使用用户已选中且支持内置打包的项目。
+  async function changeStandaloneMode(enabled: boolean) {
+    if (switchingStandaloneMode.value || enabled === Boolean(standaloneProject.value)) return;
+    if (!enabled) {
+      standaloneProject.value = null;
+      return;
+    }
+    const api = window.workbenchApi;
+    if (!api) return;
+    switchingStandaloneMode.value = true;
+    try {
+      const selected = repositoryModeAvailable.value ? unwrapResult(await api.selectStandaloneProject()) : currentProject.value;
+      if (!selected?.standalonePackage) throw new Error("当前项目未声明内置 NestJS 打包");
+      rememberProject(selected, false);
+      standaloneProject.value = selected;
+    } catch (error) {
+      showWorkbenchError(error, "切换内置打包失败");
+    } finally {
+      switchingStandaloneMode.value = false;
+    }
   }
 
   // 通过系统目录选择器添加业务项目。
@@ -289,14 +326,14 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
         ? await Promise.all([window.nsisApi.getDefaults(template), window.nsisApi.getPreviewImages(template)])
         : [createPreviewDefaults(template), [] as string[]];
       const restoredImages = await loadBackgroundPreviews(saved, images);
-      if (loadVersion !== projectLoadVersion || currentProjectId.value !== project.id) return;
+      if (loadVersion !== projectLoadVersion || currentProject.value?.id !== project.id) return;
       formData.value = { ...createProjectDefaults(project, defaults), ...saved, projectRoot: project.root };
       defaultIconPaths.value = {
         appIcon: "",
         installIcon: defaults.installIcon || "",
         uninstallIcon: defaults.uninstallIcon || "",
       };
-      targetPlatform.value = saved?.targetPlatform || hostTargetPlatform;
+      if (!standaloneProject.value) regularTargetPlatform.value = saved?.targetPlatform || hostTargetPlatform;
       formData.value.targetPlatform = targetPlatform.value;
       defaultPreviewImages.value = [...images];
       previewImages.value = restoredImages;
@@ -385,11 +422,12 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
     previewVersion.value += 1;
   }
 
-  // 选中项目变化后加载其本机配置，再记住本次选择。
-  watch(currentProjectId, async () => {
-    if (!currentProject.value) return;
-    await loadProject(currentProject.value);
-    await persistWorkspaceSelection(currentProject.value);
+  // 活动项目变化时恢复其配置，只有普通模式会记住业务项目选择。
+  watch(() => currentProject.value?.id, async () => {
+    const selected = currentProject.value;
+    if (!selected) return;
+    await loadProject(selected);
+    if (!standaloneProject.value && currentProjectId.value === selected.id) await persistWorkspaceSelection(selected);
   });
   // 将目标系统选择同步到保存及构建使用的同一份配置。
   watch(targetPlatform, (platform) => { formData.value.targetPlatform = platform; });
@@ -397,7 +435,7 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
   let stopProjectAdded: (() => void) | null = null;
   onMounted(() => {
     stopProjectAdded = window.workbenchApi?.onProjectAdded?.((selected) => {
-      if (selected?.id) rememberProject(selected);
+      if (selected?.id) rememberProject(selected, !standaloneProject.value);
     }) || null;
   });
   onUnmounted(() => {
@@ -407,6 +445,7 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
   return {
     addProject,
     addProjectByPath,
+    changeStandaloneMode,
     removeProject,
     chooseBackground,
     chooseCertificate,
@@ -431,6 +470,9 @@ export function useProjectSelection(options: { onProjectLoaded?: (project: proje
     resetIcon,
     scanProjects,
     scanning,
+    repositoryModeAvailable,
+    standaloneProject,
+    switchingStandaloneMode,
     targetPlatform,
     toPlainIpcData,
     unwrapResult,

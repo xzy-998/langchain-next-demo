@@ -9,13 +9,22 @@
     "anime": "node scripts/start-anime.mjs",
     "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install",
     "electron:ui": "npm --prefix apps/electron run ui --",
-    "electron": "node scripts/start-anime.mjs --electron"
+    "electron": "node scripts/start-anime.mjs --electron",
+    "build": "node scripts/build-anime-installer.cjs --prepare",
+    "build:win": "node scripts/build-anime-installer.cjs",
+    "build:win7": "node scripts/build-anime-installer.cjs --win7"
   },
   "scriptDescriptions": {
     "anime": "浏览器启动逐帧动漫工坊，前端 33200、后端 32200，支持最高 240 fps 的原画序列与 MP4",
     "install:all": "依次安装根项目、动漫前端和 Electron 依赖，任一步失败即停止",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
-    "electron": "启动逐帧动漫工坊前后端，就绪后使用 Electron 打开独立应用页面"
+    "electron": "启动逐帧动漫工坊前后端，就绪后使用 Electron 打开独立应用页面",
+    "build": "编译逐帧动漫工坊前端和 NestJS 后端",
+    "build:win": "生成内置 NestJS 的逐帧动漫工坊 Windows 安装包",
+    "build:win7": "生成内置 NestJS 的逐帧动漫工坊 Windows 7 安装包"
+  },
+  "workbench": {
+    "standalonePackage": true
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
@@ -25,9 +34,12 @@
     "@nestjs/swagger": "^8.1.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "ffmpeg-static": "5.3.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "swagger-ui-express": "^5.0.1"
+    "swagger-ui-express": "^5.0.1",
+    "three": "0.160.1",
+    "undici": "5.29.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.9",

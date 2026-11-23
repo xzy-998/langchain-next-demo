@@ -97,7 +97,7 @@ async function listWorkbenchProjects (context) {
   const projects = await mergeManualProjects(scanned, context.manuallySelectedRoots, detectProject)
   projects.forEach((project) => context.selectedProjectRoots.set(path.resolve(project.root), project))
   const selectedRoot = resolveSelectedRoot(projects, saved.selectedRoot) || scanned[0]?.root || ''
-  return { projects, selectedRoot }
+  return { projects, selectedRoot, repositoryModeAvailable: Boolean(context.repositoryRoot) }
 }
 
 function registerProjectHandlers (handle, context) {
@@ -114,6 +114,13 @@ function registerProjectHandlers (handle, context) {
     return saveProjectBuildConfig(project.root, request.config)
   })
   handle('workbench:scan-projects', async () => listWorkbenchProjects(context))
+
+  // 内置模式只读取主进程定位的源码仓库，并保留普通模式上次选中的目录。
+  handle('workbench:select-standalone-project', async () => {
+    const project = context.repositoryRoot ? await detectProject(context.repositoryRoot) : null
+    if (!project?.standalonePackage) throw new Error('当前源码仓库未声明内置 NestJS 打包')
+    return rememberWorkspaceProject(context, project, { selected: false, notify: false })
+  })
 
   handle('workbench:add-project-path', async (event, payload) => {
     const target = typeof payload === 'string' ? payload : readIpcObject(payload, '项目路径').path

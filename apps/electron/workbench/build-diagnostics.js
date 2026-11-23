@@ -58,7 +58,7 @@ async function runDiagnostics (project, profile = {}, runtime = {}) {
     packageFile
   ))
 
-  const noFrontendBuild = project?.electronNative && !profile.buildCommand
+  const noFrontendBuild = profile.standalonePackage || (project?.electronNative && !profile.buildCommand)
   const buildCommand = noFrontendBuild ? '' : resolveFrontendBuildCommand(profile.buildCommand)
   // 以当前项目实际声明的脚本为准，缺失或无效命令在安装依赖前直接阻断。
   let buildCommandError = ''
@@ -77,11 +77,11 @@ async function runDiagnostics (project, profile = {}, runtime = {}) {
     'build-command',
     buildCommandError ? 'blocked' : 'passed',
     '业务构建命令',
-    noFrontendBuild ? '原生 Electron 应用无需前端构建' : buildCommand,
+    profile.standalonePackage ? '由独立打包脚本构建前后端' : noFrontendBuild ? '原生 Electron 应用无需前端构建' : buildCommand,
     buildCommandError || (noFrontendBuild || String(profile.buildCommand || '').trim() ? '' : '未填写时执行 npm run build')
   ))
 
-  const desktopRequired = profile.packageDesktop !== false && project?.projectKind === 'desktop'
+  const desktopRequired = profile.packageDesktop !== false && (profile.standalonePackage || project?.projectKind === 'desktop')
   const packager = profile.packager || project?.packager
   items.push(createDiagnosticItem(
     'desktop-packager',
@@ -124,15 +124,15 @@ async function runDiagnostics (project, profile = {}, runtime = {}) {
           : '当前 NSIS 可视化流程需要项目提供 electron 目录中的主进程、预加载与更新文件'),
       path.join(project.root, 'electron')
     ))
-    if (isWin7Runtime(profile.nsisConfig || profile)) {
-      items.push(createDiagnosticItem(
-        'windows-7-runtime',
-        'warning',
-        'Windows 7 兼容通道',
-        `业务包将使用 Electron ${WIN7_ELECTRON_VERSION}，更新目录与 Windows 10 包分开`,
-        '目标电脑需已安装 KB4474419（SHA-256）和 KB2999226（Universal CRT）。该通道已无官方安全更新。'
-      ))
-    }
+  }
+  if ((profile.packager === 'nsis' || profile.standalonePackage) && profile.targetPlatform === 'win' && isWin7Runtime(profile.nsisConfig || profile)) {
+    items.push(createDiagnosticItem(
+      'windows-7-runtime',
+      'warning',
+      'Windows 7 兼容通道',
+      `业务包将使用 Electron ${WIN7_ELECTRON_VERSION}，产物目录与 Windows 10 包分开`,
+      '目标电脑需已安装 KB4474419（SHA-256）和 KB2999226（Universal CRT）。该通道已无官方安全更新。'
+    ))
   }
 
   const version = String(profile.version || project?.version || '')

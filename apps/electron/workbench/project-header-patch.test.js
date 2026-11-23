@@ -25,6 +25,7 @@ for (const name of ['header.vue', 'header.vue3.vue']) {
   assertContains(source, 'flex-direction: column', `${name} 应用纵向布局把标题栏和页面分开`)
   assertContains(source, 'electron-app-update-overlay', `${name} 必须使用独立更新遮罩，避免业务弹窗主题把文字涂掉`)
   assert.equal(/<el-dialog\b/.test(source), false, `${name} 不得再用 el-dialog 做更新提示`)
+  assert.equal(source.includes('@click.self="onOverlayClick"'), false, `${name} 点击遮罩不得关闭更新弹窗`)
 }
 
 async function withTempProject (packageConfig, files, callback) {

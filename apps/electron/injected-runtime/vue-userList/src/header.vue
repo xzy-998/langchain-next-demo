@@ -31,7 +31,6 @@
       id="electron-app-update-overlay"
       data-theme="light"
       :class="{ 'is-open': dialogVisible }"
-      @click.self="onOverlayClick"
     >
       <div class="electron-app-update-card" role="dialog" aria-modal="true" aria-labelledby="electron-app-update-title">
         <div class="electron-app-update-icon" :class="'is-' + view.tone">
@@ -304,10 +303,6 @@ export default {
     },
     closeDialog () {
       this.dialogVisible = false
-    },
-    // 下载或准备过程中禁止点击遮罩关闭。
-    onOverlayClick () {
-      if (!['downloading', 'verifying'].includes(this.phase)) this.closeDialog()
     },
     hideDownload () {
       this.dismissedDownload = true

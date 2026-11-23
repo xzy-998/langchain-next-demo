@@ -8,6 +8,8 @@ import baseButton from "./reference/BaseButton/index.vue";
 const props = withDefaults(defineProps<{
   steps: playbookStep[];
   running: boolean;
+  projectReady: boolean;
+  standaloneMode: boolean;
   projectName: string;
   progressStage: string;
   progressPercent: number;
@@ -26,7 +28,8 @@ const emit = defineEmits<{
   "update:windowsArch": [value: windowsArchType];
 }>();
 
-const runDisabled = computed(() => !props.projectName || (props.channel === "win7" && props.targetPlatform !== "win"));
+// 项目切换和加载配置期间暂停启动当前流水线。
+const runDisabled = computed(() => !props.projectName || !props.projectReady || (props.channel === "win7" && props.targetPlatform !== "win"));
 
 function changeWindowsArch(value: string | number | boolean | undefined) {
   if (value === "x64" || value === "ia32") emit("update:windowsArch", value);
@@ -35,6 +38,7 @@ function changeWindowsArch(value: string | number | boolean | undefined) {
 
 <template>
   <section class="content-section playbook-panel">
+    <!-- 流水线标题、通道说明与执行入口。 -->
     <header class="content-header">
       <div>
         <p class="kicker">{{ channel === "win7" ? "WIN7 PLAYBOOK" : "PLAYBOOK" }}</p>
@@ -43,7 +47,7 @@ function changeWindowsArch(value: string | number | boolean | undefined) {
         <p v-else>把体检、诊断、打包、签名和校验收成一条轨道。本页只打 64 位 Windows 10+ 包；要打 32 位请到左侧「Win7 一键流水线」。失败会停在当前步骤，可从该步继续。取消后会从头开始，并撤回本次注入到项目里的文件。</p>
       </div>
       <div class="content-header-actions">
-        <base-button type="primary" :icon="VideoPlay" :loading="running" :disabled="runDisabled" @click="emit('pack')">运行流水线</base-button>
+        <base-button type="primary" :icon="VideoPlay" :loading="running" :disabled="runDisabled" @click="emit('pack')">{{ standaloneMode ? "运行内置 NestJS 流水线" : "运行流水线" }}</base-button>
       </div>
     </header>
     <div v-if="channel !== 'win7'" class="playbook-channel">
@@ -76,7 +80,7 @@ function changeWindowsArch(value: string | number | boolean | undefined) {
             <p>{{ progressStage }} · {{ progressPercent }}%</p>
           </div>
         </div>
-        <el-button v-if="step.status === 'failed'" text @click="emit('retry', index)">从这里继续</el-button>
+        <el-button v-if="step.status === 'failed'" text :disabled="runDisabled" @click="emit('retry', index)">从这里继续</el-button>
         <el-tag v-else size="small" effect="plain">{{ step.status === "running" ? "进行中" : step.status === "success" ? "完成" : step.status === "skipped" ? "跳过" : "等待" }}</el-tag>
       </li>
     </ol>

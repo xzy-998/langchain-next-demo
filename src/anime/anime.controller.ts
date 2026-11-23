@@ -1,21 +1,18 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
-import { join, resolve } from "node:path";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
-import { AnimeContextDto, AnimeCredentialsDto, CreateAnimeDto, ExportAnimeDto, RegenerateAnimeFrameDto } from "./anime.dto";
+import { AnimeContextDto, AnimeModelsDto, AnimePlannerDto, AnimeSettingsDto, CheckAnimeImageModelDto, ContinueAnimeStoryDto, CreateAnimeDto, ExportAnimeDto, GenerateAnimeDto, RegenerateAnimeBatchDto, RegenerateAnimeFrameDto } from "./anime.dto";
 import { AnimeService } from "./anime.service";
 import { AnimeEditService } from "./anime-edit.service";
 import { AnimeMediaService } from "./anime-media.service";
-import { createAnimeUploadStorage } from "./anime-upload.storage";
-import type { Storyboard } from "./anime.types";
-
-const uploadDirectory = join(resolve(process.env.ANIME_OUTPUT_DIR || join(process.cwd(), "output", "anime")), "media", "uploads");
+import { AnimeSettingsService } from "./anime-settings.service";
+import type { AnimeFrameRenderer, Storyboard } from "./anime.types";
 
 @ApiTags("逐帧动漫")
 @Controller("api/anime")
 export class AnimeController {
-  constructor(private readonly anime: AnimeService, private readonly edits: AnimeEditService, private readonly media: AnimeMediaService) {}
+  constructor(private readonly anime: AnimeService, private readonly edits: AnimeEditService, private readonly media: AnimeMediaService, private readonly settings: AnimeSettingsService) {}
 
   // 列出服务器已完整归一化的本地视频和音乐素材。
   @Get("media")
@@ -23,7 +20,7 @@ export class AnimeController {
 
   // 上传采用磁盘暂存，浏览器取消连接时中止转码，所有临时文件由导入服务释放。
   @Post("media/:kind")
-  @UseInterceptors(FileInterceptor("file", { storage: createAnimeUploadStorage(uploadDirectory), limits: { fileSize: 512 * 1024 * 1024, files: 1, fields: 0 } }))
+  @UseInterceptors(FileInterceptor("file"))
   async importMedia(@Param("kind") kind: "video" | "audio", @Query("name") name: string, @UploadedFile() file: { path: string }, @Res({ passthrough: true }) res: Response) {
     if (!file) throw new BadRequestException("请选择要导入的文件");
     const controller = new AbortController();
@@ -74,26 +71,77 @@ export class AnimeController {
   @Get("capabilities")
   capabilities() { return this.anime.capabilities(); }
 
+  // 读取加密保存的两类模型连接，刷新页面后无需重填密钥。
+  @Get("settings")
+  getSettings() { return this.settings.load(); }
+
+  // 服务端加密后原子写入本机配置，避免 API Key 明文落盘。
+  @Put("settings")
+  saveSettings(@Body() body: AnimeSettingsDto) { return this.settings.save(body); }
+
+  // 通过后端代理拉取 OpenAI 兼容模型列表，请求不落地密钥。
+  @Post("models")
+  @ApiOperation({ summary: "获取模型列表" })
+  listModels(@Body() body: AnimeModelsDto) { return this.settings.listModels(body); }
+
+  // 按当前配置试生成一张原图，浏览器断开时取消上游请求。
+  @Post("models/check-image")
+  async checkImageModel(@Body() body: CheckAnimeImageModelDto, @Res({ passthrough: true }) res: Response) {
+    const controller = new AbortController();
+    // 正常响应结束时无需取消已完成的检测。
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    res.once("close", cancel);
+    try { return await this.anime.checkImageModel(body, controller.signal); }
+    finally { res.off("close", cancel); }
+  }
+
+  // 检查用于分镜及逐帧 HTML 的文字接口，页面断开时终止模型请求。
+  @Post("models/check-text")
+  async checkTextModel(@Body() body: AnimePlannerDto, @Res({ passthrough: true }) res: Response) {
+    const controller = new AbortController();
+    // 正常响应结束时保留已完成的检测结果。
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    res.once("close", cancel);
+    try { return await this.anime.checkTextModel(body, controller.signal); }
+    finally { res.off("close", cancel); }
+  }
+
+  // 为当前输入返回短续写，浏览器离开或等待超时后取消模型请求。
+  @Post("models/continue-story")
+  async continueStory(@Body() body: ContinueAnimeStoryDto, @Res({ passthrough: true }) res: Response) {
+    const controller = new AbortController();
+    // 已经正常结束的响应无需取消。
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    res.once("close", cancel);
+    try { return await this.anime.continueStory(body.prompt, body.planner, controller.signal); }
+    finally { clearTimeout(timeout); res.off("close", cancel); }
+  }
+
   // 列出已保存的动漫制作任务摘要。
   @Get("projects")
   list() { return this.anime.list(); }
 
-  // 创建任务并开始生成分镜，图片生成由使用者另行启动。
+  // 新建片段按请求选择直接生成 HTML 成片或生成分镜。
   @Post("projects")
-  @ApiOperation({ summary: "将描述拆分为完整逐帧分镜" })
+  @ApiOperation({ summary: "创建动漫片段" })
   create(@Body() body: CreateAnimeDto) { return this.anime.create(body); }
 
-  // 导入本地完整分镜为新草稿，不触发任何付费模型调用。
+  // 导入清单为待生成草稿，不调用模型。
   @Post("projects/import")
   importStoryboard(@Body() body: unknown) { return this.anime.importStoryboard(body); }
 
-  // 复用已有分镜，并为新任务分配独立编号。
+  // 复制片段设定与生成方式，并为新任务分配独立编号。
   @Post("projects/:id/duplicate")
   duplicate(@Param("id") id: string) { return this.anime.duplicate(id); }
 
   // 读取当前任务完整分镜和进度。
   @Get("projects/:id")
   get(@Param("id") id: string) { return this.anime.get(id); }
+
+  // 删除制作记录及其产物，保留所有引用该片段的作品。
+  @Delete("projects/:id")
+  remove(@Param("id") id: string) { return this.edits.removeSourceProject(id); }
 
   // 保存该片段的上文与独立改动要求，不自动请求模型。
   @Patch("projects/:id/context")
@@ -110,17 +158,25 @@ export class AnimeController {
     res.sendFile(await this.anime.contextFile(id));
   }
 
-  // 保存生成图片之前的分镜修改，服务端逐字段验证内容。
+  // 保存生图之前的分镜与渲染方式，由服务验证内容。
   @Patch("projects/:id/storyboard")
-  updateStoryboard(@Param("id") id: string, @Body() body: Storyboard) { return this.anime.updateStoryboard(id, body); }
+  updateStoryboard(@Param("id") id: string, @Body() body: Storyboard & { frameRenderer?: AnimeFrameRenderer }) { return this.anime.updateStoryboard(id, body); }
+
+  // 用当前模型连接在原任务上重新生成尚未完成的分镜。
+  @Post("projects/:id/plan")
+  plan(@Param("id") id: string, @Body() body: AnimePlannerDto) { return this.anime.plan(id, body); }
 
   // 按顺序生成缺失帧，不重做成功帧。
   @Post("projects/:id/generate")
-  generate(@Param("id") id: string, @Body() body: AnimeCredentialsDto) { return this.anime.generate(id, body); }
+  generate(@Param("id") id: string, @Body() body: GenerateAnimeDto) { return this.anime.generate(id, body); }
 
   // 只重绘指定帧，保持其他原画不变。
   @Post("projects/:id/frames/:index/regenerate")
   regenerate(@Param("id") id: string, @Param("index", ParseIntPipe) index: number, @Body() body: RegenerateAnimeFrameDto) { return this.anime.regenerate(id, index, body); }
+
+  // 对选中的原画按时间顺序应用同一条调整要求。
+  @Post("projects/:id/frames/regenerate-batch")
+  regenerateBatch(@Param("id") id: string, @Body() body: RegenerateAnimeBatchDto) { return this.anime.regenerateBatch(id, body); }
 
   // 暂停任务并等待当前请求取消。
   @Post("projects/:id/pause")

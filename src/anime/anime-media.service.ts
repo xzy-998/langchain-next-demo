@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { runFfmpeg } from "./anime.service";
 import type { AnimeMedia } from "./anime-edit.types";
+import { resolveAnimeOutputRoot } from "./anime-storage";
 
 @Injectable()
 export class AnimeMediaService {
@@ -11,8 +12,8 @@ export class AnimeMediaService {
   private readonly assets = new Map<string, AnimeMedia>();
   private loading?: Promise<void>;
 
-  // 素材目录与原画、草稿分离，归一化后保持不可变，浏览器刷新无需重新选择文件。
-  constructor(@Optional() root?: string) { this.root = join(resolve(root || process.env.ANIME_OUTPUT_DIR || join(process.cwd(), "output", "anime")), "media"); }
+  // 归一化后的素材存入统一输出目录的 media 子目录，刷新后可继续使用。
+  constructor(@Optional() root?: string) { this.root = join(resolveAnimeOutputRoot(root), "media"); }
 
   // 只读取完整发布的素材元数据，导入中的临时目录不会进入素材库。
   private async load() {

@@ -152,6 +152,8 @@ export default {
           confirmButtonText: "确定",
           cancelButtonText: "取消",
           type: "warning",
+          closeOnClickModal: false,
+          closeOnPressEscape: false,
         }
       ).catch((val) => {
         return val;

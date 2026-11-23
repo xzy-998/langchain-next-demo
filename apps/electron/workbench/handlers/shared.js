@@ -6,6 +6,7 @@ const { toIpcError, toIpcSuccess } = require('../ipc-contract')
 const { signingEnvironmentNames } = require('../code-signer')
 const { parseFrontendBuildCommand } = require('../../nsis/frontend-build-command')
 const { isDesktopBuildScript } = require('../project-detector')
+const { isWin7Runtime } = require('../../nsis/windows-runtime')
 
 // 根据产物签名状态和策略返回通过、警告或阻断结果。
 function evaluateSignatureStatus (artifacts, policy) {
@@ -26,6 +27,28 @@ function resolveNativeBuildCommand (project, value) {
 
 // 用已识别项目覆盖关键字段；原生应用无页面脚本时跳过，网页空命令回落到 npm run build。
 function sanitizeBuildProfile (project, profile) {
+  if (profile.standalonePackage === true) {
+    if (!project.standalonePackage || profile.targetPlatform !== 'win' || profile.buildAction === 'resources') {
+      throw new Error('当前项目或平台不支持独立应用安装包')
+    }
+    const packageCommand = isWin7Runtime(profile.nsisConfig) ? project.commands.packageWin7 : project.commands.packageWin
+    if (!packageCommand) throw new Error('项目未声明当前 Windows 通道的独立打包脚本')
+    const version = profile.version || project.version
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('独立应用版本号必须使用三段数字')
+    return {
+      ...profile,
+      packageManager: project.packageManager,
+      packager: 'electron-builder',
+      electronNative: false,
+      buildCommand: '',
+      packageCommand,
+      version,
+      projectId: project.id,
+      projectRoot: project.root,
+      projectFingerprint: project.fingerprint,
+      secretEnvironmentNames: [...new Set([...(profile.secretEnvironmentNames || []), ...signingEnvironmentNames])]
+    }
+  }
   // 原生项目只运行实际识别的准备或页面脚本，没有时明确保留空值。
   const nativeBuildCommand = project.electronNative ? resolveNativeBuildCommand(project, profile.buildCommand) : profile.buildCommand
   const parsedBuild = project.electronNative && !nativeBuildCommand ? { command: '' } : parseFrontendBuildCommand(nativeBuildCommand)

@@ -18,8 +18,8 @@ import electronQualityCenter from "../components/electron-quality-center.vue";
 import playbookPanel from "../components/playbook-panel.vue";
 import commandPalette, { type paletteItem } from "../components/command-palette.vue";
 import firstRunGuide from "../components/first-run-guide.vue";
-import installerConfirmDialog, { type installerConfirmResult } from "../components/installer-confirm-dialog.vue";
-import { listLocalArtifactVersions, type localArtifactVersion } from "../utils/version-plan";
+import installerConfirmDialog, { type installerConfirmInput, type installerConfirmResult } from "../components/installer-confirm-dialog.vue";
+import { listLocalArtifactVersions } from "../utils/version-plan";
 import { normalizeWorkbenchArtifact } from "../utils/artifact-role";
 import { toPlainIpcData } from "../utils/ipc-data";
 import { resolveTerminalKind, resolveWorkbenchTerminalView, type workbenchTerminalKind } from "../utils/workbench-terminal-view";
@@ -37,7 +37,7 @@ type sectionType = "commands" | "playbook" | "playbook-win7" | "development" | "
 
 const paletteRef = ref<{ open: () => void } | null>(null);
 const guideRef = ref<{ maybeOpen: () => void } | null>(null);
-const installerConfirmRef = ref<{ open: (initial: Partial<installerConfirmResult> & { localVersions?: localArtifactVersion[]; electronNative?: boolean }) => Promise<installerConfirmResult | null> } | null>(null);
+const installerConfirmRef = ref<{ open: (initial: installerConfirmInput) => Promise<installerConfirmResult | null> } | null>(null);
 const { loadTheme, theme, toggleTheme } = useTheme();
 const { formatAction, recordAction } = useRecentActions();
 const activity = useWorkbenchActivity();
@@ -89,6 +89,20 @@ const project = useProjectSelection({
   },
 });
 
+// 内置模式跟随临时选中的源码项目，项目配置到位后才允许构建。
+const standaloneMode = computed(() => Boolean(project.standaloneProject.value));
+const projectConfigReady = computed(() => !project.switchingStandaloneMode.value && !project.configLoading.value
+  && (!standaloneMode.value || project.formData.value.projectRoot === project.currentProject.value?.root));
+// 任务运行期间保持项目和模式不变，避免诊断与打包使用不同项目。
+const modeSwitchDisabled = computed(() => activity.busy.value || project.scanning.value || project.configLoading.value
+  || project.switchingStandaloneMode.value || activeTasks.value.some((task) => task.status === "running"));
+
+// 通过项目选择入口切换模式，保留普通模式的选中项目。
+async function changeStandaloneMode(enabled: boolean) {
+  if (modeSwitchDisabled.value) return;
+  await project.changeStandaloneMode(enabled);
+}
+
 const platformPackageCommand = computed(() => {
   if (!project.currentProject.value) return "";
   const key = project.targetPlatform.value === "win" ? "packageWin" : project.targetPlatform.value === "mac" ? "packageMac" : "packageLinux";
@@ -105,6 +119,7 @@ const workbenchProfile = computed<buildProfile>(() => ({
   packager: project.formData.value.packager || project.currentProject.value?.packager || "nsis",
   targetPlatform: project.targetPlatform.value,
   packageDesktop: true,
+  standalonePackage: standaloneMode.value,
   buildAction: "installer",
   version: project.formData.value.version,
   artifactOutputDirectory: project.formData.value.artifactOutputDirectory || "release",
@@ -122,6 +137,7 @@ const build = useBuildTask({
   formData: project.formData,
   targetPlatform: project.targetPlatform,
   workbenchProfile,
+  projectReady: projectConfigReady,
   collectInstallerConfirm: async (initial) => {
     await loadArtifacts();
     return installerConfirmRef.value?.open({
@@ -156,6 +172,7 @@ const commands = useElectronCommands({
 
 const playbook = usePlaybook({
   currentProject: project.currentProject,
+  projectReady: projectConfigReady,
   runHealth: runEnvironmentHealth,
   runDiagnostics: () => build.runDiagnostics(),
   runBuild: (overrides) => build.runBuild("installer", overrides, { skipReadyConfirm: true, inPlaybook: true }),
@@ -173,6 +190,7 @@ const playbook = usePlaybook({
 });
 const playbookWin7 = usePlaybook({
   currentProject: project.currentProject,
+  projectReady: projectConfigReady,
   channel: "win7",
   windowsArch: win7Arch,
   runHealth: runEnvironmentHealth,
@@ -203,9 +221,14 @@ const terminalPlaybook = computed(() => (terminalPlaybookChannel.value === "win7
 const electronVersion = computed(() => window.versions?.electronVersion || "");
 const hostRuntime = readHostRuntime();
 const hostSummary = formatHostSummary(hostRuntime);
+// 源码版提供仓库自动选择，安装版仅为用户选中的受支持项目显示该模式。
+const standaloneModeAvailable = computed(() => hostRuntime.targetPlatform === "win" && Boolean(
+  project.repositoryModeAvailable.value || project.currentProject.value?.standalonePackage || standaloneMode.value,
+));
 
+// 仅普通模式接受目标平台切换。
 async function changeTargetPlatform(next: platformType) {
-  if (next === project.targetPlatform.value) return;
+  if (standaloneMode.value || project.switchingStandaloneMode.value || next === project.targetPlatform.value) return;
   if (shouldConfirmPlatformSwitch(next, hostRuntime.targetPlatform)) {
     try {
       await ElMessageBox.confirm(
@@ -217,6 +240,7 @@ async function changeTargetPlatform(next: platformType) {
       return;
     }
   }
+  if (standaloneMode.value || project.switchingStandaloneMode.value) return;
   project.targetPlatform.value = next;
 }
 
@@ -235,7 +259,7 @@ const paletteItems = computed<paletteItem[]>(() => {
     { id: "action:scan", label: "重新扫描项目", group: "操作" },
   ];
   const commandItems = commands.electronCommands.value.map((item) => ({ id: `command:${item.id}`, label: item.label, group: "命令", hint: item.cwdLabel }));
-  const projectItems = project.projects.value.map((item) => ({ id: `project:${item.id}`, label: item.displayName || item.name, group: "项目", hint: item.root }));
+  const projectItems = standaloneMode.value ? [] : project.projects.value.map((item) => ({ id: `project:${item.id}`, label: item.displayName || item.name, group: "项目", hint: item.root }));
   return [...sections, ...commandItems, ...projectItems];
 });
 const showCommandPanel = computed(() => ["commands", "development"].includes(activeSection.value));
@@ -776,6 +800,7 @@ async function repairEnvironment(repair: string) {
 function minimizeWindow() { window.versions?.minimize(true); }
 function toggleWindowSize() { window.versions?.windowStatus(); }
 function closeWindow() { window.versions?.closeWin(); }
+// 处理命令面板操作，内置模式期间保持自动选中的项目。
 async function handlePalette(item: paletteItem) {
   if (item.id.startsWith("section:")) {
     await selectSection(item.id.slice(8));
@@ -793,7 +818,7 @@ async function handlePalette(item: paletteItem) {
     await commands.runElectronCommandById(item.id.slice(8));
     return;
   }
-  if (item.id.startsWith("project:")) project.currentProjectId.value = item.id.slice(8);
+  if (item.id.startsWith("project:") && !standaloneMode.value && !project.switchingStandaloneMode.value) project.currentProjectId.value = item.id.slice(8);
 }
 
 function onPaletteHotkey(event: KeyboardEvent) {
@@ -803,8 +828,10 @@ function onPaletteHotkey(event: KeyboardEvent) {
   }
 }
 
+// 普通模式继续支持拖入项目，内置模式固定使用当前仓库。
 async function onDrop(event: DragEvent) {
   event.preventDefault();
+  if (standaloneMode.value || project.switchingStandaloneMode.value) return;
   const file = event.dataTransfer?.files?.[0];
   if (!file) return;
   const dropped = window.workbenchApi?.resolveDroppedPath?.(file) || "";
@@ -861,6 +888,12 @@ async function copyDigest(value: string) {
 }
 
 watch(ciEnabled, (enabled) => { if (!enabled) ciFiles.value = []; });
+// 切换后只能从头运行新的打包流程，历史任务仍可在构建历史查看。
+watch(standaloneMode, () => {
+  playbook.reset();
+  playbookWin7.reset();
+  build.resetBuildStatus();
+});
 watch(
   [
     () => playbook.running.value,
@@ -930,14 +963,19 @@ onUnmounted(() => {
     <main class="electron-workbench-layout">
       <electron-command-sidebar
         :projects="project.projects.value"
-        :project-id="project.currentProjectId.value"
+        :project-id="project.currentProject.value?.id || project.currentProjectId.value"
         :active-section="activeSection"
         :scanning="project.scanning.value"
+        :standalone-mode="standaloneMode"
+        :standalone-mode-available="standaloneModeAvailable"
+        :switching-standalone-mode="project.switchingStandaloneMode.value"
+        :mode-switch-disabled="modeSwitchDisabled"
         :platform="project.targetPlatform.value"
         :host-summary="hostSummary"
         :host-supported="project.targetPlatform.value === hostRuntime.targetPlatform"
         :recent-labels="recentLabels"
         @update:project-id="project.currentProjectId.value = $event"
+        @update:standalone-mode="changeStandaloneMode"
         @update:platform="changeTargetPlatform"
         @select-section="selectSection"
         @scan="project.scanProjects"
@@ -972,6 +1010,8 @@ onUnmounted(() => {
               :channel="activeSection === 'playbook-win7' ? 'win7' : 'current'"
               :steps="pagePlaybook.steps.value"
               :running="pagePlaybook.running.value"
+              :project-ready="projectConfigReady"
+              :standalone-mode="standaloneMode"
               :project-name="project.currentProjectName.value"
               :progress-stage="build.progressStage.value"
               :progress-percent="build.progressPercent.value"
@@ -1004,6 +1044,7 @@ onUnmounted(() => {
               v-else-if="activeSection === 'build'"
               :config="project.formData.value"
               :project="project.currentProject.value"
+              :standalone-mode="standaloneMode"
               :target-platform="project.targetPlatform.value"
               :preview-images="project.previewImages.value"
               :preview-version="project.previewVersion.value"
@@ -1013,7 +1054,7 @@ onUnmounted(() => {
               :percent="build.progressPercent.value"
               :building="build.building.value"
               :failed="build.buildFailed.value"
-              :available="build.electronAvailable.value && Boolean(project.currentProject.value)"
+              :available="build.electronAvailable.value && projectConfigReady && Boolean(project.currentProject.value)"
               :unavailable-reason="build.buildUnavailableReason.value"
               :network-report="networkReport"
               :network-checking="networkChecking"
@@ -1059,6 +1100,7 @@ onUnmounted(() => {
               :project="project.currentProject.value"
               :projects="project.projects.value"
               :profile="workbenchProfile"
+              :project-ready="projectConfigReady"
               :artifacts="artifacts"
               :history="historyRecords"
               :deleting-history-id="deletingHistoryId"

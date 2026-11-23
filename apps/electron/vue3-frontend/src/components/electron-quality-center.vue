@@ -10,6 +10,7 @@ const props = defineProps<{
   project: projectProfile | null;
   projects: projectProfile[];
   profile: buildProfile;
+  projectReady: boolean;
   artifacts: Array<{ path: string; metadataPath?: string; name: string; size: number; platform: string; version: string; buildId?: string }>;
   history: buildRecord[];
   deletingHistoryId?: string;
@@ -33,6 +34,11 @@ let removeQueueListener: (() => void) | null = null;
 
 /** 返回质量中心可用的 Electron 桥接接口。 */
 const api = computed(() => window.workbenchApi);
+
+// 内置模式只把当前仓库加入队列，普通模式继续按多选项目批量构建。
+const queueProjects = computed(() => props.profile.standalonePackage && props.project
+  ? [props.project]
+  : props.projects.filter(project => selectedProjectIds.value.includes(project.id)));
 
 /** 返回当前体积预算状态对应的中文说明。 */
 const budgetLabel = computed(() => {
@@ -150,10 +156,11 @@ async function loadBuildSnapshots() {
   buildSnapshots.value = unwrapResult(await api.value.listBuildSnapshots(toPlainIpcData({ project: props.project })));
 }
 
-/** 将选择的多个项目按当前目标平台加入串行构建队列。 */
+/** 按当前打包模式和目标平台将项目加入串行构建队列。 */
 async function enqueueBuilds() {
-  if (!api.value || selectedProjectIds.value.length === 0) return ElMessage.warning("请选择要加入队列的项目");
-  for (const project of props.projects.filter((item) => selectedProjectIds.value.includes(item.id))) {
+  if (!api.value || queueProjects.value.length === 0) return ElMessage.warning("请选择要加入队列的项目");
+  if (props.profile.standalonePackage && !props.projectReady) return ElMessage.warning("请等待项目配置加载完成");
+  for (const project of queueProjects.value) {
     const platformKey = props.profile.targetPlatform === "win" ? "packageWin" : props.profile.targetPlatform === "mac" ? "packageMac" : "packageLinux";
     const profile = {
       ...props.profile,
@@ -359,10 +366,12 @@ onUnmounted(() => removeQueueListener?.());
         </section>
         <section class="quality-block">
           <h3>多项目构建队列</h3>
-          <el-select v-model="selectedProjectIds" multiple collapse-tags placeholder="选择项目">
+          <!-- 内置模式只构建当前仓库，普通模式支持多选项目。 -->
+          <span v-if="profile.standalonePackage">{{ project?.displayName || project?.name }} · 内置 NestJS</span>
+          <el-select v-else v-model="selectedProjectIds" multiple collapse-tags placeholder="选择项目">
             <el-option v-for="item in projects" :key="item.id" :label="item.displayName || item.name" :value="item.id" />
           </el-select>
-          <el-button type="primary" :icon="Box" @click="enqueueBuilds">加入串行队列</el-button>
+          <el-button type="primary" :icon="Box" :disabled="profile.standalonePackage && !projectReady" @click="enqueueBuilds">加入串行队列</el-button>
           <p class="queue-summary">排队 {{ queueState.summary.queued }} · 运行 {{ queueState.summary.running }} · 成功 {{ queueState.summary.success }} · 失败 {{ queueState.summary.failed }}</p>
         </section>
       </div>

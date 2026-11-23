@@ -152,6 +152,7 @@ function detectCommands (packageConfig, packageManager, electronNative = false) 
     build: run(frontendBuild),
     package: run(packageScript),
     packageWin: run(scripts['build:win'] ? 'build:win' : sharedPackageScript),
+    packageWin7: run(scripts['build:win7'] ? 'build:win7' : ''),
     packageMac: run(scripts['build:mac'] ? 'build:mac' : sharedPackageScript),
     packageLinux: run(scripts['build:linux'] ? 'build:linux' : sharedPackageScript)
   }
@@ -228,6 +229,7 @@ async function detectProject (projectRoot) {
   const resolvedPackager = packager || (electronNative ? 'electron-builder' : nsisCompatible ? 'nsis' : '')
   const nodeRequirement = detectProjectNodeRequirement(packageConfig)
   const desktop = Boolean(packageConfig.main || dependencies.electron || packager || electronEntry)
+  const commands = detectCommands(packageConfig, packageManager, electronNative)
   const name = String(packageConfig.name || path.basename(projectRoot))
   const displayName = path.basename(projectRoot)
   const keyFiles = lockFiles.map((item) => item.file)
@@ -242,8 +244,10 @@ async function detectProject (projectRoot) {
     frameworks,
     projectKind: desktop ? 'desktop' : 'web',
     electronNative,
+    // 只有项目显式声明独立打包能力，且存在实际脚本时才展示模式切换。
+    standalonePackage: packageConfig.workbench?.standalonePackage === true && Boolean(commands.packageWin),
     packageManager,
-    commands: detectCommands(packageConfig, packageManager, electronNative),
+    commands,
     outputDirectories: detectOutputDirectories(packageConfig),
     packager: resolvedPackager,
     targets: detectTargets(packageConfig),

@@ -1,16 +1,22 @@
 import "reflect-metadata";
 import { strict as assert } from "node:assert";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 // 启动真实 Nest 应用验证本分支运行边界：动漫接口可用，会话接口不注册。
 test("动漫分支后端只注册动漫服务接口", async () => {
-  const outputRoot = await mkdtemp(join(tmpdir(), "anime-independent-app-"));
-  const previousOutputRoot = process.env.ANIME_OUTPUT_DIR;
-  process.env.ANIME_OUTPUT_DIR = outputRoot;
+  const installRoot = await mkdtemp(join(tmpdir(), "anime-independent-app-"));
+  const outputRoot = join(installRoot, "custom output");
+  const environmentKeys = ["ANIME_PACKAGED", "ANIME_INSTALL_DIR", "ANIME_OUTPUT_DIR", "ANIME_SETTINGS_DIR"];
+  const previousEnvironment = new Map(environmentKeys.map(key => [key, process.env[key]]));
   try {
+    delete process.env.ANIME_OUTPUT_DIR;
+    delete process.env.ANIME_SETTINGS_DIR;
+    process.env.ANIME_PACKAGED = "1";
+    process.env.ANIME_INSTALL_DIR = installRoot;
+    await writeFile(join(installRoot, ".env.local"), 'ANIME_OUTPUT_DIR="custom output"\nANIME_SETTINGS_DIR="custom settings"\n');
     const { NestFactory } = await import("@nestjs/core");
     const { AppModule } = await import("../app.module");
     const app = await NestFactory.create(AppModule, { bodyParser: false, logger: false });
@@ -28,13 +34,31 @@ test("动漫分支后端只注册动漫服务接口", async () => {
         body: "{}",
       });
       assert.equal(chatResponse.status, 404);
+
+      // 安装目录中的本机配置同时控制任务、剪辑、素材、上传暂存和模型配置。
+      const settingsResponse = await fetch(`${baseUrl}/api/anime/settings`);
+      assert.equal(settingsResponse.status, 200);
+      assert.equal((await settingsResponse.json()).storage.root, join(installRoot, "custom settings", "config"));
+      for (const resource of ["projects", "edits", "media"]) {
+        assert.equal((await fetch(`${baseUrl}/api/anime/${resource}`)).status, 200);
+      }
+      assert.deepEqual((await readdir(outputRoot)).sort(), ["edits", "media"]);
+
+      // 使用不支持的素材类型，验证磁盘暂存位置和请求失败后的清理，无需转码。
+      const form = new FormData();
+      form.append("file", new Blob(["test"]), "test.wav");
+      const uploadResponse = await fetch(`${baseUrl}/api/anime/media/unknown?name=test.wav`, { method: "POST", body: form });
+      assert.equal(uploadResponse.status, 400);
+      assert.deepEqual(await readdir(join(outputRoot, "media", "uploads")), []);
     } finally {
       await app.close();
     }
   } finally {
-    if (previousOutputRoot === undefined) delete process.env.ANIME_OUTPUT_DIR;
-    else process.env.ANIME_OUTPUT_DIR = previousOutputRoot;
-    await rm(outputRoot, { recursive: true, force: true });
+    for (const [key, value] of previousEnvironment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(installRoot, { recursive: true, force: true });
   }
 });
 

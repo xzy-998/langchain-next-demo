@@ -144,6 +144,8 @@ const registerWorkbenchHandlers = (getWindow) => {
     appVersion: app.getVersion(),
     getWindow,
     electronRoot,
+    // 安装版没有源码仓库，只有从源码启动的工作台可以自动定位当前仓库。
+    repositoryRoot: isPackagedApp(app) ? '' : path.resolve(electronRoot, '../..'),
     electronDataRoot,
     selectedProjectRoots,
     manuallySelectedRoots,

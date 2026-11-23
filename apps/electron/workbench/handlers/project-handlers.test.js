@@ -17,6 +17,7 @@ async function run () {
   const extra = path.join(electronRoot, 'other-app')
   const stray = path.join(electronRoot, 'stray-app')
   const missing = path.join(electronRoot, 'missing-app')
+  const repositoryRoot = path.join(electronRoot, 'current-source')
   await writePackage(vueUserList, 'vue-userList')
   await writePackage(extra, 'other-app')
   await writePackage(stray, 'stray-app')
@@ -35,7 +36,7 @@ async function run () {
     handlers.set(channel, handler)
   }, {
     electronRoot,
-    repositoryRoot: electronRoot,
+    repositoryRoot,
     selectedProjectRoots,
     manuallySelectedRoots,
     workspaceSelection,
@@ -113,6 +114,24 @@ async function run () {
   assert.equal(restoredConfig.welcomeBackground.startsWith(movedRoot), true)
   assert.equal(await fsp.readFile(restoredConfig.welcomeBackground, 'utf8'), 'image fixture')
   assert.equal(restoredConfig.installIcon, config.installIcon)
+
+  // 内置模式只选择工作台的源码仓库，普通模式仍记住原先选择的项目。
+  await fsp.mkdir(repositoryRoot)
+  await fsp.writeFile(path.join(repositoryRoot, 'package.json'), JSON.stringify({
+    name: 'current-source',
+    version: '2.0.0',
+    workbench: { standalonePackage: true },
+    scripts: { 'build:win': 'node installer.cjs' }
+  }))
+  assert.equal((await handlers.get('workbench:scan-projects')()).repositoryModeAvailable, true)
+  const regularRoot = workspaceSelection.readSync().selectedRoot
+  const standalone = await handlers.get('workbench:select-standalone-project')({}, { path: stray })
+  assert.equal(standalone.root, repositoryRoot)
+  assert.equal(standalone.standalonePackage, true)
+  assert.equal(workspaceSelection.readSync().selectedRoot, regularRoot)
+  assert.equal(await readConfig({}, { project: standalone }), null, '切换后应可直接读取内置项目配置')
+  await writePackage(repositoryRoot, 'current-source')
+  await assert.rejects(() => handlers.get('workbench:select-standalone-project')(), /未声明内置 NestJS 打包/)
 
   await fsp.rm(electronRoot, { recursive: true, force: true })
 }

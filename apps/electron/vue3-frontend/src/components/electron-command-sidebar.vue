@@ -9,6 +9,10 @@ defineProps<{
   activeSection: string;
   scanning: boolean;
   platform: platformType;
+  standaloneMode: boolean;
+  standaloneModeAvailable: boolean;
+  switchingStandaloneMode: boolean;
+  modeSwitchDisabled: boolean;
   hostSummary?: string;
   hostSupported?: boolean;
   recentLabels?: Record<string, string>;
@@ -17,6 +21,7 @@ defineProps<{
 const emit = defineEmits<{
   "update:projectId": [value: string];
   "update:platform": [value: platformType];
+  "update:standaloneMode": [enabled: boolean];
   "select-section": [value: string];
   scan: [];
   add: [];
@@ -51,9 +56,10 @@ const navigationGroups = [
 
 <template>
   <aside class="electron-sidebar">
+    <!-- 项目、打包模式和目标平台共用工作区入口。 -->
     <section class="sidebar-project">
       <span>项目工作区</span>
-      <el-select :model-value="projectId" filterable :loading="scanning" placeholder="选择项目" popper-class="sidebar-project-select" @update:model-value="emit('update:projectId', $event)">
+      <el-select :model-value="projectId" filterable :loading="scanning" :disabled="standaloneMode || switchingStandaloneMode" placeholder="选择项目" popper-class="sidebar-project-select" @update:model-value="emit('update:projectId', $event)">
         <el-option v-for="project in projects" :key="project.id" :value="project.id" :label="getProjectDisplayName(project)">
           <div class="sidebar-project-option">
             <span class="sidebar-project-option-name">{{ getProjectDisplayName(project) }}</span>
@@ -73,13 +79,25 @@ const navigationGroups = [
         </el-option>
       </el-select>
       <div class="sidebar-project-actions">
-        <el-tooltip content="重新扫描项目"><base-button :icon="Refresh" aria-label="重新扫描项目" :loading="scanning" @click="emit('scan')" /></el-tooltip>
-        <base-button :icon="FolderAdd" @click="emit('add')">添加项目</base-button>
+        <el-tooltip content="重新扫描项目"><base-button :icon="Refresh" aria-label="重新扫描项目" :loading="scanning" :disabled="switchingStandaloneMode" @click="emit('scan')" /></el-tooltip>
+        <base-button :icon="FolderAdd" :disabled="standaloneMode || switchingStandaloneMode" @click="emit('add')">添加项目</base-button>
+      </div>
+      <div v-if="standaloneModeAvailable" class="sidebar-platform">
+        <span>打包模式</span>
+        <el-segmented
+          aria-label="打包模式"
+          :model-value="standaloneMode ? 'standalone' : 'regular'"
+          :options="[{ label: '普通', value: 'regular' }, { label: '内置 NestJS', value: 'standalone' }]"
+          :disabled="modeSwitchDisabled"
+          @update:model-value="emit('update:standaloneMode', $event === 'standalone')"
+        />
+        <p v-if="switchingStandaloneMode" class="sidebar-platform-hint" role="status">正在识别内置打包项目</p>
       </div>
       <div class="sidebar-platform">
         <span>目标平台</span>
         <el-segmented
           :model-value="platform"
+          :disabled="standaloneMode || switchingStandaloneMode"
           :options="[{ label: 'Win', value: 'win' }, { label: 'macOS', value: 'mac' }, { label: 'Linux', value: 'linux' }]"
           @update:model-value="emit('update:platform', $event as platformType)"
         />

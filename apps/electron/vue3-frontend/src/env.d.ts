@@ -45,6 +45,7 @@ interface nsisConfig {
   signTimestampUrl?: string;
   windowsRuntime?: "current" | "win7";
   windowsArch?: "x64" | "ia32";
+  standalonePackage?: boolean;
   updateFeedUrl?: string;
 }
 
@@ -93,6 +94,8 @@ interface projectProfile {
   projectKind: "desktop" | "web";
   // 原生 Electron 项目保留自身入口，构建时无需注入网页运行文件。
   electronNative?: boolean;
+  // 按项目声明的脚本打包桌面应用，保留其前后端和主进程入口。
+  standalonePackage?: boolean;
   packageManager: string;
   commands: Record<string, string>;
   outputDirectories: { business: string[]; package: string[] };
@@ -213,6 +216,8 @@ interface buildProfile {
   packager: string;
   targetPlatform: platformType;
   packageDesktop: boolean;
+  // 本次是否使用项目声明的独立应用打包脚本。
+  standalonePackage?: boolean;
   buildAction?: buildAction;
   version: string;
   artifactOutputDirectory: string;
@@ -418,7 +423,8 @@ interface Window {
     onBuildProgress: (callback: (progress: nsisBuildProgress) => void) => () => void;
   };
   workbenchApi?: {
-    scanProjects: (rootDirectory?: string) => Promise<ipcResult<{ projects: projectProfile[]; selectedRoot: string } | projectProfile[]>>;
+    scanProjects: (rootDirectory?: string) => Promise<ipcResult<{ projects: projectProfile[]; selectedRoot: string; repositoryModeAvailable?: boolean } | projectProfile[]>>;
+    selectStandaloneProject: () => Promise<ipcResult<projectProfile>>;
     setWorkspaceSelection: (payload: { root: string }) => Promise<ipcResult<{ roots: string[]; selectedRoot: string }>>;
     onProjectAdded: (callback: (project: projectProfile) => void) => () => void;
     inspectProjectInjection: (project: projectProfile) => Promise<ipcResult<{ files: Array<{ relativePath: string; exists: boolean }>; missing: string[] }>>;

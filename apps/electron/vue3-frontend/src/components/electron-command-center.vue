@@ -70,7 +70,7 @@ function formatCommandScript(command: electronCommandDefinition) {
   const cwd = command.cwdLabel || (command.scope === "project" ? getProjectFolderName() : "apps/electron");
   if (command.rendererUrlRequired) return `${cwd} · npm run electron -- <前端地址>`;
   if (command.projectBuild) return `${cwd} · ${props.project?.commands?.build || "构建业务页面"}`;
-  if (command.workbenchAction === "nsis-installer") return `${cwd} · 工作台 NSIS 打包`;
+  if (command.workbenchAction === "nsis-installer") return `${cwd} · 生成安装包`;
   if (command.projectArgument) return `${cwd} · npm run ${command.script} -- --project ${getProjectFolderName()}`;
   return `${cwd} · npm run ${command.script}`;
 }

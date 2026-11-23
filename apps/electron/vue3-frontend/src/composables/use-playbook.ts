@@ -44,6 +44,7 @@ function createSteps(channel: playbookChannel = "current"): playbookStep[] {
 // 管理体检、诊断、构建和产物校验的串行流程。
 export function usePlaybook(options: {
   currentProject: Ref<projectProfile | null>;
+  projectReady: Ref<boolean>;
   channel?: playbookChannel;
   windowsArch?: Ref<windowsArchType>;
   runHealth: () => Promise<playbookCheckReport | null | void>;
@@ -188,6 +189,10 @@ export function usePlaybook(options: {
   // 从指定步骤执行到产物校验完成，失败时保留当前步骤供重试。
   async function runFrom(startIndex: number) {
     if (running.value) return;
+    if (!options.projectReady.value) {
+      ElMessage.warning("请等待项目配置加载完成");
+      return;
+    }
     if (!options.currentProject.value) {
       ElMessage.warning("请先选择项目");
       return;
