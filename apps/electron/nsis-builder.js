@@ -27,7 +27,7 @@ const { copyBuildAssets } = require('./nsis/workspace')
 const { generateSetupScript } = require('./nsis/script-generate')
 const { buildBusinessFrontend, finalizeFrontendOutput } = require('./nsis/frontend-build')
 const { detectUseVue3Header, getInjectedHeaderPath } = require('./workbench/project-header-patch')
-const { getProjectExecutionRoot, withProjectWorkspace } = require('./workbench/project-workspace')
+const { getProjectExecutionRoot, withCommittedBuildProject } = require('./workbench/project-workspace')
 const { isPackagedApp } = require("./workbench/runtime/runtime-mode")
 const {
   applyExecutableBranding,
@@ -319,11 +319,11 @@ async function buildNsisInWorkspace (action, rawConfig, getWindow, context = {})
   }
 }
 
-// 包括直接 NSIS 入口在内，所有业务构建都先创建副本，项目身份和发布位置保持原路径。
+// 直接 NSIS 和 CI 入口也要求 Git 已提交，流水线内部沿用已校验的项目目录。
 async function buildNsis (action, rawConfig, getWindow, context = {}) {
   if (process.platform !== 'win32') throw new Error('NSIS 可视化打包目前仅支持 Windows，请在 Windows 环境执行。')
   const projectRoot = rawConfig.projectRoot || getProjectRoot(getProjectName())
-  return withProjectWorkspace(projectRoot, () => buildNsisInWorkspace(action, rawConfig, getWindow, context), {
+  return withCommittedBuildProject(projectRoot, () => buildNsisInWorkspace(action, rawConfig, getWindow, context), {
     signal: context.signal,
     onProgress: (progress) => context.onLog?.(progress.message)
   })

@@ -3,13 +3,14 @@ const fs = require('node:fs')
 const fsp = fs.promises
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const vm = require('node:vm')
 const { createRequire } = require('node:module')
 const { EventEmitter } = require('node:events')
 const { createProjectBuildQueue } = require('./project-build-queue')
 const { getProjectExecutionRoot } = require('./project-workspace')
 
-// 保留工作台真实队列 runner 和副本生命周期，仅替换 Electron 与外围持久化服务。
+// 保留工作台真实队列 runner 和 Git 校验，仅替换 Electron 与外围持久化服务。
 async function main () {
   const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'workbench-queue-isolation-'))
   const root = path.join(directory, 'business')
@@ -27,18 +28,19 @@ async function main () {
     await fsp.mkdir(root)
     await fsp.writeFile(path.join(root, 'package.json'), '{"name":"fixture"}')
     await fsp.writeFile(path.join(root, 'vue.config.js'), '用户原配置')
+    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['-c', 'user.name=Build Test', '-c', 'user.email=build@example.test', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', '初始提交'], { cwd: root })
     const app = Object.assign(new EventEmitter(), { getPath: () => directory, getVersion: () => '1.0.0', getAppMetrics: () => [] })
     const orchestrator = {
       cancelAll: noop,
-      // 编排边界验证工作台闭包提供的真实副本，构建修改和用户编辑各写各的目录。
+      // 编排边界验证工作台闭包提供的实际执行目录和队列状态。
       start: async (_request, _onEvent, signal) => {
         currentSignal = signal
         const executionRoot = getProjectExecutionRoot(root)
         workspaces.push(executionRoot)
-        assert.notEqual(executionRoot, root)
-        assert.equal(await fsp.readFile(path.join(executionRoot, 'vue.config.js'), 'utf8'), await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'))
-        await fsp.writeFile(path.join(executionRoot, 'vue.config.js'), '构建副本配置')
-        await fsp.writeFile(path.join(root, 'vue.config.js'), `用户并发编辑 ${workspaces.length}`)
+        assert.equal(executionRoot, root)
+        assert.equal(await fsp.readFile(path.join(executionRoot, 'vue.config.js'), 'utf8'), '用户原配置')
         if (mode === 'fail') throw new Error('队列样本失败')
         if (mode === 'success') return { status: 'success', steps: [] }
         return new Promise((_resolve, reject) => {
@@ -83,6 +85,14 @@ async function main () {
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename })
     dispose = sandbox.module.exports.registerWorkbenchHandlers(() => null)
     const task = { projectId: 'fixture', project: { root, id: 'fixture' }, profile: {} }
+    const dirtyFile = path.join(root, '未提交.txt')
+    await fsp.writeFile(dirtyFile, '用户改动')
+    const blocked = context.buildQueue.enqueue(task)
+    jobs.push(blocked)
+    assert.equal((await blocked.done).status, 'failed')
+    assert.equal(workspaces.length, 0)
+    assert.equal(await fsp.readFile(dirtyFile, 'utf8'), '用户改动')
+    await fsp.unlink(dirtyFile)
     const failed = context.buildQueue.enqueue(task)
     jobs.push(failed)
     assert.equal((await failed.done).status, 'failed')
@@ -103,12 +113,10 @@ async function main () {
     jobs.push(running, pending)
     await Promise.race([shutdownReady, running.done.then(() => { throw new Error('队列未进入退出验证步骤') })])
     dispose()
-    assert.equal(currentSignal.aborted, true, '退出工作台必须取消尚在副本准备或构建中的队列')
+    assert.equal(currentSignal.aborted, true, '退出工作台必须取消正在构建的队列')
     assert.equal((await running.done).status, 'cancelled')
     assert.equal((await pending.done).status, 'cancelled', '退出后不能继续启动下一项排队任务')
-    assert.equal(new Set(workspaces).size, 4)
-    for (const workspace of workspaces) assert.equal(await fsp.stat(workspace).catch(() => null), null)
-    assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), '用户并发编辑 4')
+    assert.deepEqual(workspaces, [root, root, root, root])
   } finally {
     // 失败时也只终止本测试的队列并清理自己的样本，不能启动真实工作台进程。
     if (context) {

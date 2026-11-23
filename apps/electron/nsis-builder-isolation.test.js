@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const fsp = fs.promises
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const vm = require('node:vm')
 const { createRequire } = require('node:module')
 const { getProjectExecutionRoot } = require('./workbench/project-workspace')
@@ -22,7 +23,6 @@ async function main () {
   let controller
   try {
     await fsp.mkdir(path.join(root, 'src'), { recursive: true })
-    await fsp.mkdir(path.join(root, '.git'))
     await fsp.mkdir(otherBuild)
     await fsp.writeFile(path.join(otherBuild, 'in-progress.txt'), '其他任务正在使用')
     await fsp.writeFile(path.join(root, 'src', 'App.vue'), '<template><div>sample</div></template><script>export default {}</script>')
@@ -30,11 +30,18 @@ async function main () {
     await fsp.writeFile(path.join(root, 'generate.js'), `
 const fs = require('node:fs')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 fs.writeFileSync(path.join(${JSON.stringify(root)}, 'vue.config.js'), '用户并发编辑')
-fs.writeFileSync(path.join(${JSON.stringify(root)}, 'package-lock.json'), '用户新锁文件')
+fs.writeFileSync('package-lock.json', '构建临时锁文件')
 fs.mkdirSync('dist', { recursive: true })
 fs.writeFileSync('dist/index.html', '<html>sample</html>')
 `)
+    await fsp.writeFile(path.join(root, 'vue.config.js'), config)
+    await fsp.writeFile(path.join(root, 'package-lock.json'), '原锁文件')
+    await fsp.writeFile(path.join(root, '.gitignore'), 'dist/\n')
+    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['-c', 'user.name=Build Test', '-c', 'user.email=build@example.test', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', '初始提交'], { cwd: root })
     const filename = require.resolve('./nsis-builder')
     const localRequire = createRequire(filename)
     const runtime = {
@@ -42,7 +49,7 @@ fs.writeFileSync('dist/index.html', '<html>sample</html>')
       // 页面生成前观察真实执行目录，运行时准备只创建本测试的临时文件。
       injectBusinessRuntime: async (options) => {
         executionRoot = getProjectExecutionRoot(root)
-        assert.notEqual(executionRoot, root)
+        assert.equal(executionRoot, root)
         assert.equal(options.targetRuntimeRoot, path.join(executionRoot, 'electron'))
         assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), config)
         await fsp.mkdir(options.targetAppRoot, { recursive: true })
@@ -61,18 +68,26 @@ fs.writeFileSync('dist/index.html', '<html>sample</html>')
           : name === 'electron' ? { app: { isPackaged: false } } : localRequire(name)
     }
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename })
+    const buildConfig = {
+      template: 'demo1', projectRoot: root, productName: 'fixture', outputName: 'fixture.exe', version: '1.0.0',
+      buildCommand: 'npm run build', projectBuildMode: 'webpack'
+    }
+    const dirtyFile = path.join(root, '未提交.txt')
+    await fsp.writeFile(dirtyFile, '用户改动')
+    await assert.rejects(sandbox.module.exports.buildNsis('installer', buildConfig, () => null), /未提交/)
+    assert.equal(executionRoot, undefined)
+    await fsp.unlink(dirtyFile)
     for (mode of ['fail', 'cancel']) {
       await fsp.writeFile(path.join(root, 'vue.config.js'), config)
-      await fsp.writeFile(path.join(root, 'package-lock.json'), '原锁文件')
       controller = new AbortController()
-      await assert.rejects(sandbox.module.exports.buildNsis('installer', {
-        template: 'demo1', projectRoot: root, productName: 'fixture', outputName: 'fixture.exe', version: '1.0.0',
-        buildCommand: 'npm run build', projectBuildMode: 'webpack'
-      }, () => null, { signal: controller.signal, onLog: () => {} }), (error) => mode === 'cancel' ? error.code === 'build-cancelled' : /样本原生打包边界失败/.test(error.message))
-      assert.equal(await fsp.stat(executionRoot).catch(() => null), null)
+      await assert.rejects(sandbox.module.exports.buildNsis('installer', buildConfig, () => null, {
+        signal: controller.signal, onLog: () => {}
+      }), (error) => mode === 'cancel' ? error.code === 'build-cancelled' : /样本原生打包边界失败/.test(error.message))
+      assert.equal(executionRoot, root)
       assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), '用户并发编辑')
-      assert.equal(await fsp.readFile(path.join(root, 'package-lock.json'), 'utf8'), '用户新锁文件')
-      assert.equal(await fsp.stat(path.join(root, 'dist')).catch(() => null), null)
+      assert.equal(await fsp.readFile(path.join(root, 'package-lock.json'), 'utf8'), '原锁文件')
+      assert.equal(await fsp.readFile(path.join(root, 'dist', 'index.html'), 'utf8'), '<html>sample</html>')
+      assert.equal((await fsp.readdir(root)).some((name) => name.startsWith('.electron-frontend-')), false)
       assert.equal(await fsp.stat(path.join(root, 'src', 'header.vue')).catch(() => null), null)
       assert.equal(await fsp.readFile(path.join(otherBuild, 'in-progress.txt'), 'utf8').catch(() => null), '其他任务正在使用', '本次退出不能清理其他进程正在使用的 NSIS 临时目录')
       assert.deepEqual((await fsp.readdir(directory)).sort(), ['business', path.basename(otherBuild)])

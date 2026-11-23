@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const fsp = fs.promises
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const { test } = require('node:test')
 const { detectProject } = require('./project-detector')
@@ -263,6 +264,9 @@ test('拒绝改名导出目录外的源文件', async () => {
 
 test('真实构建处理器保留原生主入口，不能注入网页运行时', async () => {
   await withNativeProject({ start: 'electron .' }, async (root) => {
+    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['-c', 'user.name=Build Test', '-c', 'user.email=build@example.test', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', '初始提交'], { cwd: root })
     const project = await detectProject(root)
     assert.equal(project.electronNative, true)
     const handlers = new Map()
@@ -274,11 +278,11 @@ test('真实构建处理器保留原生主入口，不能注入网页运行时',
         setStage: async () => {}, log: async () => {}, complete: async () => {}
       },
       orchestrator: {
-        // 只观察真实副本和配置，不调用任何打包进程。
+        // 只观察真实项目目录和配置，不调用任何打包进程。
         start: async (request) => {
           const { getProjectExecutionRoot } = require('./project-workspace')
           const executionRoot = getProjectExecutionRoot(root)
-          assert.notEqual(executionRoot, root)
+          assert.equal(executionRoot, root)
           assert.equal(await fsp.stat(path.join(executionRoot, 'electron')).catch(() => null), null)
           assert.equal(await fsp.readFile(path.join(executionRoot, 'main.js'), 'utf8'), "require('electron')\n")
           assert.equal(request.profile.buildCommand, '')
