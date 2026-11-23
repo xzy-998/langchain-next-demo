@@ -152,13 +152,13 @@ export function useBuildTask(options: {
     buildFailed.value = false;
     progressPercent.value = 0;
     try {
-      // 原生项目保留自己的主入口；普通网页项目才检查副本需要补充的运行文件。
+      // 原生项目保留自己的主入口；普通网页项目先检查缺少的运行文件。
       if (!project.electronNative) {
         const inspection = unwrapResult(await window.workbenchApi.inspectProjectInjection(toPlainIpcData(project)));
         ensureBuildActive(project.id);
         if (!options.nsisCompatible.value || inspection.missing.some((relativeFile) => relativeFile.startsWith("electron/"))) {
           const existing = inspection.files.filter((item) => item.exists).map((item) => item.relativePath);
-          const detail = [`构建副本需要补充 ${inspection.missing.length} 个运行文件：${inspection.missing.length ? inspection.missing.join("、") : "无"}`, `已存在文件不会覆盖：${existing.length ? existing.join("、") : "无"}`, "确认后在独立副本中准备运行文件并构建，业务项目源码保持不变。"].join("\n");
+          const detail = [`构建需要临时补充 ${inspection.missing.length} 个运行文件：${inspection.missing.length ? inspection.missing.join("、") : "无"}`, `已存在文件不会覆盖：${existing.length ? existing.join("、") : "无"}`, "Git 改动全部提交后，工作台会在项目目录临时注入并构建。请勿在构建期间编辑项目。"].join("\n");
           try {
             await ElMessageBox.confirm(detail, "准备 NSIS 运行文件", { type: "warning", confirmButtonText: "准备并构建", cancelButtonText: "取消" });
             allowTemporaryInjection = true;
@@ -209,10 +209,10 @@ export function useBuildTask(options: {
       ensureBuildActive(project.id);
 
       failedStepId.value = "";
-      buildLogs.value = ["正在准备独立构建目录，业务项目源码保持不变..."];
+      buildLogs.value = ["正在检查项目的 Git 改动是否已全部提交..."];
       buildSteps.value = createBuildTimeline();
-      progressPercent.value = 8;
-      progressStage.value = "构建准备";
+      progressPercent.value = 0;
+      progressStage.value = "检查 Git 工作区";
       options.formData.value.projectRoot = project.root;
       options.formData.value.projectBuildMode = project.frameworks.includes("vite") ? "vite" : "webpack";
       const profile = { ...options.workbenchProfile.value, buildAction: action, nsisConfig: mergeWindowsRuntimeConfig({ ...options.formData.value }, overrides) };
@@ -324,7 +324,7 @@ export function useBuildTask(options: {
       buildSteps.value = applyBuildTimelineEvent(buildSteps.value, event);
       if ((event.status === "log" || event.type === "log") && event.message) {
         buildLogs.value.push(event.message);
-        // 准备和恢复只有条目计数，不依据日志数量虚增构建百分比。
+        // Git 检查和恢复阶段的日志不参与构建百分比计算。
         if (event.stepId !== "preparation") progressPercent.value = resolveBuildLogProgress(progressPercent.value, event.message);
       }
       if (event.status === "failed") {

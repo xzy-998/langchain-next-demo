@@ -39,8 +39,8 @@ function changeWindowsArch(value: string | number | boolean | undefined) {
       <div>
         <p class="kicker">{{ channel === "win7" ? "WIN7 PLAYBOOK" : "PLAYBOOK" }}</p>
         <h1>{{ channel === "win7" ? "Win7 一键流水线" : "一键打包流水线" }}</h1>
-        <p v-if="channel === 'win7'">固定走 Electron 22。体检、诊断、打包、签名和校验都写到 win7 / win7-ia32，不会覆盖 Windows 10+ 安装包。32 位也在本页选择。取消后会从头开始，并撤回本次注入到项目里的文件。</p>
-        <p v-else>把体检、诊断、打包、签名和校验收成一条轨道。本页只打 64 位 Windows 10+ 包；要打 32 位请到左侧「Win7 一键流水线」。失败会停在当前步骤，可从该步继续。取消后会从头开始，并撤回本次注入到项目里的文件。</p>
+        <p v-if="channel === 'win7'">固定走 Electron 22。体检、诊断、打包、签名和校验都写到 win7 / win7-ia32，不会覆盖 Windows 10+ 安装包。32 位也在本页选择。构建前须提交全部 Git 改动。取消后会从头开始，并撤回本次注入到项目里的文件。</p>
+        <p v-else>把体检、诊断、打包、签名和校验收成一条轨道。本页只打 64 位 Windows 10+ 包；要打 32 位请到左侧「Win7 一键流水线」。构建前须提交全部 Git 改动。失败会停在当前步骤，可从该步继续。取消后会从头开始，并撤回本次注入到项目里的文件。</p>
       </div>
       <div class="content-header-actions">
         <base-button type="primary" :icon="VideoPlay" :loading="running" :disabled="runDisabled" @click="emit('pack')">运行流水线</base-button>

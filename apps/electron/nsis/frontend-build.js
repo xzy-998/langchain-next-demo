@@ -54,7 +54,7 @@ function readProjectPackageConfig (projectRoot) {
   }
 }
 
-// 在独立副本构建前端页面，原项目在执行期间也不产生临时改动。
+// 在当前任务的执行目录构建前端页面，成功后才导出页面产物。
 async function buildBusinessFrontend ({
   projectRoot: sourceProjectRoot,
   targetVueDist,
@@ -71,7 +71,7 @@ async function buildBusinessFrontend ({
     throw Object.assign(new Error('页面产物目录不能位于原项目内，已停止以保护业务文件'), { code: 'unsafe-build-output' })
   }
   await withProjectWorkspace(sourceProjectRoot, async (projectRoot) => {
-    // 页面输出和生成的兼容配置都属于本次副本，构建失败时不导出半成品。
+    // 页面输出和生成的兼容配置放在本次任务的临时目录。
     const temporaryRoot = await fsp.mkdtemp(path.join(projectRoot, '.electron-frontend-'))
     await withProjectMutationGuard(projectRoot, async () => {
       await withProjectHeaderPatch(projectRoot, bundledHeader, detectVueMajor(projectRoot) >= 3 || detectUseVue3Header(projectRoot), async () => {
@@ -96,7 +96,7 @@ async function buildBusinessFrontend ({
             : createBuildEnvironment(projectRoot)
           if (isWebpack) onLog?.('已关闭 webpack 多线程编译，避免 Windows 下 thread-loader 启动失败')
           const parsed = parseFrontendBuildCommand(config.buildCommand)
-          // 用户填写的输出标志也只能写副本，外部交付目录仅由工具在成功后导出。
+          // 校验用户填写的输出路径，避免构建命令写到项目范围外。
           assertWorkspaceBuildOutput(projectRoot, parsed.extraArgs)
           const buildScript = parsed.script
           if (!Object.prototype.hasOwnProperty.call(packageConfig.scripts || {}, buildScript)) {
@@ -110,7 +110,7 @@ async function buildBusinessFrontend ({
           const supportsOutputFlag = !isNuxt && (
             isWebpack ? /\bvue-cli-service\b/i.test(scriptBody) : /\bvite\b/i.test(scriptBody)
           )
-          // 保留副本内显式输出参数，同时识别空格和等号两种写法，避免重复追加标志。
+          // 保留项目范围内的显式输出参数，同时识别空格和等号两种写法，避免重复追加标志。
           const outputFlag = isWebpack ? '--dest' : '--outDir'
           const outputIndex = parsed.extraArgs.findIndex((arg) => arg === outputFlag || arg.startsWith(`${outputFlag}=`))
           const outputArgument = outputIndex < 0 ? '' : parsed.extraArgs[outputIndex] === outputFlag
@@ -126,7 +126,7 @@ async function buildBusinessFrontend ({
           if (supportsOutputFlag) {
             const isolatedScript = removeScriptOutputFlag(scriptBody, outputFlag)
             if (isolatedScript !== scriptBody) {
-              // 包配置只修改当前任务副本；原项目及其同期编辑不参与恢复或回写。
+              // 临时适配脚本输出参数，构建结束后由项目文件保护机制恢复。
               packageConfig.scripts[buildScript] = isolatedScript
               await fsp.writeFile(path.join(projectRoot, 'package.json'), `${JSON.stringify(packageConfig, null, 2)}\n`)
             }
@@ -174,11 +174,14 @@ async function buildBusinessFrontend ({
           if (lastError) throw lastError
           await finalizeFrontendOutput(projectRoot, workspaceVueDist, { nuxt2Generate })
           if (signal?.aborted) throw Object.assign(new Error('构建已取消'), { code: 'build-cancelled' })
-          // 只向交付目录复制成功页面，不同步配置、依赖或恢复记录到原项目。
+          // 只向交付目录复制成功的页面产物。
           await fsp.mkdir(path.dirname(targetVueDist), { recursive: true })
           await fsp.cp(workspaceVueDist, targetVueDist, { recursive: true, dereference: true })
         })
       })
+    }).finally(async () => {
+      // 只移除本次生成的临时配置和默认中间产物，保留显式指定的输出目录。
+      await fsp.rm(temporaryRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
     })
   }, { signal, onProgress: (progress) => onLog?.(progress.message) })
 }
