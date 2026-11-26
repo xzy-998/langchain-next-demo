@@ -2,6 +2,7 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const fsp = fs.promises
 const path = require('node:path')
+const { getBuildRollbackPaths } = require('./project-workspace')
 
 const configFileNames = [
   'vite.config.js',
@@ -471,13 +472,14 @@ async function restoreProjectAssetPathPatches (projectRoot, patches = []) {
   return { restored, skipped }
 }
 
-// 在回调期间临时改写资源路径，无论成功失败都恢复原配置。
+// 在回调期间临时改写资源路径，交由 Git 清理的配置保留至任务结束。
 async function withProjectAssetPathPatch (projectRoot, callback) {
   const patches = await applyProjectAssetPathPatches(projectRoot)
   try {
     return await callback(patches)
   } finally {
-    await restoreProjectAssetPathPatches(projectRoot, patches)
+    const rollbackPaths = await getBuildRollbackPaths(projectRoot, patches.map((patch) => patch.relativePath))
+    await restoreProjectAssetPathPatches(projectRoot, patches.filter((patch) => rollbackPaths.has(patch.relativePath)))
   }
 }
 

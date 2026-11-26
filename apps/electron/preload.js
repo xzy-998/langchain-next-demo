@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld('workbenchApi', {
   },
   // 按项目与构建方案执行打包前诊断，返回检查结果及问题说明。
   runDiagnostics: (payload) => ipcRenderer.invoke('workbench:run-diagnostics', toPlainData(payload)),
+  // 启动流水线或准备打包前检查所选项目的 Git 工作区。
+  checkBuildWorkspace: (project) => ipcRenderer.invoke('workbench:check-build-workspace', toPlainData(project)),
   // 按 request 中的项目和方案启动构建编排，步骤进度通过构建事件推送。
   startBuild: (request) => ipcRenderer.invoke('workbench:start-build', toPlainData(request)),
   // 根据构建历史标识重试指定步骤，并将重试过程登记为任务。

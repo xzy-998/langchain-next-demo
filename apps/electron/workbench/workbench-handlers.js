@@ -22,7 +22,7 @@ const { isPackagedApp } = require("./runtime/runtime-mode")
 const { createNotificationSettings } = require('./notification-settings')
 const { createWorkspaceSelectionStore, migrateWorkspaceSelectionFile } = require('./workspace-selection-store')
 const { createOrchestratorServices, registerBuildHandlers } = require('./handlers/build-handlers')
-const { withProjectWorkspace } = require('./project-workspace')
+const { withCommittedBuildProject } = require('./project-workspace')
 const { registerProjectHandlers } = require('./handlers/project-handlers')
 const { registerTerminalHandlers } = require('./handlers/terminal-handlers')
 const { registerCommandHandlers } = require('./handlers/command-handlers')
@@ -104,12 +104,13 @@ const registerWorkbenchHandlers = (getWindow) => {
   }
   const buildQueue = createProjectBuildQueue({
     runner: async (task, queueContext) => {
-      // 队列同样在独立副本执行，取消或中断都不会改写原项目。
-      const result = await withProjectWorkspace(task.project.root, () => orchestrator.start({ project: task.project, profile: task.profile }, (buildEvent) => {
+      // 排队任务实际启动时检查 Git，清理完本次改动后才释放给下一项。
+      const result = await withCommittedBuildProject(task.project.root, () => orchestrator.start({ project: task.project, profile: task.profile }, (buildEvent) => {
         sendEvent('workbench-build-event', { ...buildEvent, taskId: queueContext.queueId, type: buildEvent.status === 'log' ? 'log' : 'status' })
       }, queueContext.signal), {
         signal: queueContext.signal,
-        // 副本准备阶段输出真实文件复制进度。
+        cleanupOnFinish: true,
+        // 将 Git 检查和清理同步到队列任务日志。
         onProgress: (progress) => {
           sendEvent('workbench-build-event', { ...progress, taskId: queueContext.queueId, stepId: 'preparation', status: 'progress', type: 'status' })
           if (progress.message) sendEvent('workbench-build-event', { taskId: queueContext.queueId, stepId: 'preparation', message: progress.message, status: 'log', type: 'log' })

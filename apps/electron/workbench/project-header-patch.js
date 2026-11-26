@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const fsp = fs.promises
 const os = require('node:os')
 const path = require('node:path')
+const { getBuildRollbackPaths } = require('./project-workspace')
 
 const injectedHeaderDir = path.join(__dirname, '..', 'injected-runtime', 'vue-userList', 'src')
 const appVueCandidates = ['src/App.vue', 'src/app.vue', 'App.vue', 'app.vue']
@@ -271,7 +272,7 @@ async function restoreProjectHeaderPatches (projectRoot, patches = []) {
   return { skipped }
 }
 
-// 在回调期间临时应用标题栏补丁，无论构建成功或失败都恢复业务源码。
+// 在回调期间临时应用标题栏补丁，普通 Git 构建改动留给任务统一收尾。
 async function withProjectHeaderPatch (projectRoot, sourceHeaderPath, useVue3, callback) {
   await restoreLeftoverHeaderPatches(projectRoot)
   const patches = await applyProjectHeaderPatches(projectRoot, sourceHeaderPath, useVue3)
@@ -285,7 +286,8 @@ async function withProjectHeaderPatch (projectRoot, sourceHeaderPath, useVue3, c
     }
     return await callback()
   } finally {
-    await restoreProjectHeaderPatches(projectRoot, patches)
+    const rollbackPaths = await getBuildRollbackPaths(projectRoot, patches.map((patch) => patch.relativePath))
+    await restoreProjectHeaderPatches(projectRoot, patches.filter((patch) => rollbackPaths.has(patch.relativePath)))
   }
 }
 

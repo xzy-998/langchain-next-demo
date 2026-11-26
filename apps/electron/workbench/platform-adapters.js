@@ -57,7 +57,7 @@ function resolveInstalledElectronDist (projectRoot, platform, disk = fs) {
   }
 }
 
-// 使用实际存在的 Builder，在独立项目目录生成真实安装包并禁止自动发布。
+// 使用实际存在的 Builder，在本次构建目录生成真实安装包并禁止自动发布。
 function createNativeBuilderCommand (projectRoot, outputDirectory, platform, profile = {}, options = {}) {
   const args = [
     resolveNativeBuilderTool(projectRoot, options), '--projectDir', projectRoot,
@@ -86,7 +86,7 @@ function createBuilderAdapter (platform, dependencies = {}) {
     return { status: 'passed', message: '当前系统支持目标平台构建' }
   }
 
-  // 在副本运行原生应用的宿主 Builder，或项目已有的桌面打包脚本。
+  // 在执行目录运行原生应用的宿主 Builder，或项目已有的桌面打包脚本。
   async function build (profile, context = {}) {
     const startedAt = Date.now()
     const targetFlag = { win: '--win', mac: '--mac', linux: '--linux' }[platform]
@@ -95,31 +95,36 @@ function createBuilderAdapter (platform, dependencies = {}) {
     const outputDirectory = await prepareVersionedProjectOutputDirectory(profile.projectRoot, outputType)
     const configuredScript = getScriptName(profile.packageCommand, '')
     await withProjectWorkspace(profile.projectRoot, async (projectRoot) => {
-      // 打包器及其钩子先向任务副本输出，成功后才导出到工作台产物目录。
+      // 打包器及其钩子先向专用临时目录输出，成功后才导出到工作台产物目录。
       const stageDirectory = await fsp.mkdtemp(path.join(projectRoot, '.electron-package-'))
-      const outputArgument = `--config.directories.output=${stageDirectory}`
-      if (profile.electronNative) {
-        const command = createNativeBuilderCommand(projectRoot, stageDirectory, platform, profile, dependencies.nativeBuilderOptions)
-        await run(command.command, command.args, { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
-      } else if (configuredScript) {
-        const command = createPackageCommand(profile.packageManager, configuredScript)
-        const packageArgs = [outputArgument]
-        // 独立安装包使用工作台确认过的版本和旧版架构，并生成到对应通道目录。
-        if (standaloneWindows) {
-          if (profile.version) packageArgs.push(`--version=${profile.version}`)
-          if (isWin7Runtime(profile.nsisConfig)) packageArgs.push(`--arch=${normalizeWindowsArch(profile.nsisConfig.windowsArch, 'win7')}`)
+      try {
+        const outputArgument = `--config.directories.output=${stageDirectory}`
+        if (profile.electronNative) {
+          const command = createNativeBuilderCommand(projectRoot, stageDirectory, platform, profile, dependencies.nativeBuilderOptions)
+          await run(command.command, command.args, { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
+        } else if (configuredScript) {
+          const command = createPackageCommand(profile.packageManager, configuredScript)
+          const packageArgs = [outputArgument]
+          // 独立安装包使用工作台确认过的版本和旧版架构，并生成到对应通道目录。
+          if (standaloneWindows) {
+            if (profile.version) packageArgs.push(`--version=${profile.version}`)
+            if (isWin7Runtime(profile.nsisConfig)) packageArgs.push(`--arch=${normalizeWindowsArch(profile.nsisConfig.windowsArch, 'win7')}`)
+          }
+          await run(command.command, [...command.args, '--', ...packageArgs], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
+        } else {
+          const executable = process.platform === 'win32'
+            ? path.join('node_modules', '.bin', 'electron-builder.cmd')
+            : path.join('node_modules', '.bin', 'electron-builder')
+          // 相对项目 cwd 执行本地工具，避免 Windows cmd 将带空格的路径截断。
+          await run(executable, [targetFlag, outputArgument], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
         }
-        await run(command.command, [...command.args, '--', ...packageArgs], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
-      } else {
-        const executable = process.platform === 'win32'
-          ? path.join('node_modules', '.bin', 'electron-builder.cmd')
-          : path.join('node_modules', '.bin', 'electron-builder')
-        // 相对副本 cwd 执行本地工具，避免 Windows cmd 将带空格的绝对路径截断。
-        await run(executable, [targetFlag, outputArgument], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
+        if (context.signal?.aborted) throw Object.assign(new Error('构建已取消'), { code: 'build-cancelled' })
+        // 保留安装包目录中的相对链接，避免 macOS 应用内部链接被改成临时目录的绝对路径。
+        await fsp.cp(stageDirectory, outputDirectory, { recursive: true, verbatimSymlinks: true })
+      } finally {
+        // 即使打包失败或取消，也只删除本次创建的中间目录。
+        await fsp.rm(stageDirectory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
       }
-      if (context.signal?.aborted) throw Object.assign(new Error('构建已取消'), { code: 'build-cancelled' })
-      // 保留安装包目录中的相对链接，避免 macOS 应用内部链接被改成临时目录的绝对路径。
-      await fsp.cp(stageDirectory, outputDirectory, { recursive: true, verbatimSymlinks: true })
     }, { signal: context.signal, onProgress: (progress) => context.onLog?.(progress.message) })
     const discovery = await discoverProjectArtifacts(profile.projectRoot, platform, [outputDirectory], {
       allowedRoots: [outputDirectory],
