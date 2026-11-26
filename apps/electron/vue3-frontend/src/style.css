@@ -13,6 +13,16 @@
   overflow-y: auto;
 }
 
+.el-message-box__message .nsis-build-notice {
+  margin-top: 8px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .el-message-box__message .nsis-build-notice {
+  color: #ff8d8d;
+}
+
 :root {
   --el-font-size-base: 15px;
   --el-font-size-small: 13px;

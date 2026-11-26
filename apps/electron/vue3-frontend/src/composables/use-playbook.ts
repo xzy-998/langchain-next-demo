@@ -1,4 +1,4 @@
-import { showWorkbenchError } from "../utils/error-feedback";
+import { showBuildWorkspaceBlocked, showWorkbenchError } from "../utils/error-feedback";
 import { ref, watch, type Ref } from "vue";
 import { ElMessage } from "element-plus";
 import { toPlainIpcData } from "../utils/ipc-data";
@@ -46,6 +46,7 @@ export function usePlaybook(options: {
   currentProject: Ref<projectProfile | null>;
   channel?: playbookChannel;
   windowsArch?: Ref<windowsArchType>;
+  checkBuildWorkspace: (project: projectProfile) => Promise<void>;
   runHealth: () => Promise<playbookCheckReport | null | void>;
   runDiagnostics: () => Promise<playbookCheckReport | null | void>;
   runBuild: (overrides?: playbookRuntimeOverride) => Promise<Pick<buildRecord, "status" | "error" | "steps"> | null | void>;
@@ -59,6 +60,7 @@ export function usePlaybook(options: {
   const channel = options.channel || "current";
   const playbookLabel = channel === "win7" ? "Win7 一键流水线" : "一键流水线";
   const steps = ref(createSteps(channel));
+  const checkingWorkspace = ref(false);
   const running = ref(false);
   const failed = ref(false);
   const cancelled = ref(false);
@@ -185,10 +187,11 @@ export function usePlaybook(options: {
     return { windowsRuntime: "win7", windowsArch: options.windowsArch?.value || "x64" };
   }
 
-  // 从指定步骤执行到产物校验完成，失败时保留当前步骤供重试。
+  // 含打包的流程先预检 Git，遇到拦截弹窗提醒，步骤失败时保留状态供重试。
   async function runFrom(startIndex: number) {
-    if (running.value) return;
-    if (!options.currentProject.value) {
+    if (running.value || checkingWorkspace.value) return;
+    const project = options.currentProject.value;
+    if (!project) {
       ElMessage.warning("请先选择项目");
       return;
     }
@@ -202,23 +205,37 @@ export function usePlaybook(options: {
       return;
     }
     if (!schedule(playbookLabel, () => runFrom(startIndex))) return;
-    const projectId = options.currentProject.value.id;
-    running.value = true;
-    failed.value = false;
-    cancelled.value = false;
     abortRequested = false;
-    detailCursor = { lastLine: "", count: 0 };
-    logs.value = [];
-    if (options.detailLogs) options.detailLogs.value = [];
     holdQueue();
-    resetFrom(startIndex);
-    if (startIndex <= 2) currentBuildArtifactPaths = [];
     try {
+      // 单独重试已有产物的校验不涉及源码构建，仍可直接继续。
+      if (steps.value.slice(startIndex).some((step) => step.id === "build")) {
+        checkingWorkspace.value = true;
+        try {
+          await options.checkBuildWorkspace(project);
+        } catch (error) {
+          if (!abortRequested && options.currentProject.value?.id === project.id) {
+            await showBuildWorkspaceBlocked(error);
+          }
+          return;
+        } finally {
+          checkingWorkspace.value = false;
+        }
+        if (abortRequested || options.currentProject.value?.id !== project.id) return;
+      }
+      running.value = true;
+      failed.value = false;
+      cancelled.value = false;
+      detailCursor = { lastLine: "", count: 0 };
+      logs.value = [];
+      if (options.detailLogs) options.detailLogs.value = [];
+      resetFrom(startIndex);
+      if (startIndex <= 2) currentBuildArtifactPaths = [];
       options.onRunStart?.();
       for (let index = startIndex; index < steps.value.length; index += 1) {
         try {
           if (abortRequested) throw createCancelledError();
-          if (options.currentProject.value?.id !== projectId) throw new Error("项目已切换，请重新运行流水线");
+          if (options.currentProject.value?.id !== project.id) throw new Error("项目已切换，请重新运行流水线");
           await executeStep(index);
           if (steps.value[index].status !== "skipped") steps.value[index].status = "success";
         } catch (error) {
@@ -238,15 +255,20 @@ export function usePlaybook(options: {
       ElMessage.success("流水线已完成");
     } finally {
       abortRequested = false;
-      if (options.detailLogs) {
-        const next = nextIngestedLogs(logs.value, options.detailLogs.value, detailCursor);
-        logs.value = next.logs;
-        detailCursor = next.cursor;
+      try {
+        if (running.value) {
+          if (options.detailLogs) {
+            const next = nextIngestedLogs(logs.value, options.detailLogs.value, detailCursor);
+            logs.value = next.logs;
+            detailCursor = next.cursor;
+          }
+          running.value = false;
+          activeIndex.value = -1;
+          options.onRunEnd?.();
+        }
+      } finally {
+        releaseQueue();
       }
-      running.value = false;
-      activeIndex.value = -1;
-      try { options.onRunEnd?.(); }
-      finally { releaseQueue(); }
     }
   }
 
@@ -254,6 +276,7 @@ export function usePlaybook(options: {
     activeIndex,
     cancelled,
     channel,
+    checkingWorkspace,
     failed,
     logs,
     requestCancel,

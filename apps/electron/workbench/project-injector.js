@@ -4,7 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { applyProjectAssetPathPatches, restoreProjectAssetPathPatches } = require('./project-path-patch')
 const { detectUseVue3Header, getInjectedHeaderPath, withProjectHeaderPatch } = require('./project-header-patch')
-const { withProjectWorkspace } = require('./project-workspace')
+const { getBuildRollbackPaths, withProjectWorkspace } = require('./project-workspace')
 
 // 构建期注入源统一保存在 Electron 独立目录，避免误删 vue-userList 业务源码。
 const injectedRuntimeRoot = path.join(__dirname, '..', 'injected-runtime', 'vue-userList')
@@ -156,13 +156,16 @@ function mergeInjectionSessions (...sessions) {
   return { injected, pathPatches, createdDirectories }
 }
 
-// 仅撤回仍与注入记录一致的文件和路径补丁，保留用户后来编辑的内容。
+// 构建收尾只逐项撤回 Git 无法清理的注入项；中断恢复仍使用完整记录。
 async function cleanupInjectedFiles (projectRoot, session = [], options = {}) {
   const leftover = options.includeLeftover === false ? normalizeInjectionSession([]) : await readInjectionJournal(projectRoot)
   const { injected, pathPatches, createdDirectories } = mergeInjectionSessions(leftover, session)
-  const restoreResult = await restoreProjectAssetPathPatches(projectRoot, pathPatches)
+  const relativePaths = [...injected, ...pathPatches].map((item) => item.relativePath)
+  const rollbackPaths = options.includeLeftover === false ? new Set(relativePaths) : await getBuildRollbackPaths(projectRoot, relativePaths)
+  const restoreResult = await restoreProjectAssetPathPatches(projectRoot, pathPatches.filter((item) => rollbackPaths.has(item.relativePath)))
   const skipped = [...restoreResult.skipped]
   for (const item of injected) {
+    if (!rollbackPaths.has(item.relativePath)) continue
     const targetPath = path.join(projectRoot, item.relativePath)
     const content = await fsp.readFile(targetPath).catch(() => null)
     if (!content) continue

@@ -15,11 +15,11 @@ const { createTaskEvent, readIpcObject } = require('../ipc-contract')
 const { signArtifact } = require('../code-signer')
 const { repairProjectDependencies } = require('../project-dependency-repair')
 const { withProjectMutationGuard } = require('../project-mutation-guard')
-const { assertWorkspaceBuildOutput, getSourceProjectRoot, withProjectWorkspace } = require('../project-workspace')
+const { assertWorkspaceBuildOutput, getSourceProjectRoot, withCommittedBuildProject, withProjectWorkspace } = require('../project-workspace')
 const { parseFrontendBuildCommand } = require('../../nsis/frontend-build-command')
 const { evaluateSignatureStatus, sanitizeBuildProfile } = require('./shared')
 
-// 将独立副本的准备进度同步到任务日志和界面阶段。
+// 将 Git 检查与构建后的清理同步到任务日志和界面阶段。
 function createBuildPreparationReporter (context, task) {
   return (progress) => {
     context.sendEvent('workbench-build-event', createTaskEvent({ taskId: task.id, buildId: task.id, stepId: 'preparation', status: 'progress', type: 'status', ...progress }))
@@ -31,7 +31,7 @@ function createBuildPreparationReporter (context, task) {
   }
 }
 
-// 业务流水线服务使用隔离目录执行，历史记录继续关联原项目。
+// 业务流水线服务沿用当前任务的执行目录，历史记录关联原项目。
 function createOrchestratorServices (history, dependencies = {}) {
   const runNsisBuild = dependencies.buildNsis || buildNsis
   const getWindow = dependencies.getWindow || (() => null)
@@ -46,7 +46,7 @@ function createOrchestratorServices (history, dependencies = {}) {
       if (project.electronNative && !profile.buildCommand) return { skipped: true, reason: '原生 Electron 应用无需前端构建' }
       if (profile.packager === 'nsis' && profile.targetPlatform === 'win') return { skipped: true, delegatedTo: 'nsis' }
       const parsed = parseFrontendBuildCommand(profile.buildCommand)
-      // 通用页面构建也校验输出参数，不能通过 --dest 或 --outDir 写回原目录。
+      // 通用页面构建也校验输出参数，避免通过 --dest 或 --outDir 写到项目范围外。
       assertWorkspaceBuildOutput(project.root, parsed.extraArgs)
       const command = createPackageCommand(parsed.packageManager, parsed.script)
       const args = parsed.extraArgs.length ? [...command.args, '--', ...parsed.extraArgs] : command.args
@@ -174,7 +174,7 @@ function createOrchestratorServices (history, dependencies = {}) {
     },
     history
   }
-  // 首次、重试和队列共用同一副本；直接调用服务时也不能落回原项目执行。
+  // 首次、重试和队列沿用已校验的执行目录，单独调用内部服务仍保留隔离。
   for (const name of ['diagnostics', 'install', 'businessBuild', 'packageBuild']) {
     const service = services[name]
     services[name] = (project, profile, context = {}) => withProjectWorkspace(project.root, (root) => service({ ...project, root }, profile, context), {
@@ -185,9 +185,9 @@ function createOrchestratorServices (history, dependencies = {}) {
   return services
 }
 
-// 注入及重新识别只发生在副本，构建记录仍保存原项目身份。
+// 构建前按需注入并重新识别项目；注入产生的 Git 改动由任务统一清理。
 async function withPreparedBuildProject (sourceProject, allowTemporaryInjection, callback, options) {
-  return withProjectWorkspace(sourceProject.root, async (root) => {
+  return withCommittedBuildProject(sourceProject.root, async (root) => {
     let injectionSession = { injected: [], pathPatches: [], createdDirectories: [] }
     try {
       if (allowTemporaryInjection && !sourceProject.electronNative) {
@@ -201,14 +201,20 @@ async function withPreparedBuildProject (sourceProject, allowTemporaryInjection,
     } finally {
       await cleanupInjectedFiles(root, injectionSession)
     }
-  }, options)
+  }, { ...options, cleanupOnFinish: true })
 }
 
-// 注册打包入口，首次、重试及继续构建都在独立副本内执行。
+// 注册构建前预检以及首次、重试和继续构建入口。
 const registerBuildHandlers = (handle, context) => {
   const orchestrator = context.orchestrator
 
-  // 在独立副本启动已授权项目的构建，任务和产物仍关联原项目。
+  // 复用正式构建的校验，只读取已授权项目的状态，不登记任务或注入文件。
+  handle('workbench:check-build-workspace', async (_event, payload) => {
+    const project = assertAuthorizedProject(readIpcObject(payload, '项目'), context.selectedProjectRoots)
+    return withCommittedBuildProject(project.root, () => true)
+  })
+
+  // 在已授权且 Git 工作区干净的项目目录启动构建。
   handle('workbench:start-build', async (event, payload) => {
     const request = readIpcObject(payload, '构建请求')
     let project = assertAuthorizedProject(request.project, context.selectedProjectRoots)
@@ -219,7 +225,6 @@ const registerBuildHandlers = (handle, context) => {
       label: request.profile?.buildAction === 'resources' ? '生成 NSIS 资源' : '生成安装包'
     })
     const onPreparationProgress = createBuildPreparationReporter(context, task)
-    onPreparationProgress({ stage: '构建准备', message: '正在准备独立构建目录，原项目不注入、不改写、不自动恢复' })
     try {
       const sourceProject = await detectProject(project.root) || project
       let profile
@@ -264,7 +269,7 @@ const registerBuildHandlers = (handle, context) => {
     context.selectedProjectRoots.set(path.resolve(project.root), project)
     const task = await context.taskRegistry.begin({ id: record.id, kind: 'build', projectId: project.id, platform: record.platform, label: '重试构建' })
     try {
-      // 重试新建副本，不能重放旧记录来覆盖当前业务源码。
+      // 重试重新检查当前工作区，避免在有上次残留时开始构建。
       const result = await withPreparedBuildProject(project, record.request.project.packager === 'nsis', () => orchestrator.retry(record.id, request.stepId, (buildEvent) => {
         context.sendEvent('workbench-build-event', createTaskEvent({ ...buildEvent, taskId: task.id, type: buildEvent.status === 'log' ? 'log' : 'status', message: buildEvent.message }))
         if (buildEvent.status === 'log') void context.taskRegistry.log(task.id, buildEvent.message)
@@ -301,7 +306,7 @@ const registerBuildHandlers = (handle, context) => {
     if (!checkpoint) throw new Error('没有找到构建检查点')
     const task = await context.taskRegistry.begin({ id: checkpoint.id, kind: 'build', projectId: project.id, platform: request.profile?.targetPlatform || '', label: '继续构建' })
     try {
-      // 中断后从当前项目重新创建副本，旧恢复记录不会写回原目录。
+      // 中断后继续构建前，重新检查当前工作区是否干净。
       const result = await withPreparedBuildProject(project, checkpoint.request?.project?.packager === 'nsis', (preparedProject) => {
         const profile = sanitizeBuildProfile(preparedProject, request.profile || {})
         return orchestrator.resume(checkpoint.id, { project: preparedProject, profile }, request.stepId || '', (buildEvent) => {
