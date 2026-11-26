@@ -3,6 +3,7 @@ const fsp = require('node:fs').promises
 const os = require('node:os')
 const path = require('node:path')
 const { writeFileAtomic, renameWithRetry } = require('./atomic-write')
+const { getBuildRollbackPaths } = require('./project-workspace')
 
 const mutableProjectFiles = [
   'package.json',
@@ -214,9 +215,10 @@ const prepareProjectDependencies = async (projectRoot) => {
 }
 
 // 记录业务构建可能改写的项目文件原始内容。
-const snapshotMutableProjectFiles = async (projectRoot) => {
+// 读取指定项目文件的原始内容，供回调结束后恢复。
+const snapshotMutableProjectFiles = async (projectRoot, relativePaths = mutableProjectFiles) => {
   const root = path.resolve(projectRoot)
-  return Promise.all(mutableProjectFiles.map(async (relativePath) => {
+  return Promise.all(Array.from(relativePaths, async (relativePath) => {
     const filePath = path.join(root, relativePath)
     const content = await fsp.readFile(filePath).catch((error) => {
       // 原文件不存在时才记录空状态，其他错误须阻止构建以免误删原文件。
@@ -265,13 +267,14 @@ const restoreProjectSnapshot = async (projectRoot, snapshot, onProgress) => {
   await fsp.rm(getNodeModulesJournalPath(root), { force: true })
 }
 
-// 在项目构建期间保护源码、配置和依赖目录，成功、失败或取消后都恢复原状态。
+// 管理项目文件和依赖的临时备份，Git 管理的构建改动由整个任务统一收尾。
 const withProjectMutationGuard = async (projectRoot, callback, options = {}) => {
   const root = path.resolve(projectRoot)
   assertBuildActive(options.signal)
-  // 内层步骤只恢复其文件修改，依赖由外层完整任务统一管理。
+  // 内层步骤只备份 Git 统一收尾无法处理的文件，依赖由外层任务管理。
   if (!options.restoreNodeModules) {
-    const snapshot = await snapshotMutableProjectFiles(root)
+    const rollbackPaths = await getBuildRollbackPaths(root, mutableProjectFiles)
+    const snapshot = await snapshotMutableProjectFiles(root, rollbackPaths)
     try {
       return await callback()
     } finally {

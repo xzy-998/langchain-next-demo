@@ -18,6 +18,7 @@ async function main () {
   const root = path.join(directory, 'business')
   const otherBuild = path.join(directory, 'electron-nsis-other-running-task')
   const config = "module.exports = { publicPath: '/business/' }\n"
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   let executionRoot
   let mode
   let controller
@@ -51,7 +52,7 @@ fs.writeFileSync('dist/index.html', '<html>sample</html>')
         executionRoot = getProjectExecutionRoot(root)
         assert.equal(executionRoot, root)
         assert.equal(options.targetRuntimeRoot, path.join(executionRoot, 'electron'))
-        assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), config)
+        assert.equal((await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8')).replace(/\r\n/g, '\n'), config)
         await fsp.mkdir(options.targetAppRoot, { recursive: true })
       },
       // 停在实际 Electron/7z 打包之前，用失败或取消核对 finally 的清理范围。
@@ -76,15 +77,18 @@ fs.writeFileSync('dist/index.html', '<html>sample</html>')
     await fsp.writeFile(dirtyFile, '用户改动')
     await assert.rejects(sandbox.module.exports.buildNsis('installer', buildConfig, () => null), /未提交/)
     assert.equal(executionRoot, undefined)
+    assert.equal(await fsp.readFile(dirtyFile, 'utf8'), '用户改动')
+    assert.equal(git('stash', 'list'), '')
     await fsp.unlink(dirtyFile)
     for (mode of ['fail', 'cancel']) {
-      await fsp.writeFile(path.join(root, 'vue.config.js'), config)
       controller = new AbortController()
       await assert.rejects(sandbox.module.exports.buildNsis('installer', buildConfig, () => null, {
         signal: controller.signal, onLog: () => {}
       }), (error) => mode === 'cancel' ? error.code === 'build-cancelled' : /样本原生打包边界失败/.test(error.message))
       assert.equal(executionRoot, root)
-      assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), '用户并发编辑')
+      assert.equal(git('status', '--porcelain'), '')
+      assert.equal(git('show', 'stash@{0}:vue.config.js'), '用户并发编辑')
+      assert.equal(git('show', 'stash@{0}:package-lock.json'), '构建临时锁文件')
       assert.equal(await fsp.readFile(path.join(root, 'package-lock.json'), 'utf8'), '原锁文件')
       assert.equal(await fsp.readFile(path.join(root, 'dist', 'index.html'), 'utf8'), '<html>sample</html>')
       assert.equal((await fsp.readdir(root)).some((name) => name.startsWith('.electron-frontend-')), false)

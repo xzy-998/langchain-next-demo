@@ -14,6 +14,7 @@ async function main () {
   const sourceRouter = "import { createWebHistory } from 'vue-router'\nexport default createWebHistory('/business/')\n"
   let recordedRequest
   let outcome = 'failed'
+  let tasksStarted = 0
   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' })
   let controller
   const workspaces = []
@@ -24,7 +25,8 @@ async function main () {
     await fsp.writeFile(path.join(root, 'vue.config.js'), sourceConfig)
     await fsp.writeFile(path.join(root, 'src', 'router', 'index.js'), sourceRouter)
     await fsp.writeFile(path.join(root, 'node_modules', 'original.txt'), 'original dependency')
-    await fsp.writeFile(path.join(root, '.gitignore'), 'node_modules/\n')
+    await fsp.writeFile(path.join(root, '.gitignore'), 'node_modules/\n/src/header.vue\n/.env.development.local\n')
+    await fsp.writeFile(path.join(root, '.env.development.local'), 'VITE_TEST_FEATURE_FLAG=fixture-value\n')
     const project = await detectProject(root)
     const handlers = new Map()
     // 编排边界验证原地执行、临时注入和清理均使用真实项目目录。
@@ -42,11 +44,18 @@ async function main () {
       assert.equal(request.profile.packager, 'nsis')
       assert.equal(request.profile.projectRoot, root)
       assert.match(await fsp.readFile(path.join(executionRoot, 'src', 'router', 'index.js'), 'utf8'), /createWebHashHistory/)
+      assert.match(await fsp.readFile(path.join(executionRoot, '.env.production.local'), 'utf8'), /VITE_TEST_FEATURE_FLAG=fixture-value/)
       assert.equal(await fsp.readFile(path.join(executionRoot, 'node_modules', 'original.txt'), 'utf8'), 'original dependency')
       if (outcome !== 'failed') {
         await fsp.writeFile(path.join(root, 'vue.config.js'), '用户并发修改')
         await fsp.writeFile(path.join(root, 'package-lock.json'), '用户新锁文件')
         await fsp.writeFile(path.join(root, 'new.txt'), '用户新增')
+        git('add', 'package-lock.json')
+        if (outcome === 'success') return { status: 'success', steps: [] }
+        if (outcome === 'changed-head') {
+          git('switch', '-c', 'build-session-other-branch')
+          return { status: 'success', steps: [] }
+        }
         if (outcome === 'cancelled') controller.abort()
         throw Object.assign(new Error('模拟入口异常退出'), outcome === 'cancelled' ? { code: 'build-cancelled' } : {})
       }
@@ -58,6 +67,7 @@ async function main () {
       taskRegistry: {
         // 每次任务使用独立取消信号，模拟第一次、重试和恢复各自的生命周期。
         begin: async (task) => {
+          tasksStarted += 1
           controller = new AbortController()
           return { ...task, id: task.id || 'build-test', signal: controller.signal }
         },
@@ -78,25 +88,45 @@ async function main () {
       ['workbench:resume-build', { buildId: 'build-test', project, profile, stepId: 'package-build' }]
     ]
     const [startChannel, startPayload] = requests[0]
+    const checkBuildWorkspace = handlers.get('workbench:check-build-workspace')
+    // 构建入口的预检验证 Git 状态，但不会登记任务或注入文件。
+    assert.equal(typeof checkBuildWorkspace, 'function', '工作台需要在启动构建前检查 Git')
+    await assert.rejects(checkBuildWorkspace({}, { root: path.dirname(root) }), /未经过用户选择/)
+    await assert.rejects(checkBuildWorkspace({}, { root }), /Git 仓库/)
     await assert.rejects(handlers.get(startChannel)({}, startPayload), /Git 仓库/)
     git('init', '--quiet')
+    await assert.rejects(checkBuildWorkspace({}, { root }), /先提交/)
     await assert.rejects(handlers.get(startChannel)({}, startPayload), /先提交/)
     git('add', '.')
     git('-c', 'user.name=Build Test', '-c', 'user.email=build@example.test', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', '初始提交')
+    const tasksBeforeCleanCheck = tasksStarted
+    assert.equal(await checkBuildWorkspace({}, { root }), true)
+    assert.equal(tasksStarted, tasksBeforeCleanCheck)
+    assert.equal(await fsp.stat(path.join(root, 'electron')).catch(() => null), null)
 
     for (const [channel, payload] of requests) {
       assert.equal((await handlers.get(channel)({}, payload)).status, 'failed')
-      assert.equal(await fsp.readFile(path.join(root, 'src', 'router', 'index.js'), 'utf8'), sourceRouter)
+      assert.equal((await fsp.readFile(path.join(root, 'src', 'router', 'index.js'), 'utf8')).replace(/\r\n/g, '\n'), sourceRouter)
       assert.equal(await fsp.stat(path.join(root, 'electron')).catch(() => null), null)
+      assert.equal(await fsp.stat(path.join(root, 'src', 'header.vue')).catch(() => null), null)
+      assert.equal(await fsp.stat(path.join(root, '.env.production.local')).catch(() => null), null)
       assert.equal(String(git('status', '--porcelain')), '')
     }
     assert.deepEqual(workspaces, [root, root, root])
+    // Git 可见的注入文件和路由补丁也统一进入构建清理；忽略的头部文件已在收尾时撤回。
+    assert.match(String(git('show', 'stash@{0}:src/router/index.js')), /createWebHashHistory/)
+    assert.doesNotThrow(() => git('cat-file', '-e', 'stash@{0}^3:electron/main.js'))
+    assert.doesNotMatch(String(git('ls-tree', '-r', '--name-only', 'stash@{0}^3')), /\.env\./)
+    const initialStashes = String(git('stash', 'list', '--format=%H')).trim().split(/\r?\n/).length
 
     // 每种 Git 改动都必须在进入编排或注入前被拦截。
     for (const dirtyState of ['unstaged', 'staged', 'untracked']) {
       const file = dirtyState === 'untracked' ? 'new.txt' : 'vue.config.js'
       await fsp.writeFile(path.join(root, file), '用户未提交内容')
       if (dirtyState === 'staged') git('add', file)
+      const tasksBeforeDirtyCheck = tasksStarted
+      await assert.rejects(checkBuildWorkspace({}, { root }), /未提交/)
+      assert.equal(tasksStarted, tasksBeforeDirtyCheck)
       for (const [channel, payload] of requests) {
         await assert.rejects(handlers.get(channel)({}, payload), /未提交/)
         assert.equal(await fsp.readFile(path.join(root, file), 'utf8'), '用户未提交内容')
@@ -107,18 +137,30 @@ async function main () {
       else git('restore', '--source=HEAD', '--staged', '--worktree', '--', file)
     }
 
-    // 失败和取消仍清理本次注入，其他工作文件由用户自己处理。
-    for (outcome of ['thrown', 'cancelled']) {
+    // 成功、失败与取消均从原工作区移走新增改动，并保留独立的 Git stash。
+    const originalHead = String(git('rev-parse', 'HEAD')).trim()
+    const originalBranch = String(git('branch', '--show-current')).trim()
+    for (const [index, result] of ['success', 'thrown', 'cancelled'].entries()) {
+      outcome = result
       assert.equal(String(git('status', '--porcelain')), '', outcome)
-      await assert.rejects(handlers.get(startChannel)({}, startPayload), /模拟入口异常退出/)
-      assert.equal(await fsp.readFile(path.join(root, 'vue.config.js'), 'utf8'), '用户并发修改')
-      assert.equal(await fsp.readFile(path.join(root, 'package-lock.json'), 'utf8'), '用户新锁文件')
-      assert.equal(await fsp.readFile(path.join(root, 'new.txt'), 'utf8'), '用户新增')
-      assert.equal(await fsp.readFile(path.join(root, 'src', 'router', 'index.js'), 'utf8'), sourceRouter)
-      git('restore', '--worktree', '--', 'vue.config.js')
-      await fsp.unlink(path.join(root, 'package-lock.json'))
-      await fsp.unlink(path.join(root, 'new.txt'))
+      if (outcome === 'success') assert.equal((await handlers.get(startChannel)({}, startPayload)).status, 'success')
+      else await assert.rejects(handlers.get(startChannel)({}, startPayload), /模拟入口异常退出/)
+      assert.equal(String(git('status', '--porcelain')), '', '构建结束后工作区和暂存区都应干净')
+      assert.equal(String(git('rev-parse', 'HEAD')).trim(), originalHead)
+      assert.equal(String(git('branch', '--show-current')).trim(), originalBranch)
+      assert.equal(String(git('stash', 'list')).trim().split(/\r?\n/).length, initialStashes + index + 1)
+      assert.equal(String(git('show', 'stash@{0}:vue.config.js')), '用户并发修改')
+      assert.equal(String(git('show', 'stash@{0}^2:package-lock.json')), '用户新锁文件')
+      assert.equal(String(git('show', 'stash@{0}^3:new.txt')), '用户新增')
+      assert.equal((await fsp.readFile(path.join(root, 'src', 'router', 'index.js'), 'utf8')).replace(/\r\n/g, '\n'), sourceRouter)
+      assert.equal(await fsp.readFile(path.join(root, 'node_modules', 'original.txt'), 'utf8'), 'original dependency')
     }
+
+    // 构建期间切换分支时停止清理，避免把新分支上的内容移走。
+    outcome = 'changed-head'
+    await assert.rejects(handlers.get(startChannel)({}, startPayload), /分支或 HEAD 已变更/)
+    assert.equal(String(git('stash', 'list')).trim().split(/\r?\n/).length, initialStashes + 3)
+    assert.equal(await fsp.readFile(path.join(root, 'new.txt'), 'utf8'), '用户新增')
 
     // 直接调用流水线服务时也必须隔离，NSIS 收到的身份路径仍为原项目。
     let nsisCalled = false

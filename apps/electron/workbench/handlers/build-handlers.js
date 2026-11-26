@@ -19,7 +19,7 @@ const { assertWorkspaceBuildOutput, getSourceProjectRoot, withCommittedBuildProj
 const { parseFrontendBuildCommand } = require('../../nsis/frontend-build-command')
 const { evaluateSignatureStatus, sanitizeBuildProfile } = require('./shared')
 
-// 将 Git 检查同步到任务日志和界面阶段。
+// 将 Git 检查与构建后的清理同步到任务日志和界面阶段。
 function createBuildPreparationReporter (context, task) {
   return (progress) => {
     context.sendEvent('workbench-build-event', createTaskEvent({ taskId: task.id, buildId: task.id, stepId: 'preparation', status: 'progress', type: 'status', ...progress }))
@@ -185,7 +185,7 @@ function createOrchestratorServices (history, dependencies = {}) {
   return services
 }
 
-// Git 校验通过后才允许临时注入并重新识别项目，任务结束时清理本次注入。
+// 构建前按需注入并重新识别项目；注入产生的 Git 改动由任务统一清理。
 async function withPreparedBuildProject (sourceProject, allowTemporaryInjection, callback, options) {
   return withCommittedBuildProject(sourceProject.root, async (root) => {
     let injectionSession = { injected: [], pathPatches: [], createdDirectories: [] }
@@ -201,12 +201,18 @@ async function withPreparedBuildProject (sourceProject, allowTemporaryInjection,
     } finally {
       await cleanupInjectedFiles(root, injectionSession)
     }
-  }, options)
+  }, { ...options, cleanupOnFinish: true })
 }
 
-// 注册打包入口，首次、重试及继续构建都先检查 Git 工作区。
+// 注册构建前预检以及首次、重试和继续构建入口。
 const registerBuildHandlers = (handle, context) => {
   const orchestrator = context.orchestrator
+
+  // 复用正式构建的校验，只读取已授权项目的状态，不登记任务或注入文件。
+  handle('workbench:check-build-workspace', async (_event, payload) => {
+    const project = assertAuthorizedProject(readIpcObject(payload, '项目'), context.selectedProjectRoots)
+    return withCommittedBuildProject(project.root, () => true)
+  })
 
   // 在已授权且 Git 工作区干净的项目目录启动构建。
   handle('workbench:start-build', async (event, payload) => {

@@ -32,8 +32,39 @@ async function readBuildGit (root, signal, args, failureMessage) {
   }
 }
 
-// 每次打包前检查整个仓库。同一任务的内部阶段继续使用当前目录，避免临时注入后重复校验。
-async function withCommittedBuildProject (projectRoot, callback, { signal, onProgress } = {}) {
+// 同时读取分支、HEAD 和改动，避免对构建期间切换或重新提交过的工作区执行清理。
+async function readBuildGitState (root, signal) {
+  const status = await readBuildGit(root, signal, ['status', '--porcelain=v2', '--branch', '-z', '--no-ahead-behind', '--untracked-files=normal', '--ignore-submodules=none'], '无法检查 Git 工作区状态，请确认仓库可正常访问')
+  const [head, branch, ...entries] = status.split('\0')
+  return { head, branch, dirty: entries.some((entry) => entry && !entry.startsWith('# ')) }
+}
+
+// 构建结束后将普通 Git 改动一次移入 stash，跳过被忽略的依赖和交付产物。
+async function cleanBuildGitWorkspace (repoRoot, initialState, onProgress) {
+  const state = await readBuildGitState(repoRoot)
+  if (!state.dirty) return
+  if (state.head !== initialState.head || state.branch !== initialState.branch) {
+    throw new Error('未自动清理 Git 改动：构建期间分支或 HEAD 已变更')
+  }
+  onProgress?.({ stage: '清理 Git 工作区', message: '正在将构建期间的未提交改动移入 Git stash' })
+  try {
+    // 暂存记录使用工具身份，避免已检出仓库因没有设置提交者而无法收尾。
+    await execFileAsync('git', [
+      '-c', 'user.name=Electron Workbench', '-c', 'user.email=electron-workbench@localhost', '-c', 'commit.gpgsign=false',
+      'stash', 'push', '--include-untracked', '--message', 'Electron 工作台构建收尾'
+    ], { cwd: repoRoot, windowsHide: true })
+  } catch (error) {
+    const reason = error.stderr?.trim() || error.message
+    throw new Error(`自动清理 Git 工作区失败：${reason}`, { cause: error })
+  }
+  if ((await readBuildGitState(repoRoot)).dirty) {
+    throw new Error('自动清理后 Git 工作区仍有未提交改动，请查看 Git 状态')
+  }
+  onProgress?.({ stage: '清理 Git 工作区', message: 'Git 工作区已清理，未提交改动可从 git stash list 找回' })
+}
+
+// 在真实构建期间占用仓库，待所有内部步骤结束后统一清理，预检仅校验。
+async function withCommittedBuildProject (projectRoot, callback, { signal, onProgress, cleanupOnFinish = false } = {}) {
   assertWorkspaceActive(signal)
   const root = path.resolve(projectRoot)
   if (committedBuildScope.getStore()?.projectRoot === root) return callback(root)
@@ -47,16 +78,57 @@ async function withCommittedBuildProject (projectRoot, callback, { signal, onPro
   try {
     // 同时确保项目本身已提交，防止位于上级仓库中但被忽略的项目通过检查。
     await readBuildGit(root, signal, ['cat-file', '-e', 'HEAD:./package.json'], '请先提交项目及其 package.json，再执行构建')
-    const status = await readBuildGit(repoRoot, signal, ['status', '--porcelain=v1', '-z', '--untracked-files=normal', '--ignore-submodules=none'], '无法检查 Git 工作区状态，请确认仓库可正常访问')
-    if (status) throw new Error('Git 工作区有未提交的改动，请提交所有改动（含暂存和未跟踪文件）后再构建')
+    const initialState = await readBuildGitState(repoRoot, signal)
+    if (initialState.dirty) throw new Error('Git 工作区有未提交的改动，请提交所有改动（含暂存和未跟踪文件）后再构建')
     assertWorkspaceActive(signal)
-    return await committedBuildScope.run({ projectRoot: root, repoRoot }, () => {
+    return await committedBuildScope.run({ projectRoot: root, repoRoot, cleanupOnFinish }, async () => {
       // 原地构建前也要确认配置的产物路径不会覆盖源码根目录或 Git 元数据。
       assertWorkspaceBuildOutput(root)
-      return callback(root)
+      let buildError
+      try {
+        return await callback(root)
+      } catch (error) {
+        buildError = error
+        throw error
+      } finally {
+        // 即使构建已取消，仍要在释放仓库占用前完成收尾。
+        if (cleanupOnFinish) {
+          try {
+            await cleanBuildGitWorkspace(repoRoot, initialState, onProgress)
+          } catch (error) {
+            onProgress?.({ stage: '清理 Git 工作区', message: error.message })
+            if (buildError) {
+              throw Object.assign(new Error(`${buildError.message || buildError}；${error.message}`, { cause: buildError }), { code: buildError.code })
+            }
+            throw error
+          }
+        }
+      }
     })
   } finally {
     activeBuildRepositories.delete(repoKey)
+  }
+}
+
+// Git 构建的逐项撤回只处理忽略项和从本地环境生成的配置，普通改动交给统一收尾。
+async function getBuildRollbackPaths (projectRoot, relativePaths) {
+  const build = committedBuildScope.getStore()
+  if (!build?.cleanupOnFinish || build.projectRoot !== path.resolve(projectRoot)) return new Set(relativePaths)
+  // 生成的本地环境配置可能引用已忽略的内容，须在保存 stash 前撤回。
+  const environmentPaths = new Set(relativePaths.filter((filePath) => /^\.env\..+\.local$/.test(filePath)))
+  const gitPaths = relativePaths.filter((filePath) => !environmentPaths.has(filePath))
+  if (!gitPaths.length) return environmentPaths
+
+  const query = execFileAsync('git', ['--no-optional-locks', 'check-ignore', '--stdin', '-z'], { cwd: projectRoot, windowsHide: true })
+  // 进程提前退出时由执行结果报告原因，避免关闭的标准输入产生未处理异常。
+  query.child.stdin?.on('error', () => {})
+  query.child.stdin?.end(`${gitPaths.join('\0')}\0`)
+  try {
+    const { stdout } = await query
+    return new Set([...environmentPaths, ...stdout.split('\0').filter(Boolean)])
+  } catch (error) {
+    if (error.code === 1) return environmentPaths
+    throw new Error('无法检查临时文件是否被 Git 忽略', { cause: error })
   }
 }
 
@@ -283,4 +355,4 @@ async function withProjectWorkspace (projectRoot, callback, options = {}) {
   }
 }
 
-module.exports = { assertWorkspaceBuildOutput, getProjectExecutionRoot, getSourceProjectRoot, getProjectWorkspaceRoot, withCommittedBuildProject, withProjectWorkspace }
+module.exports = { assertWorkspaceBuildOutput, getBuildRollbackPaths, getProjectExecutionRoot, getSourceProjectRoot, getProjectWorkspaceRoot, withCommittedBuildProject, withProjectWorkspace }
