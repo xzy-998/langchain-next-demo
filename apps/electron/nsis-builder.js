@@ -319,12 +319,13 @@ async function buildNsisInWorkspace (action, rawConfig, getWindow, context = {})
   }
 }
 
-// 直接 NSIS 和 CI 入口也要求 Git 已提交，流水线内部沿用已校验的项目目录。
+// 直接 NSIS 和 CI 入口执行完整 Git 校验与清理，流水线内部由外层统一收尾。
 async function buildNsis (action, rawConfig, getWindow, context = {}) {
   if (process.platform !== 'win32') throw new Error('NSIS 可视化打包目前仅支持 Windows，请在 Windows 环境执行。')
   const projectRoot = rawConfig.projectRoot || getProjectRoot(getProjectName())
   return withCommittedBuildProject(projectRoot, () => buildNsisInWorkspace(action, rawConfig, getWindow, context), {
     signal: context.signal,
+    cleanupOnFinish: true,
     onProgress: (progress) => context.onLog?.(progress.message)
   })
 }

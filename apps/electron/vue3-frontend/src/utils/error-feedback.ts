@@ -1,4 +1,4 @@
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import type { App } from "vue";
 import { formatErrorMessage } from "./log-search";
 
@@ -11,6 +11,16 @@ export function showWorkbenchError(error: unknown, action = "") {
     grouping: true,
     customClass: "workbench-error-message",
   });
+}
+
+// 用弹窗说明构建为何被拦截，确认或关闭后均结束本次操作。
+export async function showBuildWorkspaceBlocked(error: unknown) {
+  const message = error instanceof Error ? error.message : "无法检查 Git 工作区，请重新打开工作台后重试。";
+  await ElMessageBox.alert(message, "已阻止构建", {
+    type: "warning",
+    confirmButtonText: "知道了",
+    closeOnClickModal: false,
+  }).catch(() => {});
 }
 
 // 接管 Vue、浏览器脚本和未处理 Promise 异常，让遗漏的错误也进入统一提示。

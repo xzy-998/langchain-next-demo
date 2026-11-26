@@ -1,5 +1,5 @@
-import { showWorkbenchError } from "../utils/error-feedback";
-import { computed, onUnmounted, ref, type Ref } from "vue";
+import { showBuildWorkspaceBlocked, showWorkbenchError } from "../utils/error-feedback";
+import { computed, h, onUnmounted, ref, type Ref } from "vue";
 import { formatBlockedDiagnostics } from "../utils/log-search";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { toPlainIpcData } from "../utils/ipc-data";
@@ -38,6 +38,7 @@ export function useBuildTask(options: {
   const diagnosing = ref(false);
   const buildSteps = ref(createBuildTimeline());
   const electronAvailable = ref(Boolean(window.nsisApi && window.workbenchApi));
+  let checkingWorkspace = false;
   let cancelRequested = false;
   let removeProgressListener: (() => void) | null = null;
   let removeBuildEventListener: (() => void) | null = null;
@@ -49,6 +50,20 @@ export function useBuildTask(options: {
     if (!options.currentProject.value.electronNative && !options.nsisCompatible.value) return "构建前将检查并临时注入缺少的 NSIS 文件";
     return "";
   });
+
+  // 检查所选项目的 Git 状态，并为仍在运行的旧桌面进程提供重启提示。
+  async function checkBuildWorkspace(project: projectProfile) {
+    const api = window.workbenchApi;
+    if (!api) throw new Error("请在 Electron 窗口中构建。");
+    const restartMessage = "构建检查尚未加载，请完全退出并重新打开 Electron 工作台后重试。";
+    if (typeof api.checkBuildWorkspace !== "function") throw new Error(restartMessage);
+    try {
+      unwrapResult(await api.checkBuildWorkspace({ root: project.root }));
+    } catch (error) {
+      if (error instanceof Error && /No handler registered/i.test(error.message)) throw new Error(restartMessage);
+      throw error;
+    }
+  }
 
   // 执行诊断并保存失败报告，避免页面继续显示上次的通过结果。
   async function runDiagnostics() {
@@ -136,29 +151,49 @@ export function useBuildTask(options: {
     if (options.currentProject.value?.id !== projectId) throw new Error("项目已切换，请重新构建");
   }
 
-  // 执行构建并返回真实构建记录，供一键流水线判断后续步骤是否可以继续。
+  // 单独构建先预检 Git，再准备打包。流水线入口已完成预检，实际启动时由主进程复核。
   async function runBuild(action: buildAction, overrides?: { windowsRuntime?: "current" | "win7"; windowsArch?: "x64" | "ia32" }, flags?: { skipReadyConfirm?: boolean; inPlaybook?: boolean }) {
     if (!window.workbenchApi || !options.currentProject.value) {
       ElMessage.warning("请在 Electron 窗口中选择项目");
       return;
     }
+    if (checkingWorkspace) return;
     if (!schedule(action === "installer" ? "生成安装包" : "生成资源", () => runBuild(action, overrides, flags), flags?.inPlaybook)) return;
     const project = options.currentProject.value;
     let allowTemporaryInjection = false;
     begin("build");
-    building.value = true;
     cancelRequested = false;
-    activeBuildId.value = "";
-    buildFailed.value = false;
-    progressPercent.value = 0;
     try {
+      if (!flags?.inPlaybook) {
+        checkingWorkspace = true;
+        try {
+          await checkBuildWorkspace(project);
+        } catch (error) {
+          if (options.currentProject.value?.id === project.id) {
+            await showBuildWorkspaceBlocked(error);
+          }
+          return null;
+        } finally {
+          checkingWorkspace = false;
+        }
+        if (options.currentProject.value?.id !== project.id) return;
+      }
+      building.value = true;
+      activeBuildId.value = "";
+      buildFailed.value = false;
+      progressPercent.value = 0;
       // 原生项目保留自己的主入口；普通网页项目先检查缺少的运行文件。
       if (!project.electronNative) {
         const inspection = unwrapResult(await window.workbenchApi.inspectProjectInjection(toPlainIpcData(project)));
         ensureBuildActive(project.id);
         if (!options.nsisCompatible.value || inspection.missing.some((relativeFile) => relativeFile.startsWith("electron/"))) {
           const existing = inspection.files.filter((item) => item.exists).map((item) => item.relativePath);
-          const detail = [`构建需要临时补充 ${inspection.missing.length} 个运行文件：${inspection.missing.length ? inspection.missing.join("、") : "无"}`, `已存在文件不会覆盖：${existing.length ? existing.join("、") : "无"}`, "Git 改动全部提交后，工作台会在项目目录临时注入并构建。请勿在构建期间编辑项目。"].join("\n");
+          const detail = h("div", [
+            h("p", `构建需要临时补充 ${inspection.missing.length} 个运行文件：${inspection.missing.length ? inspection.missing.join("、") : "无"}`),
+            h("p", `已存在文件不会覆盖：${existing.length ? existing.join("、") : "无"}`),
+            h("p", "Git 改动全部提交后，工作台会在项目目录临时注入并构建。"),
+            h("p", { class: "nsis-build-notice" }, "构建结束后会清理 Git 工作区的所有未提交改动，并保存到 Git stash。构建期间请勿修改任何代码文件。"),
+          ]);
           try {
             await ElMessageBox.confirm(detail, "准备 NSIS 运行文件", { type: "warning", confirmButtonText: "准备并构建", cancelButtonText: "取消" });
             allowTemporaryInjection = true;
@@ -243,11 +278,14 @@ export function useBuildTask(options: {
       showWorkbenchError(message);
       return null;
     } finally {
+      const buildStarted = building.value;
       building.value = false;
       end("build");
-      // 后端也可能撤回并重新注入残留文件，结束后统一刷新项目类型。
-      await options.onProjectsReload?.();
-      await options.onHistoryReload?.();
+      // 进入构建准备后才刷新，Git 预检拦截时没有任务或注入记录需要更新。
+      if (buildStarted) {
+        await options.onProjectsReload?.();
+        await options.onHistoryReload?.();
+      }
     }
   }
 
@@ -354,6 +392,7 @@ export function useBuildTask(options: {
     buildUnavailableReason,
     building,
     cancelBuild,
+    checkBuildWorkspace,
     diagnosing,
     diagnostics,
     electronAvailable,

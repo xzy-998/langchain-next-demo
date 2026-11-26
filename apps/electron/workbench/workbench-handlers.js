@@ -104,12 +104,13 @@ const registerWorkbenchHandlers = (getWindow) => {
   }
   const buildQueue = createProjectBuildQueue({
     runner: async (task, queueContext) => {
-      // 排队任务实际启动时检查 Git，避免入队后出现未提交改动。
+      // 排队任务实际启动时检查 Git，清理完本次改动后才释放给下一项。
       const result = await withCommittedBuildProject(task.project.root, () => orchestrator.start({ project: task.project, profile: task.profile }, (buildEvent) => {
         sendEvent('workbench-build-event', { ...buildEvent, taskId: queueContext.queueId, type: buildEvent.status === 'log' ? 'log' : 'status' })
       }, queueContext.signal), {
         signal: queueContext.signal,
-        // 将 Git 检查同步到队列任务日志。
+        cleanupOnFinish: true,
+        // 将 Git 检查和清理同步到队列任务日志。
         onProgress: (progress) => {
           sendEvent('workbench-build-event', { ...progress, taskId: queueContext.queueId, stepId: 'preparation', status: 'progress', type: 'status' })
           if (progress.message) sendEvent('workbench-build-event', { taskId: queueContext.queueId, stepId: 'preparation', message: progress.message, status: 'log', type: 'log' })

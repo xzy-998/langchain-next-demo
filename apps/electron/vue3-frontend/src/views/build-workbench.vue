@@ -156,6 +156,7 @@ const commands = useElectronCommands({
 
 const playbook = usePlaybook({
   currentProject: project.currentProject,
+  checkBuildWorkspace: build.checkBuildWorkspace,
   runHealth: runEnvironmentHealth,
   runDiagnostics: () => build.runDiagnostics(),
   runBuild: (overrides) => build.runBuild("installer", overrides, { skipReadyConfirm: true, inPlaybook: true }),
@@ -175,6 +176,7 @@ const playbookWin7 = usePlaybook({
   currentProject: project.currentProject,
   channel: "win7",
   windowsArch: win7Arch,
+  checkBuildWorkspace: build.checkBuildWorkspace,
   runHealth: runEnvironmentHealth,
   runDiagnostics: () => build.runDiagnostics(),
   runBuild: (overrides) => build.runBuild("installer", overrides, { skipReadyConfirm: true, inPlaybook: true }),
@@ -971,7 +973,7 @@ onUnmounted(() => {
               v-if="isPlaybookSection(activeSection)"
               :channel="activeSection === 'playbook-win7' ? 'win7' : 'current'"
               :steps="pagePlaybook.steps.value"
-              :running="pagePlaybook.running.value"
+              :running="pagePlaybook.running.value || pagePlaybook.checkingWorkspace.value"
               :project-name="project.currentProjectName.value"
               :progress-stage="build.progressStage.value"
               :progress-percent="build.progressPercent.value"

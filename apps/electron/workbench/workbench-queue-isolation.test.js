@@ -14,6 +14,7 @@ const { getProjectExecutionRoot } = require('./project-workspace')
 async function main () {
   const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'workbench-queue-isolation-'))
   const root = path.join(directory, 'business')
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   const previousResourceRoot = process.env.ELECTRON_RESOURCE_PACK_ROOT
   let context
   let dispose
@@ -41,6 +42,7 @@ async function main () {
         workspaces.push(executionRoot)
         assert.equal(executionRoot, root)
         assert.equal(await fsp.readFile(path.join(executionRoot, 'vue.config.js'), 'utf8'), '用户原配置')
+        await fsp.writeFile(path.join(executionRoot, 'vue.config.js'), `构建期间改动 ${workspaces.length}`)
         if (mode === 'fail') throw new Error('队列样本失败')
         if (mode === 'success') return { status: 'success', steps: [] }
         return new Promise((_resolve, reject) => {
@@ -117,6 +119,8 @@ async function main () {
     assert.equal((await running.done).status, 'cancelled')
     assert.equal((await pending.done).status, 'cancelled', '退出后不能继续启动下一项排队任务')
     assert.deepEqual(workspaces, [root, root, root, root])
+    assert.equal(git('status', '--porcelain'), '')
+    assert.equal(git('stash', 'list').trim().split(/\r?\n/).length, 4, '仅已执行的四项任务产生收尾记录')
   } finally {
     // 失败时也只终止本测试的队列并清理自己的样本，不能启动真实工作台进程。
     if (context) {

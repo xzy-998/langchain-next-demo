@@ -435,6 +435,7 @@ interface Window {
     removeWorkspaceProject: (payload: { root: string } | { path: string } | { project: { root: string } }) => Promise<ipcResult<{ projects: projectProfile[]; selectedRoot: string }>>;
     resolveDroppedPath?: (file: File) => string;
     runDiagnostics: (payload: { project: projectProfile; profile: buildProfile }) => Promise<ipcResult<diagnosticReport>>;
+    checkBuildWorkspace: (project: Pick<projectProfile, "root">) => Promise<ipcResult<boolean>>;
     startBuild: (request: { project: projectProfile; profile: buildProfile; allowTemporaryInjection?: boolean }) => Promise<ipcResult<buildRecord>>;
     retryBuild: (payload: { buildId: string; stepId: string; projectId?: string }) => Promise<ipcResult<buildRecord>>;
     listInterruptedBuilds: () => Promise<ipcResult<buildRecord[]>>;

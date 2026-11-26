@@ -126,7 +126,7 @@ async function buildBusinessFrontend ({
           if (supportsOutputFlag) {
             const isolatedScript = removeScriptOutputFlag(scriptBody, outputFlag)
             if (isolatedScript !== scriptBody) {
-              // 临时适配脚本输出参数，构建结束后由项目文件保护机制恢复。
+              // 临时适配脚本输出参数，正式打包由 Git 统一恢复，独立副本按项目文件快照恢复。
               packageConfig.scripts[buildScript] = isolatedScript
               await fsp.writeFile(path.join(projectRoot, 'package.json'), `${JSON.stringify(packageConfig, null, 2)}\n`)
             }
