@@ -13,6 +13,8 @@ export type Project = {
   // 只表示分镜阶段已经校验的帧数。
   plannedFrames?: number;
   video?: { fps: number; duration: number; frameCount: number }; createdAt: string; updatedAt: string;
+  // GIF 为按需导出的动图副本，重绘后与影片一起失效。
+  gifReady?: boolean; gif?: { fps: number; duration: number; frameCount: number };
   imageModel?: string; imageBaseUrl?: string; imageApi?: ImageApi; frameRenderer?: FrameRenderer; regeneratingFrame?: number; context?: Context;
   // 依据剧情逐帧生成 HTML 并自动导出。
   directHtml?: true;

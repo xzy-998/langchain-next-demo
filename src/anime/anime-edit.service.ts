@@ -24,6 +24,7 @@ export class AnimeEditService {
 
   // 按需读取持久草稿；进程重启只恢复编辑状态，不自行重启导出。
   private async load() {
+    // 初始化失败时清空缓存，瞬时磁盘问题恢复后下一次请求可重试。
     if (!this.loading) this.loading = (async () => {
       await mkdir(this.root, { recursive: true });
       for (const entry of await readdir(this.root, { withFileTypes: true })) {
@@ -36,7 +37,7 @@ export class AnimeEditService {
           this.edits.set(edit.id, edit);
         } catch { /* 单个损坏草稿不阻塞其他作品。 */ }
       }
-    })();
+    })().catch((cause: unknown) => { this.loading = undefined; throw cause; });
     await this.loading;
   }
 
@@ -94,6 +95,10 @@ export class AnimeEditService {
         || ![0.25, 0.5, 1, 1.5, 2, 3, 4].includes(clip.speed)
         || clip.volume !== undefined && (!Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 1)) throw new BadRequestException("片段来源、裁剪范围、速度或音量无效");
       ids.add(clip.id);
+      const outputSeconds = clipOutputFrames({ id: clip.id, sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed }, value.fps!) / value.fps!;
+      // 淡入淡出只作用于本片段输出时长内，不能长于片段本身。
+      if (clip.fadeIn !== undefined && (!Number.isFinite(clip.fadeIn) || clip.fadeIn < 0 || clip.fadeIn > 2 || clip.fadeIn > outputSeconds)
+        || clip.fadeOut !== undefined && (!Number.isFinite(clip.fadeOut) || clip.fadeOut < 0 || clip.fadeOut > 2 || clip.fadeOut > outputSeconds)) throw new BadRequestException("淡入淡出须为 0–2 秒且不超过片段时长");
       if (clip.mediaId) {
         const source = await this.media.get(clip.mediaId);
         if (source.kind !== "video" || clip.sourceFps !== source.fps || clip.endFrame > source.frameCount!) throw new BadRequestException("视频来源、源帧率或裁剪范围无效");
@@ -102,7 +107,7 @@ export class AnimeEditService {
         const source = sources.get(clip.projectId!)!;
         if (source.completedFrames !== source.frameCount || clip.endFrame > source.frameCount) throw new BadRequestException("素材原画尚未完成或裁剪超出原片段");
       }
-      clips.push({ id: clip.id, ...(clip.mediaId ? { mediaId: clip.mediaId } : { projectId: clip.projectId }), sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed, ...(clip.volume !== undefined ? { volume: clip.volume } : {}) });
+      clips.push({ id: clip.id, ...(clip.mediaId ? { mediaId: clip.mediaId } : { projectId: clip.projectId }), sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed, ...(clip.volume !== undefined ? { volume: clip.volume } : {}), ...(clip.fadeIn ? { fadeIn: clip.fadeIn } : {}), ...(clip.fadeOut ? { fadeOut: clip.fadeOut } : {}) });
     }
     const duration = clips.reduce((count, clip) => count + clipOutputFrames(clip, value.fps!), 0) / value.fps!;
     if (duration > 600) throw new BadRequestException("单个剪辑作品最长 10 分钟");
@@ -187,8 +192,11 @@ export class AnimeEditService {
           // 帧率转换前延展末帧以保留极短片段，向上量化输入时间戳，与预览的向下取样保持一致。
           const input = clip.mediaId ? ["-i", await this.media.file(clip.mediaId)] : ["-framerate", String(clip.sourceFps * clip.speed), "-start_number", String(clip.startFrame), "-i", join(temporary, clip.projectId!, "frame-%04d.png")];
           const trim = clip.mediaId ? `trim=start_frame=${clip.startFrame - 1}:end_frame=${clip.endFrame},setpts=(PTS-STARTPTS)/${clip.speed}` : `trim=end_frame=${clip.endFrame - clip.startFrame + 1},setpts=PTS-STARTPTS`;
+          // 片段出入场淡变在缩放补边后按输出时间烧录，预览用同一输出时长推算透明度。
+          const outputSeconds = count / edit.fps;
+          const fades = `${clip.fadeIn ? `,fade=t=in:st=0:d=${clip.fadeIn}` : ""}${clip.fadeOut ? `,fade=t=out:st=${Math.max(0, outputSeconds - clip.fadeOut).toFixed(3)}:d=${clip.fadeOut}` : ""}`;
           await runFfmpeg(["-y", "-v", "error", ...input,
-            "-vf", `${trim},tpad=stop_mode=clone:stop_duration=1,fps=${edit.fps}:start_time=0:round=up,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
+            "-vf", `${trim},tpad=stop_mode=clone:stop_duration=1,fps=${edit.fps}:start_time=0:round=up,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1${fades}`,
             "-frames:v", String(count), "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-video_track_timescale", String(edit.fps * 1000), part], controller.signal);
           parts.push(`file 'part-${index}.mp4'`); frameCount += count; edit.completedClips = index + 1; await this.save(edit);
         }
@@ -199,7 +207,8 @@ export class AnimeEditService {
         const decoded = await runFfmpeg(["-v", "error", "-i", output, "-map", "0:v:0", "-f", "null", "-", "-progress", "pipe:1", "-nostats"], controller.signal);
         const actualCount = Number([...decoded.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1]);
         const duration = Number([...decoded.stdout.matchAll(/^out_time_us=(\d+)/gm)].pop()?.[1]) / 1000000;
-        if (actualCount !== frameCount || !Number.isFinite(duration) || Math.abs(duration - frameCount / edit.fps) > Math.max(0.002, 1 / edit.fps)) throw new Error("剪辑影片解码帧数或时长校验失败");
+        // 帧数已精确相等；时长只用于拦截帧率或时间戳错误，留出半帧余量避免时间戳取整落在容差边界上。
+        if (actualCount !== frameCount || !Number.isFinite(duration) || Math.abs(duration - frameCount / edit.fps) > Math.max(0.05, 1.5 / edit.fps)) throw new Error("剪辑影片解码帧数或时长校验失败");
         controller.signal.throwIfAborted();
         // 替换后即视为本次交付完成，取消请求不再将成功文件误标成旧版本。
         await rename(output, join(this.directory(id), "edited.mp4"));

@@ -108,6 +108,14 @@ export class ExportAnimeDto {
   fps: number;
 }
 
+// GIF 延迟以厘秒量化，实用帧率上限 50；缩放按百分比缩小输出画面。
+export class ExportGifDto {
+  @IsInt() @Min(1) @Max(50)
+  fps: number;
+  @IsInt() @Min(10) @Max(100)
+  scale: number;
+}
+
 export class RegenerateAnimeFrameDto extends AnimePlannerDto {
   @IsString() @IsNotEmpty() @MaxLength(16000)
   prompt: string;

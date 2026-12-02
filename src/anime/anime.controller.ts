@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
-import { AnimeContextDto, AnimeModelsDto, AnimePlannerDto, AnimeSettingsDto, CheckAnimeImageModelDto, ContinueAnimeStoryDto, CreateAnimeDto, ExportAnimeDto, GenerateAnimeDto, RegenerateAnimeBatchDto, RegenerateAnimeFrameDto } from "./anime.dto";
+import { AnimeContextDto, AnimeModelsDto, AnimePlannerDto, AnimeSettingsDto, CheckAnimeImageModelDto, ContinueAnimeStoryDto, CreateAnimeDto, ExportAnimeDto, ExportGifDto, GenerateAnimeDto, RegenerateAnimeBatchDto, RegenerateAnimeFrameDto } from "./anime.dto";
 import { AnimeService } from "./anime.service";
 import { AnimeEditService } from "./anime-edit.service";
 import { AnimeMediaService } from "./anime-media.service";
@@ -186,6 +186,18 @@ export class AnimeController {
   @Post("projects/:id/export")
   exportVideo(@Param("id") id: string, @Body() body: ExportAnimeDto) { return this.anime.exportVideo(id, body.fps); }
 
+  // 同步编码 GIF 动图，浏览器断开时中止编码请求。
+  @Post("projects/:id/export-gif")
+  @ApiOperation({ summary: "导出 GIF 动图" })
+  async exportGif(@Param("id") id: string, @Body() body: ExportGifDto, @Res({ passthrough: true }) res: Response) {
+    const controller = new AbortController();
+    // 正常响应结束后的 close 不视为取消。
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    res.once("close", cancel);
+    try { return await this.anime.exportGif(id, body?.fps, body?.scale ?? 50, controller.signal); }
+    finally { res.off("close", cancel); }
+  }
+
   // 图片路径由任务编号和帧号确定，不暴露任意文件读取能力。
   @Get("projects/:id/frames/:index")
   async frame(@Param("id") id: string, @Param("index", ParseIntPipe) index: number, @Res() res: Response) {
@@ -203,6 +215,10 @@ export class AnimeController {
   // 下载已经通过逐帧解码验证的视频。
   @Get("projects/:id/film.mp4")
   async video(@Param("id") id: string, @Res() res: Response) { res.download(await this.anime.videoFile(id), "anime.mp4"); }
+
+  // 下载最近一次通过解码校验的 GIF。
+  @Get("projects/:id/film.gif")
+  async gif(@Param("id") id: string, @Res() res: Response) { res.download(await this.anime.gifFile(id), "anime.gif"); }
 
   // 下载全部已完成原图与分镜清单。
   @Get("projects/:id/originals.zip")

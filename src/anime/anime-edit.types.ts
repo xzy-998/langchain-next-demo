@@ -1,5 +1,5 @@
-// 裁剪使用源原画的闭区间编号，sourceFps 固定该素材加入时间线时的播放帧率。
-export type AnimeClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number };
+// 裁剪使用源原画的闭区间编号，sourceFps 固定该素材加入时间线时的播放帧率；淡入淡出为片段出入场秒数。
+export type AnimeClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number; fadeIn?: number; fadeOut?: number };
 // 配乐以秒为单位，duration 是时间线长度；循环时允许长于选取的源区间。
 export type AnimeAudioClip = { id: string; mediaId: string; startTime: number; sourceStart: number; sourceEnd: number; duration: number; volume: number; loop: boolean; fadeIn: number; fadeOut: number };
 // 字号使用输出画面高度的百分比，位置为顶部、居中或底部，文本始终按纯文本烧录。

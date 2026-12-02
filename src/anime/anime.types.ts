@@ -28,6 +28,8 @@ export type AnimeProject = Storyboard & {
   regeneratingFrame?: number;
   context?: AnimeContext;
   video?: { frameCount: number; fps: number; duration: number };
+  // GIF 为按需导出的动图副本，重绘后与影片一起失效。
+  gifReady?: boolean; gif?: { frameCount: number; fps: number; duration: number };
 };
 export type CreateAnimeInput = {
   prompt: string; style: string; frameCount: number; fps: number; size: string; planner: PlannerCredentials;

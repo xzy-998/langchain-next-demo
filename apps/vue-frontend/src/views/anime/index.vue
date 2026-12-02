@@ -65,6 +65,8 @@ const busy = ref(false);
 const historyLoading = ref(false);
 const deletingProjectId = ref("");
 const historyError = ref("");
+// 加载失败的首帧封面回退为图标，避免历史列表反复请求坏图。
+const coverFailures = ref(new Set<string>());
 const capabilities = ref<{ ffmpeg: boolean; error?: string } | null>(null);
 const modelConnectionDialog = ref<{ open: () => void; close: () => void } | null>(null);
 const storyboardOpen = ref(false);
@@ -128,8 +130,8 @@ const visibleFrames = computed(() => project.value?.frames.slice(timelinePage.va
 const selectableGroup = computed(() => visibleFrames.value.filter(frame => frame.index <= completedCount.value).map(frame => frame.index));
 // 本组全部选中时，组操作只取消本组原画。
 const batchGroupSelected = computed(() => selectableGroup.value.length > 0 && selectableGroup.value.every(index => batchIndices.value.includes(index)));
-// 生成、重绘、导出或原图归档时锁定重绘输入和选择。
-const redrawLocked = computed(() => running.value || busy.value || exportingOriginals.value);
+// 生成、重绘、导出、原图归档或 GIF 编码时锁定重绘输入和选择。
+const redrawLocked = computed(() => running.value || busy.value || exportingOriginals.value || gifExporting.value);
 // 版本未增加的帧仍待处理，暂停或失败后可用同一要求继续重绘。
 const pendingBatchIndices = computed(() => {
   const current = project.value;
@@ -729,11 +731,11 @@ async function loadModels() {
 function newProject() { if (busy.value || editorBusy.value) return; rememberProjectDraft(); selectedVersion++; clearTimeout(pollTimer); stop(); project.value = null; error.value = ""; feedback.value = ""; storyboardOpen.value = false; continuation.value = null; graphOpen.value = false; editorOpen.value = false; }
 
 // 下载使用 fetch 检查错误；临时 Blob 地址在点击完成后释放。
-async function download(kind: "film.mp4" | "originals.zip" | "storyboard.json" | "frame") {
+async function download(kind: "film.mp4" | "film.gif" | "originals.zip" | "storyboard.json" | "frame") {
   if (!project.value) return;
   exportingOriginals.value = true; error.value = "";
   try {
-    const filename = kind === "frame" ? `frame-${String(currentFrame.value).padStart(4, "0")}.png` : kind;
+    const filename = kind === "frame" ? `frame-${String(currentFrame.value).padStart(4, "0")}.png` : kind === "film.gif" ? "anime.gif" : kind;
     const response = await fetch(kind === "frame" ? frameUrl(currentFrame.value) : `${apiBase}/api/anime/projects/${project.value.id}/${kind}`, { signal: requests.signal });
     if (!response.ok) { const data = await response.json(); throw new Error(data.error || "下载失败"); }
     const url = URL.createObjectURL(await response.blob());
@@ -742,6 +744,29 @@ async function download(kind: "film.mp4" | "originals.zip" | "storyboard.json" |
     setTimeout(() => URL.revokeObjectURL(url), 0);
   } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "下载失败"; }
   finally { exportingOriginals.value = false; }
+}
+
+// GIF 参数与导出状态；动图默认 12 fps、50% 尺寸，重绘后自动失效。
+const gifFps = ref(12);
+const gifScale = ref(50);
+const gifExporting = ref(false);
+// GIF 延迟按厘秒量化，帧率上限 50，最多编码 600 帧。
+const canExportGif = computed(() => Boolean(canExport.value && project.value && project.value.frameCount <= 600));
+
+// 同步导出 GIF：请求完成时任务已带最新 gif 状态，可直接下载。
+async function exportGif() {
+  if (!project.value || gifExporting.value || !canExportGif.value) return;
+  if (!Number.isInteger(gifFps.value) || gifFps.value < 1 || gifFps.value > 50) { error.value = "GIF 帧率须为 1–50 的整数"; return; }
+  const id = project.value.id;
+  const version = ++selectedVersion;
+  // busy 让所有会切换任务或改版本的入口同步禁用，GIF 导出期间界面保持稳定。
+  busy.value = true; gifExporting.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${id}/export-gif`, "POST", { fps: gifFps.value, scale: gifScale.value });
+    if (!disposed && version === selectedVersion && project.value?.id === id) applyProject(value);
+    if (!disposed && version === selectedVersion) feedback.value = "GIF 已生成，可直接下载";
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "GIF 导出失败"; }
+  finally { busy.value = false; gifExporting.value = false; }
 }
 
 // 初次进入读取历史、编码能力和模型连接；刷新后恢复上次选中的任务。
@@ -917,7 +942,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <div>
             <button v-if="completedCount" type="button" class="text-button" :disabled="redrawLocked" :aria-expanded="batchOpen" @click="toggleBatch">{{ batchOpen ? '退出批量调整' : '批量调整' }}</button>
             <button type="button" class="text-button" :disabled="timelinePage === 0" aria-label="上一组原画" @click="timelinePage--">上一组</button>
-            <button type="button" class="text-button" :disabled="!project || (timelinePage + 1) * 24 >= project.frameCount" aria-label="下一组原画" @click="timelinePage++">下一组</button>
+            <button type="button" class="text-button" :disabled="!project || (timelinePage + 1) * 24 >= project.frames.length" aria-label="下一组原画" @click="timelinePage++">下一组</button>
           </div>
         </div>
         <section v-if="batchOpen" class="batch-panel" aria-label="批量调整原画">
@@ -978,13 +1003,16 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
       </main>
 
       <!-- 右侧交付状态与可恢复的制作历史 -->
-      <aside class="delivery-panel"><div class="panel-heading"><span class="step-number">03</span><h2>完成你的作品</h2></div><div class="delivery-card"><span class="export-icon"><el-icon><Download /></el-icon></span><h3>从原画到影片</h3><p>独立 PNG 原图按时间顺序合成。</p><div class="export-spec"><span>编码格式<strong>H.264 / MP4</strong></span><span>导出帧率<strong>{{ previewFps }} fps</strong></span><span>实际时长<strong>{{ project ? (project.frameCount / previewFps).toFixed(2) : '—' }} 秒</strong></span></div><button type="button" class="primary-button" :disabled="!canExport || busy || !Number.isInteger(previewFps) || previewFps < 1 || previewFps > 240" @click="runAction('export')"><el-icon><Film /></el-icon>{{ project?.status === 'exporting' ? '正在编码与校验…' : project?.videoReady ? '重新合成 MP4' : '合成 MP4' }}</button><button v-if="project?.videoReady" type="button" class="soft-button" :disabled="exportingOriginals" @click="download('film.mp4')"><el-icon><Download /></el-icon>下载影片 · {{ project.video?.fps }} fps</button><button type="button" class="quiet-button download-originals" :disabled="!completedCount || exportingOriginals || Boolean(project?.regeneratingFrame)" @click="download('originals.zip')">{{ exportingOriginals ? '正在准备下载…' : '下载原画 ZIP' }}</button><button v-if="project?.frames.length" type="button" class="text-button" :disabled="exportingOriginals" @click="download('storyboard.json')">下载原画清单</button></div><p v-if="capabilities && !capabilities.ffmpeg" class="encoder-warning">未检测到 FFmpeg，暂不能导出视频。可先制作、预览和下载原图；安装后设置 ANIME_FFMPEG_PATH 并重启后端。</p><p v-else-if="capabilities?.ffmpeg" class="encoder-ready"><el-icon><Check /></el-icon>编码器已就绪</p><div class="history-heading"><h3>制作记录</h3><span>{{ projects.length }}</span></div><p v-if="historyLoading" class="muted-copy">正在读取任务…</p><p v-else-if="!projects.length" class="muted-copy">你的故事，将从这里留下记录。</p>
+      <aside class="delivery-panel"><div class="panel-heading"><span class="step-number">03</span><h2>完成你的作品</h2></div><div class="delivery-card"><span class="export-icon"><el-icon><Download /></el-icon></span><h3>从原画到影片</h3><p>独立 PNG 原图按时间顺序合成。</p><div class="export-spec"><span>编码格式<strong>H.264 / MP4</strong></span><span>导出帧率<strong>{{ previewFps }} fps</strong></span><span>实际时长<strong>{{ project ? (project.frameCount / previewFps).toFixed(2) : '—' }} 秒</strong></span></div><button type="button" class="primary-button" :disabled="!canExport || busy || !Number.isInteger(previewFps) || previewFps < 1 || previewFps > 240" @click="runAction('export')"><el-icon><Film /></el-icon>{{ project?.status === 'exporting' ? '正在编码与校验…' : project?.videoReady ? '重新合成 MP4' : '合成 MP4' }}</button><button v-if="project?.videoReady" type="button" class="soft-button" :disabled="exportingOriginals" @click="download('film.mp4')"><el-icon><Download /></el-icon>下载影片 · {{ project.video?.fps }} fps</button><div class="gif-export"><div class="gif-controls"><label>GIF 帧率<input v-model.number="gifFps" type="number" min="1" max="50" step="1" aria-label="GIF 帧率" /></label><label>GIF 尺寸<select v-model.number="gifScale" aria-label="GIF 输出尺寸"><option :value="100">100%</option><option :value="50">50%</option><option :value="25">25%</option></select></label><button type="button" class="soft-button" :title="project && project.frameCount > 600 ? '超过 600 帧的片段请导出 MP4' : ''" :disabled="!canExportGif || gifExporting || busy" @click="exportGif">{{ gifExporting ? '正在生成 GIF…' : project?.gifReady ? '重新生成 GIF' : '生成 GIF' }}</button></div><button v-if="project?.gifReady" type="button" class="quiet-button" :disabled="gifExporting || exportingOriginals" @click="download('film.gif')"><el-icon><Download /></el-icon>下载 GIF · {{ project.gif?.fps }} fps · {{ project.gif?.duration.toFixed(2) }} 秒</button><p v-if="project && project.frameCount > 600" class="gif-note">片段超过 600 帧，GIF 请导出 MP4 后自行转换。</p></div><button type="button" class="quiet-button download-originals" :disabled="!completedCount || exportingOriginals || Boolean(project?.regeneratingFrame)" @click="download('originals.zip')">{{ exportingOriginals ? '正在准备下载…' : '下载原画 ZIP' }}</button><button v-if="project?.frames.length" type="button" class="text-button" :disabled="exportingOriginals" @click="download('storyboard.json')">下载原画清单</button></div><p v-if="capabilities && !capabilities.ffmpeg" class="encoder-warning">未检测到 FFmpeg，暂不能导出视频。可先制作、预览和下载原图；安装后设置 ANIME_FFMPEG_PATH 并重启后端。</p><p v-else-if="capabilities?.ffmpeg" class="encoder-ready"><el-icon><Check /></el-icon>编码器已就绪</p><div class="history-heading"><h3>制作记录</h3><span>{{ projects.length }}</span></div><p v-if="historyLoading" class="muted-copy">正在读取任务…</p><p v-else-if="!projects.length" class="muted-copy">你的故事，将从这里留下记录。</p>
         <!-- 制作记录的打开和删除为独立操作。 -->
         <div class="project-history">
           <p v-if="historyError" class="inline-error history-error" role="alert">{{ historyError }}</p>
           <div v-for="item in projects" :key="item.id" class="history-row" :class="{ active: item.id === project?.id }">
             <button type="button" class="history-select" :disabled="busy" @click="selectProject(item.id)">
-              <span class="history-symbol"><el-icon><Film /></el-icon></span>
+              <span class="history-symbol">
+                <img v-if="item.completedFrames > 0 && !coverFailures.has(item.id)" :src="`${apiBase}/api/anime/projects/${item.id}/frames/1?v=${encodeURIComponent(item.updatedAt)}`" :alt="`「${item.title}」首帧封面`" loading="lazy" @error="coverFailures.add(item.id)" />
+                <el-icon v-else><Film /></el-icon>
+              </span>
               <span class="history-details"><strong>{{ item.title }}</strong><small>{{ item.completedFrames }}/{{ item.frameCount }} 帧 · {{ item.fps }} fps</small></span>
               <i :data-status="item.status" :title="statusLabels[item.status]" />
             </button>
@@ -1141,8 +1169,10 @@ progress { display: block; appearance: none; width: 100%; height: 4px; margin-to
 .history-select { flex: 1; min-width: 0; padding: 9px 6px; text-align: left; }
 .history-delete { flex-shrink: 0; min-height: 36px; margin-left: 3px; padding: 6px 7px; color: var(--danger); font-size: 12px; white-space: nowrap; }
 .history-error { margin-top: 0; }
-.history-symbol { display: grid; place-items: center; flex-shrink: 0; width: 29px; height: 32px; margin-right: 9px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); }
+.history-symbol { display: grid; place-items: center; flex-shrink: 0; width: 29px; height: 32px; margin-right: 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); }
 .history-symbol .el-icon { margin: 0; font-size: 17px; }
+.history-symbol img { width: 100%; height: 100%; object-fit: cover; }
+.gif-export { margin-top: 8px; }.gif-controls { display: flex; align-items: flex-end; }.gif-controls > label { flex: 1; min-width: 0; margin-right: 7px; color: var(--muted); font-size: 12px; }.gif-controls > label input, .gif-controls > label select { width: 100%; margin-top: 6px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-1, #1c1f27); color: var(--ink); font: inherit; }.gif-controls > .soft-button { flex-shrink: 0; margin-left: 0; white-space: nowrap; }.gif-note { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .history-details { flex: 1; min-width: 0; }
 .history-details strong { display: block; overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .history-details small { display: block; margin-top: 5px; color: var(--muted); font: 12px monospace; }

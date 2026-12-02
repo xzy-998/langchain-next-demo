@@ -1,5 +1,5 @@
-// 源帧裁剪为闭区间；sourceFps 保留素材加入时的播放速度。
-export type EditClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number };
+// 源帧裁剪为闭区间；sourceFps 保留素材加入时的播放速度；fadeIn/fadeOut 为片段出入场淡变秒数。
+export type EditClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number; fadeIn?: number; fadeOut?: number };
 export type AudioClip = { id: string; mediaId: string; startTime: number; sourceStart: number; sourceEnd: number; duration: number; volume: number; loop: boolean; fadeIn: number; fadeOut: number };
 export type Subtitle = { id: string; startTime: number; endTime: number; text: string; fontSize: number; color: string; position: "top" | "center" | "bottom"; background: boolean };
 export type MediaAsset = { id: string; kind: "video" | "audio"; name: string; createdAt: string; duration: number; hasAudio: boolean; fps?: number; frameCount?: number; width?: number; height?: number };

@@ -71,6 +71,7 @@ export class AnimeService {
 
   // 首次访问才读取历史任务，服务启动不等待磁盘扫描。
   private async load() {
+    // 初始化失败时清空缓存，瞬时磁盘或权限问题恢复后下一次请求可重试。
     if (!this.loading) this.loading = (async () => {
       await mkdir(this.root, { recursive: true });
       for (const entry of await readdir(this.root, { withFileTypes: true })) {
@@ -84,7 +85,7 @@ export class AnimeService {
           this.projects.set(project.id, project);
         } catch { /* 单个损坏文件不阻塞其他任务。 */ }
       }
-    })();
+    })().catch((cause: unknown) => { this.loading = undefined; throw cause; });
     await this.loading;
   }
 
@@ -143,6 +144,8 @@ export class AnimeService {
   // 检查模型地址、密钥和协议，旧连接沿用原有 Images 协议。
   private credentials(input: PlannerCredentials) {
     if (!input || !input.apiKey?.trim() || !input.model?.trim()) throw new BadRequestException("请填写模型名称和 API Key");
+    // 控制字符会让 fetch 在建连前抛出回显完整密钥的异常，直接在入口拒绝。
+    if (/[\u0000-\u001f\u007f]/.test(input.apiKey)) throw new BadRequestException("API Key 不能包含换行等控制字符，请重新粘贴密钥");
     let url: URL;
     try { url = new URL(input.baseUrl); } catch { throw new BadRequestException("请填写包含协议的模型 API 地址"); }
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new BadRequestException("模型 API 地址格式无效");
@@ -209,6 +212,11 @@ export class AnimeService {
     } catch (cause) {
       signal.throwIfAborted();
       deadline.signal.throwIfAborted();
+      // 请求发出前的本地异常（如请求头非法）可能回显密钥，传播前统一脱敏。
+      if (cause instanceof Error && cause.message && !("upstreamStatus" in cause)) {
+        const safe = modelErrorDetail(cause.message, config.apiKey);
+        if (safe !== cause.message) throw new Error(safe);
+      }
       throw cause;
     } finally {
       clearTimeout(timer);
@@ -358,11 +366,12 @@ export class AnimeService {
     if (endingPrompt) context.endingPrompt = endingPrompt;
     this.contextLocks.add(source.id);
     try {
-      const image = await readFile(this.framePath(source.id, context.frameIndex));
+      // 末帧文件缺失属于可恢复的数据问题，返回明确原因而不是 500。
+      const image = await readFile(this.framePath(source.id, context.frameIndex)).catch(() => { throw new BadRequestException("上文末帧文件缺失，请重新生成上文的最后一张原画"); });
       if (pngSize(image) !== source.size) throw new BadRequestException("上文末帧尺寸无效，请先检查原画");
-      const html = source.frameRenderer ? await readFile(this.framePath(source.id, context.frameIndex, "html"), "utf8") : undefined;
+      const html = source.frameRenderer ? await readFile(this.framePath(source.id, context.frameIndex, "html"), "utf8").catch(() => undefined) : undefined;
       if (html !== undefined) context.htmlReference = true;
-      if (source.frameRenderer === "three") context.threeHtmlReference = true;
+      if (source.frameRenderer === "three" && html !== undefined) context.threeHtmlReference = true;
       return { context, image, html };
     } catch (error) { this.contextLocks.delete(source.id); throw error; }
   }
@@ -900,6 +909,7 @@ export class AnimeService {
       const frame = project.frames[index - 1];
       frame.prompt = edit.prompt; frame.revision = (frame.revision || 0) + 1;
       project.videoReady = false; delete project.video;
+      project.gifReady = false; delete project.gif;
       // 最后一帧替换成功后同步清除重绘标记，文件清理期间也能读取终态。
       if (last) {
         delete project.regeneratingFrame;
@@ -985,6 +995,51 @@ export class AnimeService {
     const project = await this.get(id);
     if (!project.videoReady) throw new NotFoundException("视频尚未导出");
     return join(this.directory(id), "film.mp4");
+  }
+
+  // GIF 为同步导出的动图副本：两趟调色板编码，浏览器断开时中止，重绘后失效。
+  async exportGif(id: string, fps: number, scale: number, signal: AbortSignal) {
+    await this.get(id);
+    const project = this.projects.get(id)!;
+    if (this.runs.has(id) || this.contextLocks.has(id)) throw new ConflictException("任务仍在处理中");
+    if (project.completedFrames !== project.frameCount) throw new BadRequestException("全部独立图片生成完成后才能导出 GIF");
+    if (!Number.isInteger(fps) || fps < 1 || fps > 50) throw new BadRequestException("GIF 帧率须为 1–50 的整数");
+    if (!Number.isInteger(scale) || scale < 10 || scale > 100) throw new BadRequestException("GIF 缩放须为 10–100 的整数百分比");
+    if (project.frameCount > 600) throw new BadRequestException("GIF 导出最多支持 600 帧，长片段请导出 MP4");
+    const temporary = join(this.directory(id), "film.part.gif");
+    try {
+      for (let index = 1; index <= project.frameCount; index++) {
+        signal.throwIfAborted();
+        const bytes = await readFile(this.framePath(id, index));
+        if (pngSize(bytes) !== project.size) throw new Error(`第 ${index} 帧尺寸不一致`);
+      }
+      const [width, height] = project.size.split("x").map(Number);
+      const targetWidth = Math.max(2, Math.round(width * scale / 100 / 2) * 2);
+      const targetHeight = Math.max(2, Math.round(height * scale / 100 / 2) * 2);
+      signal.throwIfAborted();
+      await runFfmpeg(["-y", "-v", "error", "-framerate", String(fps), "-start_number", "1", "-i", join(this.directory(id), "frames", "frame-%04d.png"), "-frames:v", String(project.frameCount),
+        "-vf", `fps=${fps},scale=${targetWidth}:${targetHeight}:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, temporary], signal);
+      const decoded = await runFfmpeg(["-v", "info", "-i", temporary, "-map", "0:v:0", "-f", "null", "-", "-progress", "pipe:1", "-nostats"], signal);
+      const frames = Number([...decoded.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1]);
+      const lastFrameTime = Number([...decoded.stdout.matchAll(/^out_time_us=(\d+)/gm)].pop()?.[1]) / 1000000;
+      // GIF 延迟按厘秒取整，实际帧率与请求值允许量化差异，时长按取整延迟推算。
+      const delayCentis = Math.max(1, Math.round(100 / fps));
+      const effectiveFps = 100 / delayCentis;
+      const duration = frames > 0 ? lastFrameTime + 1 / effectiveFps : 0;
+      if (frames !== project.frameCount || !Number.isFinite(duration) || Math.abs(duration - project.frameCount / effectiveFps) > 0.1) throw new Error("GIF 实际解码帧数或时长校验失败");
+      signal.throwIfAborted();
+      await rename(temporary, join(this.directory(id), "film.gif"));
+      project.gif = { frameCount: frames, fps: Math.round(effectiveFps * 100) / 100, duration }; project.gifReady = true;
+      await this.save(project);
+      return this.get(id);
+    } finally { await rm(temporary, { force: true }); }
+  }
+
+  // 只交付已通过解码校验的 GIF。
+  async gifFile(id: string) {
+    const project = await this.get(id);
+    if (!project.gifReady) throw new NotFoundException("GIF 尚未导出");
+    return join(this.directory(id), "film.gif");
   }
 
   // 锁定所有源片段后复制本次剪辑实际使用的原画，快照完成即释放，不长期阻塞重绘。

@@ -15,7 +15,7 @@ export class AnimeMediaService {
   // 归一化后的素材存入统一输出目录的 media 子目录，刷新后可继续使用。
   constructor(@Optional() root?: string) { this.root = join(resolveAnimeOutputRoot(root), "media"); }
 
-  // 只读取完整发布的素材元数据，导入中的临时目录不会进入素材库。
+  // 只读取完整发布的素材元数据，导入中的临时目录不会进入素材库；失败时清空缓存以便重试。
   private async load() {
     if (!this.loading) this.loading = (async () => {
       await mkdir(this.root, { recursive: true });
@@ -24,7 +24,7 @@ export class AnimeMediaService {
         try { const asset = JSON.parse(await readFile(join(this.root, entry.name, "asset.json"), "utf8")) as AnimeMedia; if (asset.id === entry.name) this.assets.set(asset.id, asset); }
         catch { /* 单个损坏素材不影响其他素材。 */ }
       }
-    })();
+    })().catch((cause: unknown) => { this.loading = undefined; throw cause; });
     await this.loading;
   }
 

@@ -15,6 +15,9 @@ import * as ts from "typescript";
 import { PassThrough } from "node:stream";
 import { createAnimeUploadStorage } from "./anime-upload.storage";
 
+// 测试辅助命令与服务端共用同一回退链：环境变量、项目内 ffmpeg-static，最后系统 PATH。
+function ffmpegBinary() { return process.env.ANIME_FFMPEG_PATH || (require("ffmpeg-static") as string | null) || "ffmpeg"; }
+
 // 构造少量分镜，验证模型返回的序号和完整性。
 const makeFrames = (count: number) => Array.from({ length: count }, (_, index) => ({ index: index + 1, prompt: `小猫向右行走，第 ${index + 1} 个连续姿态` }));
 
@@ -169,7 +172,7 @@ test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { ski
     assert.deepEqual(calls.map(call => call.frame), [1, 2, 2, 2]);
     assert.match(calls[2].input, /#ff0000/);
     assert.match(calls[3].input, /#0000ff/);
-    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", firstFile, "-frames:v", "1", "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-i", firstFile, "-frames:v", "1", "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
     assert.ok(stdout[0] > 245 && stdout[1] < 10 && stdout[2] < 10, "页面脚本不能修改渲染结果");
     assert.equal(externalRequests, 0);
     await service.exportVideo(draft.id, 8);
@@ -273,7 +276,7 @@ test("新建片段直接生成 HTML 并在补齐含重复画面的原画后自�
     assert.deepEqual(await readFile(await service.frameFile(created.id, 1)), await readFile(await service.frameFile(created.id, 3)));
 
     const film = await service.videoFile(created.id);
-    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", film, "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-i", film, "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
     assert.equal(stdout.length, 9);
     assert.ok(stdout[0] > 245 && stdout[2] < 10 && stdout[3] < 10 && stdout[5] > 245, "先编码红色，再编码蓝色");
     assert.deepEqual(stdout.subarray(6, 9), stdout.subarray(0, 3));
@@ -434,7 +437,7 @@ test("模型请求失败时显示已脱敏的厂商错误", async (context) => {
 // 图片检测必须用当前模型真实请求一张指定画幅的 PNG，并保留可读的失败原因。
 test("模型连接检测验证 PNG 原图并拒绝不支持的返回", async (context) => {
   const service = new AnimeService();
-  const binary = process.env.ANIME_FFMPEG_PATH || "ffmpeg";
+  const binary = ffmpegBinary();
   const { stdout } = await promisify(execFile)(binary, ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=1024x1024", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
   const input = { baseUrl: "https://provider.example/v1", apiKey: "check-image-secret", model: "current-model", size: "1024x1024" };
   let response = { status: 200, body: { data: [{ b64_json: stdout.toString("base64") }] } as unknown };
@@ -461,7 +464,7 @@ test("模型连接检测验证 PNG 原图并拒绝不支持的返回", async (co
 // 通用模型通过服务商的生图工具返回原图，纯文本响应不能通过检测。
 test("Responses 生图工具检测只接受完成的 PNG 原图", async (context) => {
   const service = new AnimeService();
-  const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=1536x864", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+  const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=1536x864", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
   const input = { baseUrl: "https://provider.example/v1", apiKey: "tool-image-secret", model: "gpt-6.1-sol", imageApi: "responses" as const, size: "1536x864" };
   const message = { type: "message", content: [{ type: "output_text", text: "已完成" }] };
   let output: unknown[] = [message, { type: "image_generation_call", status: "completed", result: stdout.toString("base64") }];
@@ -485,7 +488,7 @@ test("Responses 生图工具检测只接受完成的 PNG 原图", async (context
 // 尚未通过检测的 Sol 连接以 Responses 试生成，成功后把实际使用的协议交给前端保存。
 test("GPT-6.2 Sol 试生成会纠正旧的 OpenRouter 协议", async (context) => {
   const service = new AnimeService();
-  const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=1536x864", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+  const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=1536x864", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
   const input = { baseUrl: "https://gateway.example", apiKey: "model-key", model: "gpt-6.2-sol", imageApi: "openrouter" as const, size: "1536x864" };
   let upstreamHtml = false;
   let expectedEndpoint = "responses";
@@ -511,7 +514,7 @@ test("GPT-6.2 Sol 试生成会纠正旧的 OpenRouter 协议", async (context) =
 // 分镜、首帧、后续帧和重绘可共用 Responses 连接，多张参考图保持既有含义。
 test("Responses 模型生成分镜、原画并携参考图重绘", async (context) => {
   const fixtures = await Promise.all(["red", "green", "blue"].map(async (color) => {
-    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
     return stdout;
   }));
   const calls: Array<{ action: string; references: string[] }> = [];
@@ -560,7 +563,7 @@ test("Responses 模型生成分镜、原画并携参考图重绘", async (contex
 // OpenRouter 的统一图片接口同时处理生成与编辑，参考原图须通过 input_references 传入。
 test("OpenRouter 图片接口生成和重绘使用同一连接", async (context) => {
   const fixtures = await Promise.all(["red", "blue"].map(async (color) => {
-    const { stdout } = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
+    const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", windowsHide: true });
     return stdout;
   }));
   const calls: Array<unknown> = [];
@@ -609,7 +612,7 @@ test("OpenRouter 图片接口生成和重绘使用同一连接", async (context)
 test("本地媒体导入、配乐字幕校验与有声成品解码", async () => {
   const root = await mkdtemp(join(tmpdir(), "anime-media-"));
   const ffmpeg = promisify(execFile);
-  const binary = process.env.ANIME_FFMPEG_PATH || "ffmpeg";
+  const binary = ffmpegBinary();
   try {
     const videoInput = join(root, "upload-video.mp4"); const audioInput = join(root, "upload-music.wav");
     await ffmpeg(binary, ["-v", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=12:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", videoInput], { windowsHide: true });
@@ -671,7 +674,7 @@ test("剪辑草稿校验、重启恢复、版本冲突及多片段导出保全",
     for (const [sourceIndex, size] of ["1024x1024", "864x1536"].entries()) {
       const source = await seed.importStoryboard({ ...makeManifest(), fps: sourceIndex ? 4 : 2, size });
       for (const [index, color] of ["red", "green", "blue"].entries()) {
-        const image = await ffmpeg(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=${size}`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+        const image = await ffmpeg(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=${size}`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
         await fileSystem.writeFile(join(root, source.id, "frames", `frame-${String(index + 1).padStart(4, "0")}.png`), image.stdout);
       }
       await fileSystem.writeFile(join(root, source.id, "project.json"), JSON.stringify({ ...source, completedFrames: 3, status: "complete" }));
@@ -697,7 +700,7 @@ test("剪辑草稿校验、重启恢复、版本冲突及多片段导出保全",
     assert.equal(done.video?.fps, 6);
     const video = await edits.videoFile(created.id);
     const previous = await readFile(video);
-    const pixels = await ffmpeg(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", video, "-vf", "crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { encoding: "buffer", maxBuffer: 1024, windowsHide: true });
+    const pixels = await ffmpeg(ffmpegBinary(), ["-v", "error", "-i", video, "-vf", "crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { encoding: "buffer", maxBuffer: 1024, windowsHide: true });
     assert.equal(pixels.stdout.length, 14 * 3);
     assert.ok(pixels.stdout[1] > 80 && pixels.stdout[0] < 30, "首段应从绿色的第二帧开始");
     assert.ok(pixels.stdout[12 * 3] > 200, "第二段应从红色开始，画幅补边不应改变中心颜色");
@@ -710,9 +713,20 @@ test("剪辑草稿校验、重启恢复、版本冲突及多片段导出保全",
     const fractional = await edits.create({ ...draft, fps: 2, clips: [{ ...draft.clips[0], startFrame: 1, endFrame: 3, speed: 1.5 }] });
     await edits.exportVideo(fractional.id, fractional.revision); await edits.waitForIdle(fractional.id);
     assert.equal((await edits.get(fractional.id)).status, "complete");
-    const sample = await ffmpeg(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", await edits.videoFile(fractional.id), "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { encoding: "buffer", maxBuffer: 1024, windowsHide: true });
+    const sample = await ffmpeg(ffmpegBinary(), ["-v", "error", "-i", await edits.videoFile(fractional.id), "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { encoding: "buffer", maxBuffer: 1024, windowsHide: true });
     assert.equal(sample.stdout.length, 6);
     assert.ok(sample.stdout[4] > 80 && sample.stdout[5] < 30, "第二个输出帧应为源第二帧绿色，与预览保持一致");
+    // 片段淡入淡出按输出时长烧录；非法数值在保存前被拒绝。
+    await assert.rejects(() => edits.update(created.id, { ...draft, revision: done.revision, clips: [{ ...draft.clips[0], fadeIn: -0.5 }] }), /淡入淡出/);
+    await assert.rejects(() => edits.update(created.id, { ...draft, revision: done.revision, clips: [{ ...draft.clips[0], fadeOut: 99 }] }), /淡入淡出/);
+    const faded = await edits.create({ ...draft, fps: 6, clips: [{ ...draft.clips[0], fadeIn: 0.5, fadeOut: 0.5 }] });
+    await edits.exportVideo(faded.id, faded.revision); await edits.waitForIdle(faded.id);
+    const fadedDone = await edits.get(faded.id);
+    assert.equal(fadedDone.status, "complete", fadedDone.error);
+    const fadedPixels = await ffmpeg(ffmpegBinary(), ["-v", "error", "-i", await edits.videoFile(faded.id), "-vf", "crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { encoding: "buffer", maxBuffer: 1024, windowsHide: true });
+    assert.equal(fadedPixels.stdout.length, 12 * 3);
+    assert.ok(fadedPixels.stdout[0] < 20 && fadedPixels.stdout[1] < 20, "淡入首帧应接近黑色");
+    assert.ok(fadedPixels.stdout[5 * 3 + 1] > 80, "淡变中段保留原画面");
     const saved = await edits.update(created.id, { ...draft, title: "已编辑", revision: done.revision });
     assert.equal(saved.revision, done.revision + 1);
     assert.equal(saved.exportedRevision, done.revision);
@@ -822,7 +836,7 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
   const root = await mkdtemp(join(tmpdir(), "anime-redraw-"));
   const fixtures: Buffer[] = [];
   for (const color of ["red", "green", "blue", "yellow"]) {
-    const result = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+    const result = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     fixtures.push(result.stdout);
   }
   const calls: Array<{ url: string; body: string }> = [];
@@ -960,10 +974,23 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
     assert.equal(held.frames[1].prompt, "保持第一帧的姿势");
     assert.equal(held.frames[1].revision, 2);
     assert.deepEqual(await readFile(await service.frameFile(id, 2)), first);
+    assert.equal(held.gifReady, false);
+    assert.equal(held.gif, undefined);
     await service.exportVideo(id, 24); await service.waitForIdle(id);
     const reexported = await service.get(id);
     assert.equal(reexported.videoReady, true, reexported.error);
     assert.equal(reexported.video?.frameCount, 3);
+
+    // GIF 同步导出：解码帧数与时长校验通过后才提供下载，参数校验先于编码。
+    const gifSignal = new AbortController().signal;
+    const gifProject = await service.exportGif(id, 8, 50, gifSignal);
+    assert.equal(gifProject.gifReady, true, gifProject.error);
+    assert.equal(gifProject.gif?.frameCount, 3);
+    await service.gifFile(id);
+    await assert.rejects(() => service.exportGif(id, 0, 50, gifSignal), /GIF 帧率/);
+    await assert.rejects(() => service.exportGif(id, 51, 50, gifSignal), /GIF 帧率/);
+    await assert.rejects(() => service.exportGif(id, 8, 5, gifSignal), /GIF 缩放/);
+    await assert.rejects(() => service.exportGif(id, 8, 101, gifSignal), /GIF 缩放/);
 
     // 所有帧号先校验，按时间顺序重绘。中途失败后只重试尚未完成的帧。
     const batchInput = { ...credentials, prompt: "把背景改为夜晚" };
@@ -1006,7 +1033,7 @@ test("上下文连线独立保存每段要求，并用于分镜、首帧编辑�
   const root = await mkdtemp(join(tmpdir(), "anime-context-"));
   const fixtures: Buffer[] = [];
   for (const color of ["red", "green", "blue", "yellow", "purple", "orange"]) {
-    const result = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+    const result = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1024x1024`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     fixtures.push(result.stdout);
   }
   const calls: Array<{ url: string; body: Buffer }> = [];
@@ -1166,7 +1193,7 @@ test("模型失败保留原图，补帧携带首帧与上一帧，重启保留�
   const fixtures: Buffer[] = [];
   // 已有 FFmpeg 生成真实 PNG 测试输入，便于随后验证视频实际解码结果。
   for (const color of ["red", "green", "blue"]) {
-    const result = await promisify(execFile)(process.env.ANIME_FFMPEG_PATH || "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1536x864`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+    const result = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=1536x864`, "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     fixtures.push(result.stdout);
   }
   let imageIndex = 0;
