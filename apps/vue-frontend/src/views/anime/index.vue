@@ -10,7 +10,8 @@ import ModelConnectionDialog from "./components/model-connection-dialog.vue";
 const StoryContextGraph = defineAsyncComponent(() => import("./components/story-context-graph.vue"));
 // 剪辑器只在首次进入时加载，离开视图保留本次未保存的时间线。
 const VideoEditor = defineAsyncComponent(() => import("./components/video-editor.vue"));
-const apiBase = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:32000");
+// 生产默认走同源地址（页面由后端或打包壳直接提供）；独立部署时用 VITE_API_BASE_URL 覆盖。
+const apiBase = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "");
 const form = ref({ prompt: "", style: "日系二维动画，清晰线稿，赛璐璐上色", frameCount: 12, fps: 8, size: "1536x864", useThreeJs: false });
 const storyPromptLimit = 16000;
 const storyPromptInput = ref<HTMLTextAreaElement | null>(null);
@@ -277,8 +278,10 @@ async function openEditorSource(id: string) {
 async function request<T>(path: string, method = "GET", body?: unknown, signal = requests.signal): Promise<T> {
   const response = await fetch(`${apiBase}/api/anime/${path}`, { method, signal,
     headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.error || data.message || `请求失败：${response.status}`), { status: response.status });
+  // 非法网关等场景可能返回非 JSON 响应，解析失败时保留状态码提示而不是抛语法错误。
+  const data = await response.json().catch(() => null) as (T & { error?: string; message?: string }) | null;
+  if (!response.ok) throw Object.assign(new Error(data?.error || data?.message || `请求失败：${response.status}`), { status: response.status });
+  if (!data) throw new Error("服务返回了无法解析的响应");
   return data as T;
 }
 
@@ -326,7 +329,13 @@ function schedulePoll() {
     try {
       const value = await request<Project>(`projects/${id}`);
       if (!disposed && version === selectedVersion) applyProject(value);
-    } catch (cause) { if (!disposed && version === selectedVersion) error.value = cause instanceof Error ? cause.message : "进度读取失败，请刷新任务"; }
+      // 瞬时失败（后端重启、代理 502）不能冻结运行中任务的进度，继续按间隔重试。
+    } catch (cause) {
+      if (!disposed && version === selectedVersion) {
+        error.value = cause instanceof Error ? cause.message : "进度读取失败，请刷新任务";
+        schedulePoll();
+      }
+    }
   }, 1200);
 }
 
@@ -337,7 +346,13 @@ async function selectProject(id: string) {
   const version = ++selectedVersion;
   clearTimeout(pollTimer); stop(); error.value = ""; busy.value = true;
   try { const value = await request<Project>(`projects/${id}`); if (!disposed && version === selectedVersion) { applyProject(value, true); if (projectDirty.value) feedback.value = "已恢复此片段在本次会话中尚未保存的修改"; } }
-  catch (cause) { if (!disposed && version === selectedVersion) error.value = cause instanceof Error ? cause.message : "任务读取失败"; }
+  catch (cause) {
+    if (!disposed && version === selectedVersion) {
+      error.value = cause instanceof Error ? cause.message : "任务读取失败";
+      // 屏幕上仍是原任务时恢复其轮询，运行中的进度不因一次切换失败而冻结。
+      schedulePoll();
+    }
+  }
   finally { if (version === selectedVersion) busy.value = false; }
 }
 
@@ -572,7 +587,8 @@ async function runAction(action: "plan" | "generate" | "pause" | "export") {
   const version = ++selectedVersion;
   clearTimeout(pollTimer); busy.value = true; error.value = "";
   try {
-    if (action === "plan" || action === "generate") await savePendingContext(id);
+    // 导出同样先落盘改动要求，成功后的状态刷新不会把未保存输入静默回滚。
+    if (action === "plan" || action === "generate" || action === "export") await savePendingContext(id);
     if (disposed || version !== selectedVersion || project.value?.id !== id) return;
     // 首次生图前保存屏幕上的分镜，避免编辑内容未点击保存时使用旧提示词。
     if (storyboard) await request<Project>(`projects/${id}/storyboard`, "PATCH", storyboard);
@@ -650,6 +666,8 @@ function applySettings(value: SavedModelSettings) {
 
 // 加密保存串行提交最新输入，完成连接时等待当前队列写完。
 function saveSettings() {
+  // 字段不齐的中间态（如刚切换服务商后的空凭据）不落盘，避免覆盖已保存的完整连接和密钥。
+  if (!modelReady(planner.value)) return;
   imageCheckError.value = "";
   settingsSaveQueued = true;
   if (!settingsSavePromise) {
@@ -762,6 +780,8 @@ async function exportGif() {
   // busy 让所有会切换任务或改版本的入口同步禁用，GIF 导出期间界面保持稳定。
   busy.value = true; gifExporting.value = true; error.value = "";
   try {
+    // 先落盘未保存的改动要求，避免导出响应把屏幕输入回滚成服务器旧值。
+    await savePendingContext(id);
     const value = await request<Project>(`projects/${id}/export-gif`, "POST", { fps: gifFps.value, scale: gifScale.value });
     if (!disposed && version === selectedVersion && project.value?.id === id) applyProject(value);
     if (!disposed && version === selectedVersion) feedback.value = "GIF 已生成，可直接下载";

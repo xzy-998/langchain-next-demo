@@ -961,6 +961,29 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
     await assert.rejects(() => service.regenerate(id, 0, { ...credentials, prompt: "无效帧" }));
     await assert.rejects(() => service.regenerate(id, 2, { ...credentials, model: "another-model", prompt: "更换模型" }));
     await assert.rejects(() => service.regenerate(id, 2, { ...credentials, prompt: " " }));
+
+    // GIF 编码期间占用互斥锁：重绘、MP4 导出和并发 GIF 都被拒绝，交付后锁自动释放。
+    {
+      let releaseGif!: () => void;
+      let gifRenameStarted!: () => void;
+      const gate = new Promise<void>((resolve) => { releaseGif = resolve; });
+      const started = new Promise<void>((resolve) => { gifRenameStarted = resolve; });
+      const renameBeforeGif = fileSystem.rename;
+      const gifRenameMock = mock.method(fileSystem, "rename", async (source: Parameters<typeof fileSystem.rename>[0], target: Parameters<typeof fileSystem.rename>[1]) => {
+        if (String(source).endsWith("film.part.gif")) { gifRenameStarted(); await gate; }
+        return renameBeforeGif(source, target);
+      });
+      const exporting = service.exportGif(id, 8, 50, new AbortController().signal).finally(() => gifRenameMock.mock.restore());
+      try {
+        await gifRenameStarted;
+        await assert.rejects(() => service.regenerate(id, 2, { ...credentials, prompt: "GIF 编码期间不可重绘" }), /处理中/);
+        await assert.rejects(() => service.exportVideo(id, 24), /处理中/);
+        await assert.rejects(() => service.exportGif(id, 8, 50, new AbortController().signal), /处理中/);
+      } finally { releaseGif(); }
+      const relocked = await exporting;
+      assert.equal(relocked.gifReady, true, relocked.error);
+    }
+
     const copy = await service.duplicate(id);
     assert.equal(copy.completedFrames, 0);
     assert.equal(copy.frames[1].revision, undefined);

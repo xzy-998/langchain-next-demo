@@ -65,7 +65,11 @@ export class AnimeMediaService {
     } catch (cause) {
       if (cause instanceof BadRequestException) throw cause;
       throw new BadRequestException(signal?.aborted ? "素材导入已取消" : `素材无法导入：${cause instanceof Error ? cause.message : "请检查文件是否损坏或格式不受支持"}`);
-    } finally { await rm(temporary, { recursive: true, force: true }); if (file?.path) await rm(file.path, { force: true }); }
+    } finally {
+      // 清理失败（Windows 上杀毒或索引服务短暂锁定刚写出的文件）不掩盖导入结果，也不跳过其余清理。
+      try { await rm(temporary, { recursive: true, force: true }); } catch { /* 残留目录可由运维检查。 */ }
+      if (file?.path) { try { await rm(file.path, { force: true }); } catch { /* 残留上传暂存可由运维检查。 */ } }
+    }
   }
 
   // 固定 MP4/M4A 文件由 Express 支持 Range 预览，不接收客户端任意文件路径。

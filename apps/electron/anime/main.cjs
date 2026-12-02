@@ -1,8 +1,17 @@
 const { app, BrowserWindow, dialog, utilityProcess } = require('electron')
 const path = require('node:path')
+const { createProxyEnvironment } = require('./proxy-environment.cjs')
 
 let backend
 let stopping = false
+// 启动失败与后端异常退出可能同时触发，错误对话框只弹一次。
+let errorShown = false
+
+function showErrorBox (title, message) {
+  if (stopping || errorShown) return
+  errorShown = true
+  dialog.showErrorBox(title, message)
+}
 
 // 关闭窗口时先释放内置服务，服务未响应时结束本应用的后台进程。
 app.on('before-quit', event => {
@@ -26,9 +35,10 @@ app.on('before-quit', event => {
 // 以内置后端的安装目录加载本机配置，只打开子进程报告的回环地址。
 async function openAnime () {
   const installDir = path.dirname(app.getPath('exe'))
+  // 与开发启动器一致：按系统注册表补齐代理环境，模型接口可走系统代理，本机地址始终直连。
   const child = utilityProcess.fork(path.join(__dirname, 'backend.cjs'), [], {
     cwd: installDir,
-    env: { ...process.env, ANIME_PACKAGED: '1', ANIME_INSTALL_DIR: installDir },
+    env: { ...createProxyEnvironment(), ANIME_PACKAGED: '1', ANIME_INSTALL_DIR: installDir },
     serviceName: '逐帧动漫工坊 NestJS'
   })
   backend = child
@@ -45,7 +55,7 @@ async function openAnime () {
       const error = `内置 NestJS 已退出，状态码：${code}`
       reject(new Error(error))
       if (!stopping && BrowserWindow.getAllWindows().length) {
-        dialog.showErrorBox('逐帧动漫工坊', error)
+        showErrorBox('逐帧动漫工坊', error)
         app.quit()
       }
     })
@@ -72,7 +82,7 @@ async function openAnime () {
 
 // 桌面入口等待服务就绪后打开窗口，启动失败时显示具体错误。
 app.whenReady().then(openAnime).catch(error => {
-  if (!stopping) dialog.showErrorBox('无法启动逐帧动漫工坊', error.message)
+  showErrorBox('无法启动逐帧动漫工坊', error.message)
   app.quit()
 })
 app.on('window-all-closed', () => app.quit())

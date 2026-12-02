@@ -29,6 +29,9 @@ Thumbs.db
 **/exe-dist-*/
 **/out-dist/
 
+# 动漫安装包构建的仓库内暂存目录。
+.anime-installer-*/
+
 # Electron 工作台独立安装包目录。
 /apps/electron/.nsis-output/
 

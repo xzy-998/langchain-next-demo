@@ -35,6 +35,8 @@
 
 MP4 需要 FFmpeg 提供 `libx264` 编码器。项目内 `ffmpeg-static` 依赖会随 npm 安装对应平台的 FFmpeg，后端默认直接使用；如需改用系统安装或其他版本，可在 `.env.local` 设置 `ANIME_FFMPEG_PATH` 为 FFmpeg 可执行文件路径并重启后端。服务端按目标帧率编码 H.264/yuv420p，再实际解码检查帧数、帧率与时长，校验通过才提供视频下载。依赖缺失或平台不支持时仍可生成、预览及下载原图。
 
+开发启动器和安装版的内置后端都会读取 Windows 系统代理（仅手动代理配置）访问模型接口，本机地址始终直连；也可用 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量显式指定代理，设置 `NODE_USE_ENV_PROXY=0` 可完全禁用。
+
 开发版默认保存到项目根目录的 `output/anime`，安装版默认保存到 EXE 所在目录的 `output/anime`。片段、剪辑和素材共用该目录。
 
 要更改保存位置，在项目根目录或 EXE 同级新建 `.env.local`，写入 `ANIME_OUTPUT_DIR=D:/动漫产物` 后重启。也可以填写相对路径，例如 `output/自定义产物`，相对项目根目录或 EXE 所在目录解析。模型配置默认保存到对应位置的 `config`，设置 `ANIME_SETTINGS_DIR` 可指定其父目录。

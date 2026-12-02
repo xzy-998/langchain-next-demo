@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { animeFrameRenderers, animeImageApis, animeSizes, validateAnimeManifest, validateStoryboard, type AnimeContext, type AnimeContextInput, type AnimeFrame, type AnimeFrameRenderer, type AnimeProject, type CreateAnimeInput, type ModelCredentials, type PlannerCredentials, type Storyboard } from "./anime.types";
+import { animeFrameRenderers, animeImageApis, animeSizes, validateAnimeManifest, validateStoryboard, type AnimeContext, type AnimeContextInput, type AnimeFrame, type AnimeFrameRenderer, type AnimeManifest, type AnimeProject, type CreateAnimeInput, type ModelCredentials, type PlannerCredentials, type Storyboard } from "./anime.types";
 import { writeFrameArchive } from "./anime.archive";
 import { prepareThreeFrameRuntime, startHtmlFrameRenderer, threeFrameRuntimeFile, type HtmlFrameRenderer } from "./anime-html-renderer";
 import type { AnimeClip } from "./anime-edit.types";
@@ -532,7 +532,11 @@ export class AnimeService {
     this.contextLocks.add(id);
     try {
       const now = new Date().toISOString();
-      const copy: AnimeProject = { ...validateAnimeManifest(project), id: randomUUID(), title: `${project.title} · 副本`, status: "ready", completedFrames: 0, createdAt: now, updatedAt: now, error: "", videoReady: false };
+      // 尚无完整分镜的失败/暂停片段是合法状态，复制时返回可读提示而不是 500。
+      let manifest: AnimeManifest;
+      try { manifest = validateAnimeManifest(project); }
+      catch (cause) { throw new BadRequestException(cause instanceof Error && cause.message ? `该片段尚无完整分镜，无法复制：${cause.message}` : "该片段尚无完整分镜，无法复制"); }
+      const copy: AnimeProject = { ...manifest, id: randomUUID(), title: `${project.title} · 副本`, status: "ready", completedFrames: 0, createdAt: now, updatedAt: now, error: "", videoReady: false };
       await mkdir(join(this.directory(copy.id), "frames"), { recursive: true });
       if (project.context) {
         copy.context = structuredClone(project.context);
@@ -1006,6 +1010,8 @@ export class AnimeService {
     if (!Number.isInteger(fps) || fps < 1 || fps > 50) throw new BadRequestException("GIF 帧率须为 1–50 的整数");
     if (!Number.isInteger(scale) || scale < 10 || scale > 100) throw new BadRequestException("GIF 缩放须为 10–100 的整数百分比");
     if (project.frameCount > 600) throw new BadRequestException("GIF 导出最多支持 600 帧，长片段请导出 MP4");
+    // 编码期间占用互斥锁：并发的第二次 GIF、后台重绘和 MP4 导出在入口处被拒绝，帧文件不再被中途替换。
+    this.contextLocks.add(id);
     const temporary = join(this.directory(id), "film.part.gif");
     try {
       for (let index = 1; index <= project.frameCount; index++) {
@@ -1032,7 +1038,10 @@ export class AnimeService {
       project.gif = { frameCount: frames, fps: Math.round(effectiveFps * 100) / 100, duration }; project.gifReady = true;
       await this.save(project);
       return this.get(id);
-    } finally { await rm(temporary, { force: true }); }
+    } finally {
+      this.contextLocks.delete(id);
+      try { await rm(temporary, { force: true }); } catch { /* 瞬时文件锁由运维检查，不掩盖导出结果。 */ }
+    }
   }
 
   // 只交付已通过解码校验的 GIF。
@@ -1089,7 +1098,12 @@ export class AnimeService {
         files.push({ name: stem + ".png", path: this.framePath(id, index) });
         if (project.frameRenderer) files.push({ name: stem + ".html", path: this.framePath(id, index, "html") });
       }
-      await writeFrameArchive(`${output}.tmp`, files);
+      // 超过 ZIP32 限制等归档错误转换为可读的请求错误，不再以 500 面目出现。
+      try { await writeFrameArchive(`${output}.tmp`, files); }
+      catch (cause) {
+        await rm(`${output}.tmp`, { force: true }).catch(() => undefined);
+        throw new BadRequestException(cause instanceof Error ? cause.message : "原图包生成失败");
+      }
       await rename(`${output}.tmp`, output);
       return output;
     })();

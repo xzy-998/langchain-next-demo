@@ -32,7 +32,7 @@ module.exports = {
   electronDownload: { mirror: 'https://npmmirror.com/mirrors/electron/' },
   npmRebuild: false,
   electronLanguages: ['zh-CN', 'en-US'],
-  files: ['package.json', 'main.cjs', 'backend.cjs'],
+  files: ['package.json', 'main.cjs', 'backend.cjs', 'proxy-environment.cjs'],
   extraResources: [
     { from: 'anime-frontend', to: 'anime-frontend' },
     { from: 'nest-backend/dist', to: 'nest-backend/dist', filter: ['**/*.js', '!**/*.test.js', '!**/*.spec.js'] },

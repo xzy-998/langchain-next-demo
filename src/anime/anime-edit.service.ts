@@ -206,8 +206,9 @@ export class AnimeEditService {
         await this.finishVideo(edit, temporary, joined, output, frameCount, controller.signal);
         const decoded = await runFfmpeg(["-v", "error", "-i", output, "-map", "0:v:0", "-f", "null", "-", "-progress", "pipe:1", "-nostats"], controller.signal);
         const actualCount = Number([...decoded.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1]);
-        const duration = Number([...decoded.stdout.matchAll(/^out_time_us=(\d+)/gm)].pop()?.[1]) / 1000000;
-        // 帧数已精确相等；时长只用于拦截帧率或时间戳错误，留出半帧余量避免时间戳取整落在容差边界上。
+        const lastFrameTime = Number([...decoded.stdout.matchAll(/^out_time_us=(\d+)/gm)].pop()?.[1]) / 1000000;
+        // 进度时间停在最后一帧起始点，补上一帧才是完整时长；帧数已精确相等，时长只拦截帧率错误。
+        const duration = actualCount > 0 ? lastFrameTime + 1 / edit.fps : 0;
         if (actualCount !== frameCount || !Number.isFinite(duration) || Math.abs(duration - frameCount / edit.fps) > Math.max(0.05, 1.5 / edit.fps)) throw new Error("剪辑影片解码帧数或时长校验失败");
         controller.signal.throwIfAborted();
         // 替换后即视为本次交付完成，取消请求不再将成功文件误标成旧版本。
@@ -217,7 +218,9 @@ export class AnimeEditService {
         edit.status = controller.signal.aborted ? "draft" : "failed";
         edit.error = controller.signal.aborted ? "导出已取消，草稿与上次成品已保留" : cause instanceof Error ? cause.message : "导出失败";
       } finally {
-        try { if (temporary) await rm(temporary, { recursive: true, force: true }); } finally { await this.save(edit); }
+        // 清理失败（Windows 瞬时文件锁）不改变已确定的交付状态。
+        try { if (temporary) await rm(temporary, { recursive: true, force: true }); } catch { /* 残留目录可由运维检查。 */ }
+        await this.save(edit);
       }
     }).finally(() => { this.runs.delete(id); });
     void promise.catch(() => { edit.status = "failed"; edit.error = "剪辑状态写入失败，请检查磁盘空间和权限"; });
