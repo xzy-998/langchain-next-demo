@@ -41,8 +41,66 @@ export function renderMarkdown(source: string) {
   text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   text = text.replace(/\*([^*]+)\*/g, "<em>$1</em>");
   text = text.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-  text = text.replace(/^(?:- |\* )(.+)$/gm, "<li>$1</li>");
-  text = text.replace(/(<li>.*<\/li>\n?)+/g, (block) => `<ul>${block}</ul>`);
+  // ChatGPT 式列表与表格：相邻同类型行分别包成 ul / ol / table。
+  text = renderMarkdownLists(text);
+  text = renderMarkdownTables(text);
   text = text.replace(/\n/g, "<br>");
   return text.replace(/\u0000F(\d+)\u0000/g, (_all, index: string) => fences[Number(index)] || "");
+}
+
+// 逐行分组列表：连续的 - / * 行包成 ul，连续的 1. 行包成 ol，中途换型则重新开列表。
+function renderMarkdownLists(text: string) {
+  const rows = text.split("\n");
+  const output: string[] = [];
+  const ulLine = (line: string) => line.match(/^(?:- |\* )(.+)$/);
+  const olLine = (line: string) => line.match(/^\d+\. (.+)$/);
+  let index = 0;
+  while (index < rows.length) {
+    const isOl = Boolean(olLine(rows[index]));
+    const first = isOl ? olLine(rows[index]) : ulLine(rows[index]);
+    if (!first) {
+      output.push(rows[index]);
+      index += 1;
+      continue;
+    }
+    const items: string[] = [`<li>${first[1]}</li>`];
+    index += 1;
+    while (index < rows.length) {
+      const match = isOl ? olLine(rows[index]) : ulLine(rows[index]);
+      if (!match) break;
+      items.push(`<li>${match[1]}</li>`);
+      index += 1;
+    }
+    output.push(isOl ? `<ol>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`);
+  }
+  return output.join("\n");
+}
+
+// 将 | 分隔的表格行渲染成 table；第二行是 --- 对齐分隔行时才视为表格。
+function renderMarkdownTables(text: string) {
+  const rows = text.split("\n");
+  const output: string[] = [];
+  let index = 0;
+  const isSeparator = (line: string) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line);
+  const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  while (index < rows.length) {
+    const line = rows[index];
+    if (line.trim().startsWith("|") && index + 1 < rows.length && isSeparator(rows[index + 1])) {
+      const head = cells(line);
+      index += 2;
+      const body: string[][] = [];
+      while (index < rows.length && rows[index].trim().startsWith("|")) {
+        body.push(cells(rows[index]));
+        index += 1;
+      }
+      const html = [`<table><thead><tr>`, ...head.map((cell) => `<th>${cell}</th>`), "</tr></thead><tbody>"];
+      for (const row of body) html.push("<tr>", ...row.map((cell) => `<td>${cell}</td>`), "</tr>");
+      html.push("</tbody></table>");
+      output.push(html.join(""));
+      continue;
+    }
+    output.push(line);
+    index += 1;
+  }
+  return output.join("\n");
 }

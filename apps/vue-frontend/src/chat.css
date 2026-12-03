@@ -559,16 +559,50 @@
   font-size: 12px;
   opacity: 1 !important;
 }
-.md-body h1, .md-body h2, .md-body h3 { margin: 0.5em 0 0.3em; line-height: 1.35; }
-.md-body p { margin: 0.6em 0; }
-.md-body ul, .md-body ol { padding-left: 1.4em; }
+/* ChatGPT 式回复排版：中性灰底行内代码、紧凑列表、清爽表格。 */
+.md-body { font-size: 15px; line-height: 1.75; color: var(--ink); }
+.md-body strong { font-weight: 650; color: var(--ink); }
+.md-body a { color: var(--accent-2); text-decoration: underline; text-underline-offset: 2px; }
+.md-body h1, .md-body h2, .md-body h3 { margin: 0.6em 0 0.3em; line-height: 1.4; font-size: 1em; font-weight: 650; }
+.md-body h1 { font-size: 1.15em; }
+.md-body h2 { font-size: 1.08em; }
+.md-body ul, .md-body ol { margin: 6px 0; padding-left: 1.35em; }
+.md-body li { margin: 2px 0; }
+.md-body li::marker { color: var(--muted); }
 .md-body code {
-  padding: 2px 5px;
-  border-radius: 5px;
+  padding: 1.5px 5px;
+  border-radius: 4px;
   background: var(--surface-2);
-  font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 0.88em;
+  color: var(--ink);
+  font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+  font-size: 0.875em;
 }
+.md-body blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.md-body hr { margin: 14px 0; border: 0; border-top: 1px solid var(--line); }
+.md-body table {
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  font-size: 14px;
+}
+.md-body th, .md-body td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.md-body th:last-child, .md-body td:last-child { border-right: 0; }
+.md-body tbody tr:last-child td { border-bottom: 0; }
+.md-body th { background: var(--bg-2); font-weight: 650; }
 .md-pre { overflow: auto; margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: #0f0f0f; color: #f1f1f1; }
 html[data-theme="dark"] .md-pre { background: #0a0a0a; }
 .md-pre-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: #9b9b9b; font-size: 11px; }
