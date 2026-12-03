@@ -14,6 +14,10 @@ let graph: Graph | undefined;
 let observer: ResizeObserver | undefined;
 let positions: Record<string, { x: number; y: number }> = {};
 let rendering = false;
+// 轮询期间只重建内容真正变化的画布，拖拽节点时把重建推迟到松手之后。
+let interacting = false;
+let pendingRender = false;
+let renderedSignature = "";
 
 // 每个节点保留独立草稿，切换节点不会覆盖尚未保存的改动要求。
 const selected = computed(() => props.projects.find((item) => item.id === selectedId.value));
@@ -105,7 +109,22 @@ function renderGraph() {
   // 已保存的连线画在节点下方，避免连线的点击区域挡住分叉拖动。
   const edges = props.projects.filter((item) => item.context && props.projects.some((source) => source.id === item.context!.projectId)).map((item) => new Shape.Edge({ id: `context-${item.id}`, zIndex: 0, source: { cell: item.context!.projectId, port: "output" }, target: { cell: item.id, port: "input" }, attrs: { line: { stroke: "#8759ed", strokeWidth: 2, targetMarker: { name: "classic", size: 7 } } }, labels: [{ attrs: { label: { text: "上下文", fontSize: 10, fill: "#7956bc" }, body: { fill: "#f8faff", stroke: "#d8c9f5", rx: 4, ry: 4 } } }] }));
   graph.resetCells([...nodes, ...edges]);
+  renderedSignature = graphSignature();
   rendering = false;
+}
+
+// 画布只展示这些字段；纯时间戳或轮询噪声不触发重建。
+function graphSignature() {
+  return props.projects.map((item) => `${item.id}\n${item.title}\n${item.status}\n${item.completedFrames}/${item.frameCount}\n${item.context?.projectId || ""}\n${item.context?.instruction || ""}\n${item.updatedAt}`).join("\u0001");
+}
+
+// 数据变化时进入统一入口：内容未变不重建，拖拽中先记下待渲染标记。
+function scheduleRender() {
+  const signature = graphSignature();
+  if (!graph || signature === renderedSignature) return;
+  if (interacting) { pendingRender = true; return; }
+  pendingRender = false;
+  renderGraph();
 }
 
 // 适应当前节点范围，保持少量片段时也不会被放得过大。
@@ -167,7 +186,7 @@ watch(() => props.projects, (items, previous) => {
     const next = items.find((item) => item.id === props.activeProjectId) || items[0];
     selectNode(next?.id || "");
   }
-  renderGraph();
+  scheduleRender();
 });
 
 // 仅在真实可见且容器尺寸就绪时初始化，慢加载后已切走的画布不会被 X6 写入零宽度。
@@ -208,6 +227,12 @@ function initializeGraph() {
   // 拖动仅更新浏览器坐标；缩放事件同步工具栏读数。
   graph.on("node:moved", savePositions);
   graph.on("scale", ({ sx }) => { zoom.value = Math.round(sx * 100); });
+  // 拖拽或拖线期间推迟数据同步重建，松手后再渲染待更新的内容，操作不会被重置。
+  const endInteraction = () => { interacting = false; if (pendingRender) scheduleRender(); };
+  graph.on("node:mousedown", () => { interacting = true; });
+  graph.on("node:mouseup", endInteraction);
+  graph.on("node:moved", endInteraction);
+  graph.on("edge:connected", endInteraction);
   selectNode(selected.value?.id || props.projects[0]?.id || ""); renderGraph(); fitGraph();
 }
 

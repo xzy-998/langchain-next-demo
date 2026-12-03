@@ -93,7 +93,12 @@ export function useFramePlayer(canvas: Ref<HTMLCanvasElement | null>, projectId:
   // 切换任务或重绘成功后清空旧缓存；重绘保留当前定位，新任务回到首帧。
   watch([projectId, count, canvas, revision], ([id, length, , version], [previousId, previousLength, , previousVersion]) => {
     const changed = id !== previousId || version !== previousVersion;
-    if (changed) { stop(); renderVersion++; drawing = false; cache.clear(); previewError.value = ""; if (id !== previousId) currentFrame.value = 1; }
+    if (changed) {
+      stop(); renderVersion++; drawing = false; cache.clear(); previewError.value = "";
+      // 进行中的旧解码不再负责复位 loading，切到无原画片段时不能残留“正在解码”提示。
+      loading.value = false;
+      if (id !== previousId) currentFrame.value = 1;
+    }
     if (length && canvas.value && (changed || !previousLength)) void draw(currentFrame.value);
   }, { flush: "post" });
 
