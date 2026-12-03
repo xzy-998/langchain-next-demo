@@ -19,8 +19,9 @@ export async function bootstrap(options: { frontendRoot?: string; port?: number 
     throw new Error(`动漫后端不允许使用 517 开头的端口，当前为 ${port}`);
   }
 
-  // 随包后端只接受本机主机名以及动漫前端和接口文档的来源。
-  const localMode = Boolean(options.frontendRoot) || process.argv.includes("--electron-local");
+  // 本机防护默认对所有启动入口生效：只接受本机主机名与白名单来源，接口只监听 127.0.0.1。
+  // 需要临时对局域网开放时显式传入 --public-dev；安装版经 --electron-local 保持同样防护。
+  const localMode = Boolean(options.frontendRoot) || !process.argv.includes("--public-dev");
   const localOrigins = options.frontendRoot ? [] : [
     `http://127.0.0.1:${port}`, `http://localhost:${port}`, "http://127.0.0.1:33200", "http://localhost:33200",
   ];
