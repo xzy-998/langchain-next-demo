@@ -93,6 +93,8 @@ export type Thread = {
   items: ChatItem[];
   queued: QueuedDraft[];
   compactedSummary: string;
+  // 稳定历史窗口的已发送起点：避免逐回合滑动的 .slice(-40) 让供应商前缀缓存整段失效。
+  historyWindow?: { compactAt: number; start: number };
   workflow?: WorkflowRunState;
   projectId?: string;
   temporary?: boolean;

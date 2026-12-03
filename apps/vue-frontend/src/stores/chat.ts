@@ -672,18 +672,26 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // 压缩摘要之前的消息保留在界面中，后续请求只发送摘要之后的历史。
+  // 稳定历史窗口：只在超过上限时把起点一次性截到保留水位，两次截断之间请求前缀逐字节稳定，
+  // 供应商前缀缓存可以跨回合持续命中，而不是像 .slice(-40) 那样每回合整体失效。
+  const HISTORY_MAX_MESSAGES = 120;
+  const HISTORY_KEEP_MESSAGES = 80;
   function historyPayload(target: Thread, excludeId?: string) {
     const compactIndex = target.compactedSummary ? target.items.map((item) => item.kind).lastIndexOf("compact") : -1;
-    return target.items.slice(compactIndex + 1)
-      .filter((item) => item.kind === "message" && (item.role === "user" || item.role === "assistant") && item.id !== excludeId)
-      .slice(-40)
-      .map((item) => ({
-        role: item.role as "user" | "assistant",
-        content: item.role === "user"
-          ? composeUserMessage(expandStoredUser(item, customSkills.value), item.images || [])
-          : item.text,
-      }));
+    const messages = target.items.slice(compactIndex + 1)
+      .filter((item) => item.kind === "message" && (item.role === "user" || item.role === "assistant") && item.id !== excludeId);
+    if (!target.historyWindow || target.historyWindow.compactAt !== compactIndex || target.historyWindow.start > messages.length) {
+      target.historyWindow = { compactAt: compactIndex, start: 0 };
+    }
+    if (messages.length - target.historyWindow.start > HISTORY_MAX_MESSAGES) {
+      target.historyWindow.start = messages.length - HISTORY_KEEP_MESSAGES;
+    }
+    return messages.slice(target.historyWindow.start).map((item) => ({
+      role: item.role as "user" | "assistant",
+      content: item.role === "user"
+        ? composeUserMessage(expandStoredUser(item, customSkills.value), item.images || [])
+        : item.text,
+    }));
   }
 
   async function mentionContext(mentions?: QueuedDraft["mentions"]) {
@@ -728,6 +736,25 @@ export const useChatStore = defineStore("chat", () => {
     const reasoning = ref(createItem({ role: "assistant", kind: "reasoning", text: "", streamId: assistant.streamId })).value;
     let hasReasoning = false;
     let interrupted = false;
+    // 流式增量先写缓冲，约 40ms 批量落到响应式文本：每个 delta 都改 assistant.text 会让
+    // 时间线整列表重渲染，缓冲后长回复的渲染次数从数百次降到每秒约 25 次。
+    let batchAnswer = "";
+    let batchReasoning = "";
+    let answeredPrefix = "";
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastPersistAt = 0;
+    const flushStreamBuffers = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      if (hasReasoning && reasoning.text !== batchReasoning) reasoning.text = batchReasoning;
+      assistant.text = previousText + answeredPrefix + batchAnswer;
+    };
+    const scheduleStreamFlush = () => {
+      if (flushTimer) return;
+      flushTimer = setTimeout(flushStreamBuffers, 40);
+    };
     try {
       const isDeepseekOcr = model.value.toLowerCase().includes("deepseek-ocr");
       const batches = createImageRequestBatches(draft.images.filter(isImageAttachment), model.value);
@@ -772,7 +799,6 @@ export const useChatStore = defineStore("chat", () => {
           const data = (await response.json()) as { error?: string };
           throw new Error(data.error || "请求失败，请稍后重试");
         }
-        let answer = "";
         let finished = false;
         await readSse(response, (event, data) => {
           const payload = data as Record<string, unknown>;
@@ -781,12 +807,19 @@ export const useChatStore = defineStore("chat", () => {
               target.items.push(reasoning);
               hasReasoning = true;
             }
-            reasoning.text += payload.delta;
+            batchReasoning += payload.delta;
+            scheduleStreamFlush();
           }
           if (event === "message" && typeof payload.delta === "string") {
             if (!target.items.includes(assistant)) target.items.push(assistant);
-            assistant.text += payload.delta;
-            answer += payload.delta;
+            batchAnswer += payload.delta;
+            scheduleStreamFlush();
+            // 流式期间落盘降到秒级节流，崩溃后最多丢 1 秒内容；结束/工具/计划事件照旧落盘。
+            const now = Date.now();
+            if (now - lastPersistAt > 1000) {
+              lastPersistAt = now;
+              persistThreads(target.id);
+            }
           }
           if (event === "tool") {
             const id = String(payload.id || createId());
@@ -794,6 +827,7 @@ export const useChatStore = defineStore("chat", () => {
             if (!item) {
               item = createItem({ id, role: "tool", kind: "tool", title: String(payload.name || "工具"), text: String(payload.status || ""), detail: toolDetail(payload) });
               target.items.push(item);
+              persistThreads(target.id);
             }
             item.text = String(payload.status || item.text);
             item.detail = toolDetail(payload);
@@ -803,25 +837,30 @@ export const useChatStore = defineStore("chat", () => {
             const existing = target.items.find((entry) => entry.kind === "plan" && entry.streamId === assistant.streamId);
             if (existing) existing.plan = steps;
             else target.items.push(createItem({ role: "assistant", kind: "plan", text: String(payload.explanation || "计划"), plan: steps, streamId: assistant.streamId }));
+            persistThreads(target.id);
           }
           if (event === "usage") usage.value = payload as unknown as TokenUsage;
           if (event === "done") {
             finished = true;
-            answer = String(payload.answer || answer);
+            batchAnswer = String(payload.answer || batchAnswer);
+            flushStreamBuffers();
+            persistThreads(target.id);
             if (payload.usage) usage.value = payload.usage as TokenUsage;
           }
           if (event === "interrupted") {
             interrupted = true;
-            answer = String(payload.answer || answer);
+            batchAnswer = String(payload.answer || batchAnswer);
+            flushStreamBuffers();
+            persistThreads(target.id);
             if (payload.usage) usage.value = payload.usage as TokenUsage;
           }
           if (event === "error") throw new Error(String(payload.error || "流式请求失败"));
-          // 流式片段按缓存合并窗口保存，刷新或异常退出后可恢复已接收内容。
-          persistThreads(target.id);
         });
         if (!finished && !interrupted && !controller.signal.aborted) throw new Error("回复连接意外结束，请继续或重试当前回合");
+        flushStreamBuffers();
         const label = isDeepseekOcr ? `图片 ${index + 1}` : `图片批次 ${index + 1}`;
-        answers.push(batches.length > 1 ? `${label}：\n${answer}` : answer);
+        answers.push(batches.length > 1 ? `${label}：\n${batchAnswer}` : batchAnswer);
+        answeredPrefix = answers.join("\n\n");
         if (interrupted || controller.signal.aborted) {
           interrupted = true;
           break;
@@ -844,6 +883,7 @@ export const useChatStore = defineStore("chat", () => {
         }
       }
     } catch (submitError) {
+      flushStreamBuffers();
       interrupted = true;
       if (!target.items.includes(assistant)) target.items.push(assistant);
       assistant.interrupted = true;
@@ -856,10 +896,12 @@ export const useChatStore = defineStore("chat", () => {
         target.items.push(createItem({ role: "error", kind: "error", text: error.value }));
       }
     } finally {
+      flushStreamBuffers();
       assistant.streamId = undefined;
       reasoning.streamId = undefined;
       if (controllers.get(target.id) === controller) controllers.delete(target.id);
       touch(target);
+      persistThreads(target.id);
     }
     return !interrupted;
   }

@@ -56,8 +56,9 @@ export function getModelSettings(model: string, options?: { effort?: string; fas
   };
 }
 
-export function createUserMessage(input: userMessageInput) {
-  const text = input.message.trim();
+// suffix 追加在用户文本之后：技能提示、长期记忆等易变内容放尾部而不是 system，保持请求前缀稳定。
+export function createUserMessage(input: userMessageInput, suffix = "") {
+  const text = [input.message.trim(), suffix.trim()].filter(Boolean).join("\n\n");
   if (!input.images?.length) return new HumanMessage(text);
 
   const imageContent = input.images.map((image) => ({

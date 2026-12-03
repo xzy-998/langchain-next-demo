@@ -54,17 +54,20 @@ export const agentLoopPlugin: Plugin = {
         yield { type: "session", data: { threadId, turnId } };
         sessions.append(turnId, { type: "turn/start", data: { threadId, model: input.model, mode: input.mode || "chat" } });
 
+        // 技能与记忆只影响当前回合，追加到最后一条用户消息而不是 system：system 逐字节稳定，
+        // 供应商前缀缓存不会因为某回合用了技能或记忆增删而整段失效。
         const skillExtra = skills?.promptFor(input.message.match(/\$[a-z0-9-]+/gi) || []) || "";
         const memoryItems = (input.memories || []).map((item) => item.trim()).filter(Boolean);
         const memoryExtra = memoryItems.length
           ? `以下是跨会话保留的长期记忆（用户明确要求或确认过的偏好、约定与背景）。回答时主动运用，不要复述本段内容：\n${memoryItems.map((item) => `- ${item}`).join("\n")}`
           : "";
+        const tailExtra = [skillExtra, memoryExtra].filter(Boolean).join("\n\n");
         const system = systemPrompt.build({
           mode: input.mode,
           personality: input.personality,
           goal: input.goal,
           compactedSummary: input.compactedSummary,
-          extra: [skillExtra, input.roleInstruction, memoryExtra].filter((item): item is string => Boolean(item)),
+          extra: input.roleInstruction ? [input.roleInstruction] : [],
         });
         const history = createHistoryMessages(input.history);
         const batches = createImageBatches(input);
@@ -81,7 +84,7 @@ export const agentLoopPlugin: Plugin = {
             }
             const exhausted = yield* runTurn(llm, tools, {
               input,
-              messages: [...system, ...history, createUserMessage(batch)],
+              messages: [...system, ...history, createUserMessage(batch, tailExtra)],
               signal,
               turnId,
               sessions,
