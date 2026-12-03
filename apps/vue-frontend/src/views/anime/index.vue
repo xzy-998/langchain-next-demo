@@ -755,7 +755,8 @@ async function download(kind: "film.mp4" | "film.gif" | "originals.zip" | "story
   try {
     const filename = kind === "frame" ? `frame-${String(currentFrame.value).padStart(4, "0")}.png` : kind === "film.gif" ? "anime.gif" : kind;
     const response = await fetch(kind === "frame" ? frameUrl(currentFrame.value) : `${apiBase}/api/anime/projects/${project.value.id}/${kind}`, { signal: requests.signal });
-    if (!response.ok) { const data = await response.json(); throw new Error(data.error || "下载失败"); }
+    // 错误响应可能是网关的 HTML 页或空响应体，解析失败时保留状态码提示而不是抛语法错误。
+    if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string } | null; throw new Error(data?.error || `下载失败：${response.status}`); }
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
     // 下一次页面任务执行时释放下载地址，避免链接尚未被浏览器处理便被回收。
