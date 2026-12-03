@@ -23,12 +23,15 @@ export function parseSrt(text: string): Subtitle[] {
   const blocks = text.replace(/^\uFEFF/, "").replace(/\r/g, "").trim().split(/\n[ \t]*\n+/);
   if (!text.trim() || blocks.length > 200) throw new Error("SRT 须包含 1–200 条字幕");
   return blocks.map((block, index) => {
-    const lines = block.split("\n"); const match = lines[1]?.match(/^(\d{2}):([0-5]\d):([0-5]\d),(\d{3}) --> (\d{2}):([0-5]\d):([0-5]\d),(\d{3})$/);
-    if (!/^\d+$/.test(lines[0]) || !match || !lines.slice(2).join("\n").trim()) throw new Error(`第 ${index + 1} 条 SRT 格式无效，请使用完整时间码和 UTF-8 文本`);
+    const lines = block.split("\n");
+    // 首行是纯数字序号时跳过；缺序号行（Whisper 等工具导出）的时间码块同样接受。
+    const offset = /^\d+$/.test(lines[0]) ? 1 : 0;
+    const match = lines[offset]?.match(/^(\d{2}):([0-5]\d):([0-5]\d),(\d{3}) --> (\d{2}):([0-5]\d):([0-5]\d),(\d{3})$/);
+    if (!match || !lines.slice(offset + 1).join("\n").trim()) throw new Error(`第 ${index + 1} 条 SRT 格式无效，请使用完整时间码和 UTF-8 文本`);
     const startTime = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4]) / 1000;
     const endTime = Number(match[5]) * 3600 + Number(match[6]) * 60 + Number(match[7]) + Number(match[8]) / 1000;
     if (startTime >= endTime) throw new Error(`第 ${index + 1} 条字幕的结束时间须晚于开始时间`);
-    return { id: crypto.randomUUID(), startTime, endTime, text: lines.slice(2).join("\n"), fontSize: 4, color: "#ffffff", position: "bottom", background: true };
+    return { id: crypto.randomUUID(), startTime, endTime, text: lines.slice(offset + 1).join("\n"), fontSize: 4, color: "#ffffff", position: "bottom", background: true };
   });
 }
 

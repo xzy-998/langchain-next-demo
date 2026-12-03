@@ -194,7 +194,7 @@ function updateAudio(value: Partial<AudioClip>) {
 function checkSubtitles(captions: Subtitle[]) {
   const sorted = [...captions].sort((a, b) => a.startTime - b.startTime);
   if (sorted.length > 200 || sorted.some((caption, index) => !Number.isFinite(caption.startTime) || !Number.isFinite(caption.endTime) || caption.startTime < 0 || caption.endTime <= caption.startTime || caption.endTime > duration.value + 0.001
-    || !caption.text.trim() || caption.text.length > 1000 || index > 0 && caption.startTime < sorted[index - 1].endTime - 0.001)) throw new Error("字幕须有文字且位于影片内，同一字幕轨时间不能重叠，最多 200 条");
+    || !caption.text.trim() || caption.text.length > 1000 || !Number.isFinite(caption.fontSize) || caption.fontSize < 2 || caption.fontSize > 12 || index > 0 && caption.startTime < sorted[index - 1].endTime - 0.001)) throw new Error("字幕须有文字、字号 2–12 且位于影片内，同一字幕轨时间不能重叠，最多 200 条");
   return sorted;
 }
 
@@ -276,7 +276,7 @@ function commit(value: EditDraft) {
 // 输出参数只在合法值提交时更新，非法输入不进入时间线。
 function changeSettings(value: Partial<Pick<EditDraft, "title" | "fps" | "size">>) {
   if (value.fps !== undefined && (!Number.isInteger(value.fps) || value.fps < 1 || value.fps > 240)) { error.value = "输出帧率须为 1–240 的整数"; return; }
-  commit({ ...copyDraft(), ...value });
+  commit({ ...copyDraft(), ...value, clips: clampClipFades(draft.value.clips, value.fps ?? draft.value.fps) });
 }
 
 // 加入完整源片段，裁剪和变速仅改变本时间线，不修改源原画。
@@ -310,13 +310,21 @@ const fadeOverlay = computed(() => {
   if (!segment) return 0;
   const position = (currentFrame.value - 1 - segment.offset) / draft.value.fps;
   const total = segment.length / draft.value.fps;
-  let alpha = 0;
   const fadeIn = segment.clip.fadeIn || 0;
   const fadeOut = segment.clip.fadeOut || 0;
-  if (fadeIn > 0 && position < fadeIn) alpha = Math.max(alpha, 1 - position / fadeIn);
-  if (fadeOut > 0 && position > total - fadeOut) alpha = Math.max(alpha, 1 - (total - position) / fadeOut);
-  return Math.min(1, Math.max(0, alpha));
+  // 导出滤镜串联两个 fade 按亮度相乘，遮罩用同一乘法合成，重叠区预览与成片一致。
+  const inAlpha = fadeIn > 0 && position < fadeIn ? 1 - position / fadeIn : 0;
+  const outAlpha = fadeOut > 0 && position > total - fadeOut ? 1 - (total - position) / fadeOut : 0;
+  return Math.min(1, Math.max(0, 1 - (1 - inAlpha) * (1 - outAlpha)));
 });
+
+// 裁剪、分割或改输出帧率会改变片段输出时长，淡变统一钳制到新时长内，避免落进无法保存的草稿。
+function clampClipFades(clips: EditClip[], fps: number) {
+  return clips.map((clip) => {
+    const outputSeconds = outputFrames(clip, fps) / fps;
+    return { ...clip, fadeIn: Math.min(clip.fadeIn ?? 0, outputSeconds) || undefined, fadeOut: Math.min(clip.fadeOut ?? 0, outputSeconds) || undefined };
+  });
+}
 
 // 在播放头位置分为两个独立片段，至少为两侧各保留一个源帧。
 function splitClip() {
@@ -328,7 +336,7 @@ function splitClip() {
   if (cut <= clip.startFrame || cut > clip.endFrame) { notice.value = "请把播放头移到片段内部，两侧至少保留一个源帧"; return; }
   const right = { ...clip, id: crypto.randomUUID(), startFrame: cut };
   const clips = draft.value.clips.flatMap((item) => item.id === clip.id ? [{ ...clip, endFrame: cut - 1 }, right] : [{ ...item }]);
-  commit({ ...copyDraft(), clips }); selectedId.value = right.id; selectedAudioId.value = ""; selectedSubtitleId.value = ""; notice.value = "已在播放头分割";
+  commit({ ...copyDraft(), clips: clampClipFades(clips, draft.value.fps) }); selectedId.value = right.id; selectedAudioId.value = ""; selectedSubtitleId.value = ""; notice.value = "已在播放头分割";
 }
 
 // 连续主轨删除后自动衔接后续片段，不产生空白区间。
@@ -356,7 +364,8 @@ function moveClip(id: string, target: number) {
 
 // 撤销或重做只恢复时间线业务内容，不回退服务端保存版本与导出状态。
 function travelHistory(redo = false) {
-  if (locked.value) return;
+  // 拖拽进行中不撤销：恢复旧状态会被拖拽的 move 继续改写，undo/redo 栈会错乱。
+  if (locked.value || dragging) return;
   const from = redo ? redoStack : undoStack; const to = redo ? undoStack : redoStack; const previous = from.value.pop();
   if (!previous) return;
   const current = copyDraft(); to.value.push(current); stop(); error.value = ""; notice.value = redo ? "已重做" : "已撤销"; draft.value = previous;
@@ -392,6 +401,8 @@ function startTrim(event: PointerEvent, id: string, edge: "start" | "end") {
   // 无实际范围变化不产生空撤销记录。
   const finish = () => {
     window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); window.removeEventListener("pointercancel", finish);
+    // 裁剪可能缩短片段，落定前把淡变钳制到新的输出时长，避免落进无法保存的草稿。
+    draft.value = { ...copyDraft(), clips: clampClipFades(draft.value.clips, draft.value.fps) };
     if (JSON.stringify(original) !== JSON.stringify(draft.value)) { undoStack.value = [...undoStack.value.slice(-49), original]; redoStack.value = []; }
     dragging = false; pointerCleanup = undefined; persistWorkspace();
   };
@@ -476,6 +487,8 @@ function reloadEdit() { if (busy.value || exporting.value || !record.value) retu
 async function saveDraft(asNew = false): Promise<boolean> {
   if (locked.value || !draft.value.title.trim()) { if (!draft.value.title.trim()) error.value = "请填写剪辑作品标题"; return false; }
   if (outOfRange.value.length) { error.value = "请先调整标出的配乐或字幕范围，再保存或导出"; return false; }
+  // 服务端保存时会去掉标题首尾空白，这里先对齐本地草稿，避免保存后标题差异让草稿永远显示未保存。
+  if (draft.value.title !== draft.value.title.trim()) draft.value = { ...copyDraft(), title: draft.value.title.trim() };
   const snapshot = copyDraft(); const oldId = record.value?.id; const creating = asNew || !oldId;
   statusVersion++; clearTimeout(pollTimer); busy.value = true; error.value = ""; stop();
   try {
@@ -525,6 +538,8 @@ function downloadVideo() { if (!record.value?.video) return; const anchor = docu
 // 输入框编辑时不拦截快捷键；剪辑视图隐藏后不影响原画播放器。
 function handleKey(event: KeyboardEvent) {
   if (!props.active) return;
+  // 拖拽进行中不响应任何快捷键，避免撤销/分割与进行中的拖拽交错执行。
+  if (dragging) return;
   // 输入中按保存快捷键先提交当前字段，文字撤销等其他组合键仍由原生输入框处理。
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) event.target.blur(); void saveDraft(); return; }
   if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable=true]")) return;
