@@ -52,6 +52,12 @@ function resolveElectronExecutable (context) {
   return path.join(context.appOutDir, context.packager.executableName || productName)
 }
 
+// 返回打包后应用资源目录：macOS 位于 .app 包内部，其他平台直接在输出目录。
+function resolveAppResourcesDirectory (appOutDir, platform, productName) {
+  if (platform === 'darwin') return path.join(appOutDir, `${productName}.app`, 'Contents', 'Resources')
+  return path.join(appOutDir, 'resources')
+}
+
 // 在签名前写入 Electron Fuse，并裁剪非目标架构的原生模块。
 async function afterPack (context) {
   const { flipFuses, FuseVersion, FuseV1Options } = await import('@electron/fuses')
@@ -71,7 +77,8 @@ async function afterPack (context) {
     [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
     [FuseV1Options.WasmTrapHandlers]: true
   })
-  const result = await pruneNativePrebuilds(context.appOutDir, context.electronPlatformName, context.arch)
+  const resourcesDirectory = resolveAppResourcesDirectory(context.appOutDir, context.electronPlatformName, context.packager.appInfo.productFilename)
+  const result = await pruneNativePrebuilds(resourcesDirectory, context.electronPlatformName, context.arch)
   console.log(`[体积优化] 已保留 ${result.kept}，删除 ${result.removedDirectories} 个非目标架构目录，减少 ${(result.removedBytes / 1024 / 1024).toFixed(2)} MB`)
 }
 
@@ -79,4 +86,5 @@ module.exports = afterPack
 module.exports.afterPack = afterPack
 module.exports.normalizeArch = normalizeArch
 module.exports.pruneNativePrebuilds = pruneNativePrebuilds
+module.exports.resolveAppResourcesDirectory = resolveAppResourcesDirectory
 module.exports.resolveElectronExecutable = resolveElectronExecutable

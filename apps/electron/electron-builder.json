@@ -78,7 +78,7 @@
     "icon": "./icon/icon.ico",
     "artifactName": "${productName} Setup ${version}.${ext}"
   },
-  // macOS 当前只声明 DMG 目标，是否生成其他格式取决于后续 target 配置。
+  // macOS 输出 DMG；图标 icon.icns 由构建准备阶段的 ensure-mac-icon 自动生成。
   "mac": {
     "target": "dmg",
     "icon": "./icon/icon.icns",

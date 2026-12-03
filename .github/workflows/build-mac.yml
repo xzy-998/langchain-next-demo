@@ -1,0 +1,37 @@
+# 把仓库镜像到 GitHub 后，手动触发或推送 v* 标签时用免费的 macOS 节点构建工作台 DMG。
+# 未配置 Apple 证书：Apple Silicon 产物由 electron-builder 自动 ad-hoc 签名，安装时右键打开即可；
+# 正式分发需在仓库 secrets 配置 CSC_LINK 等签名环境变量并自行公证。
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      # 跳过证书自动发现，无证书环境下由 electron-builder 直接 ad-hoc 签名。
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: apps/electron/package-lock.json
+      - name: 安装依赖
+        working-directory: apps/electron
+        run: npm ci
+      - name: 构建 DMG
+        working-directory: apps/electron
+        run: npm run build:mac
+      - name: 上传 DMG 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmg
+          path: apps/electron/exe-dist-mac/*.dmg
+          if-no-files-found: error
