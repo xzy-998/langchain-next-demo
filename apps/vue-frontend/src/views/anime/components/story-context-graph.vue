@@ -18,6 +18,7 @@ let rendering = false;
 let interacting = false;
 let pendingRender = false;
 let renderedSignature = "";
+let releaseInteraction: (() => void) | undefined;
 
 // 每个节点保留独立草稿，切换节点不会覆盖尚未保存的改动要求。
 const selected = computed(() => props.projects.find((item) => item.id === selectedId.value));
@@ -230,9 +231,13 @@ function initializeGraph() {
   // 拖拽或拖线期间推迟数据同步重建，松手后再渲染待更新的内容，操作不会被重置。
   const endInteraction = () => { interacting = false; if (pendingRender) scheduleRender(); };
   graph.on("node:mousedown", () => { interacting = true; });
-  graph.on("node:mouseup", endInteraction);
   graph.on("node:moved", endInteraction);
   graph.on("edge:connected", endInteraction);
+  // 拖线在空白处松手或窗口失焦时不会派发节点事件，窗口级释放兜底结束交互，避免重建被永久推迟。
+  const release = () => endInteraction();
+  window.addEventListener("pointerup", release);
+  window.addEventListener("blur", release);
+  releaseInteraction = () => { window.removeEventListener("pointerup", release); window.removeEventListener("blur", release); };
   selectNode(selected.value?.id || props.projects[0]?.id || ""); renderGraph(); fitGraph();
 }
 
@@ -247,7 +252,7 @@ onMounted(() => {
 });
 
 // 离开画布释放观察器、事件和 SVG，保留已保存的业务连线与浏览器坐标。
-onUnmounted(() => { savePositions(); observer?.disconnect(); graph?.dispose(); graph = undefined; });
+onUnmounted(() => { savePositions(); releaseInteraction?.(); observer?.disconnect(); graph?.dispose(); graph = undefined; });
 </script>
 
 <template>
