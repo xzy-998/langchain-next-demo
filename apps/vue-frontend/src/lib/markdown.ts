@@ -22,8 +22,29 @@ export function parsePlanSteps(text: string) {
   }));
 }
 
-// 渲染 Markdown；代码显示时转义，复制时保留原始文本。
+// 渲染缓存：列表重渲染时完成的消息直接命中，流式中间文本也有界缓存；
+// Map 保持插入序，命中时重插实现近似 LRU，超限淘汰最旧条目。
+const renderCache = new Map<string, string>();
+const RENDER_CACHE_LIMIT = 400;
+
 export function renderMarkdown(source: string) {
+  const cached = renderCache.get(source);
+  if (cached !== undefined) {
+    renderCache.delete(source);
+    renderCache.set(source, cached);
+    return cached;
+  }
+  const html = renderMarkdownHtml(source);
+  if (renderCache.size >= RENDER_CACHE_LIMIT) {
+    const oldest = renderCache.keys().next().value;
+    if (oldest !== undefined) renderCache.delete(oldest);
+  }
+  renderCache.set(source, html);
+  return html;
+}
+
+// 渲染 Markdown；代码显示时转义，复制时保留原始文本。
+function renderMarkdownHtml(source: string) {
   const fences: string[] = [];
   let text = source.replace(/```(\w*)\n([\s\S]*?)```/g, (_all, lang: string, code: string) => {
     const index = fences.length;
