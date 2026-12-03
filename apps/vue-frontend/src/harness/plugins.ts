@@ -71,6 +71,8 @@ export const modelCommandsPlugin = commandsPlugin([
   } },
   { name: "theme", description: "切换浅色/深色，默认浅色白天", run: (chat) => chat.setTheme() },
   { name: "vim", description: "开关 Vim 编辑模式", run: (chat) => chat.setVim() },
+  { name: "memory", description: "打开长期记忆管理", run: (chat) => chat.openMemoryManager() },
+  { name: "remember", description: "保存一条长期记忆", args: "内容", run: (chat, args) => args ? chat.addMemory(args) : chat.openMemoryManager() },
 ], "agent-controls");
 
 export const workspaceCommandsPlugin = commandsPlugin([

@@ -148,6 +148,7 @@ function runBrandMenu(command: string) {
   if (command === "theme-light") chat.setTheme("light");
   else if (command === "theme-dark") chat.setTheme("dark");
   else if (command === "density") chat.setDensity();
+  else if (command === "memory") chat.openMemoryManager();
   else if (command === "temp") {
     chat.newTemporaryThread();
     emit("navigate");
@@ -208,6 +209,9 @@ function restoreArchived(id: string) {
               <el-icon aria-hidden="true"><Moon /></el-icon>深色主题
             </el-dropdown-item>
             <el-dropdown-item command="density">切换{{ chat.density === "compact" ? "舒适" : "紧凑" }}密度</el-dropdown-item>
+            <el-dropdown-item command="memory">
+              <el-icon aria-hidden="true"><Collection /></el-icon>长期记忆
+            </el-dropdown-item>
             <el-dropdown-item divided command="temp">
               <el-icon aria-hidden="true"><Clock /></el-icon>新建临时聊天
             </el-dropdown-item>

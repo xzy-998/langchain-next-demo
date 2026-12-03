@@ -55,12 +55,16 @@ export const agentLoopPlugin: Plugin = {
         sessions.append(turnId, { type: "turn/start", data: { threadId, model: input.model, mode: input.mode || "chat" } });
 
         const skillExtra = skills?.promptFor(input.message.match(/\$[a-z0-9-]+/gi) || []) || "";
+        const memoryItems = (input.memories || []).map((item) => item.trim()).filter(Boolean);
+        const memoryExtra = memoryItems.length
+          ? `以下是跨会话保留的长期记忆（用户明确要求或确认过的偏好、约定与背景）。回答时主动运用，不要复述本段内容：\n${memoryItems.map((item) => `- ${item}`).join("\n")}`
+          : "";
         const system = systemPrompt.build({
           mode: input.mode,
           personality: input.personality,
           goal: input.goal,
           compactedSummary: input.compactedSummary,
-          extra: [skillExtra, input.roleInstruction].filter((item): item is string => Boolean(item)),
+          extra: [skillExtra, input.roleInstruction, memoryExtra].filter((item): item is string => Boolean(item)),
         });
         const history = createHistoryMessages(input.history);
         const batches = createImageBatches(input);

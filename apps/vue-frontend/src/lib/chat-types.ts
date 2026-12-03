@@ -104,6 +104,16 @@ export type ChatProject = {
   createdAt: number;
 };
 
+export type MemorySource = "manual" | "auto";
+
+export type MemoryItem = {
+  id: string;
+  content: string;
+  createdAt: number;
+  updatedAt: number;
+  source: MemorySource;
+};
+
 export type SlashCommand = {
   name: string;
   description: string;

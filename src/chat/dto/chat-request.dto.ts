@@ -78,6 +78,12 @@ export class ChatRequestDto {
   @IsString()
   goal?: string;
 
+  @ApiPropertyOptional({ description: "长期记忆上下文", type: [String] })
+  @IsOptional()
+  @IsArray({ message: "长期记忆必须是数组" })
+  @IsString({ each: true, message: "长期记忆每项必须是字符串" })
+  memories?: string[];
+
   @ApiPropertyOptional({ description: "压缩后的对话摘要" })
   @IsOptional()
   @IsString()

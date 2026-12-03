@@ -979,6 +979,29 @@ html[data-theme="dark"] .md-pre { background: #0a0a0a; }
 .queue-delete { display: inline-flex; height: 32px; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--muted); }
 .queue-delete:hover { color: var(--danger); }
 
+/* # 快捷保存记忆面板 */
+.memory-save {
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--line));
+}
+.memory-save-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.memory-save-head strong { font-size: 13px; color: var(--ink); }
+.memory-save-head span { color: var(--muted); font-size: 12px; }
+.memory-save-preview {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* 斜杠 / @ 引用 / 技能面板 */
 .palette {
   overflow: auto;

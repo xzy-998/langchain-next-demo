@@ -61,6 +61,7 @@ export type LoopInput = LlmConfig & {
   turnId?: string;
   allowedTools?: string[];
   roleInstruction?: string;
+  memories?: string[];
 };
 
 export type SessionEvent = {

@@ -4,7 +4,7 @@ import { ElMessage } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { uiProfile } from "../harness/plugins";
-import type { ChatItem, ChatMode, ChatProject, ImageAttachment, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
+import type { ChatItem, ChatMode, ChatProject, ImageAttachment, MemoryItem, MemorySource, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
 import { isImageAttachment, isTextAttachment } from "../lib/chat-types";
 import { parseCodeBlocks, parsePlanSteps } from "../lib/markdown";
 import { readSse } from "../lib/sse";
@@ -24,6 +24,8 @@ const LIGHT_THEME_DEFAULT_KEY = "chat-theme-default-light-v1";
 const ACTIVE_THREAD_KEY = "chat-active-thread-v1";
 const PROJECTS_KEY = "chat-projects-v1";
 const PROJECT_CONTEXT_KEY = "chat-project-context-v1";
+const MEMORY_KEY = "chat-memories-v1";
+const maxMemories = 200;
 type ThreadDraft = { text: string; attachments: ImageAttachment[] };
 const imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const maxRequestImageLength = 48 * 1024 * 1024;
@@ -58,6 +60,7 @@ type Prefs = {
   density: UiDensity;
   sidebarCollapsed: boolean;
   autoCompact: boolean;
+  autoMemory: boolean;
   notifyOnDone: boolean;
 };
 
@@ -157,6 +160,7 @@ export const useChatStore = defineStore("chat", () => {
     density: "comfortable",
     sidebarCollapsed: false,
     autoCompact: false,
+    autoMemory: false,
     notifyOnDone: false,
   });
 
@@ -191,6 +195,7 @@ export const useChatStore = defineStore("chat", () => {
   const density = ref<UiDensity>(prefs.density === "compact" ? "compact" : "comfortable");
   const sidebarCollapsed = ref(Boolean(prefs.sidebarCollapsed));
   const autoCompact = ref(Boolean(prefs.autoCompact));
+  const autoMemory = ref(Boolean(prefs.autoMemory));
   const notifyOnDone = ref(Boolean(prefs.notifyOnDone));
   const paletteOpen = ref(false);
   const paletteQuery = ref("");
@@ -204,6 +209,10 @@ export const useChatStore = defineStore("chat", () => {
   // 项目用于把会话归组到侧栏的“项目”区块；上下文决定新聊天默认归属。
   const projects = ref<ChatProject[]>(readJson<ChatProject[]>(PROJECTS_KEY, []));
   const projectContextId = ref<string>(readJson<string>(PROJECT_CONTEXT_KEY, ""));
+  // 长期记忆：跨会话注入到每次对话的系统提示里，支持手动保存与自动提取。
+  const memories = ref<MemoryItem[]>(readJson<MemoryItem[]>(MEMORY_KEY, []));
+  const memoryManagerOpen = ref(false);
+  const memoryDraft = ref("");
   // 旧版文字草稿只迁移一次，新版同时保存附件，切换会话时互不串用。
   const savedDrafts = readJson<Record<string, string | ThreadDraft>>(DRAFT_KEY, {});
   const drafts = ref<Record<string, ThreadDraft>>(Object.fromEntries(Object.entries(savedDrafts).map(([id, draft]) => [id, typeof draft === "string" ? { text: draft, attachments: [] } : draft])));
@@ -335,6 +344,8 @@ export const useChatStore = defineStore("chat", () => {
     return match ? match[2] : "";
   });
   const skillOpen = computed(() => skillQuery.value !== "" || /(^|\s)\$$/.test(input.value));
+  // Claude 式 # 快捷保存：整条输入以 # 开头时视为保存记忆，而不是发送消息。
+  const memorySaveOpen = computed(() => /^#/.test(input.value));
 
   // 完整保存会话和附件；流式变更只标记指定会话，不再截断图片或重写全部历史。
   // 临时聊天只存在于内存，不写入缓存，关闭应用后自动消失。
@@ -364,6 +375,7 @@ export const useChatStore = defineStore("chat", () => {
       density: density.value,
       sidebarCollapsed: sidebarCollapsed.value,
       autoCompact: autoCompact.value,
+      autoMemory: autoMemory.value,
       notifyOnDone: notifyOnDone.value,
     });
     document.documentElement.dataset.theme = theme.value;
@@ -749,6 +761,7 @@ export const useChatStore = defineStore("chat", () => {
             personality: personality.value,
             goal: target.goal,
             compactedSummary: target.compactedSummary,
+            memories: memories.value.map((item) => item.content),
             fast: fast.value,
             permission: permission.value,
             threadId: target.id,
@@ -897,6 +910,7 @@ export const useChatStore = defineStore("chat", () => {
       if (leftover) await executeDraft(target, leftover);
       else if (completed) {
         pingDone(target.title);
+        void autoExtractMemory(target);
         if (
           autoCompact.value
           && target.id === thread.value.id
@@ -930,6 +944,13 @@ export const useChatStore = defineStore("chat", () => {
   // 发送普通消息前保护正在交接的协作会话，保留用户尚未发送的草稿。
   async function sendMessage(explicit?: string) {
     if (thread.value.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
+    // # 开头的输入保存为记忆而不是发送，无论来自回车还是发送按钮。
+    if (!explicit && memorySaveOpen.value) {
+      const content = input.value.replace(/^#\s*/, "").trim();
+      input.value = "";
+      if (content) addMemory(content);
+      return;
+    }
     const content = (explicit ?? input.value).trim();
     if (!explicit && content.startsWith("/") && !content.includes("\n")) {
       const [name, ...rest] = content.slice(1).split(/\s+/);
@@ -1188,6 +1209,109 @@ export const useChatStore = defineStore("chat", () => {
     if (!item) return;
     item.feedback = item.feedback === value ? undefined : value;
     persistThreads(thread.value.id);
+  }
+
+  // ---------- 长期记忆 ----------
+  // 记忆随每次对话注入系统提示；手动 # 保存、/remember 命令或自动提取写入。
+  function persistMemories() {
+    writeJson(MEMORY_KEY, memories.value);
+  }
+
+  function addMemory(content: string, source: MemorySource = "manual") {
+    const trimmed = content.trim();
+    if (!trimmed) return "";
+    if (memories.value.some((item) => item.content === trimmed)) {
+      notify("这条记忆已经存在");
+      return "";
+    }
+    const item: MemoryItem = {
+      id: createId(),
+      content: trimmed,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      source,
+    };
+    memories.value = [item, ...memories.value];
+    if (memories.value.length > maxMemories) memories.value = memories.value.slice(0, maxMemories);
+    persistMemories();
+    if (source === "manual") notify("已保存到长期记忆");
+    return item.id;
+  }
+
+  function updateMemory(id: string, content: string) {
+    const trimmed = content.trim();
+    const item = memories.value.find((entry) => entry.id === id);
+    if (!item || !trimmed) return;
+    item.content = trimmed;
+    item.updatedAt = Date.now();
+    persistMemories();
+    notify("记忆已更新");
+  }
+
+  function removeMemory(id: string) {
+    memories.value = memories.value.filter((entry) => entry.id !== id);
+    persistMemories();
+    notify("已删除记忆");
+  }
+
+  function openMemoryManager() {
+    memoryManagerOpen.value = true;
+  }
+
+  // 自动记忆：回合完整结束后让模型提取值得长期记住的事实，默认关闭。
+  const memoryExtracting = ref(false);
+  let memoryAbort: AbortController | null = null;
+
+  async function autoExtractMemory(target: Thread) {
+    if (!autoMemory.value || !credentialsReady.value || memoryExtracting.value) return;
+    const turns = target.items.filter((item) => (item.kind === "message" || item.kind === "system") && item.text.trim());
+    if (!turns.length) return;
+    const recent = turns.slice(-8).map((item) => ({
+      role: item.role === "user" ? "user" as const : item.role === "assistant" ? "assistant" as const : "system" as const,
+      content: item.text.slice(0, 1500),
+    }));
+    memoryExtracting.value = true;
+    memoryAbort = new AbortController();
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: memoryAbort.signal,
+        body: JSON.stringify({
+          message: "请回顾这段对话，提取值得跨会话长期记住的信息（用户偏好、项目约定、重要背景、常用路径等）。只输出 JSON 字符串数组，每条为一句话事实；没有值得记住的内容就输出 []。不要输出其他内容。",
+          history: recent,
+          apiKey: apiKey.value.trim(),
+          baseUrl: baseUrl.value.trim(),
+          model: model.value.trim(),
+          effort: "low",
+        }),
+      });
+      if (!response.ok) return;
+      const data = await response.json() as { answer?: string };
+      const match = (data.answer || "").match(/\[[\s\S]*\]/);
+      if (!match) return;
+      const parsed = JSON.parse(match[0]) as unknown;
+      if (!Array.isArray(parsed)) return;
+      let added = 0;
+      for (const entry of parsed) {
+        if (typeof entry !== "string") continue;
+        const before = memories.value.length;
+        addMemory(entry, "auto");
+        if (memories.value.length > before) added += 1;
+      }
+      if (added > 0) notify(`自动记忆：已记住 ${added} 条新信息`);
+    } catch {
+      // 提取失败不影响聊天主流程，静默跳过。
+    } finally {
+      memoryExtracting.value = false;
+      memoryAbort = null;
+    }
+  }
+
+  function setAutoMemory(value?: boolean) {
+    autoMemory.value = value ?? !autoMemory.value;
+    persistPrefs();
+    notify(autoMemory.value ? "已开启自动记忆，回合结束后自动提取" : "已关闭自动记忆");
   }
 
   // 分叉会话时保存原草稿，并切换到新会话自己的输入。
@@ -1574,6 +1698,9 @@ export const useChatStore = defineStore("chat", () => {
     setGoal,
     setTheme,
     setVim,
+    setAutoMemory,
+    openMemoryManager,
+    addMemory: (content: string) => addMemory(content),
     openDialog,
     openModelSettings,
     focusThreadSearch: () => { focusThreadSearch.value += 1; },
@@ -1742,6 +1869,17 @@ export const useChatStore = defineStore("chat", () => {
     setModel,
     setItemFeedback,
     renameThreadById,
+    memories,
+    memoryManagerOpen,
+    memoryDraft,
+    memorySaveOpen,
+    memoryExtracting,
+    autoMemory,
+    addMemory,
+    updateMemory,
+    removeMemory,
+    openMemoryManager,
+    setAutoMemory,
     forkThread,
     archiveThread,
     deleteThread,
