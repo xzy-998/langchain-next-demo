@@ -27,6 +27,7 @@ export const systemPromptPlugin: Plugin = {
       build(input) {
         const parts = [
           "你是这个项目的编码助手。用中文回答，除非用户使用其他语言。",
+          "回复排版：结论先行（如“已按要求完成：”），要点用无序列表逐条说明；命令、路径、参数和字段名用行内代码标记；关键结果与数字加粗；需要对比时用表格；不要堆砌标题层级，保持段落简短。",
           ...sections.map((item) => item.text),
         ];
         if (input.mode === "plan") {
