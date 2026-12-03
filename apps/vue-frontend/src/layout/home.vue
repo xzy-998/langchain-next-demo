@@ -12,6 +12,7 @@ import { cacheReady, cacheError, retryChatCache } from "../lib/chat-cache";
 const TaskInspector = defineAsyncComponent(() => import("../components/chat/task-inspector.vue"));
 const CommandPalette = defineAsyncComponent(() => import("../components/chat/command-palette.vue"));
 const ChatDialogs = defineAsyncComponent(() => import("../components/chat/chat-dialogs.vue"));
+const MemoryManager = defineAsyncComponent(() => import("../components/chat/memory-manager.vue"));
 
 const chat = useChatStore();
 const automations = useAutomationsStore();
@@ -215,5 +216,6 @@ onUnmounted(() => {
     <!-- 辅助面板在首次使用时加载。 -->
     <CommandPalette v-if="cacheReady && chat.paletteOpen" />
     <ChatDialogs v-if="cacheReady && chat.dialog && chat.dialog !== 'find'" />
+    <MemoryManager v-if="cacheReady" />
   </div>
 </template>

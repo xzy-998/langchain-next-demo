@@ -20,6 +20,7 @@ const items = computed(() => {
     { id: "nav-skills", group: "页面", label: "打开技能", run: () => router.push("/skills") },
     ...(chat.isElectron ? [{ id: "nav-automations", group: "页面", label: "打开自动化", run: () => router.push("/automations") }] : []),
     { id: "nav-settings", group: "页面", label: "打开设置", run: () => router.push("/settings") },
+    { id: "nav-memory", group: "页面", label: "打开长期记忆", run: () => chat.openMemoryManager() },
     { id: "nav-new", group: "会话", label: "新会话", run: () => chat.newThread() },
     { id: "nav-inspector", group: "会话", label: "切换任务侧栏", run: () => chat.toggleInspector() },
     { id: "nav-sidebar", group: "会话", label: chat.sidebarCollapsed ? "展开会话列表" : "折叠会话列表", run: () => chat.toggleSidebar() },

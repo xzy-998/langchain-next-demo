@@ -137,6 +137,13 @@ function applySkill(name: string) {
   chat.input = chat.input.replace(/\$[a-z0-9-]*$/i, `$${name} `);
 }
 
+// # 快捷保存记忆：去掉 # 后写入长期记忆并清空输入框。
+function saveMemoryFromInput() {
+  const content = chat.input.replace(/^#\s*/, "").trim();
+  chat.input = "";
+  if (content) chat.addMemory(content);
+}
+
 function cycleHistory(direction: 1 | -1) {
   if (!chat.promptHistory.length) return;
   if (historyCursor.value === -1) historyStash.value = chat.input;
@@ -208,6 +215,18 @@ function handleKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
       applySkill(skills.value[skillIndex.value].name);
+      return;
+    }
+  }
+  if (chat.memorySaveOpen) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveMemoryFromInput();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      chat.input = "";
       return;
     }
   }
@@ -346,6 +365,15 @@ function handleKeydown(event: KeyboardEvent) {
         <code>${{ skill.name }}</code>
         <span>{{ skill.description }}</span>
       </button>
+    </div>
+
+    <!-- # 快捷保存记忆。 -->
+    <div v-if="chat.memorySaveOpen" class="palette memory-save">
+      <div class="memory-save-head">
+        <strong>保存为长期记忆</strong>
+        <span>Enter 保存 · Esc 取消</span>
+      </div>
+      <p class="memory-save-preview">{{ chat.input.replace(/^#\s*/, "") || "输入要记住的内容…" }}</p>
     </div>
 
     <!-- 上下文提示与输入框。 -->
