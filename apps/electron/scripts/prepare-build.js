@@ -77,6 +77,7 @@ async function createFingerprint () {
     electronLock: await hashFile(path.join(electronRoot, 'package-lock.json')),
     electronVersion: String(packageConfig.devDependencies?.electron || ''),
     icon: await hashFile(path.join(electronRoot, 'icon', 'icon.ico')),
+    iconMac: await hashFile(path.join(electronRoot, 'icon', 'icon.icns')),
     vueFrontend: await hashDirectory(vueFrontend),
     vueFrontendLock: await hashFile(path.join(vueFrontend, 'package-lock.json')),
     business: await hashDirectory(business),
@@ -172,13 +173,23 @@ async function prepareBuild () {
   }
 
   const iconScript = path.join(electronRoot, 'ensure-windows-icon.js')
+  const macIconScript = path.join(electronRoot, 'ensure-mac-icon.js')
+  const electronBinary = require('electron')
   if (cache.icon !== fingerprint.icon || !fs.existsSync(path.join(electronRoot, 'icon', 'icon.ico'))) {
     console.log('[构建缓存] 正在准备 Windows 图标')
-    const electron = require('electron')
-    const result = spawnSync(electron, [iconScript], { cwd: electronRoot, stdio: 'inherit', windowsHide: true })
+    const result = spawnSync(electronBinary, [iconScript], { cwd: electronRoot, stdio: 'inherit', windowsHide: true })
     if (result.status) process.exit(result.status)
   } else {
     console.log('[构建缓存] 跳过图标生成')
+  }
+
+  const macIconPath = path.join(electronRoot, 'icon', 'icon.icns')
+  if (cache.iconMac !== fingerprint.iconMac || !fs.existsSync(macIconPath)) {
+    console.log('[构建缓存] 正在准备 macOS 图标')
+    const result = spawnSync(electronBinary, [macIconScript], { cwd: electronRoot, stdio: 'inherit', windowsHide: true })
+    if (result.status) process.exit(result.status)
+  } else {
+    console.log('[构建缓存] 跳过 macOS 图标生成')
   }
 
   const vueDist = path.join(electronRoot, 'vue-dist', 'index.html')
