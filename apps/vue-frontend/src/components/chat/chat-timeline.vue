@@ -49,6 +49,14 @@ const matchLabel = computed(() => {
   if (!matchCount.value) return "无匹配";
   return `${Math.min(chat.findIndex, matchCount.value - 1) + 1}/${matchCount.value}`;
 });
+// ChatGPT 式空状态问候：项目会话提示当前项目，其余给通用问候。
+const greeting = computed(() => {
+  if (!chat.credentialsReady) return "连接模型后开始聊天";
+  if (chat.thread.temporary) return "这只是一次临时聊天";
+  const projectId = chat.thread.projectId || chat.projectContextId;
+  const project = chat.projects.find((item) => item.id === projectId);
+  return project ? `我们应该在${project.name}中做些什么？` : "有什么可以帮忙的吗？";
+});
 
 function jumpFind(delta: number) {
   if (!matchIds.value.length) return;
@@ -213,9 +221,13 @@ function toolPreview(item: ChatItem) {
       </button>
     </div>
     <div ref="listRef" class="timeline" @scroll="onScroll" @click="onCopyClick">
-      <!-- 空会话只提示下一步操作。 -->
+      <!-- 空会话显示 ChatGPT 式问候。 -->
       <div v-if="!items.length && !chat.loading" class="empty-state">
-        <h2>{{ chat.credentialsReady ? "今天想聊什么？" : "连接模型后开始聊天" }}</h2>
+        <svg class="empty-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.2 0-2.4-.25-3.45-.7L3 21l1.7-6.05A8.5 8.5 0 1 1 21 11.5Z" />
+          <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" stroke-width="2.2" />
+        </svg>
+        <h2>{{ greeting }}</h2>
         <button v-if="!chat.credentialsReady" type="button" class="empty-model-link" @click="router.push('/model')">配置模型</button>
       </div>
 
@@ -232,7 +244,6 @@ function toolPreview(item: ChatItem) {
           :id="`chat-item-${item.id}`"
           class="item reasoning"
           :class="{ 'is-find': matchIds[chat.findIndex] === item.id }"
-          data-tone="violet"
         >
           <details>
             <summary>
@@ -248,11 +259,10 @@ function toolPreview(item: ChatItem) {
           :id="`chat-item-${item.id}`"
           class="item plan"
           :class="{ 'is-find': matchIds[chat.findIndex] === item.id }"
-          data-tone="cyan"
         >
           <div class="item-kicker">
-            <span class="capability-tile" data-tone="cyan" aria-hidden="true">
-              <el-icon :size="16"><Flag /></el-icon>
+            <span class="capability-tile" aria-hidden="true">
+              <el-icon :size="14"><Flag /></el-icon>
             </span>
             <h3>{{ item.text || "计划" }}</h3>
           </div>
@@ -268,7 +278,6 @@ function toolPreview(item: ChatItem) {
           :id="`chat-item-${item.id}`"
           class="item tool"
           :class="[item.text, { 'is-find': matchIds[chat.findIndex] === item.id }]"
-          data-tone="amber"
         >
           <details :open="item.text === 'pending'">
             <summary class="tool-head">
@@ -338,12 +347,35 @@ function toolPreview(item: ChatItem) {
               </button>
               <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
               <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
+              <button
+                type="button"
+                title="有帮助"
+                data-tone="up"
+                :class="{ on: item.feedback === 'up' }"
+                @click="chat.setItemFeedback(item.id, 'up')"
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 10v11" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                title="需改进"
+                data-tone="down"
+                :class="{ on: item.feedback === 'down' }"
+                @click="chat.setItemFeedback(item.id, 'down')"
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 14V2" /><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+                </svg>
+              </button>
             </div>
           </div>
           <div v-if="item.id === lastUserId && !item.streamId" class="item-actions user-actions">
             <button type="button" title="编辑并重发" @click="chat.undoLastTurn()">
               <el-icon><EditPen /></el-icon>
             </button>
+            <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
           </div>
         </div>
       </template>

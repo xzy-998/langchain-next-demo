@@ -1,44 +1,49 @@
 <script setup lang="ts">
-import { Close, Plus, Setting } from "@element-plus/icons-vue";
+import { CircleCheck, House, MagicStick, MoreFilled, Setting } from "@element-plus/icons-vue";
 import { RouterLink, useRouter } from "vue-router";
 import { useChatStore } from "../stores/chat";
 
-defineProps<{ narrow: boolean }>();
-const emit = defineEmits<{ navigate: []; dismiss: [] }>();
+// 最左侧图标导航栏：会话、任务、技能，其余页面收进“更多”，底部放设置。
+const emit = defineEmits<{ navigate: [] }>();
 const chat = useChatStore();
 const router = useRouter();
 
-// 创建独立会话并返回对话区，窄屏选中后关闭抽屉。
-function startChat() {
-  chat.newThread();
+async function open(path: string) {
+  chat.togglePalette(false);
+  await router.push(path);
   emit("navigate");
-  void router.push("/chat");
 }
 </script>
 
 <template>
-  <aside id="chat-sidebar" class="chat-sidebar" aria-label="会话侧栏">
-    <!-- 侧栏主操作。 -->
-    <div class="chat-sidebar-head">
-      <button type="button" class="sidebar-new-chat" @click="startChat">
-        <el-icon aria-hidden="true"><Plus /></el-icon>
-        新建对话
-      </button>
-      <button
-        v-if="narrow"
-        id="close-chat-sidebar"
-        type="button"
-        class="workspace-icon"
-        aria-label="收起会话侧栏"
-        @click="emit('dismiss')"
-      ><el-icon aria-hidden="true"><Close /></el-icon></button>
-    </div>
-
-    <!-- 会话历史与模型入口。 -->
-    <slot />
-    <RouterLink class="sidebar-model" to="/model" @click="emit('navigate')">
-      <el-icon aria-hidden="true"><Setting /></el-icon>
-      模型配置
+  <nav class="app-rail" aria-label="应用导航">
+    <RouterLink class="app-rail-btn" to="/chat" title="会话" @click="emit('navigate')">
+      <el-icon aria-hidden="true"><House /></el-icon>
     </RouterLink>
-  </aside>
+    <RouterLink class="app-rail-btn" to="/automations" title="自动化任务" @click="emit('navigate')">
+      <el-icon aria-hidden="true"><CircleCheck /></el-icon>
+    </RouterLink>
+    <RouterLink class="app-rail-btn" to="/skills" title="技能" @click="emit('navigate')">
+      <el-icon aria-hidden="true"><MagicStick /></el-icon>
+    </RouterLink>
+    <el-dropdown trigger="click" @command="(path: string) => open(path)">
+      <button type="button" class="app-rail-btn" title="更多页面" aria-label="更多页面">
+        <el-icon aria-hidden="true"><MoreFilled /></el-icon>
+      </button>
+      <template #dropdown>
+        <el-dropdown-menu>
+          <el-dropdown-item command="/dashboard">仪表盘</el-dropdown-item>
+          <el-dropdown-item command="/plugins">插件</el-dropdown-item>
+          <el-dropdown-item command="/skills">技能</el-dropdown-item>
+          <el-dropdown-item command="/code-review">代码对比</el-dropdown-item>
+          <el-dropdown-item command="/workflows">AI 协作工作流</el-dropdown-item>
+          <el-dropdown-item command="/model">模型配置</el-dropdown-item>
+        </el-dropdown-menu>
+      </template>
+    </el-dropdown>
+    <span class="app-rail-spacer" aria-hidden="true"></span>
+    <RouterLink class="app-rail-btn" to="/settings" title="设置" @click="emit('navigate')">
+      <el-icon aria-hidden="true"><Setting /></el-icon>
+    </RouterLink>
+  </nav>
 </template>

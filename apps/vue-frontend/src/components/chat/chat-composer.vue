@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
+import { ArrowDown, Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import type { ChatMode, ImageAttachment, PermissionMode, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
 import { attachmentSummary, formatAttachmentSize, isImageAttachment, isTextAttachment } from "../../lib/chat-types";
+import { findProvider } from "../../lib/llm-catalog";
 import { BUILTIN_SKILLS } from "../../lib/workbench-helpers";
 
 const chat = useChatStore();
@@ -23,6 +24,11 @@ const modes: ChatMode[] = ["agent", "chat", "plan"];
 const personalities: Personality[] = ["none", "friendly", "pragmatic"];
 const efforts: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh"];
 const permissions: PermissionMode[] = ["request", "automatic", "full"];
+// ChatGPT 同款底部操作区：模式 / 推理 / 权限均以中文标签展示。
+const modeLabels: Record<ChatMode, string> = { agent: "智能体", chat: "聊天", plan: "计划" };
+const effortLabels: Record<ReasoningEffort, string> = { minimal: "极简", low: "低", medium: "中", high: "高", xhigh: "极高" };
+const permissionLabels: Record<PermissionMode, string> = { request: "询问", automatic: "自动", full: "完全访问" };
+const personalityLabels: Record<Personality, string> = { none: "默认", friendly: "友好", pragmatic: "务实" };
 const slashItems = computed(() => chat.commands.filter(chat.slashQuery));
 const mentionItems = computed(() => chat.workspaceFiles
   .filter((item) => !chat.mentionQuery || item.path.toLowerCase().includes(chat.mentionQuery.toLowerCase()) || item.name.toLowerCase().includes(chat.mentionQuery.toLowerCase()))
@@ -31,6 +37,13 @@ const skills = computed(() => [
   ...BUILTIN_SKILLS,
   ...chat.customSkills,
 ].filter((item) => !chat.skillQuery || item.name.includes(chat.skillQuery.toLowerCase())));
+const catalogModels = computed(() => findProvider(chat.provider)?.models || []);
+const ctxProject = computed(() => {
+  const projectId = chat.thread.projectId || chat.projectContextId;
+  return chat.projects.find((item) => item.id === projectId) || null;
+});
+const showContextChips = computed(() => Boolean((chat.isElectron && chat.workspace.available) || ctxProject.value));
+
 // 根据草稿内容调整输入框高度，控制多行输入的占用空间。
 function resizeComposer() {
   const el = inputRef.value;
@@ -133,12 +146,26 @@ function cycleHistory(direction: 1 | -1) {
   chat.input = next === -1 ? historyStash.value : chat.promptHistory[next];
 }
 
+// 在输入框里直接切换模型；跳到模型配置的命令单独处理。
+function changeModel(value: string | number | object) {
+  const command = String(value);
+  if (command === "__manage") {
+    void router.push("/model");
+    return;
+  }
+  chat.setModel(command);
+}
+
+function setPersonality(value: Personality) {
+  chat.setPersonality(value);
+}
+
 // 根据生成和中断状态提示接下来可以执行的输入操作。
 const placeholder = computed(() => {
   if (chat.vimMode && !chat.vimInsert) return "-- NORMAL --  按 i 插入";
   if (chat.loading) return chat.sendWithEnter ? "回复中，可输入下一条消息排队" : "回复中，可用 Ctrl+Enter 立即发送";
   if (chat.canResume) return "回复已中断，可以继续或发送新消息";
-  return "输入消息";
+  return "随意输入";
 });
 
 function handleKeydown(event: KeyboardEvent) {
@@ -204,6 +231,11 @@ function handleKeydown(event: KeyboardEvent) {
     return;
   }
   if (event.key === "Escape") {
+    if (showOptions.value) {
+      event.preventDefault();
+      showOptions.value = false;
+      return;
+    }
     if (chat.loading) {
       event.preventDefault();
       chat.stopGeneration();
@@ -316,131 +348,174 @@ function handleKeydown(event: KeyboardEvent) {
       </button>
     </div>
 
-    <!-- 附件、输入与发送操作。 -->
-    <form
-      :class="['composer', { 'is-dragging': draggingImage }]"
-      @submit.prevent="chat.sendMessage()"
-      @dragenter.prevent="handleDragEnter"
-      @dragover.prevent
-      @dragleave.prevent="handleDragLeave"
-      @drop.prevent="handleImageDrop"
-    >
-      <div v-if="draggingImage" class="drop-overlay">
-        <el-icon><Picture /></el-icon>
-        <span>释放图片或文本文件即可添加</span>
+    <!-- 上下文提示与输入框。 -->
+    <div class="composer-shell">
+      <div v-if="showContextChips" class="composer-chips">
+        <span v-if="chat.isElectron && chat.workspace.available" class="ctx-chip" title="当前工作区">
+          <el-icon aria-hidden="true"><Document /></el-icon>
+          <span>此计算机</span>
+        </span>
+        <span v-if="ctxProject" class="ctx-chip" title="当前项目">
+          <el-icon aria-hidden="true"><Picture /></el-icon>
+          <span>{{ ctxProject.name }}</span>
+          <button v-if="!chat.thread.projectId" type="button" aria-label="移出当前项目上下文" @click="chat.setProjectContext('')">
+            <el-icon aria-hidden="true"><Close /></el-icon>
+          </button>
+        </span>
       </div>
-      <div v-if="chat.attachments.length" class="attachment-list">
-        <div
-          v-for="file in chat.attachments"
-          :key="file.id"
-          :class="['attachment-item', { 'is-file': isTextAttachment(file) }]"
-        >
-          <template v-if="isTextAttachment(file)">
-            <el-icon class="attachment-file-icon"><Document /></el-icon>
-            <div class="attachment-file-meta">
-              <strong :title="file.name">{{ file.name }}</strong>
-              <span>{{ formatAttachmentSize(file.size) }} · 文本</span>
+
+      <form
+        :class="['composer', { 'is-dragging': draggingImage }]"
+        @submit.prevent="chat.sendMessage()"
+        @dragenter.prevent="handleDragEnter"
+        @dragover.prevent
+        @dragleave.prevent="handleDragLeave"
+        @drop.prevent="handleImageDrop"
+      >
+        <div v-if="draggingImage" class="drop-overlay">
+          <el-icon><Picture /></el-icon>
+          <span>释放图片或文本文件即可添加</span>
+        </div>
+        <div v-if="chat.attachments.length" class="attachment-list">
+          <div
+            v-for="file in chat.attachments"
+            :key="file.id"
+            :class="['attachment-item', { 'is-file': isTextAttachment(file) }]"
+          >
+            <template v-if="isTextAttachment(file)">
+              <el-icon class="attachment-file-icon"><Document /></el-icon>
+              <div class="attachment-file-meta">
+                <strong :title="file.name">{{ file.name }}</strong>
+                <span>{{ formatAttachmentSize(file.size) }} · 文本</span>
+              </div>
+            </template>
+            <img v-else class="attachment-image" :src="file.dataUrl" :alt="file.name" />
+            <button class="attachment-remove" type="button" :title="`删除 ${file.name}`" @click="chat.removeImage(file.id)">
+              <el-icon><Close /></el-icon>
+            </button>
+          </div>
+        </div>
+        <textarea
+          ref="inputRef"
+          v-model="chat.input"
+          class="composer-input"
+          rows="2"
+          :placeholder="placeholder"
+          aria-label="输入消息"
+          @keydown="handleKeydown"
+          @paste="handlePaste"
+        />
+        <div class="composer-toolbar">
+          <input ref="fileInput" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.json,.md,text/plain,application/json" multiple @change="handleImageChange" />
+          <button class="composer-icon" type="button" title="添加图片或文本文件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
+
+          <!-- 对话选项：模式、语气与用量，Esc 关闭。 -->
+          <span class="options-anchor">
+            <button
+              class="composer-icon"
+              type="button"
+              title="对话选项"
+              aria-label="对话选项"
+              :aria-expanded="showOptions"
+              @click="showOptions = !showOptions"
+            ><el-icon aria-hidden="true"><Setting /></el-icon></button>
+            <div v-if="showOptions" class="options-pop">
+              <div class="row">
+                <div class="composer-modes" role="group" aria-label="对话模式">
+                  <button v-for="mode in modes" :key="mode" type="button" class="chip" :class="{ on: chat.thread.mode === mode }" :aria-pressed="chat.thread.mode === mode" @click="chat.setMode(mode)">{{ modeLabels[mode] }}</button>
+                </div>
+                <el-dropdown trigger="click" @command="(value: Personality) => setPersonality(value)">
+                  <button class="chip" type="button">语气 {{ personalityLabels[chat.personality] }}</button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-for="item in personalities" :key="item" :command="item">{{ personalityLabels[item] }}</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+                <button class="chip" type="button" :class="{ on: chat.fast }" @click="chat.setFast()">fast</button>
+              </div>
+              <p class="option-note">
+                上下文已用 {{ chat.contextPercent }}%<template v-if="chat.usage"> · 输入 {{ chat.usage.input }} · 缓存 {{ chat.usage.cached }} · 输出 {{ chat.usage.output }}</template>
+              </p>
+              <p class="option-note">{{ chat.sendWithEnter ? "Enter 发送 · Shift+Enter 换行" : "Ctrl+Enter 发送 · Enter 换行" }}</p>
+              <p v-if="chat.isElectron" class="option-note">{{ chat.workspace.available ? `工作区 ${chat.workspace.cwd}` : "工作区未接入，权限模式不会改动文件。" }}</p>
             </div>
-          </template>
-          <img v-else class="attachment-image" :src="file.dataUrl" :alt="file.name" />
-          <button class="attachment-remove" type="button" :title="`删除 ${file.name}`" @click="chat.removeImage(file.id)">
-            <el-icon><Close /></el-icon>
-          </button>
-        </div>
-      </div>
-      <textarea
-        ref="inputRef"
-        v-model="chat.input"
-        class="composer-input"
-        rows="2"
-        :placeholder="placeholder"
-        aria-label="输入消息"
-        @keydown="handleKeydown"
-        @paste="handlePaste"
-      />
-      <div class="composer-toolbar">
-        <input ref="fileInput" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.json,.md,text/plain,application/json" multiple @change="handleImageChange" />
-        <button class="composer-icon" type="button" title="添加图片或文本文件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
-        <button
-          class="composer-icon"
-          type="button"
-          title="对话选项"
-          aria-label="对话选项"
-          :aria-expanded="showOptions"
-          @click="showOptions = !showOptions"
-        ><el-icon aria-hidden="true"><Setting /></el-icon></button>
-        <div class="composer-trailing">
-          <button
-            class="model-status"
-            type="button"
-            :class="{ warn: !chat.credentialsReady }"
-            :title="chat.credentialsReady ? chat.modelStatusLabel : '配置模型'"
-            aria-label="打开模型配置"
-            @click="router.push('/model')"
-          >
-            {{ chat.credentialsReady ? chat.modelStatusLabel : "选择模型" }}
-          </button>
-          <button v-if="chat.loading" class="composer-action stop-action" type="button" title="停止生成" @click="chat.stopGeneration()">
-            <el-icon><VideoPause /></el-icon>
-          </button>
-          <button
-            v-else-if="chat.canResume && chat.submitDisabled"
-            class="composer-action continue-action"
-            type="button"
-            title="继续执行"
-            @click="chat.resumeGeneration()"
-          >
-            <el-icon><VideoPlay /></el-icon>
-          </button>
-          <button
-            v-else
-            class="composer-action send-action"
-            type="submit"
-            title="发送消息"
-            :disabled="chat.submitDisabled"
-          >
-            <el-icon><Top /></el-icon>
-          </button>
-        </div>
-      </div>
-      <!-- 模式、权限和用量在展开时显示。 -->
-      <div v-if="showOptions" class="composer-options">
-        <div class="composer-modes" role="group" aria-label="对话模式">
-          <button v-for="mode in modes" :key="mode" type="button" class="chip" :class="{ on: chat.thread.mode === mode }" :aria-pressed="chat.thread.mode === mode" @click="chat.setMode(mode)">{{ mode }}</button>
-        </div>
-        <template v-if="chat.isElectron">
-          <p class="option-note">{{ chat.workspace.available ? `工作区 ${chat.workspace.cwd}` : "工作区未接入，权限模式不会改动文件。" }}</p>
-          <el-dropdown trigger="click" @command="(value: PermissionMode) => chat.setPermission(value)">
-            <button class="chip" type="button">权限 {{ chat.permission }}</button>
+          </span>
+
+          <el-dropdown v-if="chat.isElectron" trigger="click" @command="(value: PermissionMode) => chat.setPermission(value)">
+            <button class="cbar-chip" :class="`perm-${chat.permission}`" type="button" :title="`权限：${permissionLabels[chat.permission]}`" aria-label="选择权限模式">
+              <span class="cbar-chip-label">{{ permissionLabels[chat.permission] }}</span>
+              <el-icon class="chip-caret" aria-hidden="true"><ArrowDown /></el-icon>
+            </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-for="item in permissions" :key="item" :command="item">{{ item }}</el-dropdown-item>
+                <el-dropdown-item v-for="item in permissions" :key="item" :command="item" :class="{ selected: item === chat.permission }">
+                  {{ permissionLabels[item] }}
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-        </template>
-        <el-dropdown trigger="click" @command="(value: ReasoningEffort) => chat.setEffort(value)">
-          <button class="chip" type="button">推理 {{ chat.effort }}</button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="item in efforts" :key="item" :command="item">{{ item }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-        <el-dropdown trigger="click" @command="(value: Personality) => chat.setPersonality(value)">
-          <button class="chip" type="button">语气 {{ chat.personality }}</button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="item in personalities" :key="item" :command="item">{{ item }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-        <button class="chip" type="button" :class="{ on: chat.fast }" @click="chat.setFast()">fast</button>
-        <p class="option-note">
-          上下文已用 {{ chat.contextPercent }}%<template v-if="chat.usage"> · 输入 {{ chat.usage.input }} · 缓存 {{ chat.usage.cached }} · 输出 {{ chat.usage.output }}</template>
-        </p>
-        <p class="option-note">{{ chat.sendWithEnter ? "Enter 发送 · Shift+Enter 换行" : "Ctrl+Enter 发送 · Enter 换行" }}</p>
-      </div>
-    </form>
+
+          <div class="composer-trailing">
+            <el-dropdown trigger="click" @command="changeModel">
+              <button class="cbar-chip" type="button" :title="chat.model || '选择模型'" aria-label="选择模型">
+                <span class="cbar-chip-label">{{ chat.model || "选择模型" }}</span>
+                <el-icon class="chip-caret" aria-hidden="true"><ArrowDown /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <template v-if="catalogModels.length">
+                    <el-dropdown-item disabled>常见模型</el-dropdown-item>
+                    <el-dropdown-item v-for="item in catalogModels" :key="`catalog-${item.id}`" :command="item.id">{{ item.label }}</el-dropdown-item>
+                  </template>
+                  <template v-if="chat.models.length">
+                    <el-dropdown-item divided disabled>接口返回</el-dropdown-item>
+                    <el-dropdown-item v-for="item in chat.models" :key="`api-${item}`" :command="item">{{ item }}</el-dropdown-item>
+                  </template>
+                  <el-dropdown-item v-if="!catalogModels.length && !chat.models.length" disabled>
+                    先在模型配置里填写地址并拉取模型
+                  </el-dropdown-item>
+                  <el-dropdown-item divided command="__manage">管理模型配置…</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-dropdown trigger="click" @command="(value: ReasoningEffort) => chat.setEffort(value)">
+              <button class="cbar-chip" type="button" :title="`推理力度：${effortLabels[chat.effort]}`" aria-label="选择推理力度">
+                <span class="cbar-chip-label">{{ effortLabels[chat.effort] }}</span>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-for="item in efforts" :key="item" :command="item" :class="{ selected: item === chat.effort }">
+                    {{ effortLabels[item] }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <button v-if="chat.loading" class="composer-action stop-action" type="button" title="停止生成" @click="chat.stopGeneration()">
+              <el-icon><VideoPause /></el-icon>
+            </button>
+            <button
+              v-else-if="chat.canResume && chat.submitDisabled"
+              class="composer-action continue-action"
+              type="button"
+              title="继续执行"
+              @click="chat.resumeGeneration()"
+            >
+              <el-icon><VideoPlay /></el-icon>
+            </button>
+            <button
+              v-else
+              class="composer-action send-action"
+              type="submit"
+              title="发送消息"
+              :disabled="chat.submitDisabled"
+            >
+              <el-icon><Top /></el-icon>
+            </button>
+          </div>
+        </div>
+      </form>
+      <p class="composer-foot">内容由 AI 生成，请注意核查</p>
+    </div>
   </div>
 </template>

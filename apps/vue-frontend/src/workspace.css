@@ -1,149 +1,59 @@
-/* 统一桌面工作区：简化导航与视觉层级，复用原有功能组件。 */
-.workspace-shell { --el-color-primary: var(--accent); --el-bg-color: var(--surface); --el-fill-color-blank: var(--surface); --el-fill-color-light: var(--surface-2); --el-text-color-primary: var(--ink); --el-text-color-regular: var(--ink); --el-border-color: var(--line); --el-border-color-light: var(--line); }
-.workspace-shell .title-bar { height: 42px; flex-basis: 42px; justify-content: space-between; padding: 0 8px 0 18px; border-bottom: 1px solid var(--line); background: var(--bg); color: var(--ink); -webkit-app-region: drag; }
+/* 外壳层：标题栏、图标导航栏 + 侧边栏 + 主区布局。
+   聊天区细节在 chat.css，这里负责框架与桌面页面容器。 */
+.workspace-shell { --el-color-primary: var(--accent-2); --el-bg-color: var(--surface); --el-bg-color-overlay: var(--surface); --el-fill-color-blank: var(--surface); --el-fill-color-light: var(--surface-2); --el-text-color-primary: var(--ink); --el-text-color-regular: var(--ink); --el-border-color: var(--line); --el-border-color-light: var(--line); }
+.workspace-shell .title-bar { height: 42px; flex-basis: 42px; justify-content: space-between; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); background: var(--title); color: var(--title-ink); -webkit-app-region: drag; }
 .workspace-shell .product-title { font-size: 12px; }
-.workspace-shell .product-title strong { font-size: 12px; font-weight: 550; }
+.workspace-shell .product-title strong { font-size: 12px; font-weight: 600; }
 .workspace-shell .product-mark { width: 12px; height: 12px; border-width: 2px; box-shadow: none; }
 .window-controls { display: flex; align-items: center; -webkit-app-region: no-drag; }
 .window-controls button { display: grid; place-items: center; width: 40px; height: 30px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
 .window-controls button:hover { background: var(--surface-2); color: var(--ink); }
 .window-controls .window-close:hover { background: #c94040; color: #fff; }
 
-/* 侧栏与主内容保持独立滚动，历史和模型配置共用一个侧栏。 */
+/* 侧栏与主内容保持独立滚动。 */
 .workspace-shell .app-body { position: relative; }
-.workspace-shell .chat-sidebar {
-  display: flex;
-  flex: 0 0 248px;
-  width: 248px;
-  min-height: 0;
-  flex-direction: column;
-  padding: 18px 12px 12px;
-  border-right: 1px solid var(--line);
-  background: var(--bg-2);
-}
-.workspace-shell .chat-sidebar-head { display: flex; align-items: center; padding: 0 4px; }
-.workspace-shell .sidebar-new-chat,
-.workspace-shell .sidebar-thread,
-.workspace-shell .sidebar-model {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  border: 0;
-  border-radius: 8px;
-  text-align: left;
-  text-decoration: none;
-}
-.workspace-shell .sidebar-new-chat {
-  min-height: 44px;
-  flex: 1;
-  justify-content: center;
-  padding: 0 12px;
-  background: var(--accent-dark);
-  color: var(--bg-2);
-  font-size: 14px;
-  font-weight: 600;
-}
-.workspace-shell .sidebar-new-chat .el-icon,
-.workspace-shell .sidebar-model .el-icon,
-.workspace-shell .sidebar-thread .el-icon { margin-right: 9px; font-size: 16px; }
-.workspace-shell .sidebar-new-chat:hover { background: var(--accent); }
-.workspace-shell .chat-sidebar-head .workspace-icon { margin-left: 8px; }
-.workspace-shell .chat-sidebar .inbox-sidebar {
-  display: flex;
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  margin-top: 16px;
-  border: 0;
-  background: transparent;
-}
-.workspace-shell .chat-sidebar .rail-search { flex-shrink: 0; margin: 0 4px 8px; }
-.workspace-shell .chat-sidebar .rail-list { padding: 0 4px; }
-.workspace-shell .chat-sidebar .inbox-group h2,
-.workspace-shell .chat-sidebar .rail-archive {
-  margin: 14px 0 6px;
-  padding: 0 8px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.workspace-shell .chat-sidebar .rail-archive > summary {
-  padding: 8px 0;
-  cursor: pointer;
-}
-.workspace-shell .sidebar-thread {
-  width: 100%;
-  min-height: 38px;
-  margin: 2px 0;
-  padding: 8px 9px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-}
-.workspace-shell .sidebar-thread > span:first-of-type {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.workspace-shell .sidebar-thread .el-icon { flex: none; color: var(--muted); }
-.workspace-shell .sidebar-thread.active,
-.workspace-shell .sidebar-thread:hover,
-.workspace-shell .sidebar-model.router-link-active,
-.workspace-shell .sidebar-model:hover { background: var(--surface); }
-.workspace-shell .sidebar-thread.active { color: var(--accent); font-weight: 600; }
-.workspace-shell .sidebar-running {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  margin-left: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.workspace-shell .sidebar-model {
-  flex-shrink: 0;
-  min-height: 44px;
-  margin: 10px 4px 0;
-  padding: 0 10px;
-  color: var(--ink);
-  font-size: 13px;
-}
 .workspace-shell .sidebar-backdrop { display: none; }
 .workspace-shell .workspace-main {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--surface);
+  background: var(--bg);
 }
+/* ChatGPT 桌面版：顶栏悬浮在内容上，无底边线。 */
 .workspace-shell .workspace-toolbar {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  right: 0;
+  left: 0;
   display: flex;
-  flex: 0 0 auto;
-  min-height: 57px;
+  min-height: 46px;
   align-items: center;
-  padding: 6px 18px;
-  border-bottom: 1px solid var(--line);
+  padding: 4px 10px;
+  border-bottom: 0;
+  background: transparent;
+  pointer-events: none;
 }
+.workspace-shell .workspace-toolbar > * { pointer-events: auto; }
 .workspace-shell .workspace-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  margin: 0 10px;
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
+  margin: 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .workspace-shell .workspace-icon {
   display: inline-flex;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -151,176 +61,26 @@
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 18px;
+  font-size: 17px;
   text-decoration: none;
 }
 .workspace-shell .workspace-icon:hover { background: var(--surface-2); color: var(--ink); }
-.workspace-shell .workspace-content { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.workspace-shell .workspace-content {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding-top: 46px;
+}
 .workspace-shell .content-area { background: var(--bg); }
 .workspace-shell .content-area.is-chat { overflow: hidden; }
 
-/* 消息和底部输入框共用阅读宽度。 */
-.workspace-shell .chat-main {
-  --chat-width: 760px;
-  --chat-gutter: 26px;
-  background: var(--surface);
-}
-.workspace-shell .chat-main .setup-banner,
-.workspace-shell .chat-main .context-banner {
-  width: calc(100% - var(--chat-gutter) - var(--chat-gutter));
-  max-width: var(--chat-width);
-  flex: 0 0 auto;
-  margin: 12px auto 0;
-  padding: 8px 12px;
-  border-color: var(--line);
-  border-radius: 9px;
-  background: var(--bg);
-  box-shadow: none;
-  font-size: 13px;
-}
-.workspace-shell .chat-main .timeline { padding: 18px var(--chat-gutter); }
-.workspace-shell .chat-main .timeline-wrap.finding.has-messages .timeline { padding-top: 66px; }
-.workspace-shell .chat-main .empty-state { padding: 24px 0; }
-.workspace-shell .chat-main .empty-state h2 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 550;
-  line-height: 1.35;
-}
-.workspace-shell .empty-model-link {
-  min-height: 40px;
-  margin-top: 14px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--accent);
-  font-size: 14px;
-  font-weight: 600;
-}
-.workspace-shell .empty-model-link:hover { border-color: var(--accent); }
-.workspace-shell .chat-main .item {
-  width: 100%;
-  max-width: var(--chat-width);
-  margin: 18px auto 0;
-  overflow-wrap: anywhere;
-  font-size: 15px;
-  line-height: 1.7;
-}
-.workspace-shell .chat-main .item.user {
-  align-self: auto;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-}
-.workspace-shell .chat-main .item.user .item-bubble {
-  max-width: 78%;
-  padding: 11px 15px;
-  border: 0;
-  border-radius: 15px 15px 5px 15px;
-  background: var(--accent-dark);
-  color: var(--bg-2);
-  box-shadow: none;
-}
-.workspace-shell .chat-main .user-actions { order: -1; margin: 0; }
-.workspace-shell .chat-main .item.user .message-file { color: var(--ink); }
-.workspace-shell .chat-main .item.assistant .item-bubble {
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.workspace-shell .chat-main .item.assistant .item-bubble::before,
-.workspace-shell .chat-main .item.reasoning::before,
-.workspace-shell .chat-main .item.plan::before,
-.workspace-shell .chat-main .item.tool::before { display: none; }
-.workspace-shell .chat-main .item.reasoning,
-.workspace-shell .chat-main .item.plan,
-.workspace-shell .chat-main .item.tool {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: none;
-  color: var(--muted);
-}
-.workspace-shell .chat-main .item.reasoning summary,
-.workspace-shell .chat-main .tool-head { cursor: pointer; }
-.workspace-shell .chat-main .item.reasoning summary::after,
-.workspace-shell .chat-main .tool-head::after {
-  display: inline-block;
-  margin-left: auto;
-  padding-left: 4px;
-  content: "›";
-  font-size: 16px;
-}
-.workspace-shell .chat-main .item.reasoning summary { color: var(--muted); }
-.workspace-shell .chat-main .item details[open] > summary::after { content: "⌄"; }
-.workspace-shell .chat-main .item-role { color: inherit; }
-.workspace-shell .chat-main .item.system,
-.workspace-shell .chat-main .item.compact { color: var(--muted); font-size: 12px; }
-.workspace-shell .chat-main .error-alert {
-  width: 100%;
-  max-width: var(--chat-width);
-  margin: 12px auto 0;
-}
-
-.workspace-shell .chat-main .composer-area {
-  flex: 0 0 auto;
-  max-height: 64%;
-  overflow: auto;
-  padding: 10px var(--chat-gutter) 20px;
-  background: var(--surface);
-}
-.workspace-shell .chat-main .composer {
-  max-width: var(--chat-width);
-  padding: 12px 12px 8px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.workspace-shell .chat-main .composer:focus-within { border-color: var(--accent); }
-.workspace-shell .chat-main .composer::before { display: none; }
-.workspace-shell .chat-main .composer-input {
-  display: block;
-  min-height: 48px;
-  padding: 2px 4px;
-  font-size: 15px;
-}
-.workspace-shell .chat-main .composer-toolbar {
-  min-width: 0;
-  flex-wrap: nowrap;
-  padding-top: 2px;
-  border-top: 0;
-}
-.workspace-shell .chat-main .composer-icon { font-size: 17px; }
-.workspace-shell .chat-main .composer-trailing { flex: 0 1 auto; }
-.workspace-shell .chat-main .model-status {
-  display: block;
-  min-height: 40px;
-  overflow: hidden;
-  border-radius: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.workspace-shell .chat-main .model-status:hover { background: var(--surface-2); }
-.workspace-shell .chat-main .composer-action {
-  flex-shrink: 0;
-  background: var(--accent-dark);
-  color: var(--bg-2);
-  box-shadow: none;
-}
-.workspace-shell .chat-main .composer-action:not(:disabled):hover { background: var(--accent); }
-.workspace-shell .chat-main .composer-options .composer-modes { width: 100%; }
-.workspace-shell .chat-main .composer-modes > button + button { margin-left: 6px; }
-.workspace-shell .chat-main .message-queue,
-.workspace-shell .chat-main .palette { max-width: var(--chat-width); }
-.workspace-shell .rail-new { background: var(--ink); color: var(--bg); border-radius: 7px; box-shadow: none; }
-.workspace-shell .desk-page, .workspace-shell .desk-page.wide { width: min(1100px, calc(100% - 64px)); margin: 32px auto; }
+/* 桌面页面（模型配置、设置等）容器。 */
+.workspace-shell .rail-new { background: var(--accent); color: var(--bg); border-radius: 999px; box-shadow: none; }
+.workspace-shell .desk-page, .workspace-shell .desk-page.wide { width: min(1100px, calc(100% - 64px)); margin: 40px auto 32px; }
 .workspace-shell .page-title { font-size: 24px; font-weight: 550; }
 .workspace-shell .page-intro { margin: 10px 0 0; font-size: 13px; }
-.workspace-shell .workflow-panel, .workspace-shell .model-library, .workspace-shell .settings-block { border-radius: 10px; background: var(--surface); box-shadow: none; }
+.workspace-shell .workflow-panel, .workspace-shell .model-library, .workspace-shell .settings-block { border-radius: 14px; background: var(--surface); box-shadow: none; border-color: var(--line); }
 .workspace-shell .model-library { margin-top: 20px; }
 .workspace-shell .model-library h2 { font-size: 16px; }
 .workspace-shell .model-library header p { display: none; }
@@ -330,11 +90,9 @@
 .workspace-shell .workspace-location { margin: 0 0 16px; font-size: 12px; color: var(--muted); }
 .workspace-shell .workspace-location summary { cursor: pointer; }
 .workspace-shell .workflow-page .run-button strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; }
-.workspace-shell .task-inspector { background: var(--bg-2); }
 
 @media (max-width: 950px) {
-  .workspace-shell .chat-sidebar { width: 222px; flex-basis: 222px; }
-  .workspace-shell .desk-page, .workspace-shell .desk-page.wide { width: calc(100% - 40px); margin: 24px auto; }
+  .workspace-shell .desk-page, .workspace-shell .desk-page.wide { width: calc(100% - 40px); margin: 28px auto 24px; }
 }
 
 @media (max-width: 760px) {
@@ -346,6 +104,7 @@
     left: 0;
     width: 280px;
     max-width: 86%;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.18);
   }
   .workspace-shell .sidebar-backdrop {
     position: absolute;
@@ -358,18 +117,11 @@
     width: 100%;
     padding: 0;
     border: 0;
-    background: rgba(14, 20, 16, .44);
+    background: rgba(0, 0, 0, 0.32);
   }
-  .workspace-shell .workspace-toolbar { padding-right: 10px; padding-left: 10px; }
-  .workspace-shell .workspace-icon { width: 44px; height: 44px; flex-basis: 44px; }
-  .workspace-shell .sidebar-thread { min-height: 44px; }
-  .workspace-shell .chat-main { --chat-gutter: 14px; }
-  .workspace-shell .chat-main .item.user .item-bubble { max-width: 88%; }
-  .workspace-shell .chat-main .composer-input { font-size: 16px; }
-  .workspace-shell .chat-main .composer-icon,
-  .workspace-shell .chat-main .composer-action { width: 44px; height: 44px; flex-basis: 44px; }
-  .workspace-shell .chat-main .model-status { min-height: 44px; }
-  .workspace-shell .chat-main .empty-state h2 { font-size: 22px; }
+  .workspace-shell .workspace-toolbar { padding-right: 8px; padding-left: 8px; }
+  .workspace-shell .workspace-content { padding-top: 50px; }
+  .workspace-shell .workspace-icon { width: 40px; height: 40px; flex-basis: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

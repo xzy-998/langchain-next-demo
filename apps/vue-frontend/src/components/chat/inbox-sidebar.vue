@@ -1,74 +1,403 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ChatDotRound, Search, StarFilled } from "@element-plus/icons-vue";
+import {
+  ArrowDown,
+  Bell,
+  CaretRight,
+  ChatDotRound,
+  Clock,
+  Collection,
+  Folder,
+  FolderOpened,
+  MoreFilled,
+  Moon,
+  Plus,
+  Search,
+  Setting,
+  Sunny,
+} from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
+import type { ChatProject, Thread } from "../../lib/chat-types";
 
+// ChatGPT 桌面版式侧边栏：品牌菜单、新聊天、置顶 / 项目 / 临时 / 最近分组，
+// 每行悬停出现“更多”菜单，支持行内重命名与移入项目。
 const emit = defineEmits<{ navigate: [] }>();
+defineProps<{ narrow: boolean }>();
 const chat = useChatStore();
 const router = useRouter();
-const searchRef = ref<HTMLInputElement>();
 
-// 由搜索命令打开侧栏后，将焦点移到会话搜索框。
-watch(() => chat.focusThreadSearch, async () => {
+const renameInput = ref<HTMLInputElement>();
+const renaming = ref<null | { kind: "thread" | "project"; id: string; value: string }>(null);
+const newProjectOpen = ref(false);
+const newProjectName = ref("");
+const expandedProjects = ref<Set<string>>(new Set());
+
+watch(renaming, async (value) => {
+  if (!value) return;
   await nextTick();
-  searchRef.value?.focus();
+  renameInput.value?.focus();
+  renameInput.value?.select();
 });
 
-// 搜索结果统一展示，日常按置顶和最近会话区分。
-const grouped = computed(() => {
-  if (chat.threadQuery.trim()) return [{ label: "搜索结果", items: chat.visibleThreads }];
+const searching = computed(() => chat.threadQuery.trim().length > 0);
+
+function projectThreads(projectId: string) {
+  return chat.visibleThreads.filter((item) => item.projectId === projectId);
+}
+
+type Row =
+  | { kind: "section"; id: string; label: string; extra?: "new-project" }
+  | { kind: "thread"; id: string; item: Thread; depth: number }
+  | { kind: "project"; id: string; project: ChatProject }
+  | { kind: "project-new"; id: string; projectId: string };
+
+const rows = computed<Row[]>(() => {
+  const list: Row[] = [];
+  if (searching.value) {
+    for (const item of chat.visibleThreads) list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 0 });
+    return list;
+  }
   const pinned = chat.visibleThreads.filter((item) => item.pinned);
-  const recent = chat.visibleThreads.filter((item) => !item.pinned);
-  return [
-    { label: "置顶", items: pinned },
-    { label: "最近会话", items: recent },
-  ].filter((group) => group.items.length);
+  if (pinned.length) {
+    list.push({ kind: "section", id: "sec-pinned", label: "置顶" });
+    for (const item of pinned) list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 0 });
+  }
+  // 项目分区常显，保证没有项目时也能从侧栏新建第一个项目。
+  list.push({ kind: "section", id: "sec-projects", label: "项目", extra: "new-project" });
+  for (const project of chat.projects) {
+    list.push({ kind: "project", id: `p-${project.id}`, project });
+    if (expandedProjects.value.has(project.id)) {
+      for (const item of projectThreads(project.id)) list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 1 });
+      list.push({ kind: "project-new", id: `pn-${project.id}`, projectId: project.id });
+    }
+  }
+  if (chat.tempThreads.length) {
+    list.push({ kind: "section", id: "sec-temp", label: "临时聊天" });
+    for (const item of chat.tempThreads) list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 0 });
+  }
+  const recent = chat.visibleThreads.filter((item) => !item.pinned && !item.projectId);
+  if (recent.length) {
+    list.push({ kind: "section", id: "sec-recent", label: "最近" });
+    for (const item of recent) list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 0 });
+  }
+  return list;
 });
 
-// 切换或恢复会话，再回到对话区。
-function openThread(id: string, archived = false) {
-  if (archived) chat.restoreThread(id);
-  else chat.selectThread(id);
+function openThread(item: Thread) {
+  chat.selectThread(item.id);
+  emit("navigate");
+  void router.push("/chat");
+}
+
+function startNewChat() {
+  chat.newThread();
+  emit("navigate");
+  void router.push("/chat");
+}
+
+function newChatInProject(projectId: string) {
+  chat.setProjectContext(projectId);
+  chat.newThread(projectId);
+  emit("navigate");
+  void router.push("/chat");
+}
+
+function toggleProject(projectId: string) {
+  const next = new Set(expandedProjects.value);
+  if (next.has(projectId)) next.delete(projectId);
+  else next.add(projectId);
+  expandedProjects.value = next;
+}
+
+function startRename(kind: "thread" | "project", id: string, value: string) {
+  renaming.value = { kind, id, value };
+}
+
+function commitRename() {
+  const target = renaming.value;
+  if (!target) return;
+  renaming.value = null;
+  if (!target.value.trim()) return;
+  if (target.kind === "thread") chat.renameThreadById(target.id, target.value);
+  else chat.renameProject(target.id, target.value);
+}
+
+function cancelRename() {
+  renaming.value = null;
+}
+
+function startNewProject() {
+  newProjectName.value = "";
+  newProjectOpen.value = true;
+  void nextTick(() => document.getElementById("sb-new-project")?.focus());
+}
+
+function commitNewProject() {
+  const name = newProjectName.value;
+  newProjectOpen.value = false;
+  newProjectName.value = "";
+  const id = chat.createProject(name);
+  if (!id) return;
+  const next = new Set(expandedProjects.value);
+  next.add(id);
+  expandedProjects.value = next;
+}
+
+function runBrandMenu(command: string) {
+  if (command === "theme-light") chat.setTheme("light");
+  else if (command === "theme-dark") chat.setTheme("dark");
+  else if (command === "density") chat.setDensity();
+  else if (command === "temp") {
+    chat.newTemporaryThread();
+    emit("navigate");
+    void router.push("/chat");
+  }
+}
+
+function runThreadMenu(command: string, item: Thread) {
+  if (command === "pin") chat.togglePin(item.id);
+  else if (command === "rename") startRename("thread", item.id, item.title);
+  else if (command === "moveout") chat.moveThread(item.id, null);
+  else if (command.startsWith("move:")) chat.moveThread(item.id, command.slice(5));
+  else if (command === "archive") {
+    const wasActive = item.id === chat.activeId;
+    chat.archiveThread(item.id);
+    if (wasActive) void router.push("/chat");
+  } else if (command === "delete") {
+    const wasActive = item.id === chat.activeId;
+    chat.deleteThread(item.id);
+    if (wasActive) void router.push("/chat");
+  } else if (command === "fork" || command === "export") {
+    chat.selectThread(item.id);
+    emit("navigate");
+    void router.push("/chat");
+    if (command === "fork") chat.forkThread();
+    else chat.exportThread("markdown");
+  }
+}
+
+function runProjectMenu(command: string, project: ChatProject) {
+  if (command === "chat") newChatInProject(project.id);
+  else if (command === "rename") startRename("project", project.id, project.name);
+  else if (command === "delete") chat.deleteProject(project.id);
+}
+
+function restoreArchived(id: string) {
+  chat.restoreThread(id);
   emit("navigate");
   void router.push("/chat");
 }
 </script>
 
 <template>
-  <nav class="inbox-sidebar" aria-label="会话历史">
-    <!-- 会话搜索。 -->
-    <label class="rail-search">
-      <el-icon aria-hidden="true"><Search /></el-icon>
-      <input ref="searchRef" v-model="chat.threadQuery" type="search" placeholder="搜索会话" aria-label="搜索会话" />
-    </label>
-
-    <!-- 当前会话列表和可恢复的归档会话。 -->
-    <div class="rail-list">
-      <section v-for="group in grouped" :key="group.label" class="inbox-group">
-        <h2>{{ group.label }}</h2>
-        <button
-          v-for="item in group.items"
-          :key="item.id"
-          type="button"
-          class="sidebar-thread"
-          :class="{ active: item.id === chat.activeId }"
-          :aria-current="item.id === chat.activeId ? 'true' : undefined"
-          :title="item.title"
-          @click="openThread(item.id)"
-        >
-          <el-icon aria-hidden="true"><StarFilled v-if="item.pinned" /><ChatDotRound v-else /></el-icon>
-          <span>{{ item.title }}</span>
-          <span v-if="chat.threadActivity(item) === 'working'" class="sidebar-running" role="img" aria-label="运行中"></span>
+  <aside id="chat-sidebar" class="chat-sidebar" aria-label="会话侧栏">
+    <!-- 品牌菜单与顶栏操作。 -->
+    <header class="sb-head">
+      <el-dropdown trigger="click" @command="runBrandMenu">
+        <button type="button" class="sb-brand" aria-label="应用菜单">
+          <span>对话工作台</span>
+          <el-icon aria-hidden="true"><ArrowDown /></el-icon>
         </button>
-      </section>
-      <p v-if="!chat.visibleThreads.length" class="rail-empty">{{ chat.threadQuery.trim() ? "没有匹配的会话" : "暂无会话" }}</p>
-      <details v-if="chat.archivedThreads.length" class="rail-archive">
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="theme-light">
+              <el-icon aria-hidden="true"><Sunny /></el-icon>浅色主题
+            </el-dropdown-item>
+            <el-dropdown-item command="theme-dark">
+              <el-icon aria-hidden="true"><Moon /></el-icon>深色主题
+            </el-dropdown-item>
+            <el-dropdown-item command="density">切换{{ chat.density === "compact" ? "舒适" : "紧凑" }}密度</el-dropdown-item>
+            <el-dropdown-item divided command="temp">
+              <el-icon aria-hidden="true"><Clock /></el-icon>新建临时聊天
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <div class="sb-head-actions">
+        <button
+          type="button"
+          class="sb-iconbtn"
+          :class="{ on: chat.notifyOnDone }"
+          :title="chat.notifyOnDone ? '回复完成通知已开启' : '开启回复完成通知'"
+          :aria-pressed="chat.notifyOnDone"
+          @click="chat.setNotifyOnDone()"
+        >
+          <el-icon aria-hidden="true"><Bell /></el-icon>
+        </button>
+        <button type="button" class="sb-iconbtn" title="搜索会话与命令 (Ctrl+K)" @click="chat.togglePalette(true)">
+          <el-icon aria-hidden="true"><Search /></el-icon>
+        </button>
+      </div>
+    </header>
+
+    <!-- 新聊天。 -->
+    <div class="sb-new-row">
+      <button type="button" class="sb-new" @click="startNewChat">
+        <el-icon aria-hidden="true"><Collection /></el-icon>
+        新聊天
+      </button>
+    </div>
+
+    <!-- 置顶 / 项目 / 临时 / 最近分组会话。 -->
+    <nav class="sb-list">
+      <template v-for="row in rows" :key="row.id">
+        <p v-if="row.kind === 'section'" class="sb-section">
+          <span>{{ row.label }}</span>
+          <button
+            v-if="row.extra === 'new-project'"
+            type="button"
+            class="sb-section-add"
+            title="新建项目"
+            @click="startNewProject"
+          ><el-icon aria-hidden="true"><Plus /></el-icon></button>
+        </p>
+        <p v-else-if="row.kind === 'project-new'" class="sb-row sb-row-new-project">
+          <button
+            type="button"
+            class="sb-row-main"
+            @click="newChatInProject(row.projectId)"
+          >
+            <el-icon aria-hidden="true"><Plus /></el-icon>
+            <span>新建聊天</span>
+          </button>
+        </p>
+        <div v-else-if="row.kind === 'project'" class="sb-row sb-project-row" :class="{ open: expandedProjects.has(row.project.id) }">
+          <template v-if="renaming?.kind === 'project' && renaming.id === row.project.id">
+            <span class="sb-rename">
+              <input
+                ref="renameInput"
+                v-model="renaming.value"
+                aria-label="重命名项目"
+                @keydown.enter.prevent="commitRename"
+                @keydown.esc.prevent="cancelRename"
+                @blur="commitRename"
+              />
+            </span>
+          </template>
+          <template v-else>
+            <button type="button" class="sb-row-main" :title="row.project.name" @click="toggleProject(row.project.id)">
+              <el-icon aria-hidden="true"><FolderOpened v-if="expandedProjects.has(row.project.id)" /><Folder v-else /></el-icon>
+              <span>{{ row.project.name }}</span>
+              <el-icon class="sb-project-chevron" aria-hidden="true"><CaretRight /></el-icon>
+            </button>
+            <el-dropdown trigger="click" @command="(cmd: string) => runProjectMenu(cmd, row.project)">
+              <button type="button" class="sb-row-menu" :aria-label="`${row.project.name} 的更多操作`">
+                <el-icon aria-hidden="true"><MoreFilled /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="chat">在项目中新建聊天</el-dropdown-item>
+                  <el-dropdown-item command="rename">重命名项目</el-dropdown-item>
+                  <el-dropdown-item command="delete">删除项目</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </template>
+        </div>
+        <div
+          v-else
+          class="sb-row"
+          :class="{ active: row.item.id === chat.activeId, child: row.depth > 0 }"
+        >
+          <template v-if="renaming?.kind === 'thread' && renaming.id === row.item.id">
+            <span class="sb-rename">
+              <input
+                ref="renameInput"
+                v-model="renaming.value"
+                aria-label="重命名会话"
+                @keydown.enter.prevent="commitRename"
+                @keydown.esc.prevent="cancelRename"
+                @blur="commitRename"
+              />
+            </span>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              class="sb-row-main"
+              :title="row.item.title"
+              :aria-current="row.item.id === chat.activeId ? 'true' : undefined"
+              @click="openThread(row.item)"
+            >
+              <el-icon aria-hidden="true"><Clock v-if="row.item.temporary" /><Collection v-else-if="row.item.pinned" /><ChatDotRound v-else /></el-icon>
+              <span>{{ row.item.title }}</span>
+              <span v-if="chat.threadActivity(row.item) === 'working'" class="sb-dot" role="img" aria-label="运行中"></span>
+            </button>
+            <el-dropdown trigger="click" @command="(cmd: string) => runThreadMenu(cmd, row.item)">
+              <button type="button" class="sb-row-menu" :aria-label="`${row.item.title} 的更多操作`">
+                <el-icon aria-hidden="true"><MoreFilled /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="pin">{{ row.item.pinned ? "取消置顶" : "置顶" }}</el-dropdown-item>
+                  <el-dropdown-item command="rename">重命名</el-dropdown-item>
+                  <el-dropdown-item command="fork">分叉会话</el-dropdown-item>
+                  <el-dropdown-item command="export">导出会话</el-dropdown-item>
+                  <el-dropdown-item command="archive">归档会话</el-dropdown-item>
+                  <el-dropdown-item command="delete">删除会话</el-dropdown-item>
+                  <template v-if="chat.projects.length || row.item.projectId">
+                    <el-dropdown-item divided disabled>移入项目</el-dropdown-item>
+                    <el-dropdown-item v-for="project in chat.projects" :key="project.id" :command="`move:${project.id}`">
+                      {{ project.name }}
+                    </el-dropdown-item>
+                    <el-dropdown-item v-if="row.item.projectId" command="moveout">移出项目</el-dropdown-item>
+                  </template>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </template>
+        </div>
+      </template>
+
+      <p v-if="searching && !rows.length" class="sb-empty">没有匹配的会话</p>
+
+      <!-- 新建项目行内输入。 -->
+      <div v-if="newProjectOpen" class="sb-rename" style="margin-top: 6px">
+        <input
+          id="sb-new-project"
+          v-model="newProjectName"
+          placeholder="项目名称"
+          aria-label="新建项目名称"
+          @keydown.enter.prevent="commitNewProject"
+          @keydown.esc.prevent="newProjectOpen = false"
+          @blur="commitNewProject"
+        />
+      </div>
+
+      <!-- 可恢复的归档会话。 -->
+      <details v-if="chat.archivedThreads.length" class="sb-archive">
         <summary>已归档</summary>
-        <button v-for="item in chat.archivedThreads" :key="item.id" type="button" class="sidebar-thread" @click="openThread(item.id, true)">
-          <span>{{ item.title }}</span>
+        <button v-for="item in chat.archivedThreads" :key="item.id" type="button" class="sb-row" @click="restoreArchived(item.id)">
+          <span class="sb-row-main"><span>{{ item.title }}</span></span>
         </button>
       </details>
-    </div>
-  </nav>
+    </nav>
+
+    <!-- 窄屏没有图标导航栏，底部补齐模型配置和设置入口。 -->
+    <footer v-if="narrow" class="sb-foot">
+      <button type="button" class="sb-new" @click="emit('navigate'); $router.push('/model')">
+        <el-icon aria-hidden="true"><Setting /></el-icon>
+        模型配置
+      </button>
+    </footer>
+  </aside>
 </template>
+
+<style scoped>
+.sb-section { display: flex; align-items: center; justify-content: space-between; }
+.sb-section-add {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.sb-section-add:hover { background: var(--surface-2); color: var(--ink); }
+.sb-row-new-project { display: flex; }
+.sb-project-chevron { color: var(--muted); font-size: 12px; transition: transform 0.15s ease; }
+.sb-project-row.open .sb-project-chevron { transform: rotate(90deg); }
+</style>
