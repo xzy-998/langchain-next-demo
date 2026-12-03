@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { BadGatewayException, BadRequestException, GatewayTimeoutException, Injectable } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, GatewayTimeoutException, Injectable, InternalServerErrorException } from "@nestjs/common";
 import { readFileSync } from "node:fs";
 import { animeImageApis, animePlannerApis, type ModelCredentials, type PlannerCredentials } from "./anime.types";
 import { isAnimePackaged, resolveAnimeRuntimeRoot } from "./anime-storage";
@@ -60,10 +60,10 @@ export class AnimeSettingsService {
     try { raw = await readFile(this.settingsFile, "utf8"); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...empty, storage: this.storage };
-      throw new Error("读取模型连接配置失败，请检查配置目录权限");
+      throw new InternalServerErrorException("读取模型连接配置失败，请检查配置目录权限");
     }
     try { return { ...this.decrypt(raw), storage: this.storage }; }
-    catch { throw new Error("模型连接配置已损坏或密钥不匹配，请重新填写并保存"); }
+    catch { throw new BadRequestException("模型连接配置已损坏或密钥不匹配，请重新填写并保存"); }
   }
 
   // 代理模型目录请求，按明确协议读取服务商公布的路径和字段。
@@ -150,7 +150,7 @@ export class AnimeSettingsService {
       const key = Buffer.from(saved, "hex");
       if (key.length === 32) return key;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("读取模型连接密钥失败，请检查配置目录权限");
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new InternalServerErrorException("读取模型连接密钥失败，请检查配置目录权限");
     }
     const temporary = `${this.keyFile}.tmp`;
     await writeFile(temporary, randomBytes(32).toString("hex"), { encoding: "utf8" });
@@ -162,7 +162,7 @@ export class AnimeSettingsService {
   private decrypt(raw: string): AnimeSettings {
     const file = JSON.parse(raw) as Partial<EncryptedSettingsFile>;
     if (file.version !== 1 || file.algorithm !== "aes-256-gcm" || typeof file.iv !== "string" || typeof file.authTag !== "string" || typeof file.ciphertext !== "string") {
-      throw new Error("配置文件格式无效");
+      throw new BadRequestException("配置文件格式无效，请重新填写并保存连接");
     }
     const decipher = createDecipheriv("aes-256-gcm", this.keySync(), Buffer.from(file.iv, "hex"));
     decipher.setAuthTag(Buffer.from(file.authTag, "hex"));
@@ -174,7 +174,7 @@ export class AnimeSettingsService {
   // 解密是同步短操作，直接读取已校验长度的本地密钥。
   private keySync() {
     const key = Buffer.from(readFileSync(this.keyFile, "utf8").trim(), "hex");
-    if (key.length !== 32) throw new Error("模型连接密钥无效");
+    if (key.length !== 32) throw new InternalServerErrorException("模型连接密钥无效，请删除密钥文件后重新保存连接");
     return key;
   }
 }

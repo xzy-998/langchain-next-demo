@@ -7,7 +7,7 @@ import { animeFrameRenderers, animeImageApis, animeSizes, validateAnimeManifest,
 import { writeFrameArchive } from "./anime.archive";
 import { prepareThreeFrameRuntime, startHtmlFrameRenderer, threeFrameRuntimeFile, type HtmlFrameRenderer } from "./anime-html-renderer";
 import type { AnimeClip } from "./anime-edit.types";
-import { resolveAnimeOutputRoot } from "./anime-storage";
+import { publishRename, resolveAnimeOutputRoot } from "./anime-storage";
 
 const busyStatuses = ["planning", "generating", "exporting"];
 const ffmpegPath = require("ffmpeg-static") as string | null;
@@ -366,9 +366,10 @@ export class AnimeService {
     if (endingPrompt) context.endingPrompt = endingPrompt;
     this.contextLocks.add(source.id);
     try {
-      // 末帧文件缺失属于可恢复的数据问题，返回明确原因而不是 500。
+      // 末帧文件缺失属于可恢复的数据问题，返回明确原因而不是 500；损坏的 PNG 连尺寸都读不出。
       const image = await readFile(this.framePath(source.id, context.frameIndex)).catch(() => { throw new BadRequestException("上文末帧文件缺失，请重新生成上文的最后一张原画"); });
-      if (pngSize(image) !== source.size) throw new BadRequestException("上文末帧尺寸无效，请先检查原画");
+      const size = await Promise.resolve().then(() => pngSize(image)).catch(() => undefined);
+      if (size !== source.size) throw new BadRequestException("上文末帧损坏或尺寸无效，请重新生成上文的最后一张原画");
       const html = source.frameRenderer ? await readFile(this.framePath(source.id, context.frameIndex, "html"), "utf8").catch(() => undefined) : undefined;
       if (html !== undefined) context.htmlReference = true;
       if (source.frameRenderer === "three" && html !== undefined) context.threeHtmlReference = true;
@@ -631,7 +632,8 @@ export class AnimeService {
     await this.get(id);
     const project = this.projects.get(id)!;
     if (this.runs.has(id) || this.contextLocks.has(id) || project.completedFrames) throw new ConflictException("请在开始生成图片前编辑分镜");
-    const storyboard = validateStoryboard(input, project.frameCount);
+    // 分镜内容来自客户端输入，校验失败是 400 而不是服务器错误。
+    const storyboard = await Promise.resolve().then(() => validateStoryboard(input, project.frameCount)).catch((cause) => { throw new BadRequestException(cause instanceof Error ? cause.message : "分镜格式无效"); });
     const { frameRenderer } = input;
     if (frameRenderer !== undefined && !animeFrameRenderers.includes(frameRenderer)) throw new BadRequestException("原画渲染方式无效");
     const changes = { ...storyboard, ...(frameRenderer ? { frameRenderer } : {}), status: "ready" as const, error: "" };
@@ -896,7 +898,7 @@ export class AnimeService {
       if (temporaryHtml && html !== undefined) await writeFile(temporaryHtml, html);
       await writeFile(temporary, bytes);
       signal.throwIfAborted();
-      await rename(temporary, file);
+      await publishRename(temporary, file);
       let replacedHtml = false;
       try {
         signal.throwIfAborted();
@@ -904,7 +906,7 @@ export class AnimeService {
         signal.throwIfAborted();
       } catch (error) {
         // 原图和可重绘源文件一起恢复，暂停或替换失败时保全上一版本。
-        await writeFile(temporary, original); await rename(temporary, file);
+        await writeFile(temporary, original); await publishRename(temporary, file);
         if (replacedHtml && temporaryHtml && htmlFile && originalHtml) {
           await writeFile(temporaryHtml, originalHtml); await rename(temporaryHtml, htmlFile);
         }
@@ -989,7 +991,7 @@ export class AnimeService {
       const duration = frames > 0 ? lastFrameTime + 1 / actualFps : 0;
       if (frames !== project.frameCount || actualFps !== fps || !Number.isFinite(duration) || Math.abs(duration - project.frameCount / fps) > Math.max(0.002, 1 / fps)) throw new Error("视频实际解码帧数、帧率或时长校验失败");
       signal.throwIfAborted();
-      await rename(temporary, join(this.directory(id), "film.mp4"));
+      await publishRename(temporary, join(this.directory(id), "film.mp4"));
       project.fps = fps; project.video = { frameCount: frames, fps: actualFps, duration }; project.videoReady = true; project.status = "complete";
     } finally { await rm(temporary, { force: true }); }
   }
@@ -1034,7 +1036,7 @@ export class AnimeService {
       const duration = frames > 0 ? lastFrameTime + 1 / effectiveFps : 0;
       if (frames !== project.frameCount || !Number.isFinite(duration) || Math.abs(duration - project.frameCount / effectiveFps) > 0.1) throw new Error("GIF 实际解码帧数或时长校验失败");
       signal.throwIfAborted();
-      await rename(temporary, join(this.directory(id), "film.gif"));
+      await publishRename(temporary, join(this.directory(id), "film.gif"));
       project.gif = { frameCount: frames, fps: Math.round(effectiveFps * 100) / 100, duration }; project.gifReady = true;
       await this.save(project);
       return this.get(id);

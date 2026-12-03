@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 
 import { join } from "node:path";
 import { runFfmpeg } from "./anime.service";
 import type { AnimeMedia } from "./anime-edit.types";
-import { resolveAnimeOutputRoot } from "./anime-storage";
+import { publishRename, resolveAnimeOutputRoot } from "./anime-storage";
 
 @Injectable()
 export class AnimeMediaService {
@@ -61,7 +61,7 @@ export class AnimeMediaService {
         Object.assign(asset, { fps: 30, frameCount, width: thumbnail.readUInt32BE(16), height: thumbnail.readUInt32BE(20) });
       }
       signal?.throwIfAborted(); await rm(source); await writeFile(join(temporary, "asset.json"), JSON.stringify(asset, null, 2));
-      await rename(temporary, this.directory(id)); this.assets.set(id, asset); return { ...asset };
+      await publishRename(temporary, this.directory(id)); this.assets.set(id, asset); return { ...asset };
     } catch (cause) {
       if (cause instanceof BadRequestException) throw cause;
       throw new BadRequestException(signal?.aborted ? "素材导入已取消" : `素材无法导入：${cause instanceof Error ? cause.message : "请检查文件是否损坏或格式不受支持"}`);

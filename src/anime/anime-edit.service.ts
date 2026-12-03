@@ -6,7 +6,7 @@ import { AnimeService, runFfmpeg } from "./anime.service";
 import { animeSizes } from "./anime.types";
 import { clipOutputFrames, type AnimeAudioClip, type AnimeClip, type AnimeEdit, type AnimeEditDraft, type AnimeSubtitle } from "./anime-edit.types";
 import { AnimeMediaService } from "./anime-media.service";
-import { resolveAnimeOutputRoot } from "./anime-storage";
+import { publishRename, resolveAnimeOutputRoot } from "./anime-storage";
 
 @Injectable()
 export class AnimeEditService {
@@ -33,7 +33,13 @@ export class AnimeEditService {
           const edit = JSON.parse(await readFile(join(this.root, entry.name, "edit.json"), "utf8")) as AnimeEdit;
           if (edit.id !== entry.name) continue;
           edit.audio ??= []; edit.subtitles ??= [];
-          if (edit.status === "exporting") { edit.status = "draft"; edit.error = "服务已重启，请重新导出；上次成功文件保留"; }
+          if (edit.status === "exporting") {
+            edit.status = "draft"; edit.error = "服务已重启，请重新导出；上次成功文件保留";
+            // 进程崩溃遗留的导出临时目录已无用途，恢复时清理，快照和中间视频不长期占用磁盘。
+            for (const name of await readdir(this.directory(entry.name)).catch(() => [] as string[])) {
+              if (name.startsWith("render-")) await rm(join(this.root, entry.name, name), { recursive: true, force: true }).catch(() => { /* 清理失败不阻塞草稿恢复。 */ });
+            }
+          }
           this.edits.set(edit.id, edit);
         } catch { /* 单个损坏草稿不阻塞其他作品。 */ }
       }
@@ -212,7 +218,7 @@ export class AnimeEditService {
         if (actualCount !== frameCount || !Number.isFinite(duration) || Math.abs(duration - frameCount / edit.fps) > Math.max(0.05, 1.5 / edit.fps)) throw new Error("剪辑影片解码帧数或时长校验失败");
         controller.signal.throwIfAborted();
         // 替换后即视为本次交付完成，取消请求不再将成功文件误标成旧版本。
-        await rename(output, join(this.directory(id), "edited.mp4"));
+        await publishRename(output, join(this.directory(id), "edited.mp4"));
         edit.video = { frameCount, fps: edit.fps, duration }; edit.exportedRevision = edit.revision; edit.status = "complete";
       } catch (cause) {
         edit.status = controller.signal.aborted ? "draft" : "failed";
