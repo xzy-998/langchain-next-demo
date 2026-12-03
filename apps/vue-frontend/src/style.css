@@ -1,46 +1,46 @@
 :root,
 html[data-theme="dark"] {
-  --bg: #202120;
-  --bg-2: #191a19;
-  --surface: #282928;
-  --surface-2: #303130;
-  --ink: #eceeeb;
-  --muted: #a1a69f;
-  --line: #3b3e39;
-  --accent: #7cba91;
-  --accent-2: #a9ceaf;
+  --bg: #212121;
+  --bg-2: #171717;
+  --surface: #2f2f2f;
+  --surface-2: #3a3a3a;
+  --ink: #ececec;
+  --muted: #a4a4a4;
+  --line: #3d3d3d;
+  --accent: #ececec;
+  --accent-2: #b4b4b4;
   --ok: #34d399;
   --warn: #fbbf24;
   --warn-chip: #f5c518;
   --warn-chip-ink: #1a1408;
   --danger: #f87171;
-  --title: #202120;
-  --title-ink: #eceeeb;
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  --title: #171717;
+  --title-ink: #ececec;
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
   --background: var(--bg);
-  --accent-dark: #c5e1cc;
+  --accent-dark: #ffffff;
 }
 
 html[data-theme="light"] {
-  --bg: #fafaf9;
-  --bg-2: #f1f2ef;
+  --bg: #ffffff;
+  --bg-2: #f9f9f9;
   --surface: #ffffff;
-  --surface-2: #f3f4f1;
-  --ink: #252923;
-  --muted: #666f62;
-  --line: #e0e3dc;
-  --accent: #396b48;
-  --accent-2: #426d4c;
-  --ok: #2b8a62;
+  --surface-2: #ececec;
+  --ink: #0d0d0d;
+  --muted: #8f8f8f;
+  --line: #e3e3e3;
+  --accent: #0d0d0d;
+  --accent-2: #5d5d5d;
+  --ok: #1a8a5c;
   --warn: #c2410c;
   --warn-chip: #f5c518;
   --warn-chip-ink: #1a1408;
   --danger: #cf3f4d;
-  --title: #fafaf9;
-  --title-ink: #252923;
-  --shadow: 0 2px 8px rgba(31, 40, 27, 0.04);
+  --title: #f9f9f9;
+  --title-ink: #0d0d0d;
+  --shadow: 0 1px 6px rgba(0, 0, 0, 0.06);
   --background: var(--bg);
-  --accent-dark: #294c34;
+  --accent-dark: #0d0d0d;
 }
 
 * { box-sizing: border-box; }
@@ -80,7 +80,7 @@ html[data-runtime="web"] .title-bar { display: none; }
   padding: 0 14px;
   color: var(--title-ink);
   background: var(--title);
-  border-bottom: 1px solid #2e3c4a;
+  border-bottom: 1px solid var(--line);
 }
 .product-title { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .product-mark {
@@ -89,7 +89,7 @@ html[data-runtime="web"] .title-bar { display: none; }
   height: 14px;
   border: 3px solid var(--accent);
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1px #1b2733;
+  box-shadow: none;
 }
 .product-title strong { flex: 0 0 auto; font-size: 14px; font-weight: 650; letter-spacing: 0.02em; }
 .product-context {
@@ -123,11 +123,11 @@ html[data-runtime="web"] .title-bar { display: none; }
 .title-bar .header-chip.el-tag--primary {
   --el-tag-bg-color: var(--accent);
   --el-tag-border-color: var(--accent);
-  --el-tag-hover-color: var(--accent-dark);
-  --el-tag-text-color: #1b1326;
+  --el-tag-hover-color: var(--accent-2);
+  --el-tag-text-color: var(--bg);
   background-color: var(--accent);
   border-color: var(--accent);
-  color: #1b1326;
+  color: var(--bg);
 }
 .activity-rail {
   display: flex;
@@ -194,7 +194,7 @@ html[data-runtime="web"] .title-bar { display: none; }
   padding: 0 3px;
   border-radius: 99px;
   background: var(--accent);
-  color: #1b1326;
+  color: var(--bg);
   font-size: 9px;
   font-weight: 700;
   line-height: 14px;
@@ -707,11 +707,11 @@ html[data-theme="dark"] .rail-new { background: var(--accent); color: #1b1326; }
 
 /* 全局工作台视觉升级：统一导航、页面背景和状态栏的层级。 */
 .title-bar {
-  flex-basis: 48px;
-  height: 48px;
+  flex-basis: 42px;
+  height: 42px;
   padding-left: 16px;
-  background: #172331;
-  border-bottom-color: #2a3b4b;
+  background: var(--title);
+  border-bottom-color: var(--line);
 }
 .product-mark {
   width: 15px;

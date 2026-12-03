@@ -4,7 +4,7 @@ import { ElMessage } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { uiProfile } from "../harness/plugins";
-import type { ChatItem, ChatMode, ImageAttachment, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
+import type { ChatItem, ChatMode, ChatProject, ImageAttachment, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
 import { isImageAttachment, isTextAttachment } from "../lib/chat-types";
 import { parseCodeBlocks, parsePlanSteps } from "../lib/markdown";
 import { readSse } from "../lib/sse";
@@ -22,6 +22,8 @@ const PLUGIN_KEY = "chat-disabled-plugins";
 const DRAFT_KEY = "chat-drafts-v1";
 const LIGHT_THEME_DEFAULT_KEY = "chat-theme-default-light-v1";
 const ACTIVE_THREAD_KEY = "chat-active-thread-v1";
+const PROJECTS_KEY = "chat-projects-v1";
+const PROJECT_CONTEXT_KEY = "chat-project-context-v1";
 type ThreadDraft = { text: string; attachments: ImageAttachment[] };
 const imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const maxRequestImageLength = 48 * 1024 * 1024;
@@ -63,7 +65,7 @@ function createId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function emptyThread(): Thread {
+function emptyThread(extra: Partial<Thread> = {}): Thread {
   return {
     id: createId(),
     title: "新会话",
@@ -76,6 +78,7 @@ function emptyThread(): Thread {
     items: [],
     queued: [],
     compactedSummary: "",
+    ...extra,
   };
 }
 
@@ -198,6 +201,9 @@ export const useChatStore = defineStore("chat", () => {
   const threadQuery = ref("");
   const focusThreadSearch = ref(0);
   const composerFocus = ref(0);
+  // 项目用于把会话归组到侧栏的“项目”区块；上下文决定新聊天默认归属。
+  const projects = ref<ChatProject[]>(readJson<ChatProject[]>(PROJECTS_KEY, []));
+  const projectContextId = ref<string>(readJson<string>(PROJECT_CONTEXT_KEY, ""));
   // 旧版文字草稿只迁移一次，新版同时保存附件，切换会话时互不串用。
   const savedDrafts = readJson<Record<string, string | ThreadDraft>>(DRAFT_KEY, {});
   const drafts = ref<Record<string, ThreadDraft>>(Object.fromEntries(Object.entries(savedDrafts).map(([id, draft]) => [id, typeof draft === "string" ? { text: draft, attachments: [] } : draft])));
@@ -247,8 +253,9 @@ export const useChatStore = defineStore("chat", () => {
   const canResume = computed(() => !loading.value && pausedTurn.value !== null);
   const visibleThreads = computed(() => {
     const query = threadQuery.value.trim().toLowerCase();
-    return threads.value.filter((item) => !item.archived && (!query || item.title.toLowerCase().includes(query) || item.items.some((entry) => entry.text.toLowerCase().includes(query))));
+    return threads.value.filter((item) => !item.archived && !item.temporary && (!query || item.title.toLowerCase().includes(query) || item.items.some((entry) => entry.text.toLowerCase().includes(query))));
   });
+  const tempThreads = computed(() => threads.value.filter((item) => item.temporary && !item.archived));
   const archivedThreads = computed(() => threads.value.filter((item) => item.archived));
   // 工作流和普通聊天共用会话列表，统计各自真实运行状态。
   const workingCount = computed(() => threads.value.filter((item) => loadingIds.value.includes(item.id) || item.workflow?.status === "running").length);
@@ -330,8 +337,11 @@ export const useChatStore = defineStore("chat", () => {
   const skillOpen = computed(() => skillQuery.value !== "" || /(^|\s)\$$/.test(input.value));
 
   // 完整保存会话和附件；流式变更只标记指定会话，不再截断图片或重写全部历史。
+  // 临时聊天只存在于内存，不写入缓存，关闭应用后自动消失。
   function persistThreads(changedId?: string) {
-    getChatCache().saveThreads(threads.value, changedId);
+    const changed = changedId ? threads.value.find((item) => item.id === changedId) : undefined;
+    if (changed?.temporary) return;
+    getChatCache().saveThreads(threads.value.filter((item) => !item.temporary), changedId);
   }
 
   // 保存当前模型及密钥，明确清空模型时不在下次启动恢复旧选择。
@@ -1093,15 +1103,91 @@ export const useChatStore = defineStore("chat", () => {
     }, { existingUser: paused.user });
   }
 
-  function newThread() {
+  function newThread(projectId = projectContextId.value || undefined) {
     captureDraft();
-    const created = emptyThread();
+    const created = emptyThread({ projectId: projectId || undefined });
     created.mode = thread.value.mode;
     threads.value.unshift(created);
     activeId.value = created.id;
     restoreDraft(created.id);
     persistThreads();
     focusComposer();
+  }
+
+  // 临时聊天只驻留内存：不写入缓存，重启后自动消失。
+  function newTemporaryThread() {
+    captureDraft();
+    const created = emptyThread({ temporary: true, title: "临时聊天" });
+    threads.value.unshift(created);
+    activeId.value = created.id;
+    restoreDraft(created.id);
+    focusComposer();
+    notify("临时聊天不会保存到历史，关闭应用后自动清除");
+  }
+
+  // 项目只影响侧栏分组和上下文提示，不改变会话数据结构。
+  function persistProjects() {
+    writeJson(PROJECTS_KEY, projects.value);
+    writeJson(PROJECT_CONTEXT_KEY, projectContextId.value);
+  }
+
+  function createProject(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return "";
+    const created: ChatProject = { id: createId(), name: trimmed, createdAt: Date.now() };
+    projects.value = [created, ...projects.value];
+    persistProjects();
+    notify(`已创建项目「${trimmed}」`);
+    return created.id;
+  }
+
+  function renameProject(id: string, name: string) {
+    const trimmed = name.trim();
+    const item = projects.value.find((entry) => entry.id === id);
+    if (!item || !trimmed) return;
+    item.name = trimmed;
+    persistProjects();
+    notify("项目已重命名");
+  }
+
+  function deleteProject(id: string) {
+    threads.value.forEach((entry) => {
+      if (entry.projectId === id) {
+        entry.projectId = undefined;
+        persistThreads(entry.id);
+      }
+    });
+    projects.value = projects.value.filter((entry) => entry.id !== id);
+    if (projectContextId.value === id) projectContextId.value = "";
+    persistProjects();
+    notify("项目已删除，其中的会话回到最近列表");
+  }
+
+  function moveThread(id: string, projectId: string | null) {
+    const item = threads.value.find((entry) => entry.id === id);
+    if (!item) return;
+    item.projectId = projectId || undefined;
+    persistThreads(id);
+    notify(projectId ? "会话已移入项目" : "会话已移出项目");
+  }
+
+  function setProjectContext(id = "") {
+    projectContextId.value = id;
+    persistProjects();
+  }
+
+  function setModel(value: string) {
+    model.value = value.trim();
+    persistPrefs();
+    notify(model.value ? `已切换到模型 ${model.value}` : "已清空当前模型");
+  }
+
+  // 消息点赞点踩只记录在本会话里，便于回看时标记有用的回答。
+  function setItemFeedback(itemId: string, value: "up" | "down") {
+    const item = thread.value.items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    item.feedback = item.feedback === value ? undefined : value;
+    persistThreads(thread.value.id);
   }
 
   // 分叉会话时保存原草稿，并切换到新会话自己的输入。
@@ -1122,12 +1208,14 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // 归档当前会话并恢复下一个会话的草稿。
-  function archiveThread() {
+  function archiveThread(id = thread.value.id) {
+    const target = threads.value.find((item) => item.id === id);
+    if (!target) return;
     captureDraft();
-    abortThread(thread.value.id, { continueQueue: false, silent: true });
-    thread.value.archived = true;
-    const next = threads.value.find((item) => !item.archived && item.id !== thread.value.id);
-    persistThreads();
+    abortThread(target.id, { continueQueue: false, silent: true });
+    target.archived = true;
+    const next = threads.value.find((item) => !item.archived && !item.temporary && item.id !== target.id);
+    persistThreads(target.id);
     if (next) {
       activeId.value = next.id;
       restoreDraft(next.id);
@@ -1136,16 +1224,27 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // 删除会话及对应草稿，并恢复新选中会话的输入。
-  function deleteThread() {
-    const removedId = thread.value.id;
+  function deleteThread(id = thread.value.id) {
+    const removedId = id;
     abortThread(removedId, { continueQueue: false, silent: true });
     delete drafts.value[removedId];
     persistDrafts();
     threads.value = threads.value.filter((item) => item.id !== removedId);
     if (!threads.value.length) threads.value = [emptyThread()];
-    activeId.value = threads.value.find((item) => !item.archived)?.id || threads.value[0].id;
+    activeId.value = threads.value.find((item) => !item.archived && !item.temporary)?.id || threads.value[0].id;
     restoreDraft(activeId.value);
     persistThreads();
+  }
+
+  // 侧栏行内重命名：直接改任意会话标题，不打开对话框。
+  function renameThreadById(id: string, title: string) {
+    const trimmed = title.trim();
+    const item = threads.value.find((entry) => entry.id === id);
+    if (!item || !trimmed) return;
+    item.title = trimmed;
+    item.updatedAt = Date.now();
+    persistThreads(id);
+    notify("已重命名会话");
   }
 
   function renameThread(title?: string) {
@@ -1162,6 +1261,10 @@ export const useChatStore = defineStore("chat", () => {
     if (id === activeId.value) return;
     captureDraft();
     activeId.value = id;
+    // 切到项目会话时同步上下文，新聊天默认跟随当前项目。
+    const target = threads.value.find((item) => item.id === id);
+    projectContextId.value = target?.projectId || "";
+    persistProjects();
     restoreDraft(id);
     focusComposer();
   }
@@ -1627,6 +1730,18 @@ export const useChatStore = defineStore("chat", () => {
     sendMessage,
     sendPrompt,
     newThread,
+    newTemporaryThread,
+    projects,
+    projectContextId,
+    tempThreads,
+    createProject,
+    renameProject,
+    deleteProject,
+    moveThread,
+    setProjectContext,
+    setModel,
+    setItemFeedback,
+    renameThreadById,
     forkThread,
     archiveThread,
     deleteThread,

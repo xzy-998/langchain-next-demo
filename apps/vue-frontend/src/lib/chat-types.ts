@@ -70,6 +70,7 @@ export type ChatItem = {
   createdAt?: number;
   agentName?: string;
   workflowAttemptId?: string;
+  feedback?: "up" | "down";
 };
 
 export type QueuedDraft = {
@@ -93,6 +94,14 @@ export type Thread = {
   queued: QueuedDraft[];
   compactedSummary: string;
   workflow?: WorkflowRunState;
+  projectId?: string;
+  temporary?: boolean;
+};
+
+export type ChatProject = {
+  id: string;
+  name: string;
+  createdAt: number;
 };
 
 export type SlashCommand = {

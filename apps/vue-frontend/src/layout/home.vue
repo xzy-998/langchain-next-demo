@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { ArrowLeft, MoreFilled, Operation } from "@element-plus/icons-vue";
+import { ArrowLeft, MoreFilled, Operation, Promotion } from "@element-plus/icons-vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import DesktopTitleBar from "./desktop-title-bar.vue";
 import ActivityRail from "./activity-rail.vue";
@@ -54,14 +54,14 @@ function toggleSidebar() {
   if (mobileSidebarOpen.value) closeMobileSidebar(true);
   else {
     mobileSidebarOpen.value = true;
-    void nextTick(() => document.getElementById("close-chat-sidebar")?.focus());
+    void nextTick(() => document.getElementById("chat-sidebar")?.focus());
   }
 }
 
-// 快捷键与斜杠命令搜索历史时，先展示会话列表。
+// 会话搜索快捷键改为打开命令面板，面板内含会话列表分组。
 watch(() => chat.focusThreadSearch, () => {
   if (narrow.value) mobileSidebarOpen.value = true;
-  else if (chat.sidebarCollapsed) chat.toggleSidebar();
+  else chat.togglePalette(true);
 });
 
 // 通过快捷键切换页面时同步收起窄屏抽屉。
@@ -141,15 +141,16 @@ onUnmounted(() => {
     </el-alert>
 
     <div v-if="cacheReady" class="app-body">
-      <!-- 左侧保留会话记录和模型配置，窄屏以抽屉打开。 -->
-      <ActivityRail
+      <!-- 左侧图标导航栏，窄屏隐藏改由抽屉承载页面入口。 -->
+      <ActivityRail v-if="!narrow" />
+
+      <!-- 会话侧栏：宽屏常驻，窄屏以抽屉打开。 -->
+      <InboxSidebar
         v-show="sidebarVisible"
         :narrow="narrow"
         @navigate="closeMobileSidebar()"
         @dismiss="closeMobileSidebar(true)"
-      >
-        <InboxSidebar @navigate="closeMobileSidebar()" />
-      </ActivityRail>
+      />
       <button
         v-if="narrow && sidebarVisible"
         type="button"
@@ -159,18 +160,9 @@ onUnmounted(() => {
         @click="closeMobileSidebar(true)"
       />
 
-      <!-- 页面标题、会话操作和主内容。 -->
+      <!-- 悬浮顶栏与主内容。 -->
       <div class="workspace-main" :inert="narrow && sidebarVisible">
         <header class="workspace-toolbar">
-          <button
-            ref="sidebarToggle"
-            type="button"
-            class="workspace-icon"
-            aria-controls="chat-sidebar"
-            :aria-label="sidebarVisible ? '收起会话侧栏' : '打开会话侧栏'"
-            :aria-expanded="sidebarVisible"
-            @click="toggleSidebar"
-          ><el-icon aria-hidden="true"><Operation /></el-icon></button>
           <h1 class="workspace-title" :title="String(toolbarTitle)">{{ toolbarTitle }}</h1>
           <el-dropdown v-if="route.name === 'chat'" trigger="click">
             <button type="button" class="workspace-icon" aria-label="会话操作" title="会话操作">
@@ -188,9 +180,26 @@ onUnmounted(() => {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <button
+            v-if="route.name === 'chat'"
+            type="button"
+            class="workspace-icon"
+            aria-label="分享会话"
+            title="导出会话 Markdown"
+            @click="chat.exportThread('markdown')"
+          ><el-icon aria-hidden="true"><Promotion /></el-icon></button>
           <RouterLink v-else class="workspace-icon" to="/chat" aria-label="返回聊天" title="返回聊天">
             <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
           </RouterLink>
+          <button
+            ref="sidebarToggle"
+            type="button"
+            class="workspace-icon"
+            aria-controls="chat-sidebar"
+            :aria-label="sidebarVisible ? '收起会话侧栏' : '打开会话侧栏'"
+            :aria-expanded="sidebarVisible"
+            @click="toggleSidebar"
+          ><el-icon aria-hidden="true"><Operation /></el-icon></button>
         </header>
 
         <div class="workspace-content">
