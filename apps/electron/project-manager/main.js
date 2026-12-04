@@ -1,13 +1,44 @@
 const { app, BrowserWindow, ipcMain, dialog, protocol, safeStorage, shell, utilityProcess } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
+const fsSync = require('node:fs')
 const { createManagerService } = require('./service')
 const { startModelClient } = require('./model-client')
 const { registerWorkbenchProtocol, registerWorkbenchScheme, workbenchScheme } = require('../workbench/app-security')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 
 app.setName('本机项目管理')
-app.setPath('userData', process.env.PROJECT_MANAGER_DATA_DIRECTORY || path.join(app.getPath('appData'), 'local-project-manager'))
+// 双模式数据目录（仅安装版生效）：安装目录可写时数据放程序旁 data 目录（绿色模式），
+// 只读安装位置（如 Program Files）退回系统数据目录；环境变量显式指定时完全以用户指定为准。
+// 旧位置已有数据时启动自动搬迁一次，搬不动（含跨盘）时沿用旧位置，避免数据拆成两份。
+function resolveDataRootSync () {
+  if (process.env.PROJECT_MANAGER_DATA_DIRECTORY) return process.env.PROJECT_MANAGER_DATA_DIRECTORY
+  const fallbackRoot = path.join(app.getPath('appData'), 'local-project-manager')
+  if (!app.isPackaged) return fallbackRoot
+  const greenRoot = path.join(path.dirname(app.getPath('exe')), 'data')
+  let writable = false
+  try {
+    fsSync.mkdirSync(greenRoot, { recursive: true })
+    const probe = path.join(greenRoot, '.write-probe')
+    fsSync.writeFileSync(probe, '')
+    fsSync.unlinkSync(probe)
+    writable = true
+  } catch {}
+  if (!writable) return fallbackRoot
+  try {
+    // 绿色目录已有内容说明之前已启用绿色模式，不重复搬迁。
+    const empty = !fsSync.existsSync(greenRoot) || fsSync.readdirSync(greenRoot).length === 0
+    if (fsSync.existsSync(fallbackRoot) && empty) {
+      // Windows 不允许 rename 覆盖已存在的目录，先移除刚探测出的空目录再整体搬迁。
+      if (fsSync.existsSync(greenRoot)) fsSync.rmdirSync(greenRoot)
+      fsSync.renameSync(fallbackRoot, greenRoot)
+    }
+  } catch {
+    return fallbackRoot
+  }
+  return greenRoot
+}
+app.setPath('userData', resolveDataRootSync())
 
 // 同一份数据目录只允许一个实例写入，避免两份项目清单互相覆盖甚至写坏；重复启动时聚焦已有窗口。
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
