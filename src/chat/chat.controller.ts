@@ -3,7 +3,7 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { writeSse } from "../harness/stream";
 import { ChatService } from "./chat.service";
-import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
+import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceRootDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
 import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto } from "../workspaces/workspace-request.dto";
@@ -192,6 +192,13 @@ export class ChatController {
     return this.chatService.workspace();
   }
 
+  @Post("workspace/root") @HttpCode(200)
+  @ApiOperation({ summary: "切换聊天工作区根目录" })
+  // 目录由用户在宿主界面主动选择；写入边界、命令与 git 都随新根目录生效。
+  setWorkspaceRoot(@Body() body: WorkspaceRootDto) {
+    return this.chatService.setWorkspaceRoot(body.path);
+  }
+
   @Get("workspace/files")
   @ApiOperation({ summary: "列出工作区文件" })
   listWorkspaceFiles(@Query("query") query?: string) {
@@ -220,6 +227,34 @@ export class ChatController {
   @ApiOperation({ summary: "查看工作区 git diff" })
   workspaceDiff(@Query("base") base?: string) {
     return this.chatService.workspaceDiff(base);
+  }
+
+  @Post("chat/dispatch")
+  @ApiOperation({ summary: "自动分派：模型自行拆分子任务并分派多个智能体协作，SSE 返回" })
+  // 与流式聊天同一取消语义：客户端断开时取消全部子任务。
+  async dispatch(@Body() body: ChatRequestDto, @Res() res: Response) {
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once("close", abort);
+    try {
+      for await (const event of this.chatService.streamDispatch(body, controller.signal)) {
+        if (res.destroyed || res.writableEnded) break;
+        // 原生事件包一层 subtaskId，前端据此把工具卡片归属到对应子任务。
+        if (event.type === "event") writeSse(res, "event", { ...(event.subtaskId ? { subtaskId: event.subtaskId } : {}), event: event.data });
+        else writeSse(res, event.type, event.data);
+      }
+    } catch (error) {
+      if (!res.destroyed && !res.writableEnded) writeSse(res, "error", { error: error instanceof Error ? error.message : "分派执行失败" });
+    } finally {
+      res.off("close", abort);
+      if (!res.destroyed && !res.writableEnded) res.end();
+    }
   }
 
   @Post("chat/approve")

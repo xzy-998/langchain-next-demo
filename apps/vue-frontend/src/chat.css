@@ -529,6 +529,44 @@
 .plan li.inProgress { color: var(--accent-2); font-weight: 650; }
 .plan li.completed { color: var(--muted); text-decoration: line-through; }
 
+/* 自动分派卡片：子任务列表按状态着色，实时产出随流式更新。 */
+.item.dispatch { max-width: 100%; }
+.dispatch-count { color: var(--muted); font-size: 12px; }
+.dispatch-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.dispatch-sub {
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.2));
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--bg-2);
+}
+.dispatch-sub.is-running { border-color: var(--accent-2); }
+.dispatch-sub.is-failed { border-color: rgba(220, 80, 80, 0.55); }
+.dispatch-sub.is-skipped { opacity: 0.72; }
+.dispatch-sub-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dispatch-sub-head strong { font-size: 13.5px; color: var(--ink); }
+.dispatch-mark { width: 1.2em; display: inline-block; text-align: center; font-weight: 700; }
+.dispatch-mark[data-status="completed"] { color: var(--accent, #2e9e6b); }
+.dispatch-mark[data-status="running"] { color: var(--accent-2); }
+.dispatch-mark[data-status="failed"] { color: #d05050; }
+.dispatch-role { color: var(--muted); font-size: 12px; }
+.dispatch-deps { color: var(--muted); font-size: 12px; }
+.dispatch-sub-head .kind { margin-left: auto; font-size: 12px; color: var(--muted); }
+.dispatch-sub.is-running .dispatch-sub-head .kind { color: var(--accent-2); }
+.dispatch-output {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-3, rgba(128, 128, 128, 0.08));
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+.dispatch-error { margin: 8px 0 0; color: #d05050; font-size: 12.5px; }
+
 /* 消息操作行：hover 才出现，ChatGPT 同款。 */
 .item-actions { display: flex; gap: 2px; margin-top: 6px; opacity: 0; transition: opacity 0.15s ease; }
 .item:hover .item-actions,
@@ -792,6 +830,23 @@ html[data-theme="dark"] .md-pre { background: #0a0a0a; }
   background: var(--bg-2);
   color: var(--ink);
   font-size: 13px;
+}
+
+/* 目录徽标是按钮：显示当前工作区名，点击打开原生目录选择框更换工作区。 */
+button.ctx-chip {
+  font: inherit;
+  cursor: pointer;
+  max-width: 320px;
+}
+
+button.ctx-chip > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.ctx-chip:hover {
+  filter: brightness(0.94);
 }
 .ctx-chip .el-icon { color: var(--muted); font-size: 14px; }
 .ctx-chip > span {

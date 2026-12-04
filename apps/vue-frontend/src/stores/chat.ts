@@ -4,7 +4,7 @@ import { ElMessage } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { uiProfile } from "../harness/plugins";
-import type { ChatItem, ChatMode, ChatProject, ImageAttachment, MemoryItem, MemorySource, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
+import type { ChatItem, ChatMode, ChatProject, DispatchSubtaskView, ImageAttachment, MemoryItem, MemorySource, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
 import { isImageAttachment, isTextAttachment } from "../lib/chat-types";
 import { parseCodeBlocks, parsePlanSteps } from "../lib/markdown";
 import { readSse } from "../lib/sse";
@@ -62,6 +62,7 @@ type Prefs = {
   autoCompact: boolean;
   autoMemory: boolean;
   notifyOnDone: boolean;
+  dispatchMode: boolean;
 };
 
 function createId() {
@@ -128,12 +129,19 @@ function writeJson(key: string, value: unknown) {
 function restoreCachedThreads() {
   const restored = getChatCache().readThreads().map((thread) => ({
     ...thread,
-    items: thread.items.map((item) => ({
-      ...item,
-      streamId: undefined,
-      interrupted: item.streamId && item.kind === "message" && item.role === "assistant" ? true : item.interrupted,
-      text: item.kind === "tool" && ["running", "pending"].includes(item.text) ? "interrupted" : item.text,
-    })),
+    items: thread.items.map((item) => {
+      const normalized = {
+        ...item,
+        streamId: undefined,
+        interrupted: item.streamId && item.kind === "message" && item.role === "assistant" ? true : item.interrupted,
+        text: item.kind === "tool" && ["running", "pending"].includes(item.text) ? "interrupted" : item.text,
+      };
+      // 重启时没有存活回合，残留的「待处理/进行中」子任务按中断失败收尾。
+      if (item.kind === "dispatch" && item.subtasks?.some((sub) => sub.status === "pending" || sub.status === "running")) {
+        normalized.subtasks = item.subtasks.map((sub) => sub.status === "pending" || sub.status === "running" ? { ...sub, status: "failed" as const, error: sub.error || "已中断" } : sub);
+      }
+      return normalized;
+    }),
   })).sort((left, right) => right.updatedAt - left.updatedAt);
   let interrupted = false;
   for (const thread of restored) interrupted = interruptWorkflow(thread, "应用已重新打开，工作流已中断；请在协作页面重新运行") || interrupted;
@@ -162,6 +170,7 @@ export const useChatStore = defineStore("chat", () => {
     autoCompact: false,
     autoMemory: false,
     notifyOnDone: false,
+    dispatchMode: false,
   });
 
   const threads = ref<Thread[]>(restoreCachedThreads());
@@ -197,6 +206,8 @@ export const useChatStore = defineStore("chat", () => {
   const autoCompact = ref(Boolean(prefs.autoCompact));
   const autoMemory = ref(Boolean(prefs.autoMemory));
   const notifyOnDone = ref(Boolean(prefs.notifyOnDone));
+  // 分派模式：用户只下达需求，模型自行拆分子任务并分派多个智能体并行协作。
+  const dispatchMode = ref(Boolean(prefs.dispatchMode));
   const paletteOpen = ref(false);
   const paletteQuery = ref("");
   const maximized = ref(false);
@@ -377,6 +388,7 @@ export const useChatStore = defineStore("chat", () => {
       autoCompact: autoCompact.value,
       autoMemory: autoMemory.value,
       notifyOnDone: notifyOnDone.value,
+      dispatchMode: dispatchMode.value,
     });
     document.documentElement.dataset.theme = theme.value;
     document.documentElement.dataset.density = density.value;
@@ -457,6 +469,41 @@ export const useChatStore = defineStore("chat", () => {
       workspaceFiles.value = await workspace.value.listFiles("");
     } catch {
       workspaceFiles.value = [];
+    }
+  }
+
+  // 目录桥接：切换聊天工作区根目录，工具写入与命令随新目录生效。
+  async function changeWorkspaceRoot(dir: string) {
+    // 回合进行中切目录会让本回合剩余工具按新目录执行而模型上下文仍是旧目录，必须拒绝。
+    if (loadingIds.value.length > 0) {
+      notify("有回复正在进行，请等当前回合结束后再切换工作区");
+      return;
+    }
+    if (!workspace.value.setRoot) {
+      notify("当前工作区不支持切换目录");
+      return;
+    }
+    try {
+      await workspace.value.setRoot(dir);
+      notify(`工作区已切换：${dir}`);
+      await refreshWorkspace();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "切换工作区失败");
+    }
+  }
+
+  // 桌面端调宿主原生目录选择框；取消选择（空串）保持不变。
+  async function pickWorkspaceDirectory() {
+    const picker = (window as unknown as { nsisApi?: { selectDirectory?: (defaultPath?: string) => Promise<string> } }).nsisApi;
+    if (!picker?.selectDirectory) {
+      notify("当前环境没有目录选择器，可用 WORKSPACE_ROOT 环境变量指定工作区");
+      return;
+    }
+    try {
+      const dir = await picker.selectDirectory(workspace.value.cwd || "");
+      if (dir) await changeWorkspaceRoot(dir);
+    } catch (pickError) {
+      notify(pickError instanceof Error ? pickError.message : "选择目录失败");
     }
   }
 
@@ -906,6 +953,181 @@ export const useChatStore = defineStore("chat", () => {
     return !interrupted;
   }
 
+  // 自动分派回合：拆分卡片、子任务实时产出与工具卡片并行推进，最终答案写入通用助手消息。
+  async function runDispatchTurn(target: Thread, draft: QueuedDraft, controller: AbortController, options?: { existingUser?: ChatItem; existingAssistant?: ChatItem }) {
+    const parsed = parseComposerMeta(draft.content, customSkills.value);
+    const userItem = options?.existingUser || createItem({ role: "user", kind: "message", text: draft.content, images: draft.images, mentions: draft.mentions || parsed.mentions, skill: draft.skill || parsed.skill });
+    if (!options?.existingUser) {
+      target.items.push(userItem);
+      if (target.title === "新会话") {
+        const titleSource = draft.content.trim() || "";
+        if (titleSource) target.title = titleSource.slice(0, 28);
+      }
+      touch(target);
+    }
+    const assistant = ref(options?.existingAssistant || createItem({ role: "assistant", kind: "message", text: "", streamId: createId() })).value;
+    const previousText = assistant.text;
+    assistant.interrupted = false;
+    assistant.streamId = assistant.streamId || createId();
+    if (options?.existingAssistant && !target.items.includes(assistant)) target.items.push(assistant);
+    let dispatchItem: ChatItem | undefined;
+    let finished = false;
+    let interrupted = false;
+    let batchAnswer = "";
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastPersistAt = 0;
+    const flushStreamBuffers = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      assistant.text = previousText + batchAnswer;
+    };
+    // 终态收尾：中止或失败时工具卡片与子任务卡片不能永久停在「进行中/待确认」。
+    const finalizeCards = () => {
+      for (const item of target.items) {
+        if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) item.text = "interrupted";
+      }
+      if (dispatchItem?.subtasks) {
+        for (const sub of dispatchItem.subtasks) {
+          if (sub.status === "running" || sub.status === "pending") {
+            sub.status = "failed";
+            sub.error = sub.error || "已中断";
+          }
+        }
+      }
+    };
+    const scheduleStreamFlush = () => {
+      if (flushTimer) return;
+      flushTimer = setTimeout(flushStreamBuffers, 40);
+    };
+    try {
+      const expanded = draft.skill ? expandStoredUser({ text: draft.content, skill: draft.skill }, customSkills.value) : draft.content;
+      const mentions = draft.mentions?.length ? draft.mentions : parsed.mentions;
+      const mentionTexts = await mentionContext(mentions);
+      const message = [composeUserMessage(expanded, draft.images), ...mentionTexts].filter(Boolean).join("\n\n");
+      const response = await fetch(`${apiBaseUrl}/api/chat/dispatch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message,
+          apiKey: apiKey.value.trim(),
+          baseUrl: baseUrl.value.trim(),
+          model: model.value.trim(),
+          history: historyPayload(target, userItem.id),
+          effort: effort.value,
+          mode: target.mode,
+          personality: personality.value,
+          goal: target.goal,
+          compactedSummary: target.compactedSummary,
+          memories: memories.value.map((item) => item.content),
+          fast: fast.value,
+          permission: permission.value,
+          threadId: target.id,
+          turnId: assistant.id,
+        }),
+      });
+      if (!response.ok) {
+        const data = (await response.json()) as { error?: string };
+        throw new Error(data.error || "请求失败，请稍后重试");
+      }
+      const roleBySub = new Map<string, string>();
+      const upsertDispatch = (subtasks: DispatchSubtaskView[]) => {
+        if (!dispatchItem) {
+          dispatchItem = createItem({ role: "assistant", kind: "dispatch", text: "任务分派", subtasks });
+          target.items.push(dispatchItem);
+        } else {
+          dispatchItem.subtasks = subtasks;
+        }
+        touch(target);
+      };
+      await readSse(response, (event, data) => {
+        const payload = data as Record<string, unknown>;
+        if (event === "dispatch") {
+          const subtasks = (payload.subtasks || []) as DispatchSubtaskView[];
+          upsertDispatch(subtasks);
+          for (const sub of subtasks) roleBySub.set(sub.id, sub.role);
+        } else if (event === "subtask") {
+          const sub = dispatchItem?.subtasks?.find((item) => item.id === payload.id);
+          if (sub) {
+            sub.status = (payload.status as DispatchSubtaskView["status"]) || sub.status;
+            if (typeof payload.output === "string") sub.output = payload.output;
+            if (payload.error) sub.error = String(payload.error);
+            touch(target);
+          }
+        } else if (event === "event") {
+          const inner = (payload.event || {}) as Record<string, unknown>;
+          const type = String(inner.type || "");
+          const innerData = (inner.data || {}) as Record<string, unknown>;
+          const subId = typeof payload.subtaskId === "string" ? payload.subtaskId : "";
+          if (type === "message") {
+            if (!subId) {
+              // 无归属的文本是直连模式或整合者的最终答案，走通用流式消息。
+              if (!target.items.includes(assistant)) target.items.push(assistant);
+              batchAnswer += String(innerData.delta || "");
+              scheduleStreamFlush();
+            }
+            // 带归属的子任务文本由 subtask 节流事件统一携带，这里不重复累加。
+          } else if (type === "tool") {
+            const id = String(innerData.id || createId());
+            let item = target.items.find((entry) => entry.id === id);
+            if (!item) {
+              const roleLabel = subId ? roleBySub.get(subId) || subId : "";
+              item = createItem({ id, role: "tool", kind: "tool", title: roleLabel ? `${roleLabel}·${String(innerData.name || "工具")}` : String(innerData.name || "工具"), text: String(innerData.status || ""), detail: toolDetail(innerData) });
+              target.items.push(item);
+            }
+            item.text = String(innerData.status || item.text);
+            item.detail = toolDetail(innerData);
+          }
+          const now = Date.now();
+          if (now - lastPersistAt > 1000) {
+            lastPersistAt = now;
+            persistThreads(target.id);
+          }
+        } else if (event === "usage") {
+          usage.value = payload as unknown as TokenUsage;
+        } else if (event === "done") {
+          finished = true;
+          batchAnswer = String(payload.answer || batchAnswer);
+          if (payload.usage) usage.value = payload.usage as TokenUsage;
+          if (!target.items.includes(assistant)) target.items.push(assistant);
+          flushStreamBuffers();
+          persistThreads(target.id);
+        } else if (event === "interrupted") {
+          interrupted = true;
+          batchAnswer = String(payload.answer || batchAnswer);
+          if (payload.usage) usage.value = payload.usage as TokenUsage;
+          if (!target.items.includes(assistant)) target.items.push(assistant);
+          flushStreamBuffers();
+          persistThreads(target.id);
+        } else if (event === "error") {
+          throw new Error(String(payload.error || "分派执行失败"));
+        }
+      });
+      if (!finished && !interrupted && !controller.signal.aborted) throw new Error("分派连接意外结束，请继续或重试当前回合");
+      flushStreamBuffers();
+      if (!target.items.includes(assistant) && batchAnswer.trim()) target.items.push(assistant);
+    } catch (submitError) {
+      flushStreamBuffers();
+      interrupted = true;
+      if (!target.items.includes(assistant)) target.items.push(assistant);
+      assistant.interrupted = true;
+      if (!isAbortError(submitError) && !controller.signal.aborted) {
+        error.value = submitError instanceof Error ? submitError.message : "请求失败，请稍后重试";
+        target.items.push(createItem({ role: "error", kind: "error", text: error.value }));
+      }
+    } finally {
+      flushStreamBuffers();
+      finalizeCards();
+      assistant.streamId = undefined;
+      if (controllers.get(target.id) === controller) controllers.delete(target.id);
+      touch(target);
+      persistThreads(target.id);
+    }
+    return !interrupted;
+  }
+
   function takeNextDraft(target: Thread) {
     const flags = runFlags.get(target.id);
     if (!flags) return undefined;
@@ -937,7 +1159,9 @@ export const useChatStore = defineStore("chat", () => {
       while (draft) {
         const controller = new AbortController();
         controllers.set(target.id, controller);
-        completed = await runOneTurn(target, draft, controller, turnOptions);
+        // 分派模式且没有图片附件时走自动分派编排；图片回合仍用单智能体流式。
+        const useDispatch = dispatchMode.value && !draft.images.some(isImageAttachment);
+        completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
         const flags = runFlags.get(target.id);
         if (!completed && flags && !flags.guided) flags.continueQueue = false;
         turnOptions = undefined;
@@ -1148,6 +1372,17 @@ export const useChatStore = defineStore("chat", () => {
       if (assistantIndex >= 0) target.items.splice(assistantIndex + 1);
       paused.assistant.interrupted = false;
       error.value = "";
+      // 分派回合的「继续」重发原始需求：续写指令对规划者毫无意义，整轮重新分派才可执行。
+      if (dispatchMode.value) {
+        await executeDraft(target, {
+          id: createId(),
+          content: paused.user.text,
+          images: paused.user.images?.slice() || [],
+          mentions: paused.user.mentions,
+          skill: paused.user.skill,
+        }, { existingUser: paused.user, existingAssistant: paused.assistant });
+        return;
+      }
       await executeDraft(target, {
         id: createId(),
         content: "请从上次中断的地方继续输出，不要重复已经写过的内容。",
@@ -1542,6 +1777,12 @@ export const useChatStore = defineStore("chat", () => {
     notify(fast.value ? "已开启快速档" : "已关闭快速档");
   }
 
+  function setDispatchMode(value?: boolean) {
+    dispatchMode.value = value ?? !dispatchMode.value;
+    persistPrefs();
+    notify(dispatchMode.value ? "已开启分派：复杂需求会自动拆分子任务并分派多个智能体协作" : "已关闭分派");
+  }
+
   function setGoal(value: string) {
     thread.value.goal = value.trim();
     persistThreads();
@@ -1826,6 +2067,7 @@ export const useChatStore = defineStore("chat", () => {
     personality,
     permission,
     fast,
+    dispatchMode,
     vimMode,
     vimInsert,
     theme,
@@ -1937,6 +2179,7 @@ export const useChatStore = defineStore("chat", () => {
     setPersonality,
     setEffort,
     setFast,
+    setDispatchMode,
     setGoal,
     setTheme,
     setRunTarget,
@@ -1966,6 +2209,7 @@ export const useChatStore = defineStore("chat", () => {
     workspaceStub,
     workspaceFiles,
     refreshWorkspace,
+    pickWorkspaceDirectory,
     approveTool,
     approveLatest,
     showWorkspaceDiff,

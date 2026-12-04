@@ -1,5 +1,6 @@
 import { equal, match, rejects } from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { createHarness, type Plugin } from "./kernel";
@@ -14,6 +15,7 @@ import {
   createWorkspaceService,
   resolveWorkspaceRoot,
   workspaceToolPolicy,
+  type WorkspaceService,
 } from "./plugins/workspace";
 import type { StreamEvent } from "./types";
 
@@ -101,6 +103,109 @@ async function main() {
       const files = await workspace.listFiles("hello");
       equal(files.some((item) => item.path === "notes/hello.txt"), true);
       await rejects(() => Promise.resolve().then(() => workspace.resolvePath("../outside.txt")));
+    });
+
+    await test("setRoot 切换根目录并影响后续读写", async () => {
+      const other = await mkdtemp(path.join(tmpdir(), "ws-root-"));
+      try {
+        const workspace = createWorkspaceService(dir);
+        workspace.setRoot(other);
+        equal(workspace.cwd, realpathSync.native(other));
+        await workspace.writeFile("from-setroot.txt", "moved");
+        equal(await readFile(path.join(other, "from-setroot.txt"), "utf8"), "moved");
+        await rejects(() => Promise.resolve().then(() => workspace.resolvePath("../outside.txt")));
+      } finally {
+        await rm(other, { recursive: true, force: true });
+      }
+    });
+
+    await test("setRoot 拒绝缺失目录、相对路径和环境禁用", () => {
+      const workspace = createWorkspaceService(dir);
+      const before = workspace.cwd;
+      let failures = 0;
+      try { workspace.setRoot(path.join(dir, "missing-dir")); } catch { failures += 1; }
+      try { workspace.setRoot("relative/dir"); } catch { failures += 1; }
+      const previousDisabled = process.env.WORKSPACE_DISABLED;
+      process.env.WORKSPACE_DISABLED = "1";
+      try { workspace.setRoot(dir); } catch { failures += 1; }
+      if (previousDisabled === undefined) delete process.env.WORKSPACE_DISABLED;
+      else process.env.WORKSPACE_DISABLED = previousDisabled;
+      equal(failures, 3);
+      equal(workspace.cwd, before);
+    });
+
+    await test("持久化目录在默认插件重建时生效", async () => {
+      const dataDir = await mkdtemp(path.join(tmpdir(), "ws-data-"));
+      const chosen = await mkdtemp(path.join(tmpdir(), "ws-chosen-"));
+      const previous = process.env.CHAT_DATA_DIRECTORY;
+      process.env.CHAT_DATA_DIRECTORY = dataDir;
+      try {
+        const workspace = createWorkspaceService(dir);
+        workspace.setRoot(chosen);
+        equal(workspace.cwd, realpathSync.native(chosen));
+        const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, createWorkspacePlugin()]);
+        const service = ctx.get<WorkspaceService>("workspace");
+        equal(service.cwd, realpathSync.native(chosen));
+        ctx.dispose();
+      } finally {
+        if (previous === undefined) delete process.env.CHAT_DATA_DIRECTORY;
+        else process.env.CHAT_DATA_DIRECTORY = previous;
+        await rm(dataDir, { recursive: true, force: true });
+        await rm(chosen, { recursive: true, force: true });
+      }
+    });
+
+    await test("显式传入根目录的插件不受持久化文件影响，分支任务保持隔离", async () => {
+      const dataDir = await mkdtemp(path.join(tmpdir(), "ws-data-"));
+      const chosen = await mkdtemp(path.join(tmpdir(), "ws-chosen-"));
+      const branch = await mkdtemp(path.join(tmpdir(), "ws-branch-"));
+      const previous = process.env.CHAT_DATA_DIRECTORY;
+      process.env.CHAT_DATA_DIRECTORY = dataDir;
+      try {
+        createWorkspaceService(dir).setRoot(chosen);
+        const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, createWorkspacePlugin(branch)]);
+        const service = ctx.get<WorkspaceService>("workspace");
+        equal(service.cwd, realpathSync.native(branch));
+        equal(service.available, true);
+        ctx.dispose();
+      } finally {
+        if (previous === undefined) delete process.env.CHAT_DATA_DIRECTORY;
+        else process.env.CHAT_DATA_DIRECTORY = previous;
+        await rm(dataDir, { recursive: true, force: true });
+        await rm(chosen, { recursive: true, force: true });
+        await rm(branch, { recursive: true, force: true });
+      }
+    });
+
+    await test("setRoot 拒绝 UNC 网络路径", () => {
+      if (process.platform !== "win32") return;
+      const workspace = createWorkspaceService(dir);
+      const before = workspace.cwd;
+      let rejected = false;
+      try {
+        workspace.setRoot("\\\\server\\share\\project");
+      } catch (error) {
+        rejected = true;
+        match(error instanceof Error ? error.message : "", /UNC/);
+      }
+      equal(rejected, true);
+      equal(workspace.cwd, before);
+    });
+
+    await test("writeFile 拒绝写入应用数据目录", async () => {
+      const previous = process.env.CHAT_DATA_DIRECTORY;
+      process.env.CHAT_DATA_DIRECTORY = path.join(dir, ".chat-data");
+      try {
+        const workspace = createWorkspaceService(dir);
+        await rejects(
+          () => Promise.resolve().then(() => workspace.writeFile(".chat-data/workspace-root.json", "{}")),
+          /数据目录/,
+        );
+        await workspace.writeFile("normal.txt", "ok");
+      } finally {
+        if (previous === undefined) delete process.env.CHAT_DATA_DIRECTORY;
+        else process.env.CHAT_DATA_DIRECTORY = previous;
+      }
     });
 
     await test("在工作区运行命令", async () => {

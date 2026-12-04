@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { promises as fs, lstatSync, realpathSync, type Dirent } from "node:fs";
+import { promises as fs, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, type Dirent } from "node:fs";
 import * as path from "node:path";
 import { abortError, throwIfAborted } from "../abort";
 import type { Plugin } from "../kernel";
@@ -47,6 +47,8 @@ export type WorkspaceService = {
   available: boolean;
   cwd: string;
   hint: string;
+  // 用户在宿主界面选择目录后切换根目录；写入边界、命令与 git 都随新根生效。
+  setRoot: (input: string) => string;
   resolvePath: (input: string) => string;
   readFile: (input: string) => Promise<string>;
   writeFile: (input: string, content: string) => Promise<void>;
@@ -154,18 +156,102 @@ function runShell(command: string, cwd: string, signal?: AbortSignal) {
   return runProcess("/bin/sh", ["-c", command], cwd, signal);
 }
 
+// 界面切换过的目录持久化到数据目录，重启后端仍然生效；WORKSPACE_DISABLED 或
+// WORKSPACE_ROOT=off 是最高优先级的总开关，禁用时不允许切换。
+function chatDataDir() {
+  return path.resolve(process.env.CHAT_DATA_DIRECTORY || ".chat-data");
+}
+
+function persistWorkspaceRoot(rootPath: string) {
+  try {
+    mkdirSync(chatDataDir(), { recursive: true });
+    writeFileSync(path.join(chatDataDir(), "workspace-root.json"), JSON.stringify({ root: rootPath }), "utf8");
+  } catch {
+    // 持久化失败只影响下次启动的默认目录，不阻断本次切换。
+  }
+}
+
+function loadPersistedWorkspaceRoot() {
+  try {
+    const raw = readFileSync(path.join(chatDataDir(), "workspace-root.json"), "utf8");
+    const data = JSON.parse(raw) as { root?: string };
+    const rootPath = typeof data.root === "string" ? data.root.trim() : "";
+    if (!rootPath || !path.isAbsolute(rootPath)) return "";
+    if (process.platform === "win32" && !/^([a-zA-Z]:[\\/])/.test(rootPath)) return "";
+    const stat = statSync(rootPath, { throwIfNoEntry: false });
+    if (!stat?.isDirectory()) return "";
+    return canonicalPath(rootPath);
+  } catch {
+    return "";
+  }
+}
+
+// native realpath 额外展开 Windows 8.3 短名（XUZHIY~1），失败时退回普通 realpath。
+function canonicalPath(input: string) {
+  try {
+    return realpathSync.native(input);
+  } catch {
+    return realpathSync(input);
+  }
+}
+
+// 只接受本机盘符绝对路径：UNC 与设备路径会让同步 stat 冻结事件循环、命令工具回退到 C:\Windows 执行。
+function assertLocalAbsolutePath(input: string) {
+  if (!path.isAbsolute(input)) throw new Error("请提供绝对路径目录");
+  if (process.platform === "win32" && !/^([a-zA-Z]:[\\/])/.test(input)) throw new Error("不支持网络 UNC 路径作为工作区，请选择本机磁盘目录");
+}
+
+// 把路径归一化为「最近存在祖先的真实路径 + 未存在部分后缀」：
+// 同时解决 8.3 短名拼写与目标目录尚不存在造成的词法比较失真。
+function canonicalExisting(input: string) {
+  let current = path.resolve(input);
+  const suffixes: string[] = [];
+  while (true) {
+    try {
+      lstatSync(current);
+      let result = canonicalPath(current);
+      for (let index = suffixes.length - 1; index >= 0; index -= 1) result = path.resolve(result, suffixes[index]);
+      return result;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return path.resolve(input);
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(input);
+      suffixes.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function isInsideDir(base: string, target: string) {
+  const relative = path.relative(canonicalExisting(base), canonicalExisting(target));
+  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
+}
+
 export function createWorkspaceService(root: string): WorkspaceService {
-  const cwd = root ? path.resolve(root) : "";
-  const available = Boolean(cwd);
+  // 初始根同样做真实路径归一化，与 setRoot 保持一致的拼写（展开 8.3 短名、解析链接）。
+  let cwd = root ? canonicalPath(root) : "";
   return {
-    available,
-    cwd,
-    hint: available ? DEFAULT_HINT : DISABLED_HINT,
+    get available() { return Boolean(cwd); },
+    get cwd() { return cwd; },
+    get hint() { return cwd ? DEFAULT_HINT : DISABLED_HINT; },
+    // 用户在宿主界面选择新目录后切换根目录；环境变量总开关仍然生效。
+    setRoot(input: string) {
+      const raw = String(input || "").trim();
+      if (!raw) throw new Error("缺少目录路径");
+      if (resolveWorkspaceRoot() === "") throw new Error("工作区已被环境变量禁用，不能切换目录");
+      assertLocalAbsolutePath(raw);
+      const stat = statSync(raw, { throwIfNoEntry: false });
+      if (!stat?.isDirectory()) throw new Error("目录不存在或不是目录");
+      cwd = canonicalPath(raw);
+      persistWorkspaceRoot(cwd);
+      return cwd;
+    },
     // 先校验输入路径，再检查最近已有父目录的真实位置，阻止链接越界读写。
     resolvePath(input: string) {
-      if (!available) throw new Error(DISABLED_HINT);
+      if (!cwd) throw new Error(DISABLED_HINT);
       const relative = String(input || "").trim() || ".";
-      const target = assertInsideWorkspace(cwd, path.resolve(cwd, relative));
+      // 用户可能传入 8.3 短名或含未创建目录的路径，归一化后再做边界比较，避免拼写差异误判越界。
+      const target = assertInsideWorkspace(cwd, canonicalExisting(path.resolve(cwd, relative)));
       let existing = target;
       while (true) {
         try {
@@ -178,7 +264,7 @@ export function createWorkspaceService(root: string): WorkspaceService {
           existing = parent;
         }
       }
-      assertInsideWorkspace(realpathSync(cwd), realpathSync(existing));
+      assertInsideWorkspace(cwd, canonicalPath(existing));
       return target;
     },
     async readFile(input: string) {
@@ -199,11 +285,15 @@ export function createWorkspaceService(root: string): WorkspaceService {
     },
     async writeFile(input: string, content: string) {
       const filePath = this.resolvePath(input);
+      // 数据目录保存会话记录与工作区持久化状态，禁止模型写入，防止持久化配置被篡改。
+      if (isInsideDir(chatDataDir(), filePath)) throw new Error("该路径在应用数据目录内，不允许写入");
       await fs.mkdir(path.dirname(filePath), { recursive: true });
       await fs.writeFile(filePath, content, "utf8");
     },
     async listFiles(query = "") {
-      if (!available) throw new Error(DISABLED_HINT);
+      if (!cwd) throw new Error(DISABLED_HINT);
+      // 遍历期间根目录可能被切换：全程使用入口时的快照，保证相对路径与返回列表一致。
+      const rootAtStart = cwd;
       const needle = query.trim().toLowerCase();
       const results: WorkspaceFile[] = [];
       const walk = async (dir: string) => {
@@ -218,7 +308,7 @@ export function createWorkspaceService(root: string): WorkspaceService {
           if (results.length >= MAX_LIST) return;
           if (skipDir(entry.name)) continue;
           const full = path.join(dir, entry.name);
-          const rel = toPosix(path.relative(cwd, full));
+          const rel = toPosix(path.relative(rootAtStart, full));
           const matched = !needle || rel.toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle);
           if (entry.isDirectory()) {
             if (matched) results.push({ path: rel, name: entry.name, directory: true });
@@ -228,18 +318,18 @@ export function createWorkspaceService(root: string): WorkspaceService {
           }
         }
       };
-      await walk(cwd);
+      await walk(rootAtStart);
       return results;
     },
     async runCommand(command: string, signal?: AbortSignal) {
-      if (!available) throw new Error(DISABLED_HINT);
+      if (!cwd) throw new Error(DISABLED_HINT);
       const text = command.trim();
       if (!text) throw new Error("缺少 command 参数");
       const result = await runShell(text, cwd, signal);
       return { command: text, output: result.output, exitCode: result.exitCode };
     },
     async gitDiff(base?: string, signal?: AbortSignal) {
-      if (!available) throw new Error(DISABLED_HINT);
+      if (!cwd) throw new Error(DISABLED_HINT);
       const extra = (base || "").trim();
       if (extra && !/^[\w./@~-]+$/.test(extra)) throw new Error("git diff 基线不合法");
       const args = extra ? ["diff", extra] : ["diff"];
@@ -252,7 +342,7 @@ export function createWorkspaceService(root: string): WorkspaceService {
     },
     // 交给本机 Git 处理全部子命令和参数，不以白名单限制能力；审批沿用命令工具策略。
     async gitCommand(command: string, signal?: AbortSignal) {
-      if (!available) throw new Error(DISABLED_HINT);
+      if (!cwd) throw new Error(DISABLED_HINT);
       const argumentsText = command.trim();
       if (!argumentsText) throw new Error("请填写 Git 命令参数");
       return this.runCommand(`git ${argumentsText}`, signal);
@@ -314,14 +404,30 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
   ];
 }
 
-export function createWorkspacePlugin(root = resolveWorkspaceRoot()): Plugin {
+export function createWorkspacePlugin(root?: string): Plugin {
   return {
     name: "workspace",
     description: "工作区文件、命令和 git",
     kind: "tool",
     inject: ["tools"],
     apply(ctx) {
-      const service = createWorkspaceService(root);
+      // 显式传入根目录的调用方（如分支任务的托管目录）按原值钉定：不读持久化文件、不受环境开关影响，
+      // 保持任务隔离。只有默认主聊天插件应用「界面选择 > 环境默认」的优先级。
+      let effectiveRoot: string;
+      let source: string;
+      if (root !== undefined) {
+        effectiveRoot = root;
+        source = "调用方指定";
+      } else if (resolveWorkspaceRoot() === "") {
+        effectiveRoot = "";
+        source = "环境开关禁用";
+      } else {
+        const persisted = loadPersistedWorkspaceRoot();
+        effectiveRoot = persisted || resolveWorkspaceRoot();
+        source = persisted ? "界面选择（持久化文件）" : "环境默认";
+      }
+      if (effectiveRoot) console.log(`[workspace] 工作区根目录：${effectiveRoot}（来源：${source}）`);
+      const service = createWorkspaceService(effectiveRoot);
       ctx.provide("workspace", service);
       const tools = ctx.get<ToolRegistry>("tools");
       const disposers = registerWorkspaceTools(tools, service);

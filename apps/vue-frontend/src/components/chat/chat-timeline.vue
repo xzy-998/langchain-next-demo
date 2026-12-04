@@ -13,6 +13,7 @@ import {
   Opportunity,
   RefreshRight,
   Search,
+  Share,
   Tools,
   VideoPlay,
 } from "@element-plus/icons-vue";
@@ -162,6 +163,10 @@ function copyItem(item: ChatItem) {
   void navigator.clipboard.writeText(item.text);
 }
 
+// 分派卡片的子任务状态文案与标记，与后端 DispatchSubtaskStatus 对齐。
+const dispatchStatusLabels: Record<string, string> = { pending: "待执行", running: "进行中", completed: "已完成", failed: "失败", skipped: "未执行" };
+const dispatchMark = (status: string) => (status === "completed" ? "✓" : status === "running" ? "…" : status === "failed" ? "✕" : status === "skipped" ? "–" : "○");
+
 const toolStatusLabel: Record<string, string> = {
   running: "进行中",
   pending: "待确认",
@@ -272,6 +277,33 @@ function toolPreview(item: ChatItem) {
               {{ step.step }}
             </li>
           </ol>
+        </div>
+        <div
+          v-else-if="item.kind === 'dispatch'"
+          :id="`chat-item-${item.id}`"
+          class="item dispatch"
+          :class="{ 'is-find': matchIds[chat.findIndex] === item.id }"
+        >
+          <div class="item-kicker">
+            <span class="capability-tile" aria-hidden="true">
+              <el-icon :size="14"><Share /></el-icon>
+            </span>
+            <h3>{{ item.text || "任务分派" }}</h3>
+            <span class="dispatch-count">{{ item.subtasks?.length || 0 }} 个子任务</span>
+          </div>
+          <div class="dispatch-list">
+            <div v-for="sub in item.subtasks" :key="sub.id" class="dispatch-sub" :class="`is-${sub.status}`">
+              <div class="dispatch-sub-head">
+                <span class="dispatch-mark" :data-status="sub.status">{{ dispatchMark(sub.status) }}</span>
+                <strong>{{ sub.title }}</strong>
+                <span class="dispatch-role">{{ sub.role }} · {{ sub.kind === 'research' ? '并行调研' : '串行执行' }}</span>
+                <span v-if="sub.dependsOn.length" class="dispatch-deps">依赖 {{ sub.dependsOn.join('、') }}</span>
+                <span class="kind" :data-kind="sub.status">{{ dispatchStatusLabels[sub.status] || sub.status }}</span>
+              </div>
+              <pre v-if="sub.output" class="dispatch-output">{{ sub.output }}</pre>
+              <p v-if="sub.error" class="dispatch-error">{{ sub.error }}</p>
+            </div>
+          </div>
         </div>
         <div
           v-else-if="item.kind === 'tool'"
