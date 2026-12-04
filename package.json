@@ -8,12 +8,22 @@
   "scripts": {
     "install:all": "npm install && npm --prefix apps/vue-frontend install && npm --prefix apps/electron install && npm --prefix apps/electron/vue3-frontend install && npm --prefix apps/electron/vue-userList install",
     "start:all": "node scripts/start-langchain.mjs",
+    "push:all": "node scripts/push-all.mjs",
+    "push:master": "node scripts/push-all.mjs master",
+    "push:ai-chat": "node scripts/push-all.mjs ai-chat",
+    "push:anime-frame-studio": "node scripts/push-all.mjs anime-frame-studio",
+    "push:local-project-manager": "node scripts/push-all.mjs local-project-manager",
     "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "npm --prefix apps/electron run electron --"
   },
   "scriptDescriptions": {
     "install:all": "依次安装根项目、Vue 网页前端、Electron、工作台前端和 Vue 2 示例的全部依赖，任一步失败即停止",
     "start:all": "同时启动 NestJS、Vue 聊天前端和 Electron，服务就绪后打开聊天窗口",
+    "push:all": "把所有分支和标签同时推送到 origin（Gitee）与 github 两个远程仓库（github 上本地 master 映射为 main），任一失败即以非零码退出；也可用 npm run push:all -- <分支名> 只推指定分支",
+    "push:master": "只推送 master 分支：origin（Gitee）推送为 master，github 推送为 main",
+    "push:ai-chat": "只推送 ai-chat 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:anime-frame-studio": "只推送 anime-frame-studio 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:local-project-manager": "只推送 local-project-manager 分支到 origin（Gitee）与 github 两个远程仓库",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "无参数时自动启动主 Vue 前端并检测实际地址；传入前端地址时直接连接且不启动前端"
   },
