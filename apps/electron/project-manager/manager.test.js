@@ -830,3 +830,179 @@ test('Windows 任务停止覆盖持续派生的脱离控制台子进程，且不
   manager.stop(guard.id)
   assert.equal((await manager.wait(guard.id)).state, 'stopped')
 })
+
+test('完整扫描清理已消失的项目并通知界面，扫描范围外的手动项目保留', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const scope = path.join(root, 'scope')
+  const keep = path.join(scope, 'keep-project')
+  const gone = path.join(scope, 'gone-project')
+  const manual = path.join(root, 'outside', 'manual-project')
+  for (const folder of [keep, gone, manual]) {
+    await fs.mkdir(folder, { recursive: true })
+    await fs.writeFile(path.join(folder, 'package.json'), '{"name":"demo"}')
+  }
+  const previousScanRoots = process.env.PROJECT_MANAGER_SCAN_ROOTS
+  process.env.PROJECT_MANAGER_SCAN_ROOTS = JSON.stringify([scope])
+  t.after(() => { if (previousScanRoots === undefined) delete process.env.PROJECT_MANAGER_SCAN_ROOTS; else process.env.PROJECT_MANAGER_SCAN_ROOTS = previousScanRoots })
+  const removals = []
+  let scanDone
+  const scanFinished = new Promise(resolve => { scanDone = resolve })
+  const choices = [keep, gone, manual]
+  const service = await createManagerService({
+    dataDirectory: path.join(root, 'data'),
+    chooseDirectory: async () => choices.shift() || root,
+    onEvent: event => {
+      if (event.type === 'projectRemoved') removals.push(event.root)
+      if (event.type === 'scan' && event.running === false) scanDone()
+    }
+  })
+  t.after(() => service.dispose())
+  await service.invoke('initialize')
+  for (let index = 0; index < 3; index++) await service.invoke('addProject')
+  await fs.rm(gone, { recursive: true, force: true })
+  await service.invoke('scan')
+  await scanFinished
+  const roots = (await service.invoke('initialize')).projects.map(project => project.root)
+  assert.ok(roots.includes(keep), '仍存在的项目应保留')
+  assert.ok(roots.includes(manual), '扫描范围外的手动项目应保留')
+  assert.ok(!roots.includes(gone), '已消失的项目应从清单清理')
+  assert.deepEqual(removals, [gone])
+})
+
+test('项目清单损坏时保留现场文件并从空清单恢复启动', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  const dataDirectory = path.join(root, 'data')
+  await fs.mkdir(dataDirectory, { recursive: true })
+  await fs.writeFile(path.join(dataDirectory, 'projects.json'), '{ 损坏的清单内容')
+  const service = await createManagerService({ dataDirectory })
+  t.after(() => service.dispose())
+  const initial = await service.invoke('initialize')
+  assert.equal(initial.projects.length, 0)
+  const files = await fs.readdir(dataDirectory)
+  assert.ok(files.some(name => name.startsWith('projects.json.corrupt-')), '损坏的清单应保留现场')
+})
+
+test('同一端口切换本机与局域网绑定可直接重新部署，并返回局域网地址', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  await fs.mkdir(path.join(root, 'dist'))
+  await fs.writeFile(path.join(root, 'dist', 'index.html'), 'host-switch')
+  const port = await freePort()
+  const service = await createManagerService({ dataDirectory: path.join(root, 'data'), chooseDirectory: async () => root })
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  await service.invoke('deployStatic', { root: added.root, directory: 'dist', port, host: '127.0.0.1' })
+  const switched = await service.invoke('deployStatic', { root: added.root, directory: 'dist', port, host: '0.0.0.0' })
+  assert.equal(switched.host, '0.0.0.0')
+  assert.equal(switched.port, port)
+  assert.ok(Array.isArray(switched.lanUrls))
+  const response = await fetch(`http://127.0.0.1:${port}/`)
+  assert.match(await response.text(), /host-switch/)
+})
+
+test('端口被其他项目的部署占用时报出占用项目且原服务不受影响', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  for (const name of ['occupier-a', 'occupier-b']) {
+    const folder = path.join(root, name)
+    await fs.mkdir(folder)
+    await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ name }))
+    await fs.mkdir(path.join(folder, 'dist'))
+    await fs.writeFile(path.join(folder, 'dist', 'index.html'), name)
+  }
+  const port = await freePort()
+  const choices = [path.join(root, 'occupier-a'), path.join(root, 'occupier-b')]
+  const service = await createManagerService({ dataDirectory: path.join(root, 'data'), chooseDirectory: async () => choices.shift() })
+  t.after(() => service.dispose())
+  const first = await service.invoke('addProject')
+  await service.invoke('deployStatic', { root: first.root, directory: 'dist', port, host: '127.0.0.1' })
+  const second = await service.invoke('addProject')
+  await assert.rejects(
+    service.invoke('deployStatic', { root: second.root, directory: 'dist', port, host: '127.0.0.1' }),
+    /已被项目「occupier-a」的部署占用/
+  )
+  assert.match(await (await fetch(`http://127.0.0.1:${port}/`)).text(), /occupier-a/)
+})
+
+test('隐藏仍有运行部署的项目需要确认，取消时清单保持不变', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  await fs.mkdir(path.join(root, 'dist'))
+  await fs.writeFile(path.join(root, 'dist', 'index.html'), 'hide-check')
+  let confirmAnswer = false
+  const service = await createManagerService({ dataDirectory: path.join(root, 'data'), chooseDirectory: async () => root, confirm: async () => confirmAnswer })
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  const port = await freePort()
+  await service.invoke('deployStatic', { root: added.root, directory: 'dist', port, host: '127.0.0.1' })
+  assert.deepEqual(await service.invoke('hideProject', { root: added.root }), { cancelled: true })
+  assert.equal((await service.invoke('initialize')).projects.length, 1)
+  confirmAnswer = true
+  assert.equal(await service.invoke('hideProject', { root: added.root }), true)
+  assert.equal((await service.invoke('initialize')).projects.length, 0)
+})
+
+test('Dockerfile 内容一致时静默成功，内容不同时确认后才覆盖', async (t) => {
+  const { createManagerService } = require('./service')
+  const root = await fixture(t)
+  for (const name of ['dist', 'dist2']) {
+    await fs.mkdir(path.join(root, name))
+    await fs.writeFile(path.join(root, name, 'index.html'), `content-${name}`)
+  }
+  let confirmAnswer = false
+  const service = await createManagerService({ dataDirectory: path.join(root, 'data'), chooseDirectory: async () => root, confirm: async () => confirmAnswer })
+  t.after(() => service.dispose())
+  const added = await service.invoke('addProject')
+  const first = await service.invoke('saveDockerfile', { root: added.root, directory: 'dist' })
+  const again = await service.invoke('saveDockerfile', { root: added.root, directory: 'dist' })
+  assert.equal(again.file, first.file)
+  assert.deepEqual(await service.invoke('saveDockerfile', { root: added.root, directory: 'dist2' }), { cancelled: true })
+  const unchanged = await fs.readFile(path.join(added.root, '.local-manager', 'Dockerfile'), 'utf8')
+  assert.equal(unchanged, first.config)
+  confirmAnswer = true
+  const overwritten = await service.invoke('saveDockerfile', { root: added.root, directory: 'dist2' })
+  assert.match(await fs.readFile(path.join(added.root, '.local-manager', 'Dockerfile'), 'utf8'), /dist2/)
+  assert.notEqual(overwritten.config, first.config)
+})
+
+test('提交历史整页时不再显示空的下一页', async (t) => {
+  const { readGit } = require('./git')
+  const root = await fixture(t)
+  await fs.mkdir(root)
+  git(root, 'init')
+  for (let index = 0; index < 30; index++) git(root, 'commit', '--allow-empty', '-m', `提交 ${index + 1}`)
+  const fullPage = await readGit(root)
+  assert.equal(fullPage.history.length, 30)
+  assert.equal(fullPage.hasMore, false)
+  git(root, 'commit', '--allow-empty', '-m', '提交 31')
+  const more = await readGit(root)
+  assert.equal(more.history.length, 30)
+  assert.equal(more.hasMore, true)
+  assert.equal((await readGit(root, { skip: 30 })).history.length, 1)
+})
+
+test('模型子进程退出后自动重建，停止后不再重建', async (t) => {
+  const { EventEmitter } = require('node:events')
+  const { startModelClient } = require('./model-client')
+  const children = []
+  const fork = () => {
+    const child = new EventEmitter()
+    child.pid = 100 + children.length
+    child.kill = () => child.emit('exit', 1)
+    child.postMessage = () => {}
+    children.push(child)
+    return child
+  }
+  const client = startModelClient({ fork }, process.cwd())
+  t.after(() => client.stop())
+  children[0].emit('exit', 1)
+  await assert.rejects(client.enhance({}, {}), /模型服务已退出/)
+  assert.equal(children.length, 2, '失败的子进程应在下次调用时重建')
+  children[1].postMessage = data => children[1].emit('message', { type: 'model:result', id: data.id, ok: true, value: 'recovered' })
+  children[1].emit('message', { type: 'model:ready' })
+  assert.equal(await client.enhance({}, {}), 'recovered')
+  client.stop()
+  await assert.rejects(client.enhance({}, {}), /模型服务已停止/)
+})

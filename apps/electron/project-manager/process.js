@@ -1,6 +1,7 @@
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
+const { StringDecoder } = require('node:string_decoder')
 const managedProcesses = new WeakSet()
 
 // 按 Windows 原生 argv 规则保留空参数、引号和末尾反斜线，不通过 shell 拼接普通命令。
@@ -68,11 +69,23 @@ function runProcess(executable, args = [], options = {}) {
   return new Promise((resolve, reject) => {
     let child
     try { child = spawnProcess(executable, args, { cwd: options.cwd, env: options.env || process.env }) } catch (error) { reject(error); return }
+    const limit = 2 * 1024 * 1024
     let output = ''
-    const append = chunk => { output = (output + chunk.toString()).slice(-2 * 1024 * 1024) }
+    let truncated = false
+    // 按字节流解码，多字节字符跨块时不再被拆成乱码；超限只保留末段并记录截断标记。
+    const decoder = new StringDecoder('utf8')
+    const append = chunk => {
+      const text = decoder.write(chunk)
+      if (output.length + text.length > limit) truncated = true
+      output = (output + text).slice(-limit)
+    }
     child.stdout.on('data', append)
     child.stderr.on('data', append)
-    const timer = setTimeout(() => { stopProcess(child); reject(new Error('命令执行超时')) }, options.timeout || 30000)
+    const timeoutSeconds = Math.round((options.timeout || 30000) / 1000)
+    const timer = setTimeout(() => {
+      stopProcess(child)
+      reject(new Error(`命令执行超时（${timeoutSeconds} 秒）：${executable} ${args[0] || ''}`.trim()))
+    }, options.timeout || 30000)
     const abort = () => { stopProcess(child); reject(new Error('操作已取消')) }
     if (options.signal?.aborted) abort()
     else options.signal?.addEventListener('abort', abort, { once: true })
@@ -81,8 +94,10 @@ function runProcess(executable, args = [], options = {}) {
     child.on('error', error => { cleanup(); reject(new Error(`${executable} 无法执行：${error.message}`)) })
     child.on('close', code => {
       cleanup()
+      const tail = decoder.end()
+      if (tail) output = (output + tail).slice(-limit)
       if (code !== 0 && !options.allowFailure) reject(new Error(output.trim() || `${executable} 退出码 ${code}`))
-      else resolve({ output, exitCode: code ?? 1 })
+      else resolve({ output, exitCode: code ?? 1, truncated })
     })
   })
 }

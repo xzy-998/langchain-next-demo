@@ -1,4 +1,5 @@
 const crypto = require('node:crypto')
+const { StringDecoder } = require('node:string_decoder')
 const { spawnProcess, stopProcess } = require('./process')
 const { inspectProject } = require('./projects')
 const { validateAddress } = require('./deployment')
@@ -29,17 +30,34 @@ function createTaskManager({ onEvent = () => {} } = {}) {
     let finish
     const completion = new Promise(resolve => { finish = resolve })
     completions.set(id, completion)
-    // 持续追加有上限的输出，事件仅传当前任务，避免重复请求。
-    const append = chunk => {
-      task.output = (task.output + chunk.toString()).slice(-200000)
-      onEvent({ type: 'task', task: { ...task } })
+    // 按字节流解码，多字节字符跨块时不再被拆成乱码；输出事件按 120ms 节流，密集日志不再淹没 IPC。
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
+    let emitTimer = null
+    const scheduleEmit = () => {
+      if (emitTimer) return
+      emitTimer = setTimeout(() => {
+        emitTimer = null
+        if (processes.has(id)) onEvent({ type: 'task', task: { ...task } })
+      }, 120)
     }
-    child.stdout.on('data', append)
-    child.stderr.on('data', append)
+    const appendStdout = chunk => {
+      task.output = (task.output + stdoutDecoder.write(chunk)).slice(-200000)
+      scheduleEmit()
+    }
+    const appendStderr = chunk => {
+      task.output = (task.output + stderrDecoder.write(chunk)).slice(-200000)
+      scheduleEmit()
+    }
+    child.stdout.on('data', appendStdout)
+    child.stderr.on('data', appendStderr)
     // 只有退出事件决定成功，启动成功不等于部署成功。
     const end = (code, error) => {
       if (!processes.has(id)) return
+      if (emitTimer) { clearTimeout(emitTimer); emitTimer = null }
+      const tail = stdoutDecoder.end() + stderrDecoder.end()
       if (error) task.output += `\n${error.message}`
+      else if (tail) task.output = (task.output + tail).slice(-200000)
       task.exitCode = code
       task.finishedAt = new Date().toISOString()
       task.state = task.state === 'stopping' ? 'stopped' : code === 0 ? 'succeeded' : 'failed'

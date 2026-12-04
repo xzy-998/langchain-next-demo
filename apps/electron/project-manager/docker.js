@@ -52,6 +52,9 @@ async function dockerOperation(root, request, tasks) {
       const { port, host } = validateAddress(request.port, request.host)
       const containerPort = Number(request.containerPort)
       if (!port || !Number.isInteger(containerPort) || containerPort < 1 || containerPort > 65535) throw new Error('请填写有效的主机和容器端口')
+      // 本地镜像不存在时先提示构建，避免 docker 误拉同名远端镜像产生误导性错误。
+      const image = await runProcess('docker', ['image', 'inspect', identity], { cwd: root, allowFailure: true })
+      if (image.exitCode !== 0) throw new Error('本地还没有本项目的镜像，请先执行构建镜像，再启动部署')
       args = ['run', '-d', '--name', identity, '--label', `local.project-manager=${identity}`, '-p', `${host}:${port}:${containerPort}`, identity]
     }
   } else if (request.action === 'stop') {

@@ -24,7 +24,9 @@ async function enhanceNginx(request, settings) {
     })
   })
   if (!response.ok) { await response.body?.cancel(); throw new Error(`模型请求失败，HTTP ${response.status}；请检查模型配置及网络`) }
-  const data = await response.json()
+  // 网关返回错误页等非 JSON 内容时给出可操作提示，不直接暴露解析异常。
+  let data
+  try { data = await response.json() } catch { throw new Error('模型服务返回了无法解析的响应，请检查接口地址是否正确') }
   const content = data.choices?.[0]?.message?.content
   if (typeof content !== 'string') throw new Error('模型没有返回可用文本')
   let result

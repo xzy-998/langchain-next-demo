@@ -33,15 +33,16 @@ async function operate(action: string) {
   catch (cause) { error.value = managerError(cause); }
   finally { busy.value = false; }
 }
-// 无 Dockerfile 时只生成明确静态产物的模板，保存不覆盖已有文件。
+// 无 Dockerfile 时生成明确静态产物的模板；已存在且内容不同时由主进程确认是否覆盖。
 async function makePreview(save = false) {
   if (busy.value) return;
   busy.value = true; error.value = ''; notice.value = '';
   try {
     if (save) {
-      const result = await managerInvoke<{ file: string; config: string }>('saveDockerfile', { root: props.project.root, directory: form.value.directory });
+      const result = await managerInvoke<{ file: string; config: string; cancelled?: boolean }>('saveDockerfile', { root: props.project.root, directory: form.value.directory });
+      if (result.cancelled) { notice.value = '已保留原有的 Dockerfile，未做改动。'; return; }
       form.value.dockerfile = result.file; preview.value = result.config; savedFile.value = result.file;
-      notice.value = `已保存 ${result.file}，可在左侧配置中使用。已有文件不会覆盖。`;
+      notice.value = `已保存 ${result.file}，可在左侧配置中使用。`;
     } else preview.value = await managerInvoke<string>('previewDockerfile', { root: props.project.root, directory: form.value.directory });
   } catch (cause) { error.value = managerError(cause); }
   finally { busy.value = false; }

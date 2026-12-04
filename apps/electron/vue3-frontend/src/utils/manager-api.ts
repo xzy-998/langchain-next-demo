@@ -6,7 +6,7 @@ export interface managerProject {
 export interface managerTask { id: string; root: string; label: string; state: string; output: string; startedAt: string; finishedAt: string; exitCode: number | null; url: string }
 export type managerTheme = 'light' | 'dark';
 export interface managerSettings { scanRoots: string[]; theme: managerTheme; model: { baseUrl: string; model: string; hasKey: boolean } }
-export interface managerDeployment { directory: string; port: number; host: string; url: string }
+export interface managerDeployment { directory: string; port: number; host: string; url: string; lanUrls?: string[] }
 export interface managerDeploymentProfile { directory: string; port: number; host: string; buildScript: string }
 export interface managerDeploymentRecord { id: string; profile: managerDeploymentProfile; buildSkipped: boolean; state: string; startedAt: string; finishedAt: string; taskId: string; url: string; error: string }
 export interface managerDeploymentWorkspace { profile: managerDeploymentProfile | null; history: managerDeploymentRecord[]; deployment: managerDeployment | null }

@@ -15,6 +15,7 @@ const message = ref('');
 const view = ref('changes');
 const offset = ref(0);
 const diffLoading = ref(false);
+const diffFailed = ref(false);
 const selectedDiff = ref('');
 let diffRequest = 0;
 // 未跟踪与工作区变更归入工作区，暂存区按真实 X 状态单独列出。
@@ -26,23 +27,22 @@ const stagedFiles = computed(() => state.value?.files.filter(file => file.index 
 async function refresh() {
   if (busy.value) return;
   busy.value = true; error.value = '';
-  ++diffRequest; diffLoading.value = false; selectedDiff.value = ''; diff.value = ''; diffTitle.value = '选择文件或提交查看差异';
+  ++diffRequest; diffLoading.value = false; selectedDiff.value = ''; diff.value = ''; diffFailed.value = false; diffTitle.value = '选择文件或提交查看差异';
   try { state.value = await managerInvoke<gitState>('git', { root: props.project.root, skip: offset.value }); }
   catch (cause) { error.value = managerError(cause); }
   finally { busy.value = false; }
 }
-// 文件和提交请求使用序号抛弃迟到结果，快速点击不会显示上一次的补丁。
+// 查看差异是只读操作，不与写操作互斥；序号抛弃迟到结果，快速点击不会显示上一次的补丁。
 async function showDiff(file: string, staged = false, commit = '') {
-  if (busy.value) return;
   const request = ++diffRequest; error.value = '';
-  diffLoading.value = true; diff.value = '';
+  diffLoading.value = true; diff.value = ''; diffFailed.value = false;
   selectedDiff.value = commit || `${staged ? 'stage' : 'work'}:${file}`;
   diffTitle.value = commit ? `提交 ${commit.slice(0, 12)}` : `${staged ? '暂存区' : '工作区'} · ${file}`;
   try {
     const value = await managerInvoke<string>('diff', { root: props.project.root, file, staged, commit });
     if (request !== diffRequest) return;
     diff.value = value;
-  } catch (cause) { if (request === diffRequest) error.value = managerError(cause); }
+  } catch (cause) { if (request === diffRequest) { diffFailed.value = true; error.value = managerError(cause); } }
   finally { if (request === diffRequest) diffLoading.value = false; }
 }
 // 写操作由明确按钮发起，远程操作和提交还会显示主进程确认。
@@ -55,7 +55,7 @@ async function action(name: string, file = '') {
     output.value = result.cancelled ? '操作已取消' : result.output || '操作完成';
     if (name === 'commit' && !result.cancelled) message.value = '';
     if (!result.cancelled) {
-      selectedDiff.value = ''; diff.value = ''; diffTitle.value = '选择文件或提交查看差异';
+      selectedDiff.value = ''; diff.value = ''; diffFailed.value = false; diffTitle.value = '选择文件或提交查看差异';
     }
     state.value = await managerInvoke<gitState>('git', { root: props.project.root, skip: offset.value });
   } catch (cause) { error.value = managerError(cause); }
@@ -88,7 +88,7 @@ onMounted(refresh);
           <template v-else><button v-for="commit in state.history" :key="commit.hash" class="commit-row" @click="showDiff('', false, commit.hash)"><strong>{{ commit.subject }}</strong><small>{{ commit.hash.slice(0, 8) }} · {{ commit.author }}</small><small>{{ new Date(commit.date).toLocaleString() }}</small></button><p v-if="!state.history.length" class="empty-copy">此页没有提交</p><div class="toolbar"><button :disabled="busy || offset === 0" @click="page(-1)">上一页</button><button :disabled="busy || !state.hasMore" @click="page(1)">下一页</button></div></template>
         </div>
         <!-- 补丁按纯文本展示，项目内容不能作为 HTML 执行。 -->
-        <div class="diff-view" :aria-busy="diffLoading"><div class="list-caption">{{ diffTitle }}</div><pre>{{ diffLoading ? '正在读取差异…' : diff || (selectedDiff ? '当前选择没有文本差异。' : '选择左侧文件或提交查看差异。') }}</pre></div>
+        <div class="diff-view" :aria-busy="diffLoading"><div class="list-caption">{{ diffTitle }}</div><pre>{{ diffLoading ? '正在读取差异…' : diffFailed ? '差异读取失败，请重试或查看错误提示。' : diff || (selectedDiff ? '当前选择没有文本差异。' : '选择左侧文件或提交查看差异。') }}</pre></div>
       </div><pre v-if="output" class="command-output">{{ output }}</pre>
     </template><div v-else-if="!busy && !error" class="empty-panel">此项目不属于 Git 仓库。可在底部终端中使用 Git 初始化。</div>
   </section>

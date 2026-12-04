@@ -3,9 +3,9 @@ const path = require('node:path')
 const { runProcess } = require('./process')
 const { insideProject } = require('./projects')
 
-// Git 输出保留 NUL 分隔，避免中文、空格与引号路径被二次解释。
-async function git(root, args, allowFailure = false) {
-  return runProcess('git', ['--no-optional-locks', '-c', 'core.quotepath=false', ...args], { cwd: root, allowFailure, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat' } })
+// Git 输出保留 NUL 分隔，避免中文、空格与引号路径被二次解释；options 可按命令调整超时。
+async function git(root, args, allowFailure = false, options = {}) {
+  return runProcess('git', ['--no-optional-locks', '-c', 'core.quotepath=false', ...args], { cwd: root, allowFailure, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat' }, ...options })
 }
 
 // 解析 porcelain v1 的零字节格式，重命名的原路径位于下一条记录。
@@ -30,25 +30,29 @@ async function readGit(root, { skip = 0 } = {}) {
   const offset = Number(skip)
   if (!Number.isInteger(offset) || offset < 0) throw new Error('历史偏移无效')
   const [status, branch, remotes, branches, history] = await Promise.all([
-    git(root, ['status', '--porcelain=v1', '--untracked-files=all', '-z', '--', '.']),
+    git(root, ['status', '--porcelain=v1', '--untracked-files=all', '-z', '--', '.'], false, { timeout: 120000 }),
     git(root, ['symbolic-ref', '--short', 'HEAD'], true),
     git(root, ['remote', '-v']),
     git(root, ['branch', '--format=%(refname:short)']),
-    git(root, ['log', '-30', `--skip=${offset}`, '--format=%H%x00%an%x00%aI%x00%s%x00'], true)
+    // 多取一条用于判断是否还有下一页，避免提交总数恰为一页时出现空页翻页。
+    git(root, ['log', '-31', `--skip=${offset}`, '--format=%H%x00%an%x00%aI%x00%s%x00'], true, { timeout: 120000 })
   ])
+  if (status.truncated) throw new Error('变更列表过大无法展示，请在项目内终端查看，或完善 .gitignore 减少未跟踪文件')
   const values = history.exitCode === 0 ? history.output.split('\0') : []
   const commits = []
   for (let index = 0; index + 3 < values.length; index += 4) {
     const hash = values[index].trim()
     if (hash) commits.push({ hash, author: values[index + 1], date: values[index + 2], subject: values[index + 3] })
   }
+  const hasMore = commits.length > 30
+  const page = commits.slice(0, 30)
   const repositoryRoot = repository.output.trim()
   // porcelain 路径始终相对仓库根目录，转换后才能在 monorepo 子项目中读取补丁。
   const files = parseStatus(status.output).map(file => ({ ...file,
     path: path.relative(root, path.join(repositoryRoot, file.path)).split(path.sep).join('/'),
     originalPath: file.originalPath ? path.relative(root, path.join(repositoryRoot, file.originalPath)).split(path.sep).join('/') : ''
   }))
-  return { available: true, repository: repositoryRoot, branch: branch.exitCode === 0 ? branch.output.trim() : '分离 HEAD', remotes: remotes.output.trim(), branches: branches.output.trim().split('\n').filter(Boolean), files, history: commits, hasMore: commits.length === 30 }
+  return { available: true, repository: repositoryRoot, branch: branch.exitCode === 0 ? branch.output.trim() : '分离 HEAD', remotes: remotes.output.trim(), branches: branches.output.trim().split('\n').filter(Boolean), files, history: page, hasMore }
 }
 
 // 查看当前改动或指定提交补丁，未跟踪文件按文本读取且限制大小。
@@ -88,9 +92,14 @@ async function runGit(root, { action, file, message } = {}) {
     })
     if (outside) throw new Error('暂存区包含其他项目的文件，请从仓库根目录提交')
     args = ['commit', '-m', message]
-  } else if (['fetch', 'pull', 'push'].includes(action)) args = action === 'pull' ? ['pull', '--ff-only'] : [action]
+  } else if (['fetch', 'pull', 'push'].includes(action)) {
+    args = action === 'pull' ? ['pull', '--ff-only'] : [action]
+    // 远程操作可能传输大量对象或弹出凭据确认，10 分钟超时避免大仓库被中途强杀留下半合并状态。
+    return git(root, [...args, '--progress'], false, { timeout: 600000 })
+  }
   else throw new Error('不支持此 Git 操作')
-  return git(root, args)
+  // 提交可能触发耗时的钩子脚本，同样放宽超时。
+  return git(root, args, false, action === 'commit' ? { timeout: 300000 } : {})
 }
 
 module.exports = { readGit, readDiff, runGit, parseStatus }

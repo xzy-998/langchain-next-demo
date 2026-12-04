@@ -8,6 +8,20 @@ const { createElectronTerminalSession } = require('../workbench/electron-termina
 
 app.setName('本机项目管理')
 app.setPath('userData', process.env.PROJECT_MANAGER_DATA_DIRECTORY || path.join(app.getPath('appData'), 'local-project-manager'))
+
+// 同一份数据目录只允许一个实例写入，避免两份项目清单互相覆盖甚至写坏；重复启动时聚焦已有窗口。
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) app.quit()
+if (gotSingleInstanceLock) {
+  app.on('second-instance', () => {
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore()
+      window.show()
+      window.focus()
+    }
+  })
+}
+
 let window = null
 let service = null
 let terminal = null
@@ -74,6 +88,8 @@ async function initialize() {
   terminal.onEvent(event => { if (event.type === 'exit') terminalRoots.delete(event.sessionId); sendEvent({ ...event, type: 'terminal', eventType: event.type }) })
   ipcMain.handle('project-manager:invoke', async (event, action, payload = {}) => {
     try {
+      // 关闭流程开始后拒绝新操作，防止退出期间创建无人回收的终端或部署。
+      if (closing) throw new Error('应用正在关闭')
       assertSender(event)
       if (action === 'createTerminal') {
         const root = await service.authorizedRoot(payload.root)
@@ -98,12 +114,32 @@ async function initialize() {
     } catch (error) { return { ok: false, error: error.message } }
   })
   ipcMain.on('project-manager:terminal-write', (event, id, data) => {
-    try { assertSender(event); if (!terminalRoots.has(id)) throw new Error('终端已失效'); terminal.write(id, data) } catch (error) { sendEvent({ type: 'error', message: error.message }) }
+    // 会话刚退出时的补发按键属于正常时序，静默丢弃；仅在关闭流程中提示一次。
+    if (closing || !terminalRoots.has(id)) return
+    try { assertSender(event); terminal.write(id, data) } catch (error) { sendEvent({ type: 'error', message: error.message }) }
   })
   ipcMain.on('project-manager:terminal-resize', (event, id, cols, rows) => {
     try { assertSender(event); if (terminalRoots.has(id)) terminal.resize(id, cols, rows) } catch (error) { sendEvent({ type: 'error', message: error.message }) }
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // 页面重载或渲染崩溃后旧会话标识全部失联，统一回收终端，避免后台 PTY 累积到上限。
+  window.webContents.on('did-start-navigation', (_event, _url, isMainFrame) => {
+    if (!isMainFrame || closing) return
+    terminalRoots.clear()
+    terminal.kill()
+  })
+  window.webContents.on('render-process-gone', () => {
+    if (closing) return
+    terminalRoots.clear()
+    terminal.kill()
+  })
+  // 安装版禁用刷新和开发者工具快捷键，防止误触重载导致终端会话失联；终端内 Ctrl+R 反向搜索不受影响。
+  if (app.isPackaged) {
+    window.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      if (input.key === 'F5' || input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) event.preventDefault()
+    })
+  }
   // 拦截离开当前开发服务器或安装版入口的跳转。
   window.webContents.on('will-navigate', (event, target) => {
     if (!isTrustedPage(target)) event.preventDefault()
@@ -128,8 +164,10 @@ async function initialize() {
   console.log('本机项目管理窗口已就绪')
 }
 
-// 启动失败显示具体原因，避免只留下白屏窗口。
-app.whenReady().then(initialize).catch(error => { dialog.showErrorBox('项目管理启动失败', error.message); app.quit() })
-// 应用退出路径也清理模型子进程。
-app.on('will-quit', () => modelClient?.stop())
-app.on('window-all-closed', () => app.quit())
+// 启动失败显示具体原因，避免只留下白屏窗口；未取得单实例锁的副本直接退出。
+if (gotSingleInstanceLock) {
+  app.whenReady().then(initialize).catch(error => { dialog.showErrorBox('项目管理启动失败', error.message); app.quit() })
+  // 应用退出路径也清理模型子进程。
+  app.on('will-quit', () => modelClient?.stop())
+  app.on('window-all-closed', () => app.quit())
+}

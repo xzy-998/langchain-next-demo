@@ -2,6 +2,9 @@
 
 $ErrorActionPreference = 'Stop'
 
+# 错误输出统一按 UTF-8 编码写入管道；中文系统默认 GBK 会让任务日志里的失败原因变成乱码。
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+
 # 每次后台任务独立持有一个 Job；先登记当前宿主，再创建命令，消除登记前派生的窗口。
 Add-Type -TypeDefinition @'
 using System;

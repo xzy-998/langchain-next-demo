@@ -57,6 +57,11 @@ function receive(event: managerEvent) {
     if (index < 0) projects.value.push(event.project);
     else projects.value[index] = event.project;
   }
+  // 扫描对账后主进程会通知已消失的项目，本地同步移除，不需要用户手动隐藏。
+  if (event.type === 'projectRemoved' && event.root) {
+    projects.value = projects.value.filter(project => project.root !== event.root);
+    if (selectedRoot.value === event.root) selectedRoot.value = '';
+  }
   if (event.type === 'scan') {
     scanning.value = Boolean(event.running);
     scanInfo.value = { directories: event.directories || 0, skipped: event.skipped || 0, found: event.found || 0, current: event.current || '', cancelled: Boolean(event.cancelled) };
@@ -103,11 +108,10 @@ function openProject(root: string) {
   select(project); tab.value = 'node';
 }
 
-// 仅保存当前点击时的项目元数据，异步完成不会覆盖后续选中的项目表单。
-async function saveProject(favorite: boolean) {
+// 保存当前点击时的项目元数据；分组参数由调用方决定，收藏切换不会顺手持久化输入框里的分组草稿。
+async function saveProject(favorite: boolean, group = groupName.value) {
   if (!selected.value || savingProject.value) return;
   const root = selected.value.root;
-  const group = groupName.value;
   savingProject.value = true; error.value = '';
   try {
     const project = await managerInvoke<managerProject>('saveProjectPreferences', { root, favorite, group });
@@ -158,13 +162,14 @@ async function refreshProject() {
   finally { refreshing.value = false; }
 }
 
-// 隐藏仅从清单移除，不删除项目文件。
+// 隐藏仅从清单移除，不删除项目文件；主进程弹出确认后用户取消则保持现状。
 async function hideProject() {
   if (!selected.value || hiding.value) return;
   hiding.value = true; error.value = '';
   const root = selected.value.root;
   try {
-    await managerInvoke('hideProject', { root });
+    const result = await managerInvoke<true | { cancelled: boolean }>('hideProject', { root });
+    if (result !== true) return;
     projects.value = projects.value.filter(item => item.root !== root);
     if (selectedRoot.value === root) selectedRoot.value = '';
   } catch (cause) { error.value = managerError(cause); }
@@ -206,7 +211,7 @@ onBeforeUnmount(() => removeListener?.());
         <!-- 筛选只作用于缓存清单，收藏和分组按用户保存的数据展示。 -->
         <div class="sidebar-filters"><select v-model="projectType" aria-label="项目类型筛选"><option value="all">全部类型</option><option value="node">Node</option><option value="git">Git</option><option value="docker">Docker</option></select><select v-model="groupFilter" aria-label="项目分组筛选"><option value="">全部分组</option><option v-for="group in groups" :key="group" :value="group">{{ group }}</option></select></div>
         <label class="checkbox-label favorite-filter"><input v-model="favoritesOnly" type="checkbox" />只看收藏 <small>{{ filtered.length }} 个匹配</small></label>
-        <div class="scan-status" role="status"><span :class="['status-dot', { running: scanning }]"></span>{{ initializing ? '正在恢复清单' : scanning ? `扫描中 · ${scanInfo.directories} 个目录` : scanInfo.cancelled ? '扫描已停止' : '项目清单已就绪' }}<small v-if="scanInfo.skipped">跳过 {{ scanInfo.skipped }} 个不可读目录</small></div>
+        <div class="scan-status" role="status"><span :class="['status-dot', { running: scanning }]"></span>{{ initializing ? '正在恢复清单' : scanning ? `扫描中 · ${scanInfo.directories} 个目录 · 已发现 ${scanInfo.found} 个` : scanInfo.cancelled ? '扫描已停止' : '项目清单已就绪' }}<small v-if="scanInfo.skipped">跳过 {{ scanInfo.skipped }} 个不可读目录</small></div>
         <div class="project-list">
           <button v-for="project in filtered" :key="project.root" :class="['project-row', { selected: project.root === selectedRoot }]" @click="select(project)">
             <span class="project-icon">{{ project.hasNode ? 'N' : project.hasGit ? 'G' : 'D' }}</span><span class="project-row-content"><strong>{{ project.favorite ? '★ ' : '' }}{{ project.name }}</strong><small :title="project.root">{{ project.root }}</small><span class="project-tags"><i v-if="project.hasGit">Git</i><i v-if="project.hasNode">{{ project.packageManager }}</i><i v-if="project.dockerfile || project.composeFile">Docker</i><i v-if="project.group">{{ project.group }}</i></span></span>
@@ -220,9 +225,9 @@ onBeforeUnmount(() => removeListener?.());
         <!-- 各功能按需加载；根路径作为 key 防止异步结果写到另一个项目。 -->
         <div class="workspace-content">
           <workspace-panel v-if="tab === 'workspace'" :projects="projects" @open-project="openProject" />
-          <settings-panel v-else-if="tab === 'settings' && settings" :settings="settings" @saved="settings = $event" />
+          <settings-panel v-else-if="tab === 'settings' && settings" :settings="settings" @saved="settings = $event" @rescan="scan" />
           <template v-else-if="selected">
-            <section class="project-header"><div><div class="eyebrow">PROJECT WORKSPACE</div><h1>{{ selected.name }}</h1><p>{{ selected.root }}</p></div><div><button :disabled="savingProject" :aria-pressed="selected.favorite" @click="saveProject(!selected.favorite)">{{ selected.favorite ? '★ 已收藏' : '收藏项目' }}</button><button @click="openFolder">打开目录</button><button :disabled="refreshing || savingProject" @click="refreshProject">{{ refreshing ? '识别中…' : '重新识别' }}</button><button class="muted-button" :disabled="hiding" @click="hideProject">{{ hiding ? '隐藏中…' : '隐藏项目' }}</button></div></section>
+            <section class="project-header"><div><div class="eyebrow">PROJECT WORKSPACE</div><h1>{{ selected.name }}</h1><p>{{ selected.root }}</p></div><div><button :disabled="savingProject" :aria-pressed="selected.favorite" @click="saveProject(!selected.favorite, selected.group)">{{ selected.favorite ? '★ 已收藏' : '收藏项目' }}</button><button @click="openFolder">打开目录</button><button :disabled="refreshing || savingProject" @click="refreshProject">{{ refreshing ? '识别中…' : '重新识别' }}</button><button class="muted-button" :disabled="hiding" @click="hideProject">{{ hiding ? '隐藏中…' : '隐藏项目' }}</button></div></section>
             <nav class="project-tabs" aria-label="项目功能"><button v-for="item in tabs" :key="item.id" :class="{ active: tab === item.id }" @click="tab = item.id">{{ item.label }}</button></nav>
             <p v-if="notice" class="info-strip" role="status">{{ notice }}</p><div v-if="selected.error" class="manager-error">{{ selected.error }}</div>
             <section v-if="tab === 'overview'" class="overview-content">
