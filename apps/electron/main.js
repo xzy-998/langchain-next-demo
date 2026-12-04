@@ -36,7 +36,37 @@ let currentAutoUpdateModule = null
 let nestProcess = null
 let urlHeaderPage = ''
 const packaged = isPackagedApp(app)
-const appLogger = createAppLogger(packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data'))
+// 双模式数据根（仅安装版生效）：安装目录可写时数据放程序旁 data\workbench-data（绿色模式），
+// 只读安装位置（如 Program Files）退回系统用户数据目录；旧位置已有数据时启动自动搬迁一次，
+// 跨盘搬不动时本次沿用旧位置，避免数据拆成两份。
+function resolveDataRootSync () {
+  const fallbackRoot = path.join(app.getPath('userData'), 'workbench-data')
+  if (!packaged) return path.join(__dirname, '.electron-data')
+  const greenRoot = path.join(path.dirname(app.getPath('exe')), 'data', 'workbench-data')
+  let writable = false
+  try {
+    fs.mkdirSync(greenRoot, { recursive: true })
+    const probe = path.join(greenRoot, '.write-probe')
+    fs.writeFileSync(probe, '')
+    fs.unlinkSync(probe)
+    writable = true
+  } catch {}
+  if (!writable) return fallbackRoot
+  try {
+    // 绿色目录已有内容说明之前已启用绿色模式，不重复搬迁。
+    const empty = !fs.existsSync(greenRoot) || fs.readdirSync(greenRoot).length === 0
+    if (fs.existsSync(fallbackRoot) && empty) {
+      // Windows 不允许 rename 覆盖已存在的目录，先移除刚探测出的空目录再整体搬迁。
+      if (fs.existsSync(greenRoot)) fs.rmdirSync(greenRoot)
+      fs.renameSync(fallbackRoot, greenRoot)
+    }
+  } catch {
+    return fallbackRoot
+  }
+  return greenRoot
+}
+const dataRoot = resolveDataRootSync()
+const appLogger = createAppLogger(dataRoot)
 const businessMode = process.argv.includes('--business')
 const packagedWorkbench = packaged && !businessMode
 const businessProjectName = getProjectName()
@@ -76,13 +106,13 @@ if (!packaged) {
   app.setPath('sessionData', path.join(developmentUserDataPath, 'session-data'))
 }
 if (packaged) {
-  process.env.ELECTRON_RESOURCE_PACK_ROOT = path.join(app.getPath('userData'), 'workbench-data', 'runtime-packs')
+  process.env.ELECTRON_RESOURCE_PACK_ROOT = path.join(dataRoot, 'runtime-packs')
   if (!process.env.ELECTRON_PROJECT_OUTPUT_ROOT) {
-    process.env.ELECTRON_PROJECT_OUTPUT_ROOT = path.join(app.getPath('userData'), 'workbench-data', 'nsis-output')
+    process.env.ELECTRON_PROJECT_OUTPUT_ROOT = path.join(dataRoot, 'nsis-output')
   }
 }
 
-const electronDataRoot = packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data')
+const electronDataRoot = dataRoot
 const notificationIcon = getWindowIconPath()
 applyNotificationIdentity(app, {
   displayName: resolveNotificationAppName(process.env.ELECTRON_NOTIFICATION_TITLE || readNotificationTitleSync(electronDataRoot)),

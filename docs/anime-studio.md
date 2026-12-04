@@ -88,3 +88,12 @@ MP4 需要 FFmpeg 提供 `libx264` 编码器。项目内 `ffmpeg-static` 依赖�
 - 有声导出需要 FFmpeg 的 `libx264`、`aac`、`atempo`、`amix`；字幕烧录还需要 `drawtext`。Windows 默认使用系统微软雅黑；其他系统可通过 `ANIME_SUBTITLE_FONT_FILE` 指定可读的中文字体文件。编码、混音或字幕失败均保留上次成功成品。
 
 交互参考：[剪映字幕导入与时间线编辑](https://www.capcut.com/help/how-to-import-subtitles)、[FFmpeg 滤镜官方文档](https://ffmpeg.org/ffmpeg-filters.html)。
+
+## 数据存储位置（双模式）
+
+安装版采用双模式数据根，启动时自动判定，无需配置：
+
+- **绿色模式**：安装目录可写（如用户自选的 `D:\Apps\...`）时，工作台数据放在程序旁 `data\workbench-data\`，日志、运行时包和打包输出跟着程序走，删除文件夹即彻底卸载。
+- **回退模式**：装在 `C:\Program Files\` 等只读位置时，数据自动退回系统用户数据目录 `%APPDATA%\Electron 可视化界面\workbench-data\`。
+- 切换到绿色模式后的首次启动会把旧位置数据整体搬迁到 `data\workbench-data\`；跨盘搬迁失败时本次沿用旧位置，不会把数据拆成两份。
+- 开发模式（未打包）不受影响，仍然使用项目内 `apps/electron/.electron-data/`。
