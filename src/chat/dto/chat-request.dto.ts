@@ -132,6 +132,13 @@ export class WorkspaceWriteDto {
   content: string;
 }
 
+export class WorkspaceRootDto {
+  @ApiProperty({ description: "要切换到的工作区绝对路径目录" })
+  @IsString()
+  @IsNotEmpty()
+  path: string;
+}
+
 export class WorkspaceCommandDto {
   @ApiProperty({ description: "要在工作区根目录运行的命令" })
   @IsString()

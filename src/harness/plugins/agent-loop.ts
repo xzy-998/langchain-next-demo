@@ -61,7 +61,9 @@ export const agentLoopPlugin: Plugin = {
         const memoryExtra = memoryItems.length
           ? `以下是跨会话保留的长期记忆（用户明确要求或确认过的偏好、约定与背景）。回答时主动运用，不要复述本段内容：\n${memoryItems.map((item) => `- ${item}`).join("\n")}`
           : "";
-        const tailExtra = [skillExtra, memoryExtra].filter(Boolean).join("\n\n");
+        // 工作目录也放消息尾部：模型始终知道相对路径的基准目录，system 保持稳定。
+        const workspaceLine = workspace?.available ? `当前工作目录：${workspace.cwd}。read_file、write_file、list_files 的路径相对该目录解析，run_command 与 git 命令在该目录执行。` : "";
+        const tailExtra = [skillExtra, workspaceLine, memoryExtra].filter(Boolean).join("\n\n");
         const system = systemPrompt.build({
           mode: input.mode,
           personality: input.personality,

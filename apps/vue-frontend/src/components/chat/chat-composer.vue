@@ -43,6 +43,8 @@ const ctxProject = computed(() => {
   return chat.projects.find((item) => item.id === projectId) || null;
 });
 const showContextChips = computed(() => Boolean((chat.isElectron && chat.workspace.available) || ctxProject.value));
+// 目录徽标显示当前工作区名；点击调宿主原生对话框更换工作区根目录。
+const workspaceChipLabel = computed(() => String(chat.workspace.cwd || "").split(/[\\/]/).filter(Boolean).pop() || "此计算机");
 
 // 根据草稿内容调整输入框高度，控制多行输入的占用空间。
 function resizeComposer() {
@@ -379,10 +381,17 @@ function handleKeydown(event: KeyboardEvent) {
     <!-- 上下文提示与输入框。 -->
     <div class="composer-shell">
       <div v-if="showContextChips" class="composer-chips">
-        <span v-if="chat.isElectron && chat.workspace.available" class="ctx-chip" title="当前工作区">
+        <button
+          v-if="chat.isElectron && chat.workspace.available"
+          class="ctx-chip ctx-chip-action"
+          type="button"
+          :disabled="chat.loading"
+          :title="`工作区目录：${chat.workspace.cwd || '已接入'}（点击更换）`"
+          @click="chat.pickWorkspaceDirectory()"
+        >
           <el-icon aria-hidden="true"><Document /></el-icon>
-          <span>此计算机</span>
-        </span>
+          <span>{{ workspaceChipLabel }}</span>
+        </button>
         <span v-if="ctxProject" class="ctx-chip" title="当前项目">
           <el-icon aria-hidden="true"><Picture /></el-icon>
           <span>{{ ctxProject.name }}</span>
@@ -461,12 +470,13 @@ function handleKeydown(event: KeyboardEvent) {
                   </template>
                 </el-dropdown>
                 <button class="chip" type="button" :class="{ on: chat.fast }" @click="chat.setFast()">fast</button>
+                <button class="chip" type="button" :class="{ on: chat.dispatchMode }" title="自动拆分子任务并分派多个智能体分工协作" @click="chat.setDispatchMode()">分派</button>
               </div>
               <p class="option-note">
                 上下文已用 {{ chat.contextPercent }}%<template v-if="chat.usage"> · 输入 {{ chat.usage.input }} · 缓存 {{ chat.usage.cached }} · 输出 {{ chat.usage.output }}</template>
               </p>
               <p class="option-note">{{ chat.sendWithEnter ? "Enter 发送 · Shift+Enter 换行" : "Ctrl+Enter 发送 · Enter 换行" }}</p>
-              <p v-if="chat.isElectron" class="option-note">{{ chat.workspace.available ? `工作区 ${chat.workspace.cwd}` : "工作区未接入，权限模式不会改动文件。" }}</p>
+              <p v-if="chat.isElectron" class="option-note">{{ chat.workspace.available ? `工作区 ${chat.workspace.cwd} · 点击输入框上方目录徽标可更换` : "工作区未接入，权限模式不会改动文件。" }}</p>
             </div>
           </span>
 

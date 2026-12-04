@@ -52,7 +52,19 @@ export type SkillRef = { name: string; path?: string; displayName?: string };
 export type PlanStep = { step: string; status: "pending" | "inProgress" | "completed" };
 export type TokenUsage = { input: number; cached: number; output: number; reasoning: number };
 
-export type ChatItemKind = "message" | "reasoning" | "plan" | "tool" | "command" | "approval" | "compact" | "system" | "error";
+export type ChatItemKind = "message" | "reasoning" | "plan" | "tool" | "command" | "approval" | "compact" | "system" | "error" | "dispatch";
+
+// 自动分派卡片里的子任务视图，字段与后端 DispatchSubtask 对齐。
+export type DispatchSubtaskView = {
+  id: string;
+  title: string;
+  role: string;
+  kind: "research" | "work";
+  dependsOn: string[];
+  status: "pending" | "running" | "completed" | "failed" | "skipped";
+  output?: string;
+  error?: string;
+};
 
 export type ChatItem = {
   id: string;
@@ -71,6 +83,8 @@ export type ChatItem = {
   agentName?: string;
   workflowAttemptId?: string;
   feedback?: "up" | "down";
+  // 自动分派卡片：子任务列表与实时状态。
+  subtasks?: DispatchSubtaskView[];
 };
 
 export type QueuedDraft = {

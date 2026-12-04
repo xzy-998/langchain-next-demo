@@ -4,6 +4,8 @@ import type { Plugin } from "../kernel";
 export type ApprovalGate = {
   wait: (id: string, signal?: AbortSignal) => Promise<boolean>;
   resolve: (id: string, allow: boolean) => boolean;
+  // 当前等待用户确认的数量，切换工作区前用于拒绝带未决审批的切换。
+  pendingCount: () => number;
 };
 
 type Pending = {
@@ -15,6 +17,7 @@ export function createApprovalGate(timeoutMs = 5 * 60 * 1000): ApprovalGate {
   const pending = new Map<string, Pending>();
 
   return {
+    pendingCount: () => pending.size,
     wait(id, signal) {
       return new Promise<boolean>((resolve, reject) => {
         const finish = (value: boolean, error?: Error) => {

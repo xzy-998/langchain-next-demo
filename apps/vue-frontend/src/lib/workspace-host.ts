@@ -7,6 +7,8 @@ export type WorkspaceHost = {
   cwd?: string;
   hint?: string;
   refresh?: () => Promise<void>;
+  // 宿主支持时切换工作区根目录（桌面端选目录桥接）。
+  setRoot?: (path: string) => Promise<void>;
   listFiles: (query: string) => Promise<WorkspaceFile[]>;
   readFile: (path: string) => Promise<string>;
   writeFile: (path: string, content: string) => Promise<void>;
@@ -40,6 +42,14 @@ function createApiWorkspaceHost(apiBaseUrl: string): WorkspaceHost {
         this.cwd = "";
         this.hint = unavailable;
       }
+    },
+    async setRoot(rootPath) {
+      await readApi(`${apiBaseUrl}/api/workspace/root`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: rootPath }),
+      });
+      await this.refresh?.();
     },
     async listFiles(query) {
       const data = await readApi(`${apiBaseUrl}/api/workspace/files?query=${encodeURIComponent(query || "")}`);
@@ -94,14 +104,17 @@ export function getWorkspaceHost(apiBaseUrl = ""): WorkspaceHost {
   if (injected?.listFiles || injected?.runCommand || injected?.readFile) {
     return {
       available: true,
-      cwd: injected.cwd,
-      hint: "已由宿主注入 window.workspaceHost",
+      // 活取值：宿主切换目录后界面读到的 cwd/hint 与宿主保持一致，而不是创建时的快照。
+      get cwd() { return injected.cwd; },
+      get hint() { return injected.hint ?? "已由宿主注入 window.workspaceHost"; },
+      refresh: injected.refresh?.bind(injected),
       listFiles: injected.listFiles?.bind(injected) ?? emptyHost.listFiles,
       readFile: injected.readFile?.bind(injected) ?? emptyHost.readFile,
       writeFile: injected.writeFile?.bind(injected) ?? emptyHost.writeFile,
       gitDiff: injected.gitDiff?.bind(injected) ?? emptyHost.gitDiff,
       runCommand: injected.runCommand?.bind(injected) ?? emptyHost.runCommand,
       revealPath: injected.revealPath?.bind(injected) ?? emptyHost.revealPath,
+      setRoot: injected.setRoot?.bind(injected),
     };
   }
   if (typeof window === "undefined") return emptyHost;

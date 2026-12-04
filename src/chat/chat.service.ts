@@ -5,11 +5,13 @@ import { createChatGraph, normalizeBaseUrl, type LlmFactory } from "../harness/p
 import type { AgentLoop } from "../harness/plugins/agent-loop";
 import type { CompactService } from "../harness/plugins/compact";
 import type { SessionLog } from "../harness/plugins/session";
+import type { StreamEvent } from "../harness/types";
 import { createHistoryMessages } from "../harness/stream";
 import { createImageBatches, createUserMessage, getImageRequestError } from "../harness/vision";
 import type { ApprovalGate } from "../harness/plugins/approvals";
 import { createWorkspaceService, type WorkspaceService } from "../harness/plugins/workspace";
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
+import { runDispatch, type DispatchEvent } from "./dispatch-runner";
 import { ModelsRequestDto } from "./dto/models-request.dto";
 import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
 import type { WorkflowRequest, WorkflowEvent } from "../workflows/workflow-types";
@@ -28,9 +30,20 @@ export { extractStreamDelta, accumulateToolCallChunks } from "../harness/stream"
 export class ChatService {
   private readonly ctx: HarnessContext;
   private readonly workspaces = new GitWorkspaceManager();
+  // 进行中的聊天回合计数：切换工作区必须等所有回合结束，避免同回合工具换目录执行。
+  private activeTurns = 0;
+  // work 子任务的全局写闸门：分派回合的写类子任务跨回合、跨会话串行执行。
+  private workGate: Promise<void> = Promise.resolve();
 
   constructor() {
     this.ctx = createHarness(backendProfile);
+  }
+
+  private acquireWorkGate(): Promise<() => void> {
+    const previous = this.workGate;
+    let release!: () => void;
+    this.workGate = new Promise<void>((resolve) => { release = resolve; });
+    return previous.then(() => release);
   }
 
   // 分支任务使用独立宿主，避免全局工作目录变化使其他会话的文件和命令串用。
@@ -177,8 +190,32 @@ export class ChatService {
     }
   }
 
-  streamChat(body: ChatRequestDto, signal?: AbortSignal) {
-    return this.ctx.get<AgentLoop>("agentLoop").run(body, signal);
+  // 统计进行中的回合数，切换工作区时拒绝带未决审批或进行中回合的切换。
+  streamChat(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+    return this.trackTurn(this.ctx.get<AgentLoop>("agentLoop").run(body, signal));
+  }
+
+  private async *trackTurn(events: AsyncGenerator<StreamEvent>): AsyncGenerator<StreamEvent> {
+    this.activeTurns += 1;
+    try {
+      yield* events;
+    } finally {
+      this.activeTurns -= 1;
+    }
+  }
+
+  // 自动分派：规划拆分 → 并行子智能体 → 整合，全部由模型自行解析，用户只下达需求。
+  streamDispatch(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
+    return this.trackTurnDispatch(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { workspaceCwd: this.ctx.get<WorkspaceService>("workspace").cwd, acquireWork: () => this.acquireWorkGate() }, signal));
+  }
+
+  private async *trackTurnDispatch(events: AsyncGenerator<DispatchEvent>): AsyncGenerator<DispatchEvent> {
+    this.activeTurns += 1;
+    try {
+      yield* events;
+    } finally {
+      this.activeTurns -= 1;
+    }
   }
 
   async compact(body: CompactRequestDto) {
@@ -195,6 +232,20 @@ export class ChatService {
   workspace() {
     const service = this.ctx.get<WorkspaceService>("workspace");
     return { available: service.available, cwd: service.cwd, hint: service.hint };
+  }
+
+  // 用户在宿主界面选择目录后切换工作区根；后续工具读写与命令都以新目录为根。
+  setWorkspaceRoot(input: string) {
+    // 回合进行中或存在待确认操作时拒绝切换：工具的执行目录必须与模型上下文中的工作目录一致。
+    if (this.activeTurns > 0) throw new BadRequestException("有回复正在进行，请等当前回合结束后再切换工作区");
+    if (this.ctx.get<ApprovalGate>("approvals").pendingCount() > 0) throw new BadRequestException("有等待确认的操作，请先批准或跳过后再切换工作区");
+    const service = this.ctx.get<WorkspaceService>("workspace");
+    try {
+      service.setRoot(input);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "切换工作区失败");
+    }
+    return this.workspace();
   }
 
   private requireWorkspace() {
