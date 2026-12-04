@@ -63,6 +63,9 @@ type Prefs = {
   autoMemory: boolean;
   notifyOnDone: boolean;
   dispatchMode: boolean;
+  agentMode: boolean;
+  features: Record<string, boolean>;
+  prefVersion?: number;
 };
 
 function createId() {
@@ -168,10 +171,25 @@ export const useChatStore = defineStore("chat", () => {
     density: "comfortable",
     sidebarCollapsed: false,
     autoCompact: false,
-    autoMemory: false,
-    notifyOnDone: false,
-    dispatchMode: false,
+    autoMemory: true,
+    notifyOnDone: true,
+    dispatchMode: true,
+    agentMode: true,
+    features: { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true },
+    prefVersion: 2,
   });
+
+  // 设置改版基线迁移：所有功能默认全开，老配置一次性升级到新基线。
+  if (prefs.prefVersion !== 2) {
+    prefs.autoMemory = true;
+    prefs.dispatchMode = true;
+    prefs.notifyOnDone = true;
+    prefs.autoCompact = true;
+    prefs.agentMode = true;
+    prefs.features = { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true };
+    prefs.prefVersion = 2;
+    writeJson(PREF_KEY, prefs);
+  }
 
   const threads = ref<Thread[]>(restoreCachedThreads());
   if (!threads.value.length) threads.value = [emptyThread()];
@@ -208,6 +226,10 @@ export const useChatStore = defineStore("chat", () => {
   const notifyOnDone = ref(Boolean(prefs.notifyOnDone));
   // 分派模式：用户只下达需求，模型自行拆分子任务并分派多个智能体并行协作。
   const dispatchMode = ref(Boolean(prefs.dispatchMode));
+  // 智能体总开关：关闭后回合按纯聊天执行，不调用工具、不自动分派。
+  const agentMode = ref(prefs.agentMode !== false);
+  // 功能页面开关：全部默认开启，关闭后从侧栏「更多」菜单隐藏对应入口。
+  const featureToggles = ref<Record<string, boolean>>({ dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true, ...(prefs.features || {}) });
   const paletteOpen = ref(false);
   const paletteQuery = ref("");
   const maximized = ref(false);
@@ -389,6 +411,9 @@ export const useChatStore = defineStore("chat", () => {
       autoMemory: autoMemory.value,
       notifyOnDone: notifyOnDone.value,
       dispatchMode: dispatchMode.value,
+      agentMode: agentMode.value,
+      features: featureToggles.value,
+      prefVersion: 2,
     });
     document.documentElement.dataset.theme = theme.value;
     document.documentElement.dataset.density = density.value;
@@ -831,7 +856,7 @@ export const useChatStore = defineStore("chat", () => {
             model: model.value.trim(),
             history,
             effort: effort.value,
-            mode: target.mode,
+            mode: agentMode.value ? target.mode : "chat",
             personality: personality.value,
             goal: target.goal,
             compactedSummary: target.compactedSummary,
@@ -1017,7 +1042,7 @@ export const useChatStore = defineStore("chat", () => {
           model: model.value.trim(),
           history: historyPayload(target, userItem.id),
           effort: effort.value,
-          mode: target.mode,
+          mode: agentMode.value ? target.mode : "chat",
           personality: personality.value,
           goal: target.goal,
           compactedSummary: target.compactedSummary,
@@ -1159,8 +1184,8 @@ export const useChatStore = defineStore("chat", () => {
       while (draft) {
         const controller = new AbortController();
         controllers.set(target.id, controller);
-        // 分派模式且没有图片附件时走自动分派编排；图片回合仍用单智能体流式。
-        const useDispatch = dispatchMode.value && !draft.images.some(isImageAttachment);
+        // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
+        const useDispatch = dispatchMode.value && agentMode.value && !draft.images.some(isImageAttachment);
         completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
         const flags = runFlags.get(target.id);
         if (!completed && flags && !flags.guided) flags.continueQueue = false;
@@ -1591,6 +1616,19 @@ export const useChatStore = defineStore("chat", () => {
     notify(autoMemory.value ? "已开启自动记忆，回合结束后自动提取" : "已关闭自动记忆");
   }
 
+  // 智能体总开关：关闭后所有回合按纯聊天执行，不调用工具也不自动分派。
+  function setAgentMode(value?: boolean) {
+    agentMode.value = value ?? !agentMode.value;
+    persistPrefs();
+    notify(agentMode.value ? "已开启智能体模式，可执行工具与自动分派" : "已关闭智能体模式，全部按纯聊天回复");
+  }
+
+  // 功能页面开关：关闭后侧栏「更多」菜单隐藏对应入口，路由仍可直接访问。
+  function setFeature(name: string, value?: boolean) {
+    featureToggles.value = { ...featureToggles.value, [name]: value ?? !featureToggles.value[name] };
+    persistPrefs();
+  }
+
   // 分叉会话时保存原草稿，并切换到新会话自己的输入。
   function forkThread() {
     captureDraft();
@@ -1982,6 +2020,7 @@ export const useChatStore = defineStore("chat", () => {
     setTheme,
     setVim,
     setAutoMemory,
+    setAgentMode,
     openMemoryManager,
     addMemory: (content: string) => addMemory(content),
     openDialog,
@@ -2068,6 +2107,9 @@ export const useChatStore = defineStore("chat", () => {
     permission,
     fast,
     dispatchMode,
+    agentMode,
+    featureToggles,
+    setFeature,
     vimMode,
     vimInsert,
     theme,
@@ -2164,6 +2206,7 @@ export const useChatStore = defineStore("chat", () => {
     removeMemory,
     openMemoryManager,
     setAutoMemory,
+    setAgentMode,
     forkThread,
     archiveThread,
     deleteThread,

@@ -12,7 +12,7 @@
     "build:win": "node scripts/build-chat-installer.cjs --package-only",
     "build:chat:win": "node scripts/build-chat-installer.cjs",
     "electron:ui": "npm --prefix apps/electron run ui --",
-    "electron": "npm --prefix apps/electron run electron --"
+    "electron": "node scripts/start-langchain.mjs"
   },
   "scriptDescriptions": {
     "install:all": "依次安装根项目、Vue 网页前端、Electron、工作台前端和 Vue 2 示例的全部依赖，任一步失败即停止",
@@ -21,7 +21,7 @@
     "build:win": "将已编译的聊天前后端打入 Windows 安装包",
     "build:chat:win": "构建包含聊天前后端的独立 Windows 安装包",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
-    "electron": "无参数时自动启动主 Vue 前端并检测实际地址；传入前端地址时直接连接且不启动前端"
+    "electron": "同时启动 NestJS 后端、Vue 聊天前端和 Electron 桌面窗口（vue + electron + nestJS 全链路），任一退出则整体停止"
   },
   "build": {
     "extends": "./apps/electron/chat/electron-builder.cjs",

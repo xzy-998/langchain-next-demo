@@ -312,11 +312,15 @@ if (!hasSingleInstance) {
     Menu.setApplicationMenu(Menu.buildFromTemplate(template))
     if (!businessMode) {
       const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('./injected-runtime/vue-userList/electron/chat-cache')
+      // 与聊天桌面壳一致：双模式数据目录 + 设置页更换目录后的选择记录。
+      const workbenchSettingsFile = path.join(app.getPath('userData'), 'chat-data-root.json')
       chatCache = registerChatCacheHandlers(getMainWindow, resolveChatCacheDirectory({
         packaged,
         executablePath: app.getPath('exe'),
-        projectRoot: path.resolve(__dirname, '../..')
-      }), createTrustedIpcHandler)
+        projectRoot: path.resolve(__dirname, '../..'),
+        userDataPath: app.getPath('userData'),
+        settingsFile: workbenchSettingsFile
+      }), createTrustedIpcHandler, { settingsFile: workbenchSettingsFile })
     }
     showMainWindow()
     if (!businessMode) {

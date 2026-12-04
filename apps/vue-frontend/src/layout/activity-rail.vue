@@ -23,7 +23,7 @@ async function open(path: string) {
     <RouterLink class="app-rail-btn" to="/automations" title="自动化任务" @click="emit('navigate')">
       <el-icon aria-hidden="true"><CircleCheck /></el-icon>
     </RouterLink>
-    <RouterLink class="app-rail-btn" to="/skills" title="技能" @click="emit('navigate')">
+    <RouterLink v-if="chat.featureToggles.skills" class="app-rail-btn" to="/skills" title="技能" @click="emit('navigate')">
       <el-icon aria-hidden="true"><MagicStick /></el-icon>
     </RouterLink>
     <el-dropdown trigger="click" @command="(path: string) => open(path)">
@@ -32,12 +32,12 @@ async function open(path: string) {
       </button>
       <template #dropdown>
         <el-dropdown-menu>
-          <el-dropdown-item command="/dashboard">仪表盘</el-dropdown-item>
-          <el-dropdown-item command="/plugins">插件</el-dropdown-item>
-          <el-dropdown-item command="/skills">技能</el-dropdown-item>
-          <el-dropdown-item command="/code-review">代码对比</el-dropdown-item>
-          <el-dropdown-item command="/workflows">AI 协作工作流</el-dropdown-item>
-          <el-dropdown-item command="/model">模型配置</el-dropdown-item>
+          <el-dropdown-item v-if="chat.featureToggles.dashboard" command="/dashboard">仪表盘</el-dropdown-item>
+          <el-dropdown-item v-if="chat.featureToggles.plugins" command="/plugins">插件</el-dropdown-item>
+          <el-dropdown-item v-if="chat.featureToggles.skills" command="/skills">技能</el-dropdown-item>
+          <el-dropdown-item v-if="chat.featureToggles.codeReview" command="/code-review">代码对比</el-dropdown-item>
+          <el-dropdown-item v-if="chat.featureToggles.workflows" command="/workflows">AI 协作工作流</el-dropdown-item>
+          <el-dropdown-item v-if="chat.featureToggles.model" command="/model">模型配置</el-dropdown-item>
         </el-dropdown-menu>
       </template>
     </el-dropdown>
