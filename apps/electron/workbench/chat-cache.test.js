@@ -55,7 +55,24 @@ async function main () {
     await assert.rejects(store.write({ threads: [{ id: '../outside' }], deletedThreadIds: [], values: {} }), /会话标识/)
     await fs.writeFile(path.join(root, 'state.json'), '{broken')
     await assert.rejects(store.read(), /JSON|position|property/i)
-    console.log('chat-cache.test.js passed（完整 6MB 附件、模型凭据重启恢复及清空、并发写入、删除与损坏检测）')
+
+    // 双模式：目录选择记录存在时优先使用用户指定的目录。
+    const settingsFile = path.join(root, 'data-root.json')
+    const custom = path.join(root, 'custom-data')
+    await fs.writeFile(settingsFile, JSON.stringify({ directory: custom }), 'utf8')
+    assert.equal(resolveChatCacheDirectory({ packaged: true, executablePath: 'C:/Apps/Chat/chat.exe', projectRoot: 'D:/repo', userDataPath: path.join(root, 'roaming'), settingsFile }), path.resolve(custom))
+    await fs.rm(settingsFile)
+
+    // 更换数据目录：索引和会话文件整体搬入新目录，旧目录不再保留缓存内容。
+    await fs.rm(path.join(root, 'state.json'), { force: true })
+    const moving = createChatCacheStore(root)
+    await moving.write({ threads: [{ id: 'carry', items: [{ text: '搬迁数据' }] }], deletedThreadIds: [], values: { activeId: 'carry' } })
+    const target = path.join(root, 'moved')
+    await moving.relocate(target)
+    assert.deepEqual((await moving.read()).threads.find((thread) => thread.id === 'carry').items[0].text, '搬迁数据')
+    assert.deepEqual(await createChatCacheStore(target).read(), await moving.read())
+    assert.equal(await createChatCacheStore(root).read(), null, '旧目录搬迁后不应残留会话')
+    console.log('chat-cache.test.js passed（完整 6MB 附件、模型凭据重启恢复及清空、并发写入、删除与损坏检测、双模式与目录搬迁）')
   } finally {
     await fs.rm(root, { recursive: true, force: true })
   }

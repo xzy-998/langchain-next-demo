@@ -6,7 +6,11 @@ const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../inj
 const { bindWorkbenchWindow, createTrustedIpcHandler, createTrustedIpcListener } = require('../workbench/ipc-guard')
 const { stopChatBackend } = require('./backend-lifecycle')
 
-const dataDirectory = resolveChatCacheDirectory({ packaged: app.isPackaged, executablePath: app.getPath('exe'), projectRoot: path.resolve(__dirname, '../../..') })
+// 双模式数据目录：安装目录可写时放程序旁 chat-data（绿色模式），只读位置退回系统用户数据目录；
+// 设置里更换过目录时以记录文件为准。开发版始终用项目内 .chat-data，vue + electron + nestJS 开发链路不变。
+const defaultUserData = app.getPath('userData')
+const dataSettingsFile = path.join(defaultUserData, 'chat-data-root.json')
+const dataDirectory = resolveChatCacheDirectory({ packaged: app.isPackaged, executablePath: app.getPath('exe'), projectRoot: path.resolve(__dirname, '../../..'), userDataPath: defaultUserData, settingsFile: dataSettingsFile })
 const runtimeDirectory = path.join(dataDirectory, 'runtime')
 const workspaceDirectory = path.join(dataDirectory, 'workspace')
 fs.mkdirSync(runtimeDirectory, { recursive: true })
@@ -99,7 +103,7 @@ async function startDesktop () {
 
   origin = await startBackend()
   if (windowClosing || quitting || !getWindow()) return
-  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createTrustedIpcHandler)
+  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createTrustedIpcHandler, { settingsFile: dataSettingsFile })
   cache.attachWindow(mainWindow)
   await mainWindow.loadURL(`${origin}/#/chat`)
   loading = false

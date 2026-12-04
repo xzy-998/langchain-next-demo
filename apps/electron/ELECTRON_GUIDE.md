@@ -26,7 +26,6 @@
 - Windows 实际构建在 Windows 节点执行，并使用 Authenticode 检查签名。
 - 业务安装包可选 Windows 7 通道：使用独立的 Electron 22.3.27 运行时和 `win7/` 更新目录，不改变工作台自身的 Electron 44。目标电脑需要 KB4474419、KB2999226。
 - macOS 实际构建在 Mac 节点执行，并使用 `codesign` 检查签名；正式发布还需公证。
-- 没有本机 Mac 时，仓库自带 `.github/workflows/build-mac.yml`：镜像到 GitHub 后可手动触发或推送 `v*` 标签，使用免费 macOS 节点构建工作台 DMG（默认 Apple Silicon 架构）。
 - Linux 实际构建在 Linux 节点执行，可检查与产物同名的 `.sig` 旁路签名。
 - 其他系统上的配置和静态诊断不会被标记为实际构建成功。
 
@@ -359,7 +358,7 @@ npm --prefix apps/electron run resources:pack
 - 源码指纹未变化时会跳过依赖检查和业务页面构建，只重打 NSIS。
 - 可视化业务安装包生成只支持 Windows NSIS。
 - 自动更新不再上传 Gitee 发行版。未填写更新地址时使用本机本地更新目录；填写地址后请自行把 `latest.yml` 和安装包放到该目录。
-- macOS 构建须在 macOS 系统上执行；图标 `icon/icon.icns` 由构建准备阶段自动生成，缺失或损坏时会根据项目图片重建。
+- macOS 工具构建需要自行提供 `icon/icon.icns`。
 - 浏览器预览没有 Electron 文件选择、窗口控制和 NSIS 构建能力。
 - 示例业务页面中的登录、注册、消息和微信按钮主要用于演示 Electron 接口，不代表完整业务系统。
 - 应用程序菜单中的“打开”“保存”等部分项目是 Electron 演示项，不参与业务打包流程。
@@ -382,3 +381,15 @@ npm --prefix apps/electron run resources:pack
 | 业务更新地址 | 业务项目 `electron/update-config.js` |
 | 业务更新地址和工作区身份 | `update-feed.js`、`nsis/runtime-inject.js` |
 | 可视化工具安装信息 | `electron-builder.json` |
+
+## 聊天桌面端数据存储（双模式）与设置
+
+对话工作台安装版（`npm run build:chat:win` 打包，入口 `chat/main.js`）的数据目录按双模式自动判定：
+
+- **绿色模式**：安装目录可写（如用户自选的 `D:\Apps\...`）时，会话、记忆与偏好存放在程序旁 `chat-data\`，删除文件夹即彻底卸载。
+- **回退模式**：装在 `C:\Program Files\` 等只读位置时，自动退回系统用户数据目录 `<userData>\chat-data\`。
+- **用户指定**：设置页「更换数据目录」选择新目录后，主进程搬移全部会话文件并把选择记录在 `<默认 userData>\chat-data-root.json`，之后每次启动优先使用该目录。
+- **首次迁移**：桌面端文件缓存为空时，自动把浏览器 IndexedDB 中的既有会话合并迁入文件缓存，成功后清理浏览器库。
+- 开发模式（`npm run electron` / `npm run start:all`，vue + electron + nestJS 链路）行为一致：聊天页运行在 Electron 窗口内，`window.chatCache` 存在，数据使用项目内 `.chat-data\` 文件缓存；只有纯浏览器打开网页版时才使用 IndexedDB。
+
+内置后端通过 `CHAT_DATA_DIRECTORY` 与渲染端共用同一数据目录，工作区桥接持久化文件也存放在其中。

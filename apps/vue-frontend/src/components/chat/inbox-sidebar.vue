@@ -8,6 +8,7 @@ import {
   ChatDotRound,
   Clock,
   Collection,
+  Delete,
   Folder,
   FolderOpened,
   MoreFilled,
@@ -317,21 +318,28 @@ function restoreArchived(id: string) {
             </span>
           </template>
           <template v-else>
-            <button
-              type="button"
-              class="sb-row-main"
-              :title="row.item.title"
-              :aria-current="row.item.id === chat.activeId ? 'true' : undefined"
-              @click="openThread(row.item)"
-            >
-              <el-icon aria-hidden="true"><Clock v-if="row.item.temporary" /><Collection v-else-if="row.item.pinned" /><ChatDotRound v-else /></el-icon>
-              <span>{{ row.item.title }}</span>
-              <span v-if="chat.threadActivity(row.item) === 'working'" class="sb-dot" role="img" aria-label="运行中"></span>
-            </button>
-            <el-dropdown trigger="click" @command="(cmd: string) => runThreadMenu(cmd, row.item)">
-              <button type="button" class="sb-row-menu" :aria-label="`${row.item.title} 的更多操作`">
-                <el-icon aria-hidden="true"><MoreFilled /></el-icon>
-              </button>
+            <el-dropdown trigger="contextmenu" class="sb-row-dd" @command="(cmd: string) => runThreadMenu(cmd, row.item)">
+              <div class="sb-row-trigger">
+                <button
+                  type="button"
+                  class="sb-row-main"
+                  :title="row.item.title"
+                  :aria-current="row.item.id === chat.activeId ? 'true' : undefined"
+                  @click="openThread(row.item)"
+                >
+                  <el-icon aria-hidden="true"><Clock v-if="row.item.temporary" /><Collection v-else-if="row.item.pinned" /><ChatDotRound v-else /></el-icon>
+                  <span>{{ row.item.title }}</span>
+                  <span v-if="chat.threadActivity(row.item) === 'working'" class="sb-dot" role="img" aria-label="运行中"></span>
+                </button>
+                <span class="sb-row-acts">
+                  <button type="button" class="sb-row-act" title="归档会话" :aria-label="`归档 ${row.item.title}`" @click.stop="runThreadMenu('archive', row.item)">
+                    <el-icon aria-hidden="true"><FolderOpened /></el-icon>
+                  </button>
+                  <button type="button" class="sb-row-act danger" title="删除会话" :aria-label="`删除 ${row.item.title}`" @click.stop="runThreadMenu('delete', row.item)">
+                    <el-icon aria-hidden="true"><Delete /></el-icon>
+                  </button>
+                </span>
+              </div>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item command="pin">{{ row.item.pinned ? "取消置顶" : "置顶" }}</el-dropdown-item>

@@ -13,6 +13,8 @@ declare global {
       write: (changes: ChatCacheChanges) => Promise<void>;
       ready: () => Promise<void>;
       onFlush: (callback: () => Promise<void>) => () => void;
+      chooseDirectory?: () => Promise<string>;
+      setDirectory?: (target: string) => Promise<string>;
     };
   }
 }

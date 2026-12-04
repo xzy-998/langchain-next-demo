@@ -28,6 +28,7 @@ export type ChatHost = {
   setTheme: (value?: "light" | "dark") => void;
   setVim: (value?: boolean) => void;
   setAutoMemory: (value?: boolean) => void;
+  setAgentMode: (value?: boolean) => void;
   openMemoryManager: () => void;
   addMemory: (content: string) => void;
   openDialog: (name: string | null) => void;

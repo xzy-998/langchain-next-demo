@@ -131,9 +131,9 @@ export function createChatCache(backend: ChatCacheBackend, report: (status: Cach
   return { initialize, readValue, writeValue, saveThreads, flush, readThreads: () => [...threads.values()] };
 }
 
-// 网页预览使用异步 IndexedDB 保存完整内容，与 Electron 文件缓存保持明确的介质边界。
-function createBrowserBackend(): ChatCacheBackend {
-  const opened = new Promise<IDBDatabase>((resolve, reject) => {
+// 打开网页端 IndexedDB；桌面端首次启动迁移与网页端读写共用同一打开逻辑。
+function openBrowserDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
     const request = indexedDB.open("chat-cache-v1", 1);
     // 首次创建会话和偏好两张表，后续写入在同一事务中提交。
     request.onupgradeneeded = () => {
@@ -147,6 +147,27 @@ function createBrowserBackend(): ChatCacheBackend {
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new Error("会话数据库被其他窗口占用，请关闭旧窗口后重新读取"));
   });
+}
+
+// 读取网页端 IndexedDB 的完整快照；无初始化标记时返回 null，视为没有可迁移的数据。
+async function readBrowserSnapshot(): Promise<ChatCacheSnapshot | null> {
+  const database = await openBrowserDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(["threads", "values"], "readonly");
+    const threads = transaction.objectStore("threads").getAll();
+    const values = transaction.objectStore("values").getAll();
+    transaction.oncomplete = () => resolve(values.result.some((item) => item.key === "__initialized") ? {
+      threads: threads.result,
+      values: Object.fromEntries(values.result.filter((item) => item.key !== "__initialized").map((item) => [item.key, item.value])),
+    } : null);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error || new Error("会话数据库读取已中止"));
+  });
+}
+
+// 网页预览使用异步 IndexedDB 保存完整内容，与 Electron 文件缓存保持明确的介质边界。
+function createBrowserBackend(): ChatCacheBackend {
+  const opened = openBrowserDatabase();
   return {
     // 只有初始化标记存在时才把数据库视为已迁移的数据源。
     async read() {
@@ -204,10 +225,32 @@ function readLegacyCache(): ChatCacheSnapshot {
   return { threads, values };
 }
 
+// 合并两份旧快照：会话按 id 去重（浏览器侧覆盖同 id 旧记录），偏好按键合并（浏览器侧覆盖）。
+function mergeSnapshots(base: ChatCacheSnapshot, override: ChatCacheSnapshot): ChatCacheSnapshot {
+  const threads = [...base.threads];
+  for (const thread of override.threads) {
+    const index = threads.findIndex((item) => item.id === thread.id);
+    if (index >= 0) threads[index] = thread;
+    else threads.push(thread);
+  }
+  return { threads, values: { ...base.values, ...override.values } };
+}
+
 // 应用挂载前确定唯一缓存介质；读取失败时保留磁盘与旧缓存，交由界面重新读取。
 export async function initializeChatCache() {
   try {
     const desktop = window.chatCache;
+    // 桌面端首次启动：文件缓存为空时把浏览器 IndexedDB 的既有会话合并迁入文件缓存。
+    let migratedFromBrowser = false;
+    let readLegacy = readLegacyCache;
+    if (desktop) {
+      // 迁移读取失败不阻塞桌面端启动，只是本次少迁一份浏览器旧数据。
+      const browserSnapshot = await readBrowserSnapshot().catch(() => null);
+      if (browserSnapshot) {
+        readLegacy = () => mergeSnapshots(readLegacyCache(), browserSnapshot);
+        migratedFromBrowser = true;
+      }
+    }
     const backend: ChatCacheBackend = desktop ? {
       async read() {
         const result = await desktop.read();
@@ -220,11 +263,13 @@ export async function initializeChatCache() {
       cacheStatus.value = status;
       cacheError.value = error;
     });
-    await cache.initialize(readLegacyCache);
+    await cache.initialize(readLegacy);
     cacheReady.value = true;
     // 迁移提交成功后才移除旧键，避免重复存储大附件和失败时丢失原始记录。
     for (const key of legacyKeys) localStorage.removeItem(key);
     if (desktop) {
+      // 浏览器库已完成迁入文件缓存的使命，成功后清理，避免大附件重复占用空间。
+      if (migratedFromBrowser) void indexedDB.deleteDatabase("chat-cache-v1");
       desktop.onFlush(() => cache.flush());
       await desktop.ready();
     }
@@ -245,3 +290,19 @@ export function getChatCache() { return cache; }
 
 // 保存失败时显式重试，错误状态由控制器负责保留与展示。
 export async function retryChatCache() { await cache.flush().catch(() => {}); }
+
+// 弹出系统目录选择框（仅桌面端），取消时返回空字符串。
+export async function chooseCacheDirectory(): Promise<string> {
+  const desktop = window.chatCache;
+  if (!desktop?.chooseDirectory) return "";
+  return (await desktop.chooseDirectory()) || "";
+}
+
+// 更换数据存储目录（仅桌面端）：主进程搬移会话文件并记录选择，成功后返回新目录。
+export async function setCacheDirectory(target: string): Promise<string> {
+  const desktop = window.chatCache;
+  if (!desktop?.setDirectory) throw new Error("仅桌面端支持更换数据目录");
+  const directory = await desktop.setDirectory(target);
+  cacheDirectory.value = directory;
+  return directory;
+}

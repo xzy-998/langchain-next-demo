@@ -1,10 +1,27 @@
 const fs = require('node:fs/promises')
+const fsSync = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 
-// 安装版使用可执行文件同级目录，开发版使用项目内的 Git 忽略目录。
-function resolveChatCacheDirectory ({ packaged, executablePath, projectRoot }) {
-  return packaged ? path.join(path.dirname(path.resolve(executablePath)), 'chat-data') : path.resolve(projectRoot, '.chat-data')
+// 双模式数据目录（仅安装版生效）：安装目录可写时数据放程序旁 chat-data（绿色模式），
+// 只读安装位置（如 Program Files）退回系统用户数据目录；用户在设置里更换过目录时以记录为准。
+// 开发版始终使用项目内 .chat-data，保持 vue + electron + nestJS 开发链路不变。
+function resolveChatCacheDirectory ({ packaged, executablePath, projectRoot, userDataPath, settingsFile }) {
+  if (!packaged) return path.resolve(projectRoot, '.chat-data')
+  try {
+    const override = JSON.parse(fsSync.readFileSync(settingsFile, 'utf8')).directory
+    if (typeof override === 'string' && override) return path.resolve(override)
+  } catch {}
+  const greenRoot = path.join(path.dirname(path.resolve(executablePath)), 'chat-data')
+  const fallbackRoot = path.join(userDataPath || path.dirname(path.resolve(executablePath)), 'chat-data')
+  try {
+    fsSync.mkdirSync(greenRoot, { recursive: true })
+    const probe = path.join(greenRoot, '.write-probe')
+    fsSync.writeFileSync(probe, '')
+    fsSync.unlinkSync(probe)
+    return greenRoot
+  } catch {}
+  return fallbackRoot
 }
 
 // 限制会话文件名为现有会话标识，拒绝路径穿越和任意文件访问。
@@ -24,12 +41,22 @@ async function writeJsonAtomic (file, value) {
   }
 }
 
+// 同盘直接改名，跨盘改名失败时回退为读写复制后删除源文件。
+async function moveFile (from, to) {
+  try {
+    await fs.rename(from, to)
+  } catch {
+    await fs.writeFile(to, await fs.readFile(from))
+    await fs.rm(from, { force: true })
+  }
+}
+
 // 按会话独立存储完整内容；串行处理写入，避免较慢的旧请求覆盖新状态。
 function createChatCacheStore (directory) {
   let writes = Promise.resolve()
   let currentState = null
-  const threadsDirectory = path.join(directory, 'threads')
-  const stateFile = path.join(directory, 'state.json')
+  let threadsDirectory = path.join(directory, 'threads')
+  let stateFile = path.join(directory, 'state.json')
 
   // 只把尚未创建的缓存视为空；损坏、无权限等读取错误交由界面提示。
   async function read () {
@@ -83,19 +110,50 @@ function createChatCacheStore (directory) {
     return operation
   }
 
-  return { read, write }
+  // 更换数据目录：在写入队列内把索引和全部会话文件搬到新目录，失败时抛错交由调用方提示，旧目录保留原样。
+  function relocate (target) {
+    const operation = writes.then(async () => {
+      if (path.resolve(target) === path.resolve(directory)) return
+      await fs.mkdir(target, { recursive: true })
+      const probe = path.join(target, '.write-probe')
+      await fs.writeFile(probe, '')
+      await fs.rm(probe, { force: true })
+      // 只搬会话索引与会话文件；runtime、workspace 和 service.log 属于运行数据，由主进程管理，不随目录更换移动。
+      const stateExists = await fs.access(stateFile).then(() => true, () => false)
+      if (stateExists) await moveFile(stateFile, path.join(target, 'state.json'))
+      const entries = await fs.readdir(threadsDirectory).catch((error) => {
+        if (error.code === 'ENOENT') return []
+        throw error
+      })
+      if (entries.length) {
+        const targetThreads = path.join(target, 'threads')
+        await fs.mkdir(targetThreads, { recursive: true })
+        for (const entry of entries) await moveFile(path.join(threadsDirectory, entry), path.join(targetThreads, entry))
+      }
+      directory = target
+      threadsDirectory = path.join(target, 'threads')
+      stateFile = path.join(target, 'state.json')
+      // 内存索引已指向旧目录，置空让下次写入从新目录重新加载。
+      currentState = null
+    })
+    writes = operation.catch(() => {})
+    return operation
+  }
+
+  return { read, write, relocate }
 }
 
 // 仅向可信业务主页面提供固定缓存操作，正常关闭前等待渲染端完成最后一次保存。
-function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandler) {
-  const { app, ipcMain } = require('electron')
+function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandler, options = {}) {
+  const { app, ipcMain, dialog } = require('electron')
+  let activeDirectory = directory
   const store = createChatCacheStore(directory)
   let rendererReady = false
   let waiting = false
   let allowClose = false
   let quitting = false
   let pendingAction = 'close'
-  ipcMain.handle('chat-cache:read', createTrustedIpcHandler(getWindow, async () => ({ snapshot: await store.read(), directory })))
+  ipcMain.handle('chat-cache:read', createTrustedIpcHandler(getWindow, async () => ({ snapshot: await store.read(), directory: activeDirectory })))
   ipcMain.handle('chat-cache:write', createTrustedIpcHandler(getWindow, async (event, changes) => store.write(changes)))
   ipcMain.handle('chat-cache:ready', createTrustedIpcHandler(getWindow, async () => { rendererReady = true }))
   ipcMain.handle('chat-cache:flushed', createTrustedIpcHandler(getWindow, async (event, error) => {
@@ -108,6 +166,24 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
     allowClose = true
     if (quitting) app.quit()
     else getWindow()?.close()
+  }))
+
+  // 更换数据目录：渲染端已完成最后一次保存才调用；搬移会话文件、记录用户选择并返回新目录。
+  ipcMain.handle('chat-cache:set-directory', createTrustedIpcHandler(getWindow, async (event, target) => {
+    if (typeof target !== 'string' || !path.isAbsolute(target)) throw new Error('数据目录必须是绝对路径')
+    await store.relocate(target)
+    activeDirectory = path.resolve(target)
+    if (options.settingsFile) {
+      await fs.mkdir(path.dirname(options.settingsFile), { recursive: true })
+      await fs.writeFile(options.settingsFile, JSON.stringify({ directory: activeDirectory }), 'utf8')
+    }
+    return activeDirectory
+  }))
+
+  // 弹出系统目录选择框，取消时返回空字符串。
+  ipcMain.handle('chat-cache:choose-directory', createTrustedIpcHandler(getWindow, async () => {
+    const result = await dialog.showOpenDialog(getWindow(), { title: '选择数据存储目录', properties: ['openDirectory', 'createDirectory'] })
+    return result.canceled ? '' : result.filePaths[0]
   }))
 
   // 同一次退出只请求一次刷新，防止连续点击关闭产生重复写入。
@@ -155,7 +231,7 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
   // 应用最终退出时移除本模块注册的通道和监听。
   app.once('will-quit', () => {
     app.removeListener('before-quit', beforeQuit)
-    for (const channel of ['read', 'write', 'ready', 'flushed']) ipcMain.removeHandler(`chat-cache:${channel}`)
+    for (const channel of ['read', 'write', 'ready', 'flushed', 'set-directory', 'choose-directory']) ipcMain.removeHandler(`chat-cache:${channel}`)
   })
   return { attachWindow }
 }
