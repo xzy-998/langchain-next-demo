@@ -6,7 +6,6 @@
 - `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
 - `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
 - `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
-- `master_A`：旧主干快照，保留较早的主干状态；不是当前主干，也不承载独立功能开发。
 
 三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
 
@@ -106,6 +105,9 @@ npm run start:all
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
 | `npm run electron` | 启动主 Vue 前端，读取实际地址后打开 Electron 窗口 |
 | `npm run electron -- <前端地址>` | 直接使用指定 URL 打开 Electron，不启动前端 |
+| `npm run push:all` | 所有分支和标签同时推送到 origin（Gitee）与 github，github 上本地 master 映射为 main |
+| `npm run push:master` | 只推送 master：Gitee 推为 master，github 推为 main |
+| `npm run push:<分支名>` | 只推送指定分支到两个远程，支持 `push:ai-chat`、`push:anime-frame-studio`、`push:local-project-manager` |
 
 根目录提供以上入口。不带地址时，命令启动主 Vue 前端，等待 Vite 就绪后使用实际监听地址打开 Electron；传入地址时直接连接，不启动或接管前端服务：
 
@@ -136,7 +138,7 @@ node dist/main
 node node_modules/typescript/bin/tsc --noEmit
 ```
 
-原有 `scripts/prepare-start-all.mjs` 和 `scripts/push-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
+双仓库推送统一通过 `npm run push:all` 或 `npm run push:<分支名>` 完成，封装的是 `scripts/push-all.mjs`；`scripts/prepare-start-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
 
 ## 操作文档
 
