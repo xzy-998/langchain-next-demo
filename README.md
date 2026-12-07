@@ -8,7 +8,6 @@
 - `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
 - `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
 - `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
-- `master_A`：旧主干快照，保留较早的主干状态；不是当前主干，也不承载独立功能开发。
 
 三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
 
@@ -31,14 +30,7 @@ npm start
 
 执行 `npm run electron` 会启动管理前端并自动读取实际端口；连接已运行的前端时传入完整 HTTP(S) 地址，例如 `npm run electron -- http://127.0.0.1:33000/`。手动传入地址时不会启动或监听前端服务，Electron 关闭时也不会停止该前端。
 
-本次实现位于独立工作区，启动时请使用新目录：
-
-```powershell
-cd "C:\Users\86132\.codex\worktrees\local-project-manager\langchain-next-demo"
-npm start
-```
-
-原目录 `D:\ai\langchain-next-demo` 保持原分支和原有内容；不要在原目录运行本分支的启动命令。
+本分支在独立的检出目录（worktree 或单独克隆）中开发和运行，全部命令都在本分支目录内执行。主仓库目录继续检出其他分支时，不要在那边运行本分支的启动命令，避免两边的依赖和构建产物互相覆盖。
 
 ## 功能
 
