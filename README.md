@@ -48,6 +48,9 @@ npm run anime
 | `npm run anime` | 浏览器启动逐帧动漫工坊 |
 | `npm run electron` | 启动动漫前后端并用 Electron 打开 |
 | `npm run electron:ui` | 打开 Electron 可视化工作台 |
+| `npm run build` | 准备安装包产物：编译前端与后端，不打包 |
+| `npm run build:win` | 一键构建并打包普通 Windows 安装包（64 位） |
+| `npm run build:win7` | 一键构建并打包 Win7 安装包；追加 `-- --arch=ia32` 生成 32 位 |
 | `npm --prefix apps/vue-frontend run build` | 执行前端类型检查并构建 |
 | `node node_modules/@nestjs/cli/bin/nest.js build` | 构建动漫后端 |
 
