@@ -137,12 +137,12 @@ defineExpose({ setJob, open });
 </template>
 
 <style scoped>
-.automation-editor { padding: 22px; margin: 22px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; } h2 { margin: 0; font-size: 17px; font-weight: 550; }
+.automation-editor { padding: 20px 24px; margin: 22px 0; border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 14px; background: var(--surface); }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; } h2 { margin: 0; font-size: 16px; font-weight: 600; }
 fieldset { min-width: 0; padding: 0; margin: 0; border: 0; } label { display: block; margin-bottom: 16px; font-size: 13px; } label > :deep(.el-input), label > :deep(.el-textarea), label > input, label > select { display: block; width: 100%; margin-top: 8px; }
-input, select { min-width: 0; height: 36px; padding: 6px 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font: inherit; color-scheme: light dark; }
-.form-row { display: flex; } .form-row > label { flex: 1; min-width: 0; } .form-row > label + label { margin-left: 18px; }
-.hint { color: var(--muted); font-size: 12px; line-height: 1.7; } .failure-text { color: var(--danger); font-size: 13px; } .command-warning { padding: 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; line-height: 1.7; }
-footer { display: flex; align-items: center; margin-top: 20px; } footer > button + button { margin-left: 10px; } button:disabled { opacity: .5; cursor: not-allowed; }
+input, select { min-width: 0; height: 36px; padding: 6px 10px; color: var(--ink); background: var(--surface); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 10px; font: inherit; color-scheme: light dark; }
+.form-row { display: flex; } .form-row > label { flex: 1; min-width: 0; } .form-row > label + label { margin-left: 16px; }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.7; } .failure-text { color: var(--danger); font-size: 13px; } .command-warning { padding: 12px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--warn) 8%, transparent); font-size: 13px; line-height: 1.7; }
+footer { display: flex; align-items: center; justify-content: flex-end; margin-top: 20px; } footer > button + button { margin-left: 8px; } button:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 620px) { .automation-editor { padding: 16px; } .form-row { display: block; } .form-row > label + label { margin-left: 0; } footer { flex-wrap: wrap; } footer > button { margin-bottom: 8px; } }
 </style>

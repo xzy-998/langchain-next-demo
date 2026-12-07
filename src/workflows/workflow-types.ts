@@ -1,7 +1,7 @@
 import type { PermissionMode, StreamEvent } from "../harness/types";
 import type { BranchWorkspace, BranchWorkspaceTarget } from "../workspaces/workspace-types";
 
-export type ModelProfile = { id: string; name: string; baseUrl: string; model: string };
+export type ModelProfile = { id: string; name: string; baseUrl: string; model: string; contextWindow?: number; effort?: string };
 export type WorkflowTool = "read_file" | "list_files" | "git_diff" | "git_command" | "write_file" | "run_command";
 // general 按自定义职责协作；document 产出文档；execute 执行与修复；test 提交真实测试证据。
 export type RoleKind = "general" | "document" | "execute" | "test";

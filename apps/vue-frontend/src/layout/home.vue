@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { ArrowLeft, MoreFilled, Operation, Promotion } from "@element-plus/icons-vue";
+import { ArrowLeft, EditPen, Operation, Promotion, Search } from "@element-plus/icons-vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import DesktopTitleBar from "./desktop-title-bar.vue";
 import ActivityRail from "./activity-rail.vue";
@@ -165,22 +165,15 @@ onUnmounted(() => {
       <div class="workspace-main" :inert="narrow && sidebarVisible">
         <header class="workspace-toolbar">
           <h1 class="workspace-title" :title="String(toolbarTitle)">{{ toolbarTitle }}</h1>
-          <el-dropdown v-if="route.name === 'chat'" trigger="click">
-            <button type="button" class="workspace-icon" aria-label="会话操作" title="会话操作">
-              <el-icon aria-hidden="true"><MoreFilled /></el-icon>
+          <template v-if="route.name === 'chat'">
+            <!-- 常用动作直接放图标；置顶/归档/删除等在侧栏行内与右键菜单里。 -->
+            <button type="button" class="workspace-icon" aria-label="查找消息" title="查找消息" @click="chat.openDialog('find')">
+              <el-icon aria-hidden="true"><Search /></el-icon>
             </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="chat.renameThread()">重命名</el-dropdown-item>
-                <el-dropdown-item @click="chat.togglePin()">{{ chat.thread.pinned ? "取消置顶" : "置顶会话" }}</el-dropdown-item>
-                <el-dropdown-item @click="chat.openDialog('find')">查找消息</el-dropdown-item>
-                <el-dropdown-item @click="chat.forkThread()">分叉会话</el-dropdown-item>
-                <el-dropdown-item @click="chat.exportThread('markdown')">导出会话</el-dropdown-item>
-                <el-dropdown-item divided @click="chat.archiveThread()">归档会话</el-dropdown-item>
-                <el-dropdown-item @click="chat.deleteThread()">删除会话</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+            <button type="button" class="workspace-icon" aria-label="重命名会话" title="重命名会话" @click="chat.renameThread()">
+              <el-icon aria-hidden="true"><EditPen /></el-icon>
+            </button>
+          </template>
           <button
             v-if="route.name === 'chat'"
             type="button"

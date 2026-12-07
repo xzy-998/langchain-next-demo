@@ -3,12 +3,13 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowDown, Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
+import { useWorkflowStore } from "../../stores/workflow";
 import type { ChatMode, ImageAttachment, PermissionMode, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
 import { attachmentSummary, formatAttachmentSize, isImageAttachment, isTextAttachment } from "../../lib/chat-types";
-import { findProvider } from "../../lib/llm-catalog";
 import { BUILTIN_SKILLS } from "../../lib/workbench-helpers";
 
 const chat = useChatStore();
+const workflow = useWorkflowStore();
 const router = useRouter();
 const fileInput = ref<HTMLInputElement>();
 const inputRef = ref<HTMLTextAreaElement>();
@@ -37,7 +38,14 @@ const skills = computed(() => [
   ...BUILTIN_SKILLS,
   ...chat.customSkills,
 ].filter((item) => !chat.skillQuery || item.name.includes(chat.skillQuery.toLowerCase())));
-const catalogModels = computed(() => findProvider(chat.provider)?.models || []);
+// 当前聊天对应的模型库行名；没对上时退回模型名或占位。
+const activeModelLabel = computed(() => {
+  const row = workflow.models.find((item) => item.baseUrl.trim() === chat.baseUrl.trim() && item.model.trim() === chat.model.trim() && Boolean(item.model.trim()));
+  return row?.name || chat.model || "选择模型";
+});
+
+// 可切换的模型行：模型 ID 已填的才有意义，手动加的空行不进下拉。
+const usableModels = computed(() => workflow.models.filter((item) => item.model.trim()));
 const ctxProject = computed(() => {
   const projectId = chat.thread.projectId || chat.projectContextId;
   return chat.projects.find((item) => item.id === projectId) || null;
@@ -155,14 +163,15 @@ function cycleHistory(direction: 1 | -1) {
   chat.input = next === -1 ? historyStash.value : chat.promptHistory[next];
 }
 
-// 在输入框里直接切换模型；跳到模型配置的命令单独处理。
+// 在输入框里切换模型：直接选模型库的一行，地址、密钥、模型整行切换。
 function changeModel(value: string | number | object) {
   const command = String(value);
   if (command === "__manage") {
     void router.push("/model");
     return;
   }
-  chat.setModel(command);
+  const message = workflow.useModelInChat(command);
+  if (message) chat.notify(message);
 }
 
 function setPersonality(value: Personality) {
@@ -496,39 +505,49 @@ function handleKeydown(event: KeyboardEvent) {
 
           <div class="composer-trailing">
             <el-dropdown trigger="click" @command="changeModel">
-              <button class="cbar-chip" type="button" :title="chat.model || '选择模型'" aria-label="选择模型">
-                <span class="cbar-chip-label">{{ chat.model || "选择模型" }}</span>
+              <button class="cbar-chip" type="button" :title="activeModelLabel" aria-label="选择模型">
+                <span class="cbar-chip-label">{{ activeModelLabel }}</span>
                 <el-icon class="chip-caret" aria-hidden="true"><ArrowDown /></el-icon>
               </button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <template v-if="catalogModels.length">
-                    <el-dropdown-item disabled>常见模型</el-dropdown-item>
-                    <el-dropdown-item v-for="item in catalogModels" :key="`catalog-${item.id}`" :command="item.id">{{ item.label }}</el-dropdown-item>
+                  <template v-if="usableModels.length">
+                    <el-dropdown-item v-for="profile in usableModels" :key="profile.id" :command="profile.id">{{ profile.name || profile.model }}（{{ profile.model }}）</el-dropdown-item>
                   </template>
-                  <template v-if="chat.models.length">
-                    <el-dropdown-item divided disabled>接口返回</el-dropdown-item>
-                    <el-dropdown-item v-for="item in chat.models" :key="`api-${item}`" :command="item">{{ item }}</el-dropdown-item>
-                  </template>
-                  <el-dropdown-item v-if="!catalogModels.length && !chat.models.length" disabled>
-                    先在模型配置里填写地址并拉取模型
-                  </el-dropdown-item>
+                  <el-dropdown-item v-else disabled>先在模型配置里连接厂商并获取模型</el-dropdown-item>
                   <el-dropdown-item divided command="__manage">管理模型配置…</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <el-dropdown trigger="click" @command="(value: ReasoningEffort) => chat.setEffort(value)">
-              <button class="cbar-chip" type="button" :title="`推理力度：${effortLabels[chat.effort]}`" aria-label="选择推理力度">
-                <span class="cbar-chip-label">{{ effortLabels[chat.effort] }}</span>
-              </button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-for="item in efforts" :key="item" :command="item" :class="{ selected: item === chat.effort }">
-                    {{ effortLabels[item] }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
+            <el-popover placement="top-end" :width="260" trigger="click" popper-class="effort-popover">
+              <template #reference>
+                <button class="cbar-chip" type="button" :title="`对话强度：${effortLabels[chat.effort]}`" aria-label="选择对话强度">
+                  <span class="cbar-chip-label">{{ effortLabels[chat.effort] }}</span>
+                </button>
               </template>
-            </el-dropdown>
+              <!-- ChatGPT 式思考强度滑杆：圆点档位，点击即切换。 -->
+              <div class="effort-pop">
+                <div class="effort-pop-head">
+                  <strong>{{ effortLabels[chat.effort] }}</strong>
+                  <span class="effort-pop-model" :title="chat.model">{{ chat.model || "未选择模型" }}</span>
+                </div>
+                <div class="effort-slider" role="slider" aria-label="对话强度" :aria-valuetext="effortLabels[chat.effort]">
+                  <button
+                    v-for="(item, index) in efforts"
+                    :key="item"
+                    type="button"
+                    :class="['effort-dot', { filled: index <= efforts.indexOf(chat.effort), current: item === chat.effort }]"
+                    :title="effortLabels[item]"
+                    :aria-label="effortLabels[item]"
+                    @click="chat.setEffort(item)"
+                  ></button>
+                </div>
+                <div class="effort-scale">
+                  <span>极简</span>
+                  <span>极高</span>
+                </div>
+              </div>
+            </el-popover>
             <button v-if="chat.loading" class="composer-action stop-action" type="button" title="停止生成" @click="chat.stopGeneration()">
               <el-icon><VideoPause /></el-icon>
             </button>

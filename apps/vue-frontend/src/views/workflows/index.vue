@@ -358,46 +358,65 @@ function toolStatusLabel(item: ChatItem) {
 </template>
 
 <style scoped>
-.workflow-page { max-width: 1480px; }
-.workflow-panel { padding: 22px; margin-bottom: 22px; border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
-h2 { margin: 0 0 16px; font-size: 18px; } h3 { margin: 0; font-size: 15px; } p { line-height: 1.65; }
+/* 页头层级：标题与动作同一行，说明退到下方；全页分隔线统一用极淡 hairline。 */
+.workflow-page { --hairline: color-mix(in srgb, var(--ink) 9%, transparent); }
+.workflow-page .page-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; row-gap: 8px; margin-bottom: 24px; }
+.workflow-page .page-heading .page-title { grid-area: 1 / 1; }
+.workflow-page .page-heading .actions { grid-area: 1 / 2; }
+.workflow-page .page-heading .page-intro { grid-area: 2 / 1 / 3 / 3; margin: 0; }
+
+.workflow-panel { padding: 24px; margin-bottom: 24px; border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
+h2 { margin: 0 0 16px; font-size: 18px; font-weight: 600; } h3 { margin: 0; font-size: 15px; font-weight: 600; } p { line-height: 1.65; }
 .hint, .step-preview, small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.overview, .actions, .panel-heading, .form-row, .config-row, .step-adder { display: flex; align-items: center; }
-.overview { flex-wrap: wrap; margin-top: 18px; } .overview > * { margin-right: 18px; margin-bottom: 8px; }
+.actions, .panel-heading, .form-row, .config-row, .step-adder { display: flex; align-items: center; }
 .workflow-alert { margin-bottom: 16px; }
-.form-row { align-items: flex-start; flex-wrap: wrap; margin-right: -18px; }
-label { display: block; margin-bottom: 18px; font-size: 13px; } .form-row > label { flex: 1; min-width: 200px; margin-right: 18px; }
+.form-row { align-items: flex-start; flex-wrap: wrap; margin-right: -16px; }
+label { display: block; margin-bottom: 16px; font-size: 13px; } .form-row > label { flex: 1; min-width: 200px; margin-right: 16px; }
 label :deep(.el-input), label :deep(.el-select), label :deep(.el-textarea), label :deep(.el-input-number) { width: 100%; margin-top: 8px; }
-.actions { flex-wrap: wrap; } .actions > * { margin: 0 8px 6px 0; }
+.actions { flex-wrap: wrap; gap: 8px; }
+form > .actions { justify-content: flex-end; }
+
+/* 任务列表拍平成无框行：选中态用灰底加字重，不再描边。 */
 .run-layout { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); align-items: start; }
-.run-history { margin-right: 20px; max-height: 720px; overflow: auto; }
-.run-button { display: block; width: 100%; text-align: left; padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
-.run-button.selected { border-color: var(--accent); background: var(--surface-2); }
-.run-button strong { display: block; font-size: 13px; overflow-wrap: anywhere; } .run-button span { display: block; font-size: 12px; color: var(--muted); margin-top: 8px; }
-.run-button small { display: inline-block; margin: 7px 12px 0 0; overflow-wrap: anywhere; }
-.task-filter { width: 100%; margin: 10px 0 18px; } .task-goal { margin-bottom: 18px; }
-.detail-tabs { display: flex; border-bottom: 1px solid var(--line); margin-top: 18px; } .detail-tabs button { border: 0; background: transparent; color: var(--muted); padding: 12px 4px; margin-right: 20px; cursor: pointer; border-bottom: 2px solid transparent; }
-.detail-tabs button.active { color: var(--text); border-bottom-color: var(--accent); } .attempt-phase { color: var(--accent); font-size: 12px; margin: 0 0 8px; }
-.child-tasks { padding: 16px 0; border-top: 1px solid var(--line); } .child-tasks h3 { margin-bottom: 12px; } .child-tasks h3 small { margin-left: 8px; }
-.child-task { border-top: 1px solid var(--line); padding: 12px 0; } .child-task summary { display: flex; flex-wrap: wrap; align-items: center; } .child-task summary > * { margin-right: 12px; }
-.child-task summary > span { font-size: 11px; color: var(--muted); min-width: 42px; } .child-task summary > strong { flex: 1; font-weight: 500; } .child-task[data-status="running"] summary > span { color: var(--accent); }
+.run-history.workflow-panel { margin-right: 24px; max-height: 720px; overflow: auto; padding: 0; border: 0; background: transparent; }
+.run-history h2 { margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.run-button { display: block; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 4px; border: 0; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
+.run-button:hover, .run-button.selected { background: var(--surface-2); }
+.workflow-page .run-button.selected strong { font-weight: 700; }
+.run-button strong { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; } .run-button span { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.run-button small { display: inline-block; margin: 4px 12px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.task-filter { width: 100%; margin: 8px 0 16px; } .task-goal { margin-bottom: 16px; }
+
+/* 详情区：嵌套框改为浅底圆角块，时间线靠极淡分隔线与留白分层。 */
+.detail-tabs { display: flex; border-bottom: 1px solid var(--hairline); margin-top: 16px; } .detail-tabs button { border: 0; background: transparent; color: var(--muted); padding: 10px 4px; margin-right: 16px; cursor: pointer; border-bottom: 2px solid transparent; }
+.detail-tabs button.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); } .attempt-phase { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+.child-tasks { padding: 16px 0; border-top: 1px solid var(--hairline); } .child-tasks h3 { margin-bottom: 12px; } .child-tasks h3 small { margin-left: 8px; }
+.child-task { border-top: 1px solid var(--hairline); padding: 12px 0; } .child-task summary { display: flex; flex-wrap: wrap; align-items: center; } .child-task summary > * { margin-right: 12px; }
+.child-task summary > span { font-size: 12px; color: var(--muted); min-width: 42px; } .child-task summary > strong { flex: 1; font-weight: 500; } .child-task[data-status="running"] summary > span { color: var(--accent); }
 .panel-heading, .config-row { justify-content: space-between; align-items: flex-start; } .panel-heading > .chip { margin-left: 12px; flex-shrink: 0; }
-.run-goal { white-space: pre-wrap; } .attempt { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 20px; }
-.attempt[data-status="running"] { border-top-color: var(--accent); } .attempt .markdown-body { overflow-wrap: anywhere; }
-.tool-block { margin: 12px 0; } .tool-detail { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 12px 0; }
+.run-goal { white-space: pre-wrap; } .attempt { border-top: 1px solid var(--hairline); margin-top: 24px; padding-top: 24px; }
+.attempt[data-status="running"] { border-top-color: color-mix(in srgb, var(--accent) 55%, transparent); } .attempt .markdown-body { overflow-wrap: anywhere; }
+.tool-block { margin: 12px 0; } .tool-detail { border: 0; border-radius: 10px; padding: 10px 12px; margin: 12px 0; background: var(--surface-2); }
 summary { cursor: pointer; font-size: 13px; } pre { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; font-size: 12px; line-height: 1.6; }
-.test-report { border-left: 3px solid #cc8540; padding: 12px 16px; margin-top: 16px; font-size: 13px; } .test-report.passed { border-left-color: #3c9a77; } .test-report p { overflow-wrap: anywhere; }
-.failure-text { color: #cb5656; } .config-row { padding: 18px 0; border-bottom: 1px solid var(--line); } .config-row > div:first-child { margin-right: 20px; flex: 1; min-width: 0; }
-.participants { border: 0; padding: 0; margin: 0 0 18px; font-size: 13px; } .participants legend { margin-bottom: 6px; } .participants .hint { margin: 6px 0 0; }
-.participants :deep(.el-checkbox), .tools :deep(.el-checkbox) { display: inline-flex; margin: 0 20px 8px 0; }
-.execution-settings { margin: 0 0 18px; } .execution-settings[open] > summary { margin-bottom: 18px; } .execution-settings summary { color: var(--muted); }
-.handoff-note { border-left: 2px solid var(--accent); margin-top: 18px; padding: 8px 14px; font-size: 13px; } .handoff-note p { margin: 6px 0 0; }
-.task-comment { padding: 14px 16px; margin-top: 22px; border-radius: 8px; background: var(--surface-2); font-size: 13px; } .task-comment p { white-space: pre-wrap; margin-bottom: 0; }
-.followup-form { border-top: 1px solid var(--line); padding-top: 22px; margin-top: 26px; } .followup-form h3 { margin-bottom: 16px; }
-.config-row p { margin: 8px 0 0; } .tools { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 18px; padding: 12px; font-size: 13px; }
-.step-adder { margin-bottom: 14px; } .step-adder :deep(.el-select) { width: 280px; margin-right: 12px; }
-.step-list { padding-left: 24px; } .step-list li { padding: 8px 0; } .step-list li > span { display: inline-block; min-width: 150px; margin-bottom: 8px; } .step-list .actions { display: inline-flex; }
+.test-report { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 13px; } .test-report.passed { background: color-mix(in srgb, var(--ok) 12%, transparent); } .test-report p { overflow-wrap: anywhere; }
+.failure-text { color: var(--danger); }
+.handoff-note { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: var(--surface-2); font-size: 13px; } .handoff-note p { margin: 6px 0 0; }
+.task-comment { margin-top: 24px; padding: 12px 16px; border-radius: 10px; background: var(--surface-2); font-size: 13px; } .task-comment p { white-space: pre-wrap; margin-bottom: 0; }
+.followup-form { border-top: 1px solid var(--hairline); padding-top: 24px; margin-top: 24px; } .followup-form h3 { margin-bottom: 16px; }
+
+/* 角色库与流程模板：行式列表 + 极淡分隔线，工具字段集去框，动作按钮右对齐。 */
+.config-row { padding: 16px 0; border-bottom: 1px solid var(--hairline); } .config-row:last-of-type { border-bottom: 0; }
+.config-row > div:first-child { margin-right: 20px; flex: 1; min-width: 0; }
+.config-row p { margin: 8px 0 0; }
+.participants { border: 0; padding: 0; margin: 0 0 16px; font-size: 13px; } .participants legend, .tools legend { margin-bottom: 8px; } .participants .hint { margin: 8px 0 0; }
+.tools { border: 0; padding: 0; margin: 0 0 16px; font-size: 13px; }
+.participants :deep(.el-checkbox), .tools :deep(.el-checkbox) { display: inline-flex; margin: 0 16px 8px 0; }
+.execution-settings { margin: 0 0 16px; } .execution-settings[open] > summary { margin-bottom: 16px; } .execution-settings summary { color: var(--muted); }
+.step-adder { margin-bottom: 12px; } .step-adder :deep(.el-select) { width: 280px; margin-right: 12px; }
+.step-list { margin: 0 0 12px; padding-left: 24px; }
+.step-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--hairline); } .step-list li:last-child { border-bottom: 0; }
+.step-list li > span { min-width: 0; overflow-wrap: anywhere; } .step-list .actions { flex-shrink: 0; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; } button:disabled { opacity: .5; cursor: not-allowed; }
-@media (max-width: 1100px) { .run-layout { grid-template-columns: 1fr; } .run-history { margin-right: 0; max-height: 280px; } }
-@media (max-width: 700px) { .workflow-panel { padding: 16px; } .config-row { flex-direction: column; } .config-row .actions { margin-top: 14px; } .form-row > label { min-width: 160px; } .step-adder :deep(.el-select) { width: 200px; } }
+@media (max-width: 1100px) { .run-layout { grid-template-columns: 1fr; } .run-history.workflow-panel { margin-right: 0; max-height: 280px; } }
+@media (max-width: 700px) { .workflow-panel { padding: 16px; } .config-row { flex-direction: column; } .config-row .actions { margin-top: 12px; } .form-row > label { min-width: 160px; } .step-adder :deep(.el-select) { width: 200px; } }
 </style>

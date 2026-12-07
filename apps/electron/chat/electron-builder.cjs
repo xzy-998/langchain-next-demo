@@ -3,7 +3,7 @@ const fs = require('node:fs/promises')
 
 module.exports = {
   appId: 'local.dialogue.workbench',
-  productName: '对话工作台',
+  productName: '998_code',
   electronVersion: require('../node_modules/electron/package.json').version,
   electronDist: path.resolve(__dirname, '../node_modules/electron/dist'),
   directories: { output: path.resolve(__dirname, '../../../output/chat') },

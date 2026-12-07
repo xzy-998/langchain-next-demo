@@ -104,3 +104,35 @@ function downloadLogs() {
     </div>
   </el-dialog>
 </template>
+
+<style scoped>
+/* 对话框内容：留白 + 灰度分层，行间极淡分隔线；动作按钮右对齐胶囊。 */
+p { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.status-grid p {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 0;
+  align-items: baseline;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.status-grid p + p { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.status-grid strong { flex: 0 0 76px; min-width: 0; font-weight: 400; color: var(--muted); font-size: 12px; }
+.keymap-list p { margin: 0; padding: 6px 0; }
+.keymap-list p + p { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.keymap-list kbd { border-radius: 6px; border-color: color-mix(in srgb, var(--ink) 10%, transparent); }
+.settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.settings-actions .el-button { border-radius: 999px; }
+.dialog-save { display: flex; width: fit-content; min-width: 88px; justify-content: center; margin: 16px 0 0 auto; border-radius: 999px; }
+.skill-list { margin: 0 0 4px; }
+.skill-list li { gap: 12px; margin: 0; padding: 7px 0; align-items: baseline; }
+.skill-list li + li { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.skill-list code { flex: 0 0 92px; color: var(--ink); font-size: 12px; }
+.skill-list span { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.skill-list + .el-input { margin-top: 14px; }
+.el-input + .el-input { margin-top: 8px; }
+:deep(.el-input__wrapper),
+:deep(.el-textarea__inner) { border-radius: 10px; }
+</style>

@@ -211,9 +211,14 @@ export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options: { wo
           // 统计写类工具的调用与成功：work 子任务的写操作全部被拒时不能算完成。
           let mutatingCalls = 0;
           let mutatingSuccess = 0;
+          // 子智能体可使用独立模型：未指定时沿用主对话的模型与密钥。
+          const subApiKey = body.subApiKey?.trim() || body.apiKey;
+          const subBaseUrl = body.subBaseUrl?.trim() || body.baseUrl;
+          const subModel = body.subModel?.trim() || body.model;
+          const subEffort = body.subEffort || body.effort;
           try {
             const { answer: output, usage: subUsage } = await collectTurn(loop, {
-              apiKey: body.apiKey, baseUrl: body.baseUrl, model: body.model, effort: body.effort, fast: body.fast,
+              apiKey: subApiKey, baseUrl: subBaseUrl, model: subModel, effort: subEffort, fast: body.fast,
               mode: "agent", permission: body.permission,
               goal: body.goal, compactedSummary: body.compactedSummary,
               memories: body.memories,

@@ -68,6 +68,26 @@ export class ChatRequestDto {
   @IsIn(["agent", "chat", "plan"])
   mode?: "agent" | "chat" | "plan";
 
+  @ApiPropertyOptional({ description: "子智能体使用的 API Key，缺省时沿用主对话配置" })
+  @IsOptional()
+  @IsString({ message: "子智能体 API Key 必须是字符串" })
+  subApiKey?: string;
+
+  @ApiPropertyOptional({ description: "子智能体使用的接口地址，缺省时沿用主对话配置" })
+  @IsOptional()
+  @IsString({ message: "子智能体 Base URL 必须是字符串" })
+  subBaseUrl?: string;
+
+  @ApiPropertyOptional({ description: "子智能体使用的模型 ID，缺省时沿用主对话模型" })
+  @IsOptional()
+  @IsString({ message: "子智能体模型名必须是字符串" })
+  subModel?: string;
+
+  @ApiPropertyOptional({ description: "子智能体推理力度，缺省时沿用主对话配置" })
+  @IsOptional()
+  @IsIn(["minimal", "low", "medium", "high", "xhigh", "max", "ultra"])
+  subEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
+
   @ApiPropertyOptional({ description: "语气", enum: ["none", "friendly", "pragmatic"] })
   @IsOptional()
   @IsIn(["none", "friendly", "pragmatic"])

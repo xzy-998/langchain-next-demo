@@ -92,3 +92,33 @@ function formatCount(value: number) {
     </section>
   </aside>
 </template>
+
+<style scoped>
+/* 任务侧栏：拍平卡片为留白 + 极淡分隔线，层级靠字重和灰度。 */
+.task-inspector header strong { font-size: 13px; }
+.task-inspector .ghost { font-size: 12px; }
+.task-inspector section {
+  padding: 14px 4px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.task-inspector section::before { content: none; }
+.task-inspector section + section { border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.task-inspector h2 {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.task-inspector h2 .el-icon { color: var(--muted); }
+.task-inspector ol li { padding: 3px 0; }
+.task-inspector ol li.inProgress { color: color-mix(in srgb, var(--ink) 55%, var(--muted)); font-weight: 650; }
+.task-inspector ol li.completed { color: var(--muted); }
+.task-inspector .muted { font-size: 12px; }
+.task-inspector section > .chip { display: flex; width: fit-content; margin: 10px 0 0 auto; }
+.task-inspector .chip.on { border-color: transparent; background: var(--ink); color: var(--bg); }
+.tool-list li strong { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.tool-list li span { flex: 0 0 auto; color: var(--muted); }
+</style>
