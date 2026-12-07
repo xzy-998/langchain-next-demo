@@ -6,7 +6,6 @@
 - `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
 - `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
 - `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
-- `master_A`：旧主干快照，保留较早的主干状态；不是当前主干，也不承载独立功能开发。
 
 三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
 
@@ -102,19 +101,21 @@ npm run start:all
 | 命令 | 作用 |
 | --- | --- |
 | `npm run install:all` | 一次安装根项目和所有子项目的 npm 依赖 |
-| `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron |
+| `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron，任一进程退出即停止其余进程 |
+| `npm run electron` | 与 `start:all` 相同：启动后端和前端，就绪后用 Electron 打开 `http://127.0.0.1:33000/#/chat` |
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
-| `npm run electron` | 启动主 Vue 前端，读取实际地址后打开 Electron 窗口 |
-| `npm run electron -- <前端地址>` | 直接使用指定 URL 打开 Electron，不启动前端 |
+| `npm run build` | 准备聊天安装包产物：编译前后端，不打包 |
+| `npm run build:win` | 仅打包，用已准备的产物生成 Windows 安装包 |
+| `npm run build:chat:win` | 一键准备并打包 Windows 聊天安装包 |
 
-根目录提供以上入口。不带地址时，命令启动主 Vue 前端，等待 Vite 就绪后使用实际监听地址打开 Electron；传入地址时直接连接，不启动或接管前端服务：
+根目录提供以上入口。`npm run start:all` 和 `npm run electron` 都会启动本次的后端与前端，等待 Vite 就绪后打开固定聊天地址，退出 Electron 或按 `Ctrl+C` 时结束本次启动的前后端。需要连接自行启动的前端时，不通过这两个命令，而是使用下方工作台的「连接前端地址启动 Electron」，或直接执行：
 
 ```powershell
 # 连接自行启动的前端。
-npm run electron -- http://127.0.0.1:33000/#/chat
+node apps/electron/dev-launcher.js --electron-only http://127.0.0.1:33000/#/chat
 ```
 
-自动启动的主 Vue 前端会随 Electron 命令退出而关闭；手动传入地址时，前端由用户自行管理。浏览器预览仍不具备 Electron 的本机接口。
+浏览器预览仍不具备 Electron 的本机接口。
 
 使用 `npm run electron:ui` 打开工作台后，也可以在「命令中心」或「开发与调试」→「可视化工作台」→「连接前端地址启动 Electron」中填写完整 URL 并启动。此操作不会停止已运行的开发服务。开发模式通过 `loadURL` 加载输入地址，生产安装包继续加载本地 `vue-dist` 页面。
 
@@ -140,7 +141,7 @@ node dist/main
 node node_modules/typescript/bin/tsc --noEmit
 ```
 
-原有 `scripts/prepare-start-all.mjs` 和 `scripts/push-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
+原有 `scripts/prepare-start-all.mjs` 和 `scripts/push-all.mjs` 保留。本分支未把推送映射为 npm 脚本，需要时用 `node scripts/push-all.mjs ai-chat` 直接推送到 origin（Gitee）与 github 两个远程；也可在 master 分支用 `npm run push:ai-chat` 完成同一操作。
 
 ## 操作文档
 
