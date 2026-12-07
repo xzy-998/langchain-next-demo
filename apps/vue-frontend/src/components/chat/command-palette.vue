@@ -123,3 +123,26 @@ function onKey(event: KeyboardEvent) {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 命令面板：留白 + 内嵌圆角行，层级靠灰度分组标题。 */
+.command-palette input {
+  padding: 0 18px;
+  border-bottom-color: color-mix(in srgb, var(--ink) 8%, transparent);
+  font-size: 15px;
+}
+.command-palette h2 {
+  margin: 14px 18px 6px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.command-palette section:first-of-type h2 { margin-top: 12px; }
+.command-palette button {
+  width: auto;
+  margin: 1px 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+}
+.command-palette .palette-empty { padding: 24px 18px 28px; text-align: center; }
+.palette-body { padding-bottom: 8px; }
+</style>

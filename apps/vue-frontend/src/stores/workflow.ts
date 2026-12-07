@@ -105,14 +105,36 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return message;
   }
 
-  // 新增或编辑明确的模型连接，配置和密钥由统一缓存保存到本地。
+  // 新增或更新模型连接；名称留空时按“模型 @ 域名”自动生成，不再阻塞保存。
   function saveModel(profile: ModelProfile, apiKey: string) {
-    if (!profile.name.trim() || !profile.baseUrl.trim() || !profile.model.trim()) return "请填写名称、接口地址和模型 ID";
+    if (!profile.baseUrl.trim() || !profile.model.trim()) return "请填写接口地址和模型 ID";
     try { if (!["http:", "https:"].includes(new URL(profile.baseUrl).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
-    const value = { id: profile.id, name: profile.name.trim(), baseUrl: profile.baseUrl.trim(), model: profile.model.trim() };
+    const model = profile.model.trim();
+    let host = "";
+    try { host = new URL(profile.baseUrl.trim()).hostname; } catch {}
+    const value = {
+      id: profile.id,
+      name: profile.name.trim() || `${model} @ ${host}`,
+      baseUrl: profile.baseUrl.trim(),
+      model,
+      ...(profile.contextWindow ? { contextWindow: profile.contextWindow } : {}),
+      ...(profile.effort ? { effort: profile.effort } : {}),
+    };
     models.value = [...models.value.filter((item) => item.id !== value.id), value];
-    apiKeys.value[profile.id] = apiKey.trim();
+    apiKeys.value[value.id] = apiKey.trim();
     return "";
+  }
+
+  // 表格行内直接修改字段，深度监听会自动持久化；编辑期间允许留空，使用时再校验。
+  function updateModel(id: string, patch: Partial<ModelProfile>) {
+    models.value = models.value.map((item) => (item.id === id ? { ...item, ...patch } : item));
+  }
+
+  // 手动添加：直接追加一行空白模型，字段由用户在表格里填写。
+  function addModel(profile: ModelProfile, apiKey: string) {
+    const value: ModelProfile = { ...profile, name: profile.name.trim(), baseUrl: profile.baseUrl.trim(), model: profile.model.trim() };
+    models.value = [...models.value, value];
+    apiKeys.value[value.id] = apiKey.trim();
   }
 
   // 有角色引用的模型不能直接删除，避免静默改变角色绑定。
@@ -123,7 +145,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return "";
   }
 
-  // 将所选连接用于普通聊天，先设置地址和密钥，再设置模型以遵守现有清理顺序。
+  // 将所选连接用于普通聊天，仍使用现有单会话模型设置；连接带思考等级时一并应用。
   function useModelInChat(id: string) {
     const profile = models.value.find((item) => item.id === id);
     if (!profile || !apiKeys.value[id]) return "请先填写该模型的密钥";
@@ -131,6 +153,9 @@ export const useWorkflowStore = defineStore("workflow", () => {
     chat.baseUrl = profile.baseUrl;
     chat.apiKey = apiKeys.value[id];
     chat.model = profile.model;
+    const efforts = ["minimal", "low", "medium", "high", "xhigh"] as const;
+    const rowEffort = efforts.find((item) => item === profile.effort);
+    if (rowEffort) chat.setEffort(rowEffort);
     return "";
   }
 
@@ -255,5 +280,5 @@ export const useWorkflowStore = defineStore("workflow", () => {
     finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
   }
 
-  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, pageDrafts, saveModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry, addReviewNote, setReviewNoteStatus };
+  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, pageDrafts, saveModel, updateModel, addModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry, addReviewNote, setReviewNoteStatus };
 });

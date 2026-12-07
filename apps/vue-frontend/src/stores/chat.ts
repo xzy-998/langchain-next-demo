@@ -64,6 +64,7 @@ type Prefs = {
   notifyOnDone: boolean;
   dispatchMode: boolean;
   agentMode: boolean;
+  dispatchModelId: string;
   features: Record<string, boolean>;
   prefVersion?: number;
 };
@@ -175,6 +176,7 @@ export const useChatStore = defineStore("chat", () => {
     notifyOnDone: true,
     dispatchMode: true,
     agentMode: true,
+    dispatchModelId: "",
     features: { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true },
     prefVersion: 2,
   });
@@ -228,6 +230,8 @@ export const useChatStore = defineStore("chat", () => {
   const dispatchMode = ref(Boolean(prefs.dispatchMode));
   // 智能体总开关：关闭后回合按纯聊天执行，不调用工具、不自动分派。
   const agentMode = ref(prefs.agentMode !== false);
+  // 子智能体使用的模型连接：留空表示跟随当前对话的模型与密钥。
+  const dispatchModelId = ref(prefs.dispatchModelId || "");
   // 功能页面开关：全部默认开启，关闭后从侧栏「更多」菜单隐藏对应入口。
   const featureToggles = ref<Record<string, boolean>>({ dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true, ...(prefs.features || {}) });
   const paletteOpen = ref(false);
@@ -412,6 +416,7 @@ export const useChatStore = defineStore("chat", () => {
       notifyOnDone: notifyOnDone.value,
       dispatchMode: dispatchMode.value,
       agentMode: agentMode.value,
+      dispatchModelId: dispatchModelId.value,
       features: featureToggles.value,
       prefVersion: 2,
     });
@@ -1031,6 +1036,20 @@ export const useChatStore = defineStore("chat", () => {
       const mentions = draft.mentions?.length ? draft.mentions : parsed.mentions;
       const mentionTexts = await mentionContext(mentions);
       const message = [composeUserMessage(expanded, draft.images), ...mentionTexts].filter(Boolean).join("\n\n");
+      // 子智能体模型：选了模型库连接则用其配置与思考等级，否则沿用主对话模型。
+      const subPayload: Record<string, string> = {};
+      if (dispatchModelId.value) {
+        const { useWorkflowStore } = await import("./workflow");
+        const workflowStore = useWorkflowStore();
+        const profile = workflowStore.models.find((item) => item.id === dispatchModelId.value);
+        const key = profile ? workflowStore.apiKeys[profile.id] || "" : "";
+        if (profile && key) {
+          subPayload.subApiKey = key;
+          subPayload.subBaseUrl = profile.baseUrl;
+          subPayload.subModel = profile.model;
+          if (profile.effort) subPayload.subEffort = profile.effort;
+        }
+      }
       const response = await fetch(`${apiBaseUrl}/api/chat/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1049,6 +1068,7 @@ export const useChatStore = defineStore("chat", () => {
           memories: memories.value.map((item) => item.content),
           fast: fast.value,
           permission: permission.value,
+          ...subPayload,
           threadId: target.id,
           turnId: assistant.id,
         }),
@@ -1629,6 +1649,12 @@ export const useChatStore = defineStore("chat", () => {
     persistPrefs();
   }
 
+  // 子智能体模型：传模型库连接 id；空字符串表示跟随当前对话的模型与密钥。
+  function setDispatchModel(value: string) {
+    dispatchModelId.value = value;
+    persistPrefs();
+  }
+
   // 分叉会话时保存原草稿，并切换到新会话自己的输入。
   function forkThread() {
     captureDraft();
@@ -2110,6 +2136,8 @@ export const useChatStore = defineStore("chat", () => {
     agentMode,
     featureToggles,
     setFeature,
+    dispatchModelId,
+    setDispatchModel,
     vimMode,
     vimInsert,
     theme,

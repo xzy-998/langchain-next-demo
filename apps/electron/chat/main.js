@@ -37,7 +37,7 @@ function startBackend () {
       cwd: workspaceDirectory,
       env: { ...process.env, WORKSPACE_ROOT: workspaceDirectory, CHAT_DATA_DIRECTORY: dataDirectory },
       stdio: 'pipe',
-      serviceName: '对话工作台服务'
+      serviceName: '998_code 服务'
     })
     // 启动日志仅写入安装数据目录，不记录请求正文或模型密钥。
     backend.stdout.on('data', chunk => fs.appendFileSync(path.join(dataDirectory, 'service.log'), chunk))
@@ -69,8 +69,9 @@ async function startDesktop () {
   let loading = true
   let origin = ''
   mainWindow = new BrowserWindow({
-    width: 1280, height: 840, minWidth: 780, minHeight: 560,
-    title: '对话工作台', frame: false, show: false, backgroundColor: '#fafaf9',
+    // 默认尺寸与 ChatGPT 桌面版一致，常规屏幕一屏放下侧栏与会话区。
+    width: 1100, height: 740, minWidth: 720, minHeight: 540,
+    title: '998_code', frame: false, show: false, backgroundColor: '#fafaf9',
     icon: path.join(__dirname, '../icon/icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })

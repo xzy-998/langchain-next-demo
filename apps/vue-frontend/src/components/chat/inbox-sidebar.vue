@@ -9,9 +9,9 @@ import {
   Clock,
   Collection,
   Delete,
+  EditPen,
   Folder,
   FolderOpened,
-  MoreFilled,
   Moon,
   Plus,
   Search,
@@ -198,7 +198,7 @@ function restoreArchived(id: string) {
     <header class="sb-head">
       <el-dropdown trigger="click" @command="runBrandMenu">
         <button type="button" class="sb-brand" aria-label="应用菜单">
-          <span>对话工作台</span>
+          <span>998_code</span>
           <el-icon aria-hidden="true"><ArrowDown /></el-icon>
         </button>
         <template #dropdown>
@@ -281,15 +281,22 @@ function restoreArchived(id: string) {
             </span>
           </template>
           <template v-else>
-            <button type="button" class="sb-row-main" :title="row.project.name" @click="toggleProject(row.project.id)">
-              <el-icon aria-hidden="true"><FolderOpened v-if="expandedProjects.has(row.project.id)" /><Folder v-else /></el-icon>
-              <span>{{ row.project.name }}</span>
-              <el-icon class="sb-project-chevron" aria-hidden="true"><CaretRight /></el-icon>
-            </button>
-            <el-dropdown trigger="click" @command="(cmd: string) => runProjectMenu(cmd, row.project)">
-              <button type="button" class="sb-row-menu" :aria-label="`${row.project.name} 的更多操作`">
-                <el-icon aria-hidden="true"><MoreFilled /></el-icon>
-              </button>
+            <el-dropdown trigger="contextmenu" class="sb-row-dd" @command="(cmd: string) => runProjectMenu(cmd, row.project)">
+              <div class="sb-row-trigger">
+                <button type="button" class="sb-row-main" :title="row.project.name" @click="toggleProject(row.project.id)">
+                  <el-icon aria-hidden="true"><FolderOpened v-if="expandedProjects.has(row.project.id)" /><Folder v-else /></el-icon>
+                  <span>{{ row.project.name }}</span>
+                  <el-icon class="sb-project-chevron" aria-hidden="true"><CaretRight /></el-icon>
+                </button>
+                <span class="sb-row-acts">
+                  <button type="button" class="sb-row-act" title="重命名项目" :aria-label="`重命名 ${row.project.name}`" @click.stop="runProjectMenu('rename', row.project)">
+                    <el-icon aria-hidden="true"><EditPen /></el-icon>
+                  </button>
+                  <button type="button" class="sb-row-act danger" title="删除项目" :aria-label="`删除 ${row.project.name}`" @click.stop="runProjectMenu('delete', row.project)">
+                    <el-icon aria-hidden="true"><Delete /></el-icon>
+                  </button>
+                </span>
+              </div>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item command="chat">在项目中新建聊天</el-dropdown-item>

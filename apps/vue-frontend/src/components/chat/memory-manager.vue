@@ -122,11 +122,9 @@ function formatTime(ts: number) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--bg-2);
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .memory-auto strong { display: block; font-size: 13px; }
 .memory-auto span {
@@ -139,7 +137,7 @@ function formatTime(ts: number) {
 .memory-add {
   display: flex;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .memory-add input {
   flex: 1;
@@ -159,27 +157,27 @@ function formatTime(ts: number) {
   height: 36px;
   align-items: center;
   gap: 4px;
-  padding: 0 14px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 10px;
-  background: var(--accent);
+  border-radius: 999px;
+  background: var(--ink);
   color: var(--bg);
   font-size: 13px;
   font-weight: 600;
 }
+.memory-add-btn:hover:enabled { background: color-mix(in srgb, var(--ink) 88%, var(--bg)); }
 .memory-add-btn:disabled { opacity: 0.4; }
 .memory-list {
   max-height: 320px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 .memory-item {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  padding: 12px 0;
+}
+.memory-item + .memory-item {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
 }
 .memory-content {
   margin: 0;
@@ -210,7 +208,7 @@ function formatTime(ts: number) {
   height: 26px;
   place-items: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
 }
@@ -221,7 +219,7 @@ function formatTime(ts: number) {
   width: 100%;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid color-mix(in srgb, var(--ink) 35%, var(--line));
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
@@ -229,10 +227,8 @@ function formatTime(ts: number) {
   font-size: 13px;
 }
 .memory-empty {
-  margin: 4px 0;
-  padding: 18px;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
+  margin: 0;
+  padding: 28px 0 20px;
   color: var(--muted);
   font-size: 13px;
   text-align: center;
