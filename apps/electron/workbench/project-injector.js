@@ -3,7 +3,7 @@ const fsp = require('node:fs').promises
 const os = require('node:os')
 const path = require('node:path')
 const { applyProjectAssetPathPatches, restoreProjectAssetPathPatches } = require('./project-path-patch')
-const { detectUseVue3Header, getInjectedHeaderPath, withProjectHeaderPatch } = require('./project-header-patch')
+const { detectUseVue3Header, getInjectedHeaderPath, resolveProjectHeaderColor, withProjectHeaderPatch } = require('./project-header-patch')
 const { getBuildRollbackPaths, withProjectWorkspace } = require('./project-workspace')
 
 // 构建期注入源统一保存在 Electron 独立目录，避免误删 vue-userList 业务源码。
@@ -201,9 +201,10 @@ async function restoreLeftoverProjectInjection (projectRoot) {
 async function withProjectInjection (project, callback) {
   return withProjectWorkspace(project.root, async (projectRoot) => {
     const useVue3 = detectUseVue3Header(projectRoot)
+    const headerColor = resolveProjectHeaderColor(project.root)
     const session = await injectProjectFiles(projectRoot, { useVue3 })
     try {
-      return await withProjectHeaderPatch(projectRoot, getInjectedHeaderPath(useVue3), useVue3, () => callback(projectRoot))
+      return await withProjectHeaderPatch(projectRoot, getInjectedHeaderPath(useVue3), useVue3, () => callback(projectRoot), headerColor)
     } finally {
       await cleanupInjectedFiles(projectRoot, session)
     }

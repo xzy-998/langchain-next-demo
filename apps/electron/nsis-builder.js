@@ -143,7 +143,7 @@ async function prepareApplication (getWindow, tempRoot, config, context = {}) {
   })
 
   if (useEmbeddedProject) {
-    await copyProjectHeader(targetAppRoot, targetProjectRoot, bundledHeader, true)
+    await copyProjectHeader(targetAppRoot, targetProjectRoot, bundledHeader, true, config.headerColor)
     sendProgress(getWindow, '准备应用', `正在复制内置 ${projectLabel} 页面`, 12, context)
     await ensureDirectory(packagedVueDist, `内置 ${projectLabel} 页面`)
     await fsp.cp(packagedVueDist, targetVueDist, { recursive: true })
@@ -152,7 +152,7 @@ async function prepareApplication (getWindow, tempRoot, config, context = {}) {
     sendProgress(getWindow, '准备应用', '源码指纹未变化，正在复用上次页面构建', 12, context)
     await fsp.cp(context.cachedVueDist, targetVueDist, { recursive: true })
     await finalizeFrontendOutput(targetProjectRoot, targetVueDist)
-    await copyProjectHeader(targetAppRoot, targetProjectRoot, bundledHeader, false)
+    await copyProjectHeader(targetAppRoot, targetProjectRoot, bundledHeader, false, config.headerColor)
   } else {
     sendProgress(getWindow, '准备应用', `正在构建 ${projectLabel} 页面`, 12, context)
     await buildBusinessFrontend({
@@ -164,7 +164,7 @@ async function prepareApplication (getWindow, tempRoot, config, context = {}) {
       signal: context.signal,
       onChild: context.onChild
     })
-    await copyProjectHeader(targetAppRoot, targetProjectRoot, bundledHeader, false)
+    await copyProjectHeader(targetAppRoot, targetProjectRoot, bundledHeader, false, config.headerColor)
   }
 
   const preparedRuntime = await preparePackagedApplication(

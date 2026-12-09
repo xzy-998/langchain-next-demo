@@ -178,7 +178,7 @@ async function buildBusinessFrontend ({
           await fsp.mkdir(path.dirname(targetVueDist), { recursive: true })
           await fsp.cp(workspaceVueDist, targetVueDist, { recursive: true, dereference: true })
         })
-      })
+      }, config.headerColor)
     }).finally(async () => {
       // 只移除本次生成的临时配置和默认中间产物，保留显式指定的输出目录。
       await fsp.rm(temporaryRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
