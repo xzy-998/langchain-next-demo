@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { ArrowLeft, EditPen, Operation, Promotion, Search } from "@element-plus/icons-vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import DesktopTitleBar from "./desktop-title-bar.vue";
+import InjectedTitleBar from "./injected-title-bar.vue";
 import ActivityRail from "./activity-rail.vue";
 import InboxSidebar from "../components/chat/inbox-sidebar.vue";
 import { useChatStore } from "../stores/chat";
@@ -134,7 +134,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-shell workspace-shell" :class="{ maximized: chat.maximized && chat.isElectron, web: !chat.isElectron }" :data-density="chat.density">
-    <DesktopTitleBar v-if="chat.isElectron" />
+    <InjectedTitleBar v-if="chat.isElectron" />
     <!-- 缓存读取失败时暂停会话操作，避免覆盖原数据。 -->
     <el-alert v-if="cacheError" :title="cacheReady ? '会话尚未保存，请重试后再关闭' : '会话缓存读取失败'" type="error" :closable="false" show-icon>
       <p>{{ cacheError }}</p>

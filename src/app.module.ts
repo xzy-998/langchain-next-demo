@@ -5,6 +5,7 @@ import { AppService } from "./app.service";
 import { ChatModule } from "./chat/chat.module";
 import { AutomationsModule } from "./automations/automations.module";
 import { CodeReviewModule } from "./code-review/code-review.module";
+import { McpModule } from "./mcp/mcp.module";
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { CodeReviewModule } from "./code-review/code-review.module";
     ChatModule,
     AutomationsModule,
     CodeReviewModule,
+    McpModule,
   ],
   controllers: [AppController],
   providers: [AppService],

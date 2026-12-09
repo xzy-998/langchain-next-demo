@@ -1,9 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell, Tray, utilityProcess } = require('electron')
 const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
 const { bindWorkbenchWindow, createTrustedIpcHandler, createTrustedIpcListener } = require('../workbench/ipc-guard')
+const { handleBrowserCommand, showBrowser } = require('./browser-driver')
+const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 const { stopChatBackend } = require('./backend-lifecycle')
 
 // 双模式数据目录：安装目录可写时放程序旁 chat-data（绿色模式），只读位置退回系统用户数据目录；
@@ -21,12 +23,26 @@ app.setAppUserModelId('local.dialogue.workbench')
 
 let mainWindow = null
 let backend = null
+let tray = null
 let windowClosing = false
 let quitting = false
 let backendStopped = false
 
 // 固定当前桌面主窗口，用于校验缓存与窗口控制请求来源。
 function getWindow () { return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null }
+
+// 最小化到托盘时创建常驻托盘：点击恢复窗口，右键提供退出。
+function createTray () {
+  if (tray && !tray.isDestroyed()) return tray
+  tray = new Tray(path.join(__dirname, '../icon/icon.ico'))
+  tray.setToolTip('998_code')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '打开 998_code', click: () => { const window = getWindow(); if (window) { window.show(); window.focus() } } },
+    { label: '退出', click: () => app.quit() }
+  ]))
+  tray.on('click', () => { const window = getWindow(); if (window) { window.show(); window.focus() } })
+  return tray
+}
 
 // 启动随包后端，收到真实监听地址后才打开页面；退出或超时均返回明确错误。
 function startBackend () {
@@ -42,6 +58,13 @@ function startBackend () {
     // 启动日志仅写入安装数据目录，不记录请求正文或模型密钥。
     backend.stdout.on('data', chunk => fs.appendFileSync(path.join(dataDirectory, 'service.log'), chunk))
     backend.stderr.on('data', chunk => fs.appendFileSync(path.join(dataDirectory, 'service.log'), chunk))
+    // 内置浏览器命令：后端工具经 parentPort 请求主进程驱动隐藏页面，结果按 id 回给请求方。
+    backend.on('message', message => {
+      if (!message || message.type !== 'browser') return
+      handleBrowserCommand(message)
+        .then(result => backend.postMessage({ type: 'browser-response', id: message.id, ok: true, result }))
+        .catch(error => backend.postMessage({ type: 'browser-response', id: message.id, ok: false, error: error instanceof Error ? error.message : '浏览器操作失败' }))
+    })
     // 只接受内置服务的本机地址，防止错误地址获得页面桥接能力。
     backend.once('message', message => {
       clearTimeout(timer)
@@ -85,9 +108,40 @@ async function startDesktop () {
   bindWorkbenchWindow(mainWindow, trusted)
   // 所有窗口操作均校验发送者为当前可信主页面。
   ipcMain.on('chat-window:ready', createTrustedIpcListener(getWindow, () => mainWindow.show()))
-  ipcMain.on('chat-window:minimize', createTrustedIpcListener(getWindow, () => mainWindow.minimize()))
+  // toTray 为真时隐藏窗口并驻留托盘，否则普通最小化到任务栏。
+  ipcMain.on('chat-window:minimize', createTrustedIpcListener(getWindow, (event, toTray) => {
+    if (toTray) { createTray(); mainWindow.hide() } else mainWindow.minimize()
+  }))
   ipcMain.on('chat-window:maximize', createTrustedIpcListener(getWindow, () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize()))
   ipcMain.on('chat-window:close', createTrustedIpcListener(getWindow, () => mainWindow.close()))
+  // 标题栏通知铃铛的测试通知。
+  ipcMain.on('chat-window:notify', createTrustedIpcListener(getWindow, () => {
+    if (Notification.isSupported()) new Notification({ title: '998_code', body: '通知测试' }).show()
+  }))
+  // 系统目录选择框：新建项目关联文件夹等场景复用；取消时返回空字符串。
+  ipcMain.handle('chat-window:pick-directory', createTrustedIpcHandler(getWindow, async (event, title) => {
+    const result = await dialog.showOpenDialog(getWindow(), { title: String(title || '选择目录'), properties: ['openDirectory', 'createDirectory'] })
+    return result.canceled ? '' : result.filePaths[0]
+  }))
+  // 用户主动打开内置浏览器：可选传入地址，缺省回到 AI 上次浏览的页面。
+  ipcMain.handle('chat-browser:open', createTrustedIpcHandler(getWindow, async (event, url) => showBrowser(url)))
+
+  // 内置终端：真实 PTY 会话（node-pty），渲染进程只拿 sessionId，不接触进程句柄。
+  const terminalSession = createElectronTerminalSession()
+  terminalSession.onEvent(terminalEvent => {
+    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+    if (window) window.webContents.send('chat-terminal:event', terminalEvent)
+  })
+  ipcMain.handle('chat-terminal:create', createTrustedIpcHandler(getWindow, async (event, payload) => {
+    const request = payload || {}
+    const cwd = String(request.cwd || '').trim()
+    if (!cwd || !fs.existsSync(cwd)) throw new Error('终端启动目录不存在')
+    return terminalSession.create(path.resolve(cwd), request.dimensions || {})
+  }))
+  ipcMain.on('chat-terminal:write', createTrustedIpcListener(getWindow, (event, sessionId, data) => terminalSession.write(sessionId, data)))
+  ipcMain.on('chat-terminal:resize', createTrustedIpcListener(getWindow, (event, sessionId, cols, rows) => terminalSession.resize(sessionId, cols, rows)))
+  ipcMain.handle('chat-terminal:kill', createTrustedIpcHandler(getWindow, async (event, sessionId) => terminalSession.kill(sessionId)))
+  mainWindow.once('closed', () => terminalSession.kill())
   mainWindow.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault() })
   mainWindow.webContents.on('will-redirect', (event, url) => { if (!trusted(url)) event.preventDefault() })
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -131,6 +185,6 @@ else {
     quitting = true
     void stopChatBackend(backend).finally(() => { backendStopped = true; app.quit() })
   })
-  // 应用退出后结束内置后端，避免保留监听端口。
-  app.on('will-quit', () => { quitting = true; backend?.kill() })
+  // 应用退出后结束内置后端并清理托盘，避免保留监听端口。
+  app.on('will-quit', () => { quitting = true; backend?.kill(); tray?.destroy() })
 }

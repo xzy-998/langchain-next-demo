@@ -1,7 +1,7 @@
 import { equal, match, throws } from "node:assert/strict";
 import { abortError, isAbortError, throwIfAborted } from "./abort";
 import { createHarness, type Plugin } from "./kernel";
-import { accumulateToolCallChunks, extractStreamDelta } from "./stream";
+import { accumulateToolCallChunks, createHistoryMessages, extractStreamDelta } from "./stream";
 import { createCompactPrompt } from "./plugins/compact";
 import { createImageBatches, getImageRequestError, getModelSettings } from "./vision";
 
@@ -92,6 +92,21 @@ test("工具调用分片可拼接", () => {
   accumulateToolCallChunks(acc, { tool_call_chunks: [{ index: 0, args: "ath\"}" }] });
   equal(acc[0].name, "read");
   equal(acc[0].args, "{\"path\"}");
+});
+
+test("历史窗口：后端不重复滑动截断，保留前端稳定窗口", () => {
+  const history: Array<{ role: "user" | "assistant"; content: string }> = Array.from({ length: 100 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: `消息${index}` }));
+  const messages = createHistoryMessages(history);
+  // 前端稳定窗口最多送 120 条，后端上限必须覆盖它：100 条应全部保留且顺序稳定，
+  // 否则 .slice(-40) 每回合丢最旧一条，供应商前缀缓存整体失效。
+  equal(messages.length, 100);
+  equal(messages[0].content, "消息0");
+  equal(messages.at(-1)?.content, "消息99");
+  const roles = messages.map((message) => message.constructor.name);
+  equal(roles[0], "HumanMessage");
+  equal(roles[1], "AIMessage");
+  // 异常调用方超量投递时仍有防护上限。
+  equal(createHistoryMessages(Array.from({ length: 500 }, (_, index) => ({ role: "user", content: `m${index}` }))).length, 120);
 });
 
 test("压缩提示包含对话原文", () => {

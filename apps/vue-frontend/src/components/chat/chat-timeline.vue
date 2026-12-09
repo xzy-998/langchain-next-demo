@@ -166,6 +166,16 @@ function copyItem(item: ChatItem) {
 // 分派卡片的子任务状态文案与标记，与后端 DispatchSubtaskStatus 对齐。
 const dispatchStatusLabels: Record<string, string> = { pending: "待执行", running: "进行中", completed: "已完成", failed: "失败", skipped: "未执行" };
 const dispatchMark = (status: string) => (status === "completed" ? "✓" : status === "running" ? "…" : status === "failed" ? "✕" : status === "skipped" ? "–" : "○");
+// 阶段展示行（规划/直连/整合）不是真实子任务：计数排除，单独标注角色。
+const dispatchMetaIds = ["plan", "direct", "integrate"];
+const dispatchCountLabel = (item: ChatItem) => {
+  const subs = item.subtasks || [];
+  const real = subs.filter((sub) => !dispatchMetaIds.includes(sub.id)).length;
+  if (real) return `${real} 个子任务`;
+  if (subs.some((sub) => sub.id === "plan")) return "正在分析分派";
+  if (subs.some((sub) => sub.id === "direct")) return "单智能体直接执行";
+  return "暂无子任务";
+};
 
 const toolStatusLabel: Record<string, string> = {
   running: "进行中",
@@ -271,10 +281,10 @@ function toolPreview(item: ChatItem) {
             </span>
             <h3>{{ item.text || "计划" }}</h3>
           </div>
-          <ol>
+          <ol class="plan-steps">
             <li v-for="(step, index) in item.plan" :key="index" :class="step.status">
-              <span class="plan-mark">{{ step.status === "completed" ? "✓" : step.status === "inProgress" ? "…" : "○" }}</span>
-              {{ step.step }}
+              <span class="plan-dot" aria-hidden="true"></span>
+              <span class="plan-text">{{ step.step }}</span>
             </li>
           </ol>
         </div>
@@ -289,14 +299,14 @@ function toolPreview(item: ChatItem) {
               <el-icon :size="14"><Share /></el-icon>
             </span>
             <h3>{{ item.text || "任务分派" }}</h3>
-            <span class="dispatch-count">{{ item.subtasks?.length || 0 }} 个子任务</span>
+            <span class="dispatch-count">{{ dispatchCountLabel(item) }}</span>
           </div>
           <div class="dispatch-list">
             <div v-for="sub in item.subtasks" :key="sub.id" class="dispatch-sub" :class="`is-${sub.status}`">
               <div class="dispatch-sub-head">
                 <span class="dispatch-mark" :data-status="sub.status">{{ dispatchMark(sub.status) }}</span>
                 <strong>{{ sub.title }}</strong>
-                <span class="dispatch-role">{{ sub.role }} · {{ sub.kind === 'research' ? '并行调研' : '串行执行' }}</span>
+                <span class="dispatch-role">{{ dispatchMetaIds.includes(sub.id) ? sub.role : `${sub.role} · ${sub.kind === 'research' ? '并行调研' : '串行执行'}` }}</span>
                 <span v-if="sub.dependsOn.length" class="dispatch-deps">依赖 {{ sub.dependsOn.join('、') }}</span>
                 <span class="kind" :data-kind="sub.status">{{ dispatchStatusLabels[sub.status] || sub.status }}</span>
               </div>

@@ -3,12 +3,10 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Close, Search } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
-import { useWorkflowStore } from "../../stores/workflow";
 import { cacheDirectory, chooseCacheDirectory, setCacheDirectory, retryChatCache } from "../../lib/chat-cache";
 import type { ReasoningEffort } from "../../lib/chat-types";
 
 const chat = useChatStore();
-const workflow = useWorkflowStore();
 const router = useRouter();
 const backupInput = ref<HTMLInputElement>();
 const directoryError = ref("");
@@ -21,7 +19,7 @@ const navGroups = computed(() => [
   {
     label: "智能",
     items: [
-      { id: "ai", label: "AI 能力", rows: ["智能体", "自动分派", "对话强度", "子智能体模型", "长期记忆", "上下文自动压缩", "完成通知"] },
+      { id: "ai", label: "AI 能力", rows: ["智能体", "自动分派", "对话强度", "长期记忆", "上下文自动压缩", "完成通知"] },
       { id: "features", label: "功能开关", rows: ["仪表盘", "插件", "技能", "代码对比", "AI 协作工作流", "模型配置"] },
     ],
   },
@@ -56,7 +54,7 @@ function hitAny(labels: string[]) {
   return labels.some((label) => hit(label));
 }
 
-const aiRowLabels = ["智能体", "自动分派", "对话强度", "子智能体模型", "长期记忆", "上下文自动压缩", "完成通知"];
+const aiRowLabels = ["智能体", "自动分派", "对话强度", "长期记忆", "上下文自动压缩", "完成通知"];
 const generalRowLabels = ["模型连接", "快捷键"];
 const appearanceRowLabels = ["发送键", "布局密度", "主题", "会话栏", "Vim 编辑"];
 const dataRowLabels = ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"];
@@ -175,15 +173,6 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
             </div>
             <el-select :model-value="chat.effort" class="settings-select" aria-label="对话强度" @change="(value: ReasoningEffort) => chat.setEffort(value)">
               <el-option v-for="item in effortOptions" :key="item.value" :value="item.value" :label="item.label" />
-            </el-select>
-          </div>
-          <div v-show="hit('子智能体模型')" class="settings-row">
-            <div class="settings-row-text">
-              <p class="settings-row-title">子智能体模型</p>
-              <p class="muted">自动分派时子智能体使用的模型；不选则默认使用当前对话的模型。</p>
-            </div>
-            <el-select :model-value="chat.dispatchModelId" class="settings-select wide" clearable filterable aria-label="子智能体模型" placeholder="跟随当前对话" @change="(value: string) => chat.setDispatchModel(value || '')">
-              <el-option v-for="profile in workflow.models" :key="profile.id" :value="profile.id" :label="`${profile.name}（${profile.model}）`" />
             </el-select>
           </div>
           <div v-show="hit('长期记忆')" class="settings-row">

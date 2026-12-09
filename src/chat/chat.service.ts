@@ -12,7 +12,7 @@ import type { ApprovalGate } from "../harness/plugins/approvals";
 import { createWorkspaceService, type WorkspaceService } from "../harness/plugins/workspace";
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
 import { runDispatch, type DispatchEvent } from "./dispatch-runner";
-import { ModelsRequestDto } from "./dto/models-request.dto";
+import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
 import type { WorkflowRequest, WorkflowEvent } from "../workflows/workflow-types";
 import { GitWorkspaceManager } from "../workspaces/git-workspaces";
@@ -314,6 +314,61 @@ export class ChatService {
     } catch (error) {
       console.error("模型列表请求失败:", error);
       throw new BadGatewayException("模型列表请求失败，请检查网络、Base URL 和 API Key");
+    }
+  }
+
+  // 连接测试用与聊天完全相同的请求路径（baseURL + /chat/completions），
+  // 把上游真实错误透传给界面；根路径失败而 /v1 正常时提示用户补全地址。
+  async testModelConnection(body: ModelTestRequestDto) {
+    const baseUrl = normalizeBaseUrl(body.baseUrl);
+    const model = body.model.trim();
+    const apiKey = body.apiKey.trim();
+    const timeoutMs = body.timeoutMs ?? 60000;
+    const started = Date.now();
+    const call = async (url: string, timeout: number) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "连接测试，请只回复ok" }], max_tokens: 16, stream: false }),
+        signal: AbortSignal.timeout(timeout),
+      });
+      const text = await response.text();
+      return { status: response.status, text };
+    };
+    const toError = (text: string, fallback: string) => {
+      const trimmed = text.replace(/\s+/g, " ").trim().slice(0, 240);
+      return trimmed || fallback;
+    };
+    try {
+      const first = await call(`${baseUrl}/chat/completions`, timeoutMs);
+      if (first.status >= 200 && first.status < 300) {
+        const content = this.readReplyContent(first.text);
+        return { ok: true, latencyMs: Date.now() - started, reply: content, hint: undefined as string | undefined };
+      }
+      // 鉴权失败说明密钥问题，与路径无关，不再尝试 /v1。
+      if (first.status === 401 || first.status === 403) {
+        return { ok: false, status: first.status, latencyMs: Date.now() - started, error: toError(first.text, `HTTP ${first.status}`) };
+      }
+      const second = await call(`${baseUrl}/v1/chat/completions`, timeoutMs);
+      if (second.status >= 200 && second.status < 300) {
+        const content = this.readReplyContent(second.text);
+        return { ok: true, latencyMs: Date.now() - started, reply: content, hint: `当前地址聊天不通（HTTP ${first.status}），但 ${baseUrl}/v1 可用：请把 Base URL 改为 ${baseUrl}/v1` };
+      }
+      return { ok: false, status: second.status, latencyMs: Date.now() - started, error: toError(second.text, `HTTP ${second.status}`) };
+    } catch (error) {
+      const aborted = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+      if (aborted) return { ok: false, latencyMs: Date.now() - started, error: `连接测试超时（${Math.round(timeoutMs / 1000)} 秒无响应）`, timeout: true };
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, latencyMs: Date.now() - started, error: `无法连接：${message}` };
+    }
+  }
+
+  private readReplyContent(text: string) {
+    try {
+      const data = JSON.parse(text) as { choices?: Array<{ message?: { content?: string } }> };
+      return data.choices?.[0]?.message?.content || "";
+    } catch {
+      return "";
     }
   }
 }

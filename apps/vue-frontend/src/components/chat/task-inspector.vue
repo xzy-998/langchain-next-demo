@@ -1,12 +1,55 @@
 <script setup lang="ts">
-import { Box, Flag, FolderOpened, Odometer, Tools } from "@element-plus/icons-vue";
+import { Box, Cpu, Document, Flag, FolderOpened, Odometer, Tools } from "@element-plus/icons-vue";
+import { computed } from "vue";
 import { useChatStore } from "../../stores/chat";
 import { attachmentSummary } from "../../lib/chat-types";
+import type { DispatchSubtaskView } from "../../lib/chat-types";
 
 const chat = useChatStore();
 
 function formatCount(value: number) {
   return value.toLocaleString("zh-CN");
+}
+
+const subStatusLabels: Record<DispatchSubtaskView["status"], string> = {
+  pending: "待处理",
+  running: "进行中",
+  completed: "已完成",
+  failed: "失败",
+  skipped: "已跳过",
+};
+
+const fileStatusLabels: Record<string, string> = {
+  running: "进行中",
+  pending: "待确认",
+  blocked: "已跳过",
+  completed: "完成",
+  error: "失败",
+};
+
+// 分派进度：已到终态（完成/失败/跳过）的子任务数。
+const dispatchProgress = computed(() => {
+  const subtasks = chat.activeDispatch?.subtasks || [];
+  const done = subtasks.filter((item) => ["completed", "failed", "skipped"].includes(item.status)).length;
+  return `${done}/${subtasks.length}`;
+});
+
+function basename(path: string) {
+  const normalized = path.replace(/\\/g, "/");
+  return normalized.split("/").pop() || path;
+}
+
+function dirname(path: string) {
+  const normalized = path.replace(/\\/g, "/");
+  const parts = normalized.split("/");
+  parts.pop();
+  return parts.join("/");
+}
+
+function outputTail(text?: string) {
+  if (!text) return "";
+  const lines = text.trim().split("\n");
+  return lines.length > 2 ? `…${lines.slice(-2).join(" / ")}` : text.trim();
 }
 </script>
 
@@ -52,6 +95,35 @@ function formatCount(value: number) {
         </li>
       </ul>
       <p v-else class="muted">本回合还没有工具调用。</p>
+    </section>
+
+    <section v-if="chat.activeDispatch" data-tone="violet">
+      <h2><el-icon><Cpu /></el-icon> 子智能体<span class="head-meta">{{ dispatchProgress }}</span></h2>
+      <ul class="sub-list">
+        <li v-for="sub in chat.activeDispatch.subtasks" :key="sub.id" :class="sub.status">
+          <span class="sub-dot" aria-hidden="true"></span>
+          <div class="sub-body">
+            <p class="sub-title"><strong>{{ sub.role }}</strong>{{ sub.title }}</p>
+            <p v-if="sub.output" class="sub-output">{{ outputTail(sub.output) }}</p>
+            <p v-else-if="sub.error" class="sub-output error">{{ sub.error }}</p>
+          </div>
+          <span class="sub-status">{{ subStatusLabels[sub.status] }}</span>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="chat.changedFiles.length" data-tone="sky">
+      <h2><el-icon><Document /></el-icon> 改动文件<span class="head-meta">{{ chat.changedFiles.length }}</span></h2>
+      <ul class="file-list">
+        <li v-for="entry in chat.changedFiles" :key="entry.path" :class="entry.status">
+          <span class="file-dot" aria-hidden="true"></span>
+          <div class="file-body">
+            <p class="file-name" :title="entry.path">{{ basename(entry.path) }}</p>
+            <p class="file-dir">{{ dirname(entry.path) || entry.path }}</p>
+          </div>
+          <span class="file-status">{{ fileStatusLabels[entry.status] || entry.status }}</span>
+        </li>
+      </ul>
     </section>
 
     <section v-if="chat.isElectron" data-tone="sky">
@@ -121,4 +193,32 @@ function formatCount(value: number) {
 .task-inspector .chip.on { border-color: transparent; background: var(--ink); color: var(--bg); }
 .tool-list li strong { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .tool-list li span { flex: 0 0 auto; color: var(--muted); }
+/* 子智能体列表：状态点 + 角色/标题 + 输出尾部。 */
+.head-meta { margin-left: auto; font-weight: 400; letter-spacing: 0; }
+.sub-list, .file-list { display: grid; gap: 8px; }
+.sub-list li, .file-list li { display: flex; align-items: flex-start; gap: 8px; }
+.sub-dot, .file-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+.sub-dot.running, .file-dot.running { background: color-mix(in srgb, var(--warn, #d97706) 80%, var(--ink)); animation: pulse 1.2s ease infinite; }
+.sub-dot.completed, .file-dot.completed { background: var(--ok); }
+.sub-dot.failed, .file-dot.error { background: var(--danger); }
+.sub-dot.skipped, .file-dot.blocked { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.sub-body, .file-body { min-width: 0; flex: 1; }
+.sub-title { margin: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.sub-title strong { margin-right: 6px; color: var(--ink); font-size: 12px; }
+.sub-output { margin: 3px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-output.error { color: var(--danger); }
+.sub-status, .file-status { flex: 0 0 auto; padding-top: 1px; font-size: 12px; color: var(--muted); }
+li.running .sub-status, li.running .file-status { color: color-mix(in srgb, var(--warn, #d97706) 85%, var(--ink)); }
+li.completed .sub-status, li.completed .file-status { color: var(--ok); }
+li.failed .sub-status, li.error .file-status { color: var(--danger); }
+.file-name { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-dir { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

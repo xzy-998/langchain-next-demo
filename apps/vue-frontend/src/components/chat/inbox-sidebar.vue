@@ -8,16 +8,19 @@ import {
   ChatDotRound,
   Clock,
   Collection,
+  Compass,
   Delete,
   EditPen,
   Folder,
   FolderOpened,
+  Monitor,
   Moon,
   Plus,
   Search,
   Setting,
   Sunny,
 } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
 import { useChatStore } from "../../stores/chat";
 import type { ChatProject, Thread } from "../../lib/chat-types";
 
@@ -129,6 +132,20 @@ function cancelRename() {
 }
 
 function startNewProject() {
+  // 桌面端弹系统文件管理器选项目文件夹，项目名自动取文件夹名；网页端退回手动输入。
+  const desktop = (window as unknown as { chatDesktop?: { pickDirectory?: (title: string) => Promise<string> } }).chatDesktop;
+  if (chat.isElectron && desktop?.pickDirectory) {
+    void desktop.pickDirectory("选择项目文件夹").then(async (folder) => {
+      if (!folder) return;
+      const name = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+      const id = chat.createProject(name, folder);
+      if (!id) return;
+      const next = new Set(expandedProjects.value);
+      next.add(id);
+      expandedProjects.value = next;
+    });
+    return;
+  }
   newProjectName.value = "";
   newProjectOpen.value = true;
   void nextTick(() => document.getElementById("sb-new-project")?.focus());
@@ -150,11 +167,23 @@ function runBrandMenu(command: string) {
   else if (command === "theme-dark") chat.setTheme("dark");
   else if (command === "density") chat.setDensity();
   else if (command === "memory") chat.openMemoryManager();
+  else if (command === "browser") openBrowser();
+  else if (command === "terminal") chat.toggleTerminal();
   else if (command === "temp") {
     chat.newTemporaryThread();
     emit("navigate");
     void router.push("/chat");
   }
+}
+
+// 用户主动打开内置浏览器：桌面版主进程弹出可见窗口，网页版提示不可用。
+async function openBrowser() {
+  const desktop = (window as unknown as { chatDesktop?: { openBrowser?: (url?: string) => Promise<unknown> } }).chatDesktop;
+  if (!desktop?.openBrowser) {
+    ElMessage.warning("内置浏览器在桌面版可用");
+    return;
+  }
+  await desktop.openBrowser();
 }
 
 function runThreadMenu(command: string, item: Thread) {
@@ -212,6 +241,12 @@ function restoreArchived(id: string) {
             <el-dropdown-item command="density">切换{{ chat.density === "compact" ? "舒适" : "紧凑" }}密度</el-dropdown-item>
             <el-dropdown-item command="memory">
               <el-icon aria-hidden="true"><Collection /></el-icon>长期记忆
+            </el-dropdown-item>
+            <el-dropdown-item command="browser">
+              <el-icon aria-hidden="true"><Compass /></el-icon>内置浏览器
+            </el-dropdown-item>
+            <el-dropdown-item command="terminal">
+              <el-icon aria-hidden="true"><Monitor /></el-icon>内置终端
             </el-dropdown-item>
             <el-dropdown-item divided command="temp">
               <el-icon aria-hidden="true"><Clock /></el-icon>新建临时聊天
@@ -283,7 +318,7 @@ function restoreArchived(id: string) {
           <template v-else>
             <el-dropdown trigger="contextmenu" class="sb-row-dd" @command="(cmd: string) => runProjectMenu(cmd, row.project)">
               <div class="sb-row-trigger">
-                <button type="button" class="sb-row-main" :title="row.project.name" @click="toggleProject(row.project.id)">
+                <button type="button" class="sb-row-main" :title="row.project.folderPath || row.project.name" @click="toggleProject(row.project.id)">
                   <el-icon aria-hidden="true"><FolderOpened v-if="expandedProjects.has(row.project.id)" /><Folder v-else /></el-icon>
                   <span>{{ row.project.name }}</span>
                   <el-icon class="sb-project-chevron" aria-hidden="true"><CaretRight /></el-icon>
@@ -339,6 +374,9 @@ function restoreArchived(id: string) {
                   <span v-if="chat.threadActivity(row.item) === 'working'" class="sb-dot" role="img" aria-label="运行中"></span>
                 </button>
                 <span class="sb-row-acts">
+                  <button type="button" class="sb-row-act" title="重命名会话" :aria-label="`重命名 ${row.item.title}`" @click.stop="runThreadMenu('rename', row.item)">
+                    <el-icon aria-hidden="true"><EditPen /></el-icon>
+                  </button>
                   <button type="button" class="sb-row-act" title="归档会话" :aria-label="`归档 ${row.item.title}`" @click.stop="runThreadMenu('archive', row.item)">
                     <el-icon aria-hidden="true"><FolderOpened /></el-icon>
                   </button>

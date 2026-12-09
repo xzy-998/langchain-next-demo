@@ -33,11 +33,14 @@ async function packageChat (outputArgs) {
     for (const directory of ['dist', 'apps/vue-frontend/dist', 'apps/electron/chat']) {
       await fs.promises.cp(path.join(root, directory), path.join(stage, directory), { recursive: true })
     }
-    for (const file of ['apps/electron/injected-runtime/vue-userList/electron/chat-cache.js', 'apps/electron/injected-runtime/vue-userList/electron/desktop-security.js', 'apps/electron/workbench/ipc-guard.js', 'apps/electron/icon/icon.ico']) {
+    // 终端运行链：PTY 会话模块及其依赖文件必须进 staging，否则 files 白名单匹配不到。
+    for (const file of ['apps/electron/injected-runtime/vue-userList/electron/chat-cache.js', 'apps/electron/injected-runtime/vue-userList/electron/secret-box.js', 'apps/electron/injected-runtime/vue-userList/electron/desktop-security.js', 'apps/electron/workbench/ipc-guard.js', 'apps/electron/workbench/electron-terminal-session.js', 'apps/electron/workbench/build-runner.js', 'apps/electron/workbench/stream-logger.js', 'apps/electron/workbench/diagnostic-report.js', 'apps/electron/workbench/atomic-write.js', 'apps/electron/icon/icon.ico']) {
       fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true })
       fs.copyFileSync(path.join(root, file), path.join(stage, file))
     }
     run(process.env.npm_execpath, ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {}, stage)
+    // npm ci 会清空 staging 的 node_modules，随后补拷 node-pty 原生模块（含预编译产物）。
+    await fs.promises.cp(path.join(root, 'apps/electron/node_modules/node-pty'), path.join(stage, 'node_modules/node-pty'), { recursive: true })
     run('apps/electron/node_modules/electron-builder/cli.js', ['--projectDir', stage, '--config', path.join(root, 'apps/electron/chat/electron-builder.cjs'), '--win', 'nsis', '--x64', '--publish', 'never', ...outputArgs])
   } finally {
     fs.rmSync(stage, { recursive: true, force: true, maxRetries: 3 })

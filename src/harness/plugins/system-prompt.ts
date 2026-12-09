@@ -35,6 +35,10 @@ export const systemPromptPlugin: Plugin = {
         }
         if (input.mode === "agent") {
           parts.push("当前是 Agent 模式。只有需要读取、修改本地文件或运行工作区命令时才调用工具。不要为常识性问题调用 run_command。工具失败或被拒绝时说明原因，不要假装已经执行。");
+          // 多步骤工作先立计划：用户靠时间线里的计划清单卡看整体进度。
+          parts.push("接手需要多个步骤（预计三次以上工具调用或有先后依赖）的任务时，先用 update_plan 列出步骤计划，之后每完成一步就更新对应步骤状态，让用户始终看得到整体进度。简单问答不要建计划。");
+          // 内置浏览器工具在桌面版可用：界面类问题应主动复现验证，不等用户安排。
+          parts.push("如果有 browser_* 工具可用：用户报告页面、界面或功能问题时，主动用 browser_navigate 打开相关页面、browser_snapshot 读取结构，配合 browser_click/browser_type 复现并验证，再给出结论；修复代码后同样用浏览器验证效果。不要等用户要求才去测试。");
         }
         if (input.mode === "chat") {
           parts.push("当前是对话模式。只回答问题，不要调用会改动工作区的工具。");

@@ -4,7 +4,7 @@ import type { Response } from "express";
 import { writeSse } from "../harness/stream";
 import { ChatService } from "./chat.service";
 import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceRootDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
-import { ModelsRequestDto } from "./dto/models-request.dto";
+import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
 import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto } from "../workspaces/workspace-request.dto";
 
@@ -184,6 +184,12 @@ export class ChatController {
   @ApiOperation({ summary: "获取模型列表" })
   async getModels(@Body() body: ModelsRequestDto) {
     return this.chatService.getModels(body);
+  }
+
+  @Post("models/test") @HttpCode(200)
+  @ApiOperation({ summary: "连接测试：用聊天同款路径发一条最小请求并透传真实结果" })
+  async testModelConnection(@Body() body: ModelTestRequestDto) {
+    return this.chatService.testModelConnection(body);
   }
 
   @Get("workspace")

@@ -179,8 +179,11 @@ const createWindow = () => {
   // URL 模式由外层窗口容纳标题栏和业务页两个内容视图，各自参与布局。
   const windowConstructor = injectHeader ? BaseWindow : BrowserWindow
   mainWindow = new windowConstructor({
-    width: 1200,
-    height: 600,
+    // 默认尺寸与 ChatGPT 桌面版一致，开发窗口和安装包保持同一观感。
+    width: 1100,
+    height: 740,
+    minWidth: 720,
+    minHeight: 540,
     frame: false,
     title: 'Electron 可视化界面',
     icon: getWindowIconPath(),
@@ -203,7 +206,13 @@ const createWindow = () => {
     onReveal: () => console.log('[启动进度 4/4] Electron 运行程序窗口已打开')
   })
   // 外层窗口没有 BrowserWindow 的 ready-to-show 事件，业务页加载完成后协调显示。
-  if (injectHeader) mainWindow.webContents.once('did-finish-load', () => windowPresentation?.reveal('did-finish-load'))
+  if (injectHeader) {
+    // 临时标题栏模式下隐藏页面自带标题栏；每次加载（含设置页换目录后的刷新）都重新标记。
+    mainWindow.webContents.on('did-finish-load', () => {
+      mainWindow.webContents.executeJavaScript("document.documentElement.classList.add('runtime-header-injected')").catch(() => {})
+    })
+    mainWindow.webContents.once('did-finish-load', () => windowPresentation?.reveal('did-finish-load'))
+  }
 
   mainWindow.on('closed', () => {
     mainWindow = null
