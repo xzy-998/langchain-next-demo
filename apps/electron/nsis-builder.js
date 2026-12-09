@@ -17,6 +17,7 @@ const {
   getDefaults,
   getTemplateRoot,
   getToolRoot,
+  resolveInstallerExtractor,
   resolveSevenZip,
   templateConfig,
   validateNsisConfig
@@ -193,6 +194,11 @@ async function buildNsisInWorkspace (action, rawConfig, getWindow, context = {})
   const tempRoot = path.join(os.tmpdir(), `electron-nsis-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`)
   try {
     await fsp.mkdir(tempRoot, { recursive: true })
+    // 安装包内嵌解压器按目标位数选择新版 7-Zip，压缩分块策略也随该选择决定。
+    const installerExtractor = resolveInstallerExtractor(config)
+    if (installerExtractor.modern) {
+      sendProgress(getWindow, '生成资源', `安装包将内置 ${installerExtractor.bitness} 位新版解压器，安装时多线程并行解压`, 36, context)
+    }
     const prepared = await prepareApplication(getWindow, tempRoot, config, context)
     config = { ...config, ...prepared, buildMode: current.buildMode }
     assertSafeFileName(config.exeName, '主程序文件名')
@@ -208,7 +214,7 @@ async function buildNsisInWorkspace (action, rawConfig, getWindow, context = {})
       sendProgress(getWindow, '校验配置', '配置校验通过', 35, context)
     }
 
-    const tempSkinDir = await copyBuildAssets(config, current, root, tempRoot, path.join(appRoot, 'icon'))
+    const tempSkinDir = await copyBuildAssets(config, current, root, tempRoot, path.join(appRoot, 'icon'), installerExtractor)
     const tempSkin = path.join(tempRoot, 'SetupScripts', current.skin)
     const sevenZip = resolveSevenZip()
     const appArchive = path.join(tempRoot, 'SetupScripts', 'app.7z')
@@ -225,7 +231,7 @@ async function buildNsisInWorkspace (action, rawConfig, getWindow, context = {})
     }
     const packAppArchive = () => runCommand(
       sevenZip,
-      createAppArchiveArgs(appArchive, config.sourceDir),
+      createAppArchiveArgs(appArchive, config.sourceDir, { parallelExtract: installerExtractor.modern }),
       root,
       (line) => sendProgress(getWindow, '生成资源', line, 50, context),
       {},

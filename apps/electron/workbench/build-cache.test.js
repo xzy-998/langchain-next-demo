@@ -17,7 +17,8 @@ async function main () {
     productName: 'Demo',
     appIcon: '',
     appArchivePath: saved,
-    vueDistPath: ''
+    vueDistPath: '',
+    archiveCacheVersion: 2
   })
   const stored = await cache.read('proj1')
   // NSIS 缓存不会还原其他打包器的业务产物，目录缺失时必须重新执行构建。
@@ -67,6 +68,14 @@ async function main () {
     { ...stored, frontendCacheVersion: 'old', vueDistPath: saved }
   )
   assert.strictEqual(staleHeaderCache.skipFrontend, false)
+
+  // 压缩参数版本变更后旧压缩包必须重新生成，保证安装速度优化生效。
+  const staleArchiveCache = decideBuildSkips(
+    { fingerprint: 'abc' },
+    { nsisConfig: { productName: 'Demo', appIcon: '' } },
+    { ...stored, archiveCacheVersion: 1 }
+  )
+  assert.strictEqual(staleArchiveCache.skipApplicationArchive, false)
 
   // 同大小源码和旧版 webpack 的 build 目录也必须参与摘要，生成目录及依赖不参与。
   const sourceRoot = path.join(root, 'source')
