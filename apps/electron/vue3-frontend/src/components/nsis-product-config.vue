@@ -240,7 +240,11 @@ function canResetIcon(key: iconKey) {
               <span class="header-color-value">{{ localConfig.headerColor || "默认粉色" }}</span>
               <el-button v-if="localConfig.headerColor" link type="primary" @click="changeHeaderColor('')">恢复默认</el-button>
             </div>
-            <p class="field-help">打包后应用顶部标题栏的背景颜色；开发窗口会立即预览，打包前记得保存配置。留空使用默认粉色。</p>
+            <div class="header-color-preview" :style="{ backgroundColor: localConfig.headerColor || '#ffc0cb' }">
+              <span class="header-color-preview-label">标题栏预览</span>
+              <span class="header-color-preview-title">{{ localConfig.productName || "应用名称" }}</span>
+            </div>
+            <p class="field-help">打包后应用顶部标题栏的背景颜色，选色即可在上方预览条查看效果，打包前记得保存配置。留空使用默认粉色。</p>
           </el-form-item>
           <el-form-item class="full-width-field" label="页面构建命令">
             <el-input v-model="localConfig.buildCommand" placeholder="留空默认 npm run build" clearable />
@@ -363,4 +367,6 @@ function canResetIcon(key: iconKey) {
 .project-config-actions > .el-button { margin-right: 12px; }
 .header-color-field { display: flex; align-items: center; gap: 12px; width: 100%; }
 .header-color-value { font-size: 13px; color: var(--el-text-color-regular); }
+.header-color-preview { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 40px; box-sizing: border-box; padding: 0 14px; margin-top: 10px; border-radius: 8px; }
+.header-color-preview-label, .header-color-preview-title { font-size: 12px; color: #fff; mix-blend-mode: difference; }
 </style>
