@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
 import ChatTimeline from "../../components/chat/chat-timeline.vue";
 import ChatComposer from "../../components/chat/chat-composer.vue";
+import TurnActivity from "../../components/chat/turn-activity.vue";
+import TerminalPanel from "../../components/chat/terminal-panel.vue";
 import { useChatStore } from "../../stores/chat";
 
 const chat = useChatStore();
@@ -27,6 +29,9 @@ function onKey(event: KeyboardEvent) {
   } else if (meta && key === "b") {
     event.preventDefault();
     chat.toggleInspector();
+  } else if (meta && key === "`") {
+    event.preventDefault();
+    chat.toggleTerminal();
   } else if (meta && event.shiftKey && key === "e") {
     event.preventDefault();
     chat.exportThread("markdown");
@@ -51,8 +56,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <button type="button" class="chip on" :disabled="chat.loading" @click="chat.compactThread()">压缩上下文</button>
     </div>
 
-    <!-- 消息区和底部输入区。 -->
+    <!-- 消息区、实时改动进度、内置终端和底部输入区。 -->
     <ChatTimeline />
+    <TurnActivity />
+    <TerminalPanel />
     <ChatComposer v-if="chat.thread.workflow?.status !== 'running'" />
   </section>
 </template>

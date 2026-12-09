@@ -1,6 +1,6 @@
-import "reflect-metadata";
 import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -65,7 +65,7 @@ async function main() {
     await post("inspect", { cwd: repository }, 403, "https://outside.example");
     await post("inspect", { cwd: repository }, 403, "null");
     const inspected = await post("inspect", { cwd: path.join(repository, "子目录") }, 200, "http://localhost:33000");
-    equal(path.resolve(inspected.cwd), path.resolve(repository)); equal(inspected.branch, "feature/review"); deepEqual(inspected.branches, ["feature/review", "main"]);
+    equal(realpathSync.native(inspected.cwd), realpathSync.native(repository)); equal(inspected.branch, "feature/review"); deepEqual(inspected.branches, ["feature/review", "main"]);
     deepEqual(inspected.files.find((file: any) => file.path === "partial.txt"), { path: "partial.txt", indexStatus: "M", worktreeStatus: "M" });
     const target = { cwd: inspected.cwd };
     match((await post("file-diff", { ...target, path: "partial.txt", area: "staged" })).content, /\+已暂存内容/);

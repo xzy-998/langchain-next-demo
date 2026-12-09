@@ -217,8 +217,11 @@
   background: var(--bg);
   color: var(--ink);
 }
-/* 桌面端保留窗口标题栏（拖拽区与最小化/最大化/关闭），弹层从标题栏以下铺满。 */
-html[data-runtime="electron"] .settings-overlay { top: 42px; }
+/* 桌面端保留窗口标题栏（粉色注入式，40px 高），弹层从标题栏以下铺满。 */
+html[data-runtime="electron"] .settings-overlay { top: 40px; }
+/* dev 链路用独立原生标题栏时，页面自带标题栏整体隐藏，弹层直接顶到页面视口顶部。 */
+html.runtime-header-injected[data-runtime="electron"] .title-bar { display: none; }
+html.runtime-header-injected[data-runtime="electron"] .settings-overlay { top: 0; }
 .settings-topbar {
   display: flex;
   align-items: center;
@@ -335,39 +338,53 @@ html[data-runtime="electron"] .settings-overlay { top: 42px; }
   .settings-nav-group { width: 100%; }
   .settings-select, .settings-select.wide { width: 100%; max-width: 320px; }
 }
-/* 对话强度弹层：ChatGPT 式圆点滑杆。 */
+/* 对话强度弹层：空心档位圆点，强调当前选择。 */
 .effort-popover { border-radius: 14px; }
-.effort-pop { display: grid; gap: 4px; }
+.effort-pop { display: grid; gap: 3px; }
 .effort-pop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .effort-pop-head strong { font-size: 14px; }
 .effort-pop-model { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
-.effort-slider { position: relative; display: flex; align-items: center; justify-content: space-between; margin: 12px 4px 6px; }
+.effort-slider { position: relative; display: flex; align-items: center; justify-content: space-between; margin: 8px 4px 2px; }
 .effort-slider::before {
   content: "";
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: 22px;
+  right: 22px;
   top: 50%;
-  height: 4px;
+  height: 2px;
   transform: translateY(-50%);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .effort-dot {
   position: relative;
   z-index: 1;
-  width: 16px;
-  height: 16px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
   padding: 0;
+  border: 0;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent);
-  background: var(--surface);
+  background: transparent;
   cursor: pointer;
-  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
-.effort-dot.filled { background: var(--accent); border-color: var(--accent); }
-.effort-dot.current { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 25%, transparent); }
-.effort-dot:hover { transform: scale(1.18); }
+.effort-dot::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--ink) 42%, transparent);
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.effort-dot:hover::after { transform: scale(1.1); border-color: var(--accent-2); }
+.effort-dot.current::after {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 30%, transparent);
+}
+.effort-dot:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 .effort-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
 .sb-project-chevron { transition: transform 0.15s ease; }
 .sb-project-row.open .sb-project-chevron { transform: rotate(90deg); }
@@ -680,11 +697,36 @@ html[data-runtime="electron"] .settings-overlay { top: 42px; }
 .item.reasoning summary em + ::after { margin-left: 0; }
 .tool-message { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .tool-actions { display: flex; gap: 8px; margin-top: 10px; }
-.plan-mark { display: inline-block; width: 1.2em; }
-.plan ol { margin: 8px 0 0; padding-left: 6px; }
-.plan li { padding: 4px 0; color: var(--ink); }
-.plan li.inProgress { color: var(--accent-2); font-weight: 650; }
-.plan li.completed { color: var(--muted); text-decoration: line-through; }
+/* 计划清单卡：Claude 任务清单同款——空心圈待办、脉冲点进行中、打勾完成。 */
+.item.plan {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 16px 10px;
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+.plan-steps { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.plan-steps li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border-radius: 8px; color: var(--ink); }
+.plan-dot { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 1.5px solid var(--muted); position: relative; }
+.plan-steps li.inProgress { color: var(--accent-2); font-weight: 650; background: color-mix(in srgb, var(--accent-2) 8%, transparent); }
+.plan-steps li.inProgress .plan-dot { border-color: var(--accent-2); }
+.plan-steps li.inProgress .plan-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent-2); animation: plan-pulse 1.2s ease-in-out infinite; }
+.plan-steps li.completed { color: var(--muted); }
+.plan-steps li.completed .plan-dot { border-color: var(--ok, #18a058); background: var(--ok, #18a058); }
+.plan-steps li.completed .plan-dot::after {
+  content: "";
+  position: absolute;
+  left: 3.5px;
+  top: 1px;
+  width: 4px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+@keyframes plan-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+  .plan-steps li.inProgress .plan-dot::after { animation: none; }
+}
 
 /* 自动分派卡片：子任务列表按状态着色，实时产出随流式更新。 */
 .item.dispatch { max-width: 100%; }
@@ -1503,5 +1545,5 @@ button.ctx-chip:hover {
   .app-shell[data-density="compact"] .chat-sidebar { width: 240px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .thinking-line i, .sb-dot { animation: none; }
+  .thinking-line i, .sb-dot, .effort-dot::after { animation: none; transition: none; }
 }

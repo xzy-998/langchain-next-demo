@@ -1,6 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
-import type { ModelProfile, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry, WorkflowReviewContext, WorkflowReviewNote } from "../../../../src/workflows/workflow-types";
+import type { ModelProfile, ModelProvider, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry, WorkflowReviewContext, WorkflowReviewNote } from "../../../../src/workflows/workflow-types";
 import { useChatStore } from "./chat";
 import { getChatCache } from "../lib/chat-cache";
 import { readSse } from "../lib/sse";
@@ -32,14 +32,37 @@ function initialRoles(): WorkflowRole[] {
   ];
 }
 
+// 旧版扁平 models + apiKeys 一次性迁移为按「地址+密钥」分组的供应商；模型 id 原样保留，角色绑定不失效。
+function migrateLegacyProviders(saved: { providers?: ModelProvider[]; models?: ModelProfile[]; apiKeys?: Record<string, string> }): ModelProvider[] {
+  if (Array.isArray(saved.providers)) return saved.providers;
+  const legacy: ModelProfile[] = Array.isArray(saved.models) ? saved.models : [];
+  if (!legacy.length) return [];
+  const keys: Record<string, string> = saved.apiKeys || {};
+  const groups = new Map<string, ModelProvider>();
+  for (const model of legacy) {
+    const groupKey = `${model.baseUrl}::${keys[model.id] || ""}`;
+    let provider = groups.get(groupKey);
+    if (!provider) {
+      let host = "";
+      try { host = new URL(model.baseUrl).hostname; } catch { /* 非法地址按原样分组 */ }
+      provider = { id: createWorkflowId(), name: host || "现有配置", remark: "由旧版模型列表迁移", website: "", apiKey: keys[model.id] || "", baseUrl: model.baseUrl, presetId: "", models: [], subModelId: "", subEffort: "" };
+      groups.set(groupKey, provider);
+    }
+    provider.models.push(model);
+  }
+  return [...groups.values()];
+}
+
 export const useWorkflowStore = defineStore("workflow", () => {
   const chat = useChatStore();
   const apiBaseUrl = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:32000");
-  const saved = getChatCache().readValue<ReturnType<typeof workflowConfigSnapshot>>("chat-workflows-v1", { models: [], roles: initialRoles(), templates: [{ id: "flow-development", name: "文档 → 执行 → 测试", steps: ["role-document", "role-execute", "role-test"], maxRepairRounds: 2 }] });
-  const models = ref<ModelProfile[]>(saved.models);
+  const saved = getChatCache().readValue<ReturnType<typeof workflowConfigSnapshot> & { providers?: ModelProvider[]; apiKeys?: Record<string, string> }>("chat-workflows-v1", { models: [], roles: initialRoles(), templates: [{ id: "flow-development", name: "文档 → 执行 → 测试", steps: ["role-document", "role-execute", "role-test"], maxRepairRounds: 2 }] });
   const roles = ref<WorkflowRole[]>(saved.roles);
   const templates = ref<WorkflowTemplate[]>(saved.templates);
-  const apiKeys = ref<Record<string, string>>(saved.apiKeys || {});
+  // 供应商制多配置：每个供应商一套 Key/地址/模型列表；扁平 models/apiKeys 变为跨供应商的只读视图。
+  const providers = ref<ModelProvider[]>(migrateLegacyProviders(saved));
+  const models = computed<ModelProfile[]>(() => providers.value.flatMap((provider) => provider.models));
+  const apiKeys = computed<Record<string, string>>(() => Object.fromEntries(providers.value.flatMap((provider) => provider.models.map((model) => [model.id, provider.apiKey]))));
   const runningId = ref("");
   const selectedRunId = ref(chat.thread.workflow ? chat.thread.id : chat.threads.find((thread) => thread.workflow)?.id || "");
   const error = ref("");
@@ -53,9 +76,13 @@ export const useWorkflowStore = defineStore("workflow", () => {
   // 选中运行只保存引用，不复制流式消息与大体积产物。
   const selectedRun = computed(() => runs.value.find((thread) => thread.id === selectedRunId.value));
 
-  // 模型配置与密钥一起进入本地缓存，编辑、清空或删除后都保存最新值。
-  watch([models, roles, templates, apiKeys], () => {
-    getChatCache().writeValue("chat-workflows-v1", workflowConfigSnapshot(models.value, roles.value, templates.value, apiKeys.value));
+  // 供应商配置与角色、流程一起进入本地缓存，编辑、清空或删除后都保存最新值。
+  watch([providers, roles, templates], () => {
+    getChatCache().writeValue("chat-workflows-v1", {
+      providers: providers.value.map((provider) => ({ ...provider, models: provider.models.map((model) => ({ ...model })) })),
+      roles: roles.value.map(({ id, name, kind, modelId, instructions, tools }) => ({ id, name, kind, modelId, instructions, tools: [...tools] })),
+      templates: templates.value.map((template) => ({ ...template, steps: [...template.steps] })),
+    });
   }, { deep: true });
 
   // 删除或导入会话使活动运行消失时，立即取消对应请求及后端命令。
@@ -105,59 +132,58 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return message;
   }
 
-  // 新增或更新模型连接；名称留空时按“模型 @ 域名”自动生成，不再阻塞保存。
-  function saveModel(profile: ModelProfile, apiKey: string) {
-    if (!profile.baseUrl.trim() || !profile.model.trim()) return "请填写接口地址和模型 ID";
-    try { if (!["http:", "https:"].includes(new URL(profile.baseUrl).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
-    const model = profile.model.trim();
-    let host = "";
-    try { host = new URL(profile.baseUrl.trim()).hostname; } catch {}
-    const value = {
-      id: profile.id,
-      name: profile.name.trim() || `${model} @ ${host}`,
-      baseUrl: profile.baseUrl.trim(),
-      model,
-      ...(profile.contextWindow ? { contextWindow: profile.contextWindow } : {}),
-      ...(profile.effort ? { effort: profile.effort } : {}),
-    };
-    models.value = [...models.value.filter((item) => item.id !== value.id), value];
-    apiKeys.value[value.id] = apiKey.trim();
+  // 供应商整组保存：名称与地址必填，Key、模型列表、子代理设置随供应商一起保存。
+  function upsertProvider(provider: ModelProvider): string {
+    if (!provider.name.trim()) return "请填写供应商名称";
+    if (!provider.baseUrl.trim()) return "请填写 API 请求地址";
+    try { if (!["http:", "https:"].includes(new URL(provider.baseUrl.trim()).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
+    const value: ModelProvider = { ...provider, name: provider.name.trim(), baseUrl: provider.baseUrl.trim(), apiKey: provider.apiKey.trim(), website: provider.website.trim(), remark: provider.remark.trim(), models: provider.models.map((model) => ({ ...model })) };
+    providers.value = providers.value.some((item) => item.id === value.id)
+      ? providers.value.map((item) => (item.id === value.id ? value : item))
+      : [...providers.value, value];
     return "";
   }
 
-  // 表格行内直接修改字段，深度监听会自动持久化；编辑期间允许留空，使用时再校验。
-  function updateModel(id: string, patch: Partial<ModelProfile>) {
-    models.value = models.value.map((item) => (item.id === id ? { ...item, ...patch } : item));
-  }
-
-  // 手动添加：直接追加一行空白模型，字段由用户在表格里填写。
-  function addModel(profile: ModelProfile, apiKey: string) {
-    const value: ModelProfile = { ...profile, name: profile.name.trim(), baseUrl: profile.baseUrl.trim(), model: profile.model.trim() };
-    models.value = [...models.value, value];
-    apiKeys.value[value.id] = apiKey.trim();
-  }
-
-  // 有角色引用的模型不能直接删除，避免静默改变角色绑定。
-  function deleteModel(id: string) {
-    if (roles.value.some((role) => role.modelId === id)) return "请先解除角色对该模型的绑定";
-    models.value = models.value.filter((item) => item.id !== id);
-    delete apiKeys.value[id];
+  // 删除供应商前先检查角色绑定，避免角色静默失去模型。
+  function deleteProvider(id: string): string {
+    const provider = providers.value.find((item) => item.id === id);
+    if (!provider) return "";
+    const ids = new Set(provider.models.map((model) => model.id));
+    const bound = roles.value.find((role) => role.modelId && ids.has(role.modelId));
+    if (bound) return `请先解除角色「${bound.name}」对该供应商模型的绑定`;
+    providers.value = providers.value.filter((item) => item.id !== id);
     return "";
   }
 
-  // 将所选连接用于普通聊天，仍使用现有单会话模型设置；连接带思考等级时一并应用。
-  function useModelInChat(id: string) {
-    const profile = models.value.find((item) => item.id === id);
-    if (!profile || !apiKeys.value[id]) return "请先填写该模型的密钥";
+  // 将供应商整组用于聊天：地址、密钥一起切换，模型取该供应商下所选或首个有效模型。
+  function useProvider(id: string, modelId?: string): string {
+    const provider = providers.value.find((item) => item.id === id);
+    if (!provider) return "供应商不存在";
+    if (!provider.apiKey.trim() || !provider.baseUrl.trim()) return "请先补全该供应商的 Key 和请求地址";
+    const model = provider.models.find((item) => item.id === modelId) || provider.models.find((item) => item.model.trim());
+    if (!model) return "请先在该供应商下添加模型";
     chat.provider = "custom";
-    chat.baseUrl = profile.baseUrl;
-    chat.apiKey = apiKeys.value[id];
-    chat.model = profile.model;
+    chat.baseUrl = provider.baseUrl;
+    chat.apiKey = provider.apiKey;
+    chat.model = model.model;
     const efforts = ["minimal", "low", "medium", "high", "xhigh"] as const;
-    const rowEffort = efforts.find((item) => item === profile.effort);
+    const rowEffort = efforts.find((item) => item === model.effort);
     if (rowEffort) chat.setEffort(rowEffort);
     return "";
   }
+
+  // 输入框选模型：整组应用所属供应商的地址与密钥，再切到该模型。
+  function useModelInChat(id: string) {
+    const provider = providers.value.find((item) => item.models.some((model) => model.id === id));
+    if (!provider) return "模型不存在";
+    return useProvider(provider.id, id);
+  }
+
+  // 当前正在使用的供应商：地址与密钥都与聊天设置一致。
+  const activeProviderId = computed(() => {
+    const provider = providers.value.find((item) => item.baseUrl.trim() === chat.baseUrl.trim() && item.apiKey.trim() && item.apiKey === chat.apiKey);
+    return provider?.id || "";
+  });
 
   // 保存角色的职责、模型绑定和显式工具权限。
   function saveRole(role: WorkflowRole) {
@@ -280,5 +306,5 @@ export const useWorkflowStore = defineStore("workflow", () => {
     finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
   }
 
-  return { models, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, pageDrafts, saveModel, updateModel, addModel, deleteModel, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry, addReviewNote, setReviewNoteStatus };
+  return { models, providers, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, pageDrafts, activeProviderId, upsertProvider, deleteProvider, useProvider, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry, addReviewNote, setReviewNoteStatus };
 });

@@ -22,12 +22,35 @@ contextBridge.exposeInMainWorld('chatCache', {
 })
 
 // 仅暴露界面实际使用的窗口控制与平台信息。
-contextBridge.exposeInMainWorld('versions', {
-  electronVersion: process.versions.electron,
+contextBridge.exposeInMainWorld('versions', {  electronVersion: process.versions.electron,
   platform: process.platform,
   arch: process.arch,
   notifyRendererReady: () => ipcRenderer.send('chat-window:ready'),
-  minimize: () => ipcRenderer.send('chat-window:minimize'),
+  // 传 true 时最小化到系统托盘而不是任务栏。
+  minimize: toTray => ipcRenderer.send('chat-window:minimize', toTray === true),
   windowStatus: () => ipcRenderer.send('chat-window:maximize'),
-  closeWin: () => ipcRenderer.send('chat-window:close')
+  closeWin: () => ipcRenderer.send('chat-window:close'),
+  // 标题栏通知铃铛：发一条系统测试通知。
+  reveiveMessage: () => ipcRenderer.send('chat-window:notify')
+})
+
+// 桌面专属能力：系统目录选择框与内置浏览器入口。
+contextBridge.exposeInMainWorld('chatDesktop', {
+  // 弹出系统目录选择框（新建项目关联文件夹等）；取消时返回空字符串。
+  pickDirectory: title => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录')),
+  // 打开内置浏览器窗口；缺省回到 AI 上次浏览的页面。
+  openBrowser: url => ipcRenderer.invoke('chat-browser:open', String(url || ''))
+})
+
+// 内置终端：真实 PTY 会话，页面只持 sessionId；事件流回传输出。
+contextBridge.exposeInMainWorld('chatTerminal', {
+  create: (cwd, dimensions) => ipcRenderer.invoke('chat-terminal:create', { cwd, dimensions }),
+  write: (sessionId, data) => ipcRenderer.send('chat-terminal:write', sessionId, data),
+  resize: (sessionId, cols, rows) => ipcRenderer.send('chat-terminal:resize', sessionId, cols, rows),
+  kill: sessionId => ipcRenderer.invoke('chat-terminal:kill', sessionId),
+  onEvent: callback => {
+    const listener = (event, payload) => callback(payload)
+    ipcRenderer.on('chat-terminal:event', listener)
+    return () => ipcRenderer.removeListener('chat-terminal:event', listener)
+  }
 })

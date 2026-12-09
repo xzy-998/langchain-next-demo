@@ -519,7 +519,7 @@ function handleKeydown(event: KeyboardEvent) {
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <el-popover placement="top-end" :width="260" trigger="click" popper-class="effort-popover">
+            <el-popover placement="top-end" :width="280" trigger="click" popper-class="effort-popover">
               <template #reference>
                 <button class="cbar-chip" type="button" :title="`对话强度：${effortLabels[chat.effort]}`" aria-label="选择对话强度">
                   <span class="cbar-chip-label">{{ effortLabels[chat.effort] }}</span>
@@ -536,7 +536,7 @@ function handleKeydown(event: KeyboardEvent) {
                     v-for="(item, index) in efforts"
                     :key="item"
                     type="button"
-                    :class="['effort-dot', { filled: index <= efforts.indexOf(chat.effort), current: item === chat.effort }]"
+                    :class="['effort-dot', { current: item === chat.effort }]"
                     :title="effortLabels[item]"
                     :aria-label="effortLabels[item]"
                     @click="chat.setEffort(item)"

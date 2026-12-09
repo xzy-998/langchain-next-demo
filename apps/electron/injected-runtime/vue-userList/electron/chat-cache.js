@@ -2,6 +2,7 @@ const fs = require('node:fs/promises')
 const fsSync = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { encryptTree, decryptTree, forgetKey } = require('./secret-box')
 
 // 双模式数据目录（仅安装版生效）：安装目录可写时数据放程序旁 chat-data（绿色模式），
 // 只读安装位置（如 Program Files）退回系统用户数据目录；用户在设置里更换过目录时以记录为准。
@@ -31,10 +32,11 @@ function assertThreadId (id) {
 }
 
 // 先写同目录临时文件再原子替换，失败时保留旧文件并清理本次临时文件。
-async function writeJsonAtomic (file, value) {
+// 敏感字段（各供应商/连接的 API Key 等）在落盘前统一加密，读取时解密。
+async function writeJsonAtomic (file, value, directory) {
   const temporary = `${file}.${randomUUID()}.tmp`
   try {
-    await fs.writeFile(temporary, JSON.stringify(value), 'utf8')
+    await fs.writeFile(temporary, JSON.stringify(directory ? encryptTree(value, directory) : value), 'utf8')
     await fs.rename(temporary, file)
   } finally {
     await fs.rm(temporary, { force: true })
@@ -73,9 +75,9 @@ function createChatCacheStore (directory) {
     const threads = await Promise.all(state.threadIds.map(async (id) => {
       const thread = JSON.parse(await fs.readFile(path.join(threadsDirectory, `${assertThreadId(id)}.json`), 'utf8'))
       if (thread.id !== id) throw new Error('会话缓存标识不匹配')
-      return thread
+      return decryptTree(thread, directory)
     }))
-    return { threads, values: state.values }
+    return { threads, values: decryptTree(state.values, directory) }
   }
 
   // 合并偏好和会话索引，仅写本次改变的会话，索引落盘后再删除已移除的文件。
@@ -86,13 +88,13 @@ function createChatCacheStore (directory) {
       changes.deletedThreadIds.forEach(assertThreadId)
       let state = currentState || { version: 1, threadIds: [], values: {} }
       if (!currentState) {
-        try { state = JSON.parse(await fs.readFile(stateFile, 'utf8')) } catch (error) { if (error.code !== 'ENOENT') throw error }
+        try { state = decryptTree(JSON.parse(await fs.readFile(stateFile, 'utf8')), directory) } catch (error) { if (error.code !== 'ENOENT') throw error }
       }
       if (state.version !== 1 || !Array.isArray(state.threadIds)) throw new Error('会话缓存格式无效')
       await fs.mkdir(threadsDirectory, { recursive: true })
       const ids = new Set(state.threadIds)
       for (const thread of changes.threads) {
-        await writeJsonAtomic(path.join(threadsDirectory, `${thread.id}.json`), thread)
+        await writeJsonAtomic(path.join(threadsDirectory, `${thread.id}.json`), thread, directory)
         ids.add(thread.id)
       }
       for (const id of changes.deletedThreadIds) ids.delete(id)
@@ -100,7 +102,7 @@ function createChatCacheStore (directory) {
       const indexChanged = ids.size !== state.threadIds.length || state.threadIds.some((id) => !ids.has(id))
       if (!currentState || indexChanged || Object.keys(changes.values).length) {
         const nextState = { version: 1, threadIds: [...ids], values: { ...state.values, ...changes.values } }
-        await writeJsonAtomic(stateFile, nextState)
+        await writeJsonAtomic(stateFile, nextState, directory)
         currentState = nextState
       }
       for (const id of changes.deletedThreadIds) await fs.rm(path.join(threadsDirectory, `${id}.json`), { force: true })
@@ -118,9 +120,14 @@ function createChatCacheStore (directory) {
       const probe = path.join(target, '.write-probe')
       await fs.writeFile(probe, '')
       await fs.rm(probe, { force: true })
-      // 只搬会话索引与会话文件；runtime、workspace 和 service.log 属于运行数据，由主进程管理，不随目录更换移动。
+      // 只搬会话索引、会话文件与加密密钥；runtime、workspace 和 service.log 属于运行数据，由主进程管理，不随目录更换移动。
       const stateExists = await fs.access(stateFile).then(() => true, () => false)
       if (stateExists) await moveFile(stateFile, path.join(target, 'state.json'))
+      const keyExists = await fs.access(path.join(directory, 'secret.key')).then(() => true, () => false)
+      if (keyExists) {
+        await moveFile(path.join(directory, 'secret.key'), path.join(target, 'secret.key'))
+        forgetKey(directory)
+      }
       const entries = await fs.readdir(threadsDirectory).catch((error) => {
         if (error.code === 'ENOENT') return []
         throw error

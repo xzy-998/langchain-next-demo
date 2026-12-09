@@ -1,14 +1,10 @@
 /* 外壳层：标题栏、图标导航栏 + 侧边栏 + 主区布局。
    聊天区细节在 chat.css，这里负责框架与桌面页面容器。 */
 .workspace-shell { --el-color-primary: var(--accent-2); --el-bg-color: var(--surface); --el-bg-color-overlay: var(--surface); --el-fill-color-blank: var(--surface); --el-fill-color-light: var(--surface-2); --el-text-color-primary: var(--ink); --el-text-color-regular: var(--ink); --el-border-color: var(--line); --el-border-color-light: var(--line); }
-.workspace-shell .title-bar { height: 42px; flex-basis: 42px; justify-content: space-between; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); background: var(--title); color: var(--title-ink); -webkit-app-region: drag; }
+.workspace-shell .title-bar { -webkit-app-region: drag; }
 .workspace-shell .product-title { font-size: 12px; }
 .workspace-shell .product-title strong { font-size: 12px; font-weight: 600; }
 .workspace-shell .product-mark { width: 12px; height: 12px; border-width: 2px; box-shadow: none; }
-.window-controls { display: flex; align-items: center; -webkit-app-region: no-drag; }
-.window-controls button { display: grid; place-items: center; width: 40px; height: 30px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
-.window-controls button:hover { background: var(--surface-2); color: var(--ink); }
-.window-controls .window-close:hover { background: #c94040; color: #fff; }
 
 /* 侧栏与主内容保持独立滚动。 */
 .workspace-shell .app-body { position: relative; }

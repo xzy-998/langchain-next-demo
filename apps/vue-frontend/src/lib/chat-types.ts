@@ -118,6 +118,8 @@ export type ChatProject = {
   id: string;
   name: string;
   createdAt: number;
+  // 关联的本机项目文件夹：新建项目时经系统目录选择框选取。
+  folderPath?: string;
 };
 
 export type MemorySource = "manual" | "auto";

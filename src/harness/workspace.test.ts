@@ -93,6 +93,23 @@ async function main() {
     equal(workspaceToolPolicy("update_plan", "request", true), "allow");
   });
 
+  await test("权限策略：MCP 工具在 request 下必须确认，不得绕过审批门", () => {
+    equal(workspaceToolPolicy("mcp__filesystem__read_file", "request", true), "confirm");
+    equal(workspaceToolPolicy("mcp__desktop__click", "request", false), "confirm");
+    equal(workspaceToolPolicy("mcp__filesystem__read_file", "automatic", true), "allow");
+    equal(workspaceToolPolicy("mcp__filesystem__read_file", "full", true), "allow");
+  });
+
+  await test("权限策略：浏览器动作在 request 下确认，只读快照放行", () => {
+    equal(workspaceToolPolicy("browser_navigate", "request", true), "confirm");
+    equal(workspaceToolPolicy("browser_click", "request", false), "confirm");
+    equal(workspaceToolPolicy("browser_type", "request", true), "confirm");
+    equal(workspaceToolPolicy("browser_evaluate", "request", true), "confirm");
+    equal(workspaceToolPolicy("browser_snapshot", "request", true), "allow");
+    equal(workspaceToolPolicy("browser_navigate", "automatic", true), "allow");
+    equal(workspaceToolPolicy("browser_click", "full", true), "allow");
+  });
+
   const dir = await mkdtemp(path.join(tmpdir(), "ws-"));
   try {
     await test("读写和列出工作区文件", async () => {

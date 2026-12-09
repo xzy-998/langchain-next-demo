@@ -235,6 +235,8 @@ export const useChatStore = defineStore("chat", () => {
   // 功能页面开关：全部默认开启，关闭后从侧栏「更多」菜单隐藏对应入口。
   const featureToggles = ref<Record<string, boolean>>({ dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true, ...(prefs.features || {}) });
   const paletteOpen = ref(false);
+  // 内置终端抽屉开关：会话内状态，不持久化；Ctrl+` 或菜单切换。
+  const terminalOpen = ref(false);
   const paletteQuery = ref("");
   const maximized = ref(false);
   const dialog = ref<string | null>(null);
@@ -366,6 +368,23 @@ export const useChatStore = defineStore("chat", () => {
 
   const latestPlan = computed(() => [...thread.value.items].reverse().find((item) => item.kind === "plan") || null);
   const latestTools = computed(() => thread.value.items.filter((item) => item.kind === "tool").slice(-6));
+  // 输入框上方实时进度：本回合正在执行的工具。
+  const runningTool = computed(() => thread.value.items.find((item) => item.kind === "tool" && (item.text === "running" || item.text === "pending")) || null);
+  // 改动文件清单：来自写文件/命令类工具事件的路径参数，读取类工具不计入。
+  const changedFiles = computed(() => {
+    const entries = new Map<string, { path: string; tool: string; status: string }>();
+    for (const item of thread.value.items) {
+      if (item.kind !== "tool" || !item.title) continue;
+      if (["read_file", "list_files", "git_diff"].includes(item.title)) continue;
+      const args = item.detail?.args && typeof item.detail.args === "object" ? (item.detail.args as Record<string, unknown>) : undefined;
+      const rawPath = args ? args.path || args.file || args.file_path || args.target : undefined;
+      if (typeof rawPath !== "string" || !rawPath.trim()) continue;
+      entries.set(rawPath, { path: rawPath, tool: item.title, status: item.text });
+    }
+    return [...entries.values()].reverse();
+  });
+  // 子智能体任务进度：最近一张分派卡片上的子任务列表。
+  const activeDispatch = computed(() => [...thread.value.items].reverse().find((item) => item.kind === "dispatch" && item.subtasks?.length) || null);
   const slashQuery = computed(() => {
     const match = input.value.match(/^\/([^\s]*)$/);
     return match ? match[1] : "";
@@ -1038,17 +1057,26 @@ export const useChatStore = defineStore("chat", () => {
       const message = [composeUserMessage(expanded, draft.images), ...mentionTexts].filter(Boolean).join("\n\n");
       // 子智能体模型：选了模型库连接则用其配置与思考等级，否则沿用主对话模型。
       const subPayload: Record<string, string> = {};
-      if (dispatchModelId.value) {
-        const { useWorkflowStore } = await import("./workflow");
-        const workflowStore = useWorkflowStore();
-        const profile = workflowStore.models.find((item) => item.id === dispatchModelId.value);
-        const key = profile ? workflowStore.apiKeys[profile.id] || "" : "";
-        if (profile && key) {
-          subPayload.subApiKey = key;
-          subPayload.subBaseUrl = profile.baseUrl;
-          subPayload.subModel = profile.model;
-          if (profile.effort) subPayload.subEffort = profile.effort;
+      const { useWorkflowStore } = await import("./workflow");
+      const workflowStore = useWorkflowStore();
+      // 优先用设置里的全局子智能体模型；未设置时回退到当前供应商配置里的子代理模型。
+      let subTarget = dispatchModelId.value ? workflowStore.models.find((item) => item.id === dispatchModelId.value) : undefined;
+      let subKey = subTarget ? workflowStore.apiKeys[subTarget.id] || "" : "";
+      let subEffort = subTarget?.effort || "";
+      if (!subTarget && workflowStore.activeProviderId) {
+        const provider = workflowStore.providers.find((item) => item.id === workflowStore.activeProviderId);
+        const sub = provider?.models.find((item) => item.id === provider.subModelId);
+        if (provider && sub) {
+          subTarget = sub;
+          subKey = provider.apiKey;
+          subEffort = provider.subEffort || sub.effort || "";
         }
+      }
+      if (subTarget && subKey) {
+        subPayload.subApiKey = subKey;
+        subPayload.subBaseUrl = subTarget.baseUrl;
+        subPayload.subModel = subTarget.model;
+        if (subEffort) subPayload.subEffort = subEffort;
       }
       const response = await fetch(`${apiBaseUrl}/api/chat/dispatch`, {
         method: "POST",
@@ -1082,6 +1110,8 @@ export const useChatStore = defineStore("chat", () => {
         if (!dispatchItem) {
           dispatchItem = createItem({ role: "assistant", kind: "dispatch", text: "任务分派", subtasks });
           target.items.push(dispatchItem);
+          // 分派启动即展开任务侧栏，让用户看到各子智能体的任务与进度。
+          if (!inspectorOpen.value) inspectorOpen.value = true;
         } else {
           dispatchItem.subtasks = subtasks;
         }
@@ -1474,10 +1504,10 @@ export const useChatStore = defineStore("chat", () => {
     writeJson(PROJECT_CONTEXT_KEY, projectContextId.value);
   }
 
-  function createProject(name: string) {
+  function createProject(name: string, folderPath?: string) {
     const trimmed = name.trim();
     if (!trimmed) return "";
-    const created: ChatProject = { id: createId(), name: trimmed, createdAt: Date.now() };
+    const created: ChatProject = { id: createId(), name: trimmed, createdAt: Date.now(), ...(folderPath ? { folderPath } : {}) };
     projects.value = [created, ...projects.value];
     persistProjects();
     notify(`已创建项目「${trimmed}」`);
@@ -1874,6 +1904,10 @@ export const useChatStore = defineStore("chat", () => {
     if (!paletteOpen.value) paletteQuery.value = "";
   }
 
+  function toggleTerminal(open?: boolean) {
+    terminalOpen.value = open ?? !terminalOpen.value;
+  }
+
   function toggleMaximized() {
     maximized.value = !maximized.value;
   }
@@ -2183,6 +2217,9 @@ export const useChatStore = defineStore("chat", () => {
     dashboardGroups,
     latestPlan,
     latestTools,
+    runningTool,
+    changedFiles,
+    activeDispatch,
     threadActivity,
     slashQuery,
     slashOpen,
@@ -2256,6 +2293,8 @@ export const useChatStore = defineStore("chat", () => {
     setRunTarget,
     toggleInspector,
     togglePalette,
+    toggleTerminal,
+    terminalOpen,
     toggleMaximized,
     setVim,
     openDialog,

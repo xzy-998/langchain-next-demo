@@ -1,7 +1,7 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import type { AgentLoop } from "../harness/plugins/agent-loop";
 import type { LoopInput } from "../harness/types";
-import { runDispatch, type DispatchEvent } from "./dispatch-runner";
+import { runDispatch, isTrivialMessage, type DispatchEvent } from "./dispatch-runner";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -105,13 +105,22 @@ async function main() {
     }
     equal(released, true, "两个只读子任务应当同时处于运行状态");
     equal(started.filter((title) => title === "调研一").length, 1, "调研一只执行一次");
+    const firstSnapshot = dispatchEvents(events)[0].data.subtasks;
+    equal(firstSnapshot[0].id, "plan", "回合开始先出现分派规划行");
+    equal(firstSnapshot[0].status, "running", "规划行以进行中开始");
+    const planDone = subtaskEvent(events, "plan");
+    equal(planDone.data.status, "completed", "规划完成后标记");
+    match(planDone.data.output || "", /拆分为 3 个子任务/, "规划行记录拆分决定");
     const w1 = subtaskEvent(events, "w1");
     equal(w1.data.status, "completed", "依赖 r1 的实现任务应当完成");
     match(w1.data.output || "", /实现 的产出/);
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
     equal(done.data.answer, "整合结论", "整合者输出作为最终答案");
     match(JSON.stringify((events.find((event) => event.type === "done") as unknown as { data: { answer: string } }).data), /整合结论/);
-    equal(dispatchEvents(events).at(-1)!.data.subtasks.find((sub) => sub.id === "r2")!.status, "completed", "调研二并行完成");
+    const finalSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
+    equal(finalSnapshot.find((sub) => sub.id === "r2")!.status, "completed", "调研二并行完成");
+    equal(finalSnapshot.find((sub) => sub.id === "integrate")!.status, "completed", "整合者行随整合完成打勾");
+    equal(finalSnapshot.find((sub) => sub.id === "plan")!.status, "completed", "规划行保留在最终卡片中供回看");
   })();
 
   await (async () => {
@@ -164,16 +173,30 @@ async function main() {
   })();
 
   await (async () => {
-    const loop = fakeLoop({ plan: [JSON.stringify({ mode: "direct" })], subtask: () => "不应执行", final: "不应执行" });
-    const events: DispatchEvent[] = [];
-    for await (const event of runDispatch(loop, body, { workspaceCwd: "" }, undefined)) {
-      events.push(event);
-      if (event.type === "event" && event.data.type === "message") break;
-    }
-    match(JSON.stringify(events.find((event) => event.type === "event")), /mock 回复|"delta"/);
-    // 直接完成模式没有分派卡片和子任务事件。
-    equal(dispatchEvents(events).length, 0);
-    equal(events.some((event) => event.type === "subtask"), false);
+    const loop = fakeLoop({ plan: [JSON.stringify({ mode: "direct", reason: "问题简单，单步即可完成" })], subtask: () => "直接回复内容", final: "不应执行" });
+    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
+    const firstSnapshot = dispatchEvents(events)[0].data.subtasks;
+    equal(firstSnapshot[0].id, "plan", "direct 模式同样先出现分派规划行");
+    const planDone = subtaskEvent(events, "plan");
+    equal(planDone.data.status, "completed", "规划完成后标记");
+    equal(planDone.data.output, "问题简单，单步即可完成", "direct 判定理由必须保留展示");
+    const lastSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
+    const direct = lastSnapshot.find((sub) => sub.id === "direct")!;
+    equal(direct.status, "completed", "direct 行随直连回合完成打勾");
+    equal(direct.role, "主智能体");
+    match(direct.title, /直接执行/);
+    match(direct.title, /问题简单/);
+    equal(subtaskEvent(events, "direct").data.status, "completed");
+    equal((events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>).data.answer, "直接回复内容", "direct 回合输出作为最终答案");
+  })();
+
+  await (async () => {
+    // 规划两次都输出无效：规划行标记失败并携带原因，回合以错误结束。
+    const loop = fakeLoop({ plan: [JSON.stringify({ mode: "nonsense" }), JSON.stringify({ mode: "nonsense" })], subtask: () => "不应执行", final: "不应执行" });
+    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
+    equal(subtaskEvent(events, "plan").data.status, "failed", "规划失败时规划行标记失败");
+    match(subtaskEvent(events, "plan").data.error || "", /分派规划/, "错误信息说明规划失败原因");
+    equal(events.some((event) => event.type === "error"), true, "回合以错误事件结束");
   })();
 
   await (async () => {
@@ -218,7 +241,39 @@ async function main() {
     equal(done.data.answer, "剩余整合结论", "不应误抛「存在无法派发的子任务依赖」");
   })();
 
-  console.log("ok 自动分派：并行、串行、级联、乱序级联、直连、规划重试");
+  await (async () => {
+    // 琐碎消息快速通道：1+1 这类消息跳过规划 LLM 调用，直接单智能体执行，省一次慢模型调用。
+    equal(isTrivialMessage("1+1"), true);
+    equal(isTrivialMessage("(2+3)×4=?"), true);
+    equal(isTrivialMessage("你好"), true);
+    equal(isTrivialMessage("hi！"), true);
+    equal(isTrivialMessage(""), true);
+    equal(isTrivialMessage("帮我修改 src/app.ts 的登录逻辑"), false, "工作请求不算琐碎");
+    equal(isTrivialMessage("1+1，另外帮我改下代码"), false, "混合请求不算琐碎");
+    equal(isTrivialMessage("总结成 10000 字文档"), false);
+
+    let subCalls = 0;
+    const loop = fakeLoop({
+      plan: [],
+      subtask: (input) => {
+        subCalls += 1;
+        equal(input.roleInstruction, undefined, "直连执行不应带分派协议");
+        return "2";
+      },
+    });
+    // 若规划被误触发，假循环 plan 分支返回 undefined 令解析失败，测试必红。
+    const events = await drain(runDispatch(loop, { ...body, message: "1+1" }, { workspaceCwd: "" }, undefined));
+    equal(subCalls, 1, "琐碎消息只跑一次直连，不做规划与整合");
+    equal(events.some((event) => event.type === "subtask" && (event.data as { id?: string }).id === "plan"), false, "跳过规划时不留规划行");
+    const firstSnapshot = dispatchEvents(events)[0].data.subtasks;
+    deepEqual(firstSnapshot.map((sub) => sub.id), ["direct"], "首快照只有直连行");
+    const direct = subtaskEvent(events, "direct");
+    equal(direct.data.status, "completed");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "2");
+  })();
+
+  console.log("ok 自动分派：并行、串行、级联、乱序级联、直连留痕、规划失败、规划重试、琐碎直通");
 }
 
 main().catch((error) => {

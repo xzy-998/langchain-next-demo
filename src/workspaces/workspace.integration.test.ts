@@ -1,5 +1,6 @@
 import { equal, match } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { mkdtemp, mkdir, writeFile, readFile, access, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -47,8 +48,8 @@ async function main() {
     equal(await readFile(path.join(a.cwd, "only-a.txt"), "utf8"), "task A");
     equal(await access(path.join(b.cwd, "only-a.txt")).then(() => true, () => false), false);
     equal(await access(path.join(repository, "only-a.txt")).then(() => true, () => false), false);
-    equal(first.get<WorkspaceService>("workspace").cwd, a.cwd);
-    equal(parent.get<WorkspaceService>("workspace").cwd, repository);
+    equal(realpathSync.native(first.get<WorkspaceService>("workspace").cwd), realpathSync.native(a.cwd));
+    equal(realpathSync.native(parent.get<WorkspaceService>("workspace").cwd), realpathSync.native(repository));
     equal(first.get<ApprovalGate>("approvals"), parent.get<ApprovalGate>("approvals"));
     first.get<SessionLog>("sessions").append("scoped", { type: "test/result", data: "shared trace" });
     equal(parent.get<SessionLog>("sessions").read("scoped").length, 1);

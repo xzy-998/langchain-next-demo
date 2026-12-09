@@ -67,9 +67,19 @@ export function isMutatingWorkspaceTool(name: string) {
 }
 
 export function workspaceToolPolicy(name: string, permission: PermissionMode | undefined, available: boolean): "allow" | "confirm" | "unavailable" {
-  if (!isWorkspaceTool(name)) return "allow";
-  if (!available) return "unavailable";
-  if ((permission || "request") === "request" && isMutatingWorkspaceTool(name)) return "confirm";
+  if (isWorkspaceTool(name)) {
+    if (!available) return "unavailable";
+    if ((permission || "request") === "request" && isMutatingWorkspaceTool(name)) return "confirm";
+    return "allow";
+  }
+  // 内置浏览器：动作类操作（打开/点击/输入/执行脚本）在询问权限下需要确认；只读快照与关闭放行。
+  if (name.startsWith("browser_")) {
+    const confirmTools = ["browser_navigate", "browser_click", "browser_type", "browser_evaluate"];
+    return confirmTools.includes(name) && (permission || "request") === "request" ? "confirm" : "allow";
+  }
+  // 外部 MCP 工具具备任意系统能力（文件、命令、网络、GUI）：询问权限下一律需要用户确认，
+  // 与工作区写操作同强度；automatic/full 档放行。
+  if (name.startsWith("mcp__")) return (permission || "request") === "request" ? "confirm" : "allow";
   return "allow";
 }
 
@@ -227,6 +237,21 @@ function isInsideDir(base: string, target: string) {
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 }
 
+// 托管分支工作树位于应用数据目录下，但其中的任务文件必须可写。
+// 仅放行由工作区管理器创建的 worktrees/<24 位摘要> 目录，并要求存在 Git worktree 元数据文件。
+function isManagedBranchWorkspace(root: string) {
+  const worktreesRoot = canonicalExisting(path.join(chatDataDir(), "worktrees"));
+  const canonicalRoot = canonicalExisting(root);
+  const relative = path.relative(worktreesRoot, canonicalRoot);
+  if (!/^[a-f0-9]{24}$/i.test(relative) || path.isAbsolute(relative) || relative.includes(path.sep)) return false;
+  try {
+    const gitMetadata = path.join(canonicalRoot, ".git");
+    return lstatSync(gitMetadata).isFile() && /^gitdir:\s*.+/m.test(readFileSync(gitMetadata, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 export function createWorkspaceService(root: string): WorkspaceService {
   // 初始根同样做真实路径归一化，与 setRoot 保持一致的拼写（展开 8.3 短名、解析链接）。
   let cwd = root ? canonicalPath(root) : "";
@@ -285,8 +310,8 @@ export function createWorkspaceService(root: string): WorkspaceService {
     },
     async writeFile(input: string, content: string) {
       const filePath = this.resolvePath(input);
-      // 数据目录保存会话记录与工作区持久化状态，禁止模型写入，防止持久化配置被篡改。
-      if (isInsideDir(chatDataDir(), filePath)) throw new Error("该路径在应用数据目录内，不允许写入");
+      // 数据目录保存会话记录与工作区持久化状态，禁止模型写入；工作区管理器创建的任务 worktree 是唯一例外。
+      if (isInsideDir(chatDataDir(), filePath) && !isManagedBranchWorkspace(cwd)) throw new Error("该路径在应用数据目录内，不允许写入");
       await fs.mkdir(path.dirname(filePath), { recursive: true });
       await fs.writeFile(filePath, content, "utf8");
     },

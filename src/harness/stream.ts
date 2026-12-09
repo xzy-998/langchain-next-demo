@@ -68,9 +68,12 @@ export function accumulateToolCallChunks(
 }
 
 export function createHistoryMessages(history: HistoryMessage[] = []): BaseMessage[] {
+  // 上限对齐前端稳定窗口（chat.ts HISTORY_MAX_MESSAGES=120）：前端送来的窗口内历史必须原样通过，
+  // 否则 .slice(-40) 每回合丢最旧一条，请求前缀逐回合漂移，供应商前缀缓存整体失效。
+  // 仅对异常超量投递做防护截断。
   return history
     .filter((item) => item.content.trim())
-    .slice(-40)
+    .slice(-120)
     .map((item) => {
       if (item.role === "assistant") return new AIMessage(item.content);
       if (item.role === "system") return new SystemMessage(item.content);
