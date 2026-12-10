@@ -36,14 +36,11 @@ export const llmPlugin: Plugin = {
   required: true,
   apply(ctx) {
     const service: LlmFactory = {
-      // 按当前阶段创建模型，只有明确要求 JSON 的回合才增加接口输出约束。
       create(config) {
         const settings = getModelSettings(config.model, { effort: config.effort, fast: config.fast });
-        const modelKwargs = "modelKwargs" in settings ? settings.modelKwargs : undefined;
         return new ChatOpenAI({
           model: config.model.trim(),
           ...settings,
-          ...(config.responseFormat ? { modelKwargs: { ...modelKwargs, response_format: { type: config.responseFormat } } } : {}),
           streaming: true,
           streamUsage: true,
           apiKey: config.apiKey.trim(),

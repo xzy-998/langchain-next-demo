@@ -1,5 +1,5 @@
 // Electron 应用主进程，负责应用生命周期和窗口管理。
-const { app, Menu, BaseWindow, BrowserWindow, shell, protocol, session } = require('electron')
+const { app, Menu, BaseWindow, BrowserWindow, shell, protocol, session, ipcMain } = require('electron')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -17,6 +17,8 @@ const { applyNotificationIdentity, resolveNotificationAppName, workbenchAppUserM
 const { readNotificationTitleSync } = require('./workbench/notification-settings')
 const { getWindowIconPath } = require("./workbench/runtime/windows-icon")
 const { isPackagedApp, resolveAutoUpdateModulePath } = require("./workbench/runtime/runtime-mode")
+const { createUrlHeaderPage } = require('./workbench/runtime/url-header-page')
+const { normalizeHeaderColor, resolveSelectedProjectHeaderColorSync } = require('./workbench/project-header-patch')
 const {
   WORKBENCH_WINDOW_BACKGROUND,
   attachHiddenWindowReveal,
@@ -35,8 +37,39 @@ let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
 let chatCache = null
 let urlHeaderPage = ''
+let urlHeaderController = null
 const packaged = isPackagedApp(app)
-const appLogger = createAppLogger(packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data'))
+// 双模式数据根（仅安装版生效）：安装目录可写时数据放程序旁 data\workbench-data（绿色模式），
+// 只读安装位置（如 Program Files）退回系统用户数据目录；旧位置已有数据时启动自动搬迁一次，
+// 跨盘搬不动时本次沿用旧位置，避免数据拆成两份。
+function resolveDataRootSync () {
+  const fallbackRoot = path.join(app.getPath('userData'), 'workbench-data')
+  if (!packaged) return path.join(__dirname, '.electron-data')
+  const greenRoot = path.join(path.dirname(app.getPath('exe')), 'data', 'workbench-data')
+  let writable = false
+  try {
+    fs.mkdirSync(greenRoot, { recursive: true })
+    const probe = path.join(greenRoot, '.write-probe')
+    fs.writeFileSync(probe, '')
+    fs.unlinkSync(probe)
+    writable = true
+  } catch {}
+  if (!writable) return fallbackRoot
+  try {
+    // 绿色目录已有内容说明之前已启用绿色模式，不重复搬迁。
+    const empty = !fs.existsSync(greenRoot) || fs.readdirSync(greenRoot).length === 0
+    if (fs.existsSync(fallbackRoot) && empty) {
+      // Windows 不允许 rename 覆盖已存在的目录，先移除刚探测出的空目录再整体搬迁。
+      if (fs.existsSync(greenRoot)) fs.rmdirSync(greenRoot)
+      fs.renameSync(fallbackRoot, greenRoot)
+    }
+  } catch {
+    return fallbackRoot
+  }
+  return greenRoot
+}
+const dataRoot = resolveDataRootSync()
+const appLogger = createAppLogger(dataRoot)
 const businessMode = process.argv.includes('--business')
 const businessProjectName = getProjectName()
 const businessProjectRoot = getProjectRoot(businessProjectName)
@@ -75,13 +108,13 @@ if (!packaged) {
   app.setPath('sessionData', path.join(developmentUserDataPath, 'session-data'))
 }
 if (packaged) {
-  process.env.ELECTRON_RESOURCE_PACK_ROOT = path.join(app.getPath('userData'), 'workbench-data', 'runtime-packs')
+  process.env.ELECTRON_RESOURCE_PACK_ROOT = path.join(dataRoot, 'runtime-packs')
   if (!process.env.ELECTRON_PROJECT_OUTPUT_ROOT) {
-    process.env.ELECTRON_PROJECT_OUTPUT_ROOT = path.join(app.getPath('userData'), 'workbench-data', 'nsis-output')
+    process.env.ELECTRON_PROJECT_OUTPUT_ROOT = path.join(dataRoot, 'nsis-output')
   }
 }
 
-const electronDataRoot = packaged ? path.join(app.getPath('userData'), 'workbench-data') : path.join(__dirname, '.electron-data')
+const electronDataRoot = dataRoot
 const notificationIcon = getWindowIconPath()
 applyNotificationIdentity(app, {
   displayName: resolveNotificationAppName(process.env.ELECTRON_NOTIFICATION_TITLE || readNotificationTitleSync(electronDataRoot)),
@@ -193,7 +226,7 @@ const createWindow = () => {
     ...(!injectHeader ? { webPreferences } : {})
   })
   // 仅连接用户 URL 的开发窗口挂载临时标题栏，工作台和安装包沿用原有页面。
-  const urlHeader = injectHeader
+  urlHeaderController = injectHeader
     ? require('./workbench/runtime/url-header-view').attachUrlHeader(mainWindow, urlHeaderPage, webPreferences, (error) => {
       console.error('标题栏加载失败:', error)
       void showNativeError(error, getMainWindow, appLogger.file)
@@ -273,7 +306,7 @@ const createWindow = () => {
 
   eventCleanup = registerEventConfig(mainWindow, {
     businessMode,
-    urlHeader,
+    urlHeader: urlHeaderController,
     onRendererReady: () => windowPresentation?.reveal('renderer-ready'),
     onShowWindow: showMainWindow
   })
@@ -310,7 +343,15 @@ if (!hasSingleInstance) {
     const rendererTarget = getRendererTarget()
     if (rendererTarget.injectHeader) {
       console.log('[启动进度] 正在准备临时标题栏...')
-      urlHeaderPage = await require('./workbench/runtime/url-header-page').createUrlHeaderPage(__dirname)
+      // 按当前选中项目保存的打包配置着色，未保存颜色时使用标题栏默认底色。
+      urlHeaderPage = await createUrlHeaderPage(__dirname, resolveSelectedProjectHeaderColorSync(dataRoot))
+      // 打包配置里调整标题栏颜色时实时重建标题栏页面，仅注入标题栏的开发窗口提供该通道。
+      ipcMain.handle('workbench:preview-header-color', async (event, payload) => {
+        if (!urlHeaderController) return { success: false, data: false }
+        const color = normalizeHeaderColor(String(payload?.color || ''))
+        urlHeaderController.loadHeaderPage(await createUrlHeaderPage(__dirname, color))
+        return { success: true, data: true }
+      })
     }
     if (rendererTarget.type === 'protocol') {
       protocolCleanup = registerWorkbenchProtocol({ protocolModule: protocol, rootDirectory: rendererTarget.root })
@@ -364,6 +405,7 @@ if (!hasSingleInstance) {
       if (typeof currentAutoUpdateModule?.disposeAutoUpdate === 'function') currentAutoUpdateModule.disposeAutoUpdate()
       currentAutoUpdateModule = null
       urlHeaderPage = ''
+      urlHeaderController = null
       if (businessMode && developmentUserDataPath) removeDirectorySync(developmentUserDataPath)
     })
   }).catch((error) => {

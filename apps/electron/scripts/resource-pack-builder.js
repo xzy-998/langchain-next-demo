@@ -55,7 +55,8 @@ async function main () {
   outputs.push(await createResourcePack(outputRoot, 'nsis-toolchain', version, [
     { path: path.join(demo1, 'NSIS'), target: 'NSIS' },
     { path: path.join(demo1, '7z.exe') },
-    { path: path.join(demo1, '7z.dll') }
+    { path: path.join(demo1, '7z.dll') },
+    { path: path.join(demo1, '7z-modern'), target: '7z-modern' }
   ]))
   outputs.push(await createResourcePack(outputRoot, 'nsis-templates', version, [
     { path: path.join(demo1, 'SetupScripts', 'commonfunc.nsh'), target: 'UnitySetupSkinNSIS-demo1/SetupScripts' },

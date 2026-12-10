@@ -28,6 +28,7 @@ const {
 } = require('./windows-runtime')
 const { getWorkspaceId, normalizeUpdateFeedUrl } = require("../workbench/update/update-feed")
 const { detectDesktopApiConfig } = require('../workbench/project-path-patch')
+const { applyHeaderColor } = require('../workbench/project-header-patch')
 
 function getHostRuntimeUnusedResources () {
   return [
@@ -58,7 +59,7 @@ async function copyUnpackedElectronRuntime (runtimeRoot, sourceDir, unusedResour
 
 // 列出业务更新所需的运行文件，更新包由 electron-updater 直接下载。
 const getBusinessRuntimeFiles = () => {
-  return ['main.js', 'preload.js', 'chat-cache.js', 'auto-update.js', 'update-config.js', 'update-channel.js', 'update-error.js', 'desktop-protocol.js', 'desktop-security.js']
+  return ['main.js', 'preload.js', 'auto-update.js', 'update-config.js', 'update-channel.js', 'update-error.js', 'desktop-protocol.js', 'desktop-security.js']
 }
 
 function createBusinessBuilderFiles () {
@@ -321,8 +322,7 @@ const getPackedRuntimeOverlayFiles = (appRoot, bundledRuntimeRoot) => {
     'auto-update.js': path.join(bundledRuntimeRoot, 'auto-update.js'),
     'update-error.js': path.join(bundledRuntimeRoot, 'update-error.js'),
     'desktop-protocol.js': path.join(bundledRuntimeRoot, 'desktop-protocol.js'),
-    'desktop-security.js': path.join(bundledRuntimeRoot, 'desktop-security.js'),
-    'chat-cache.js': path.join(bundledRuntimeRoot, 'chat-cache.js')
+    'desktop-security.js': path.join(bundledRuntimeRoot, 'desktop-security.js')
   }
 }
 
@@ -461,12 +461,14 @@ async function injectBusinessRuntime ({
   return appName
 }
 
-async function copyProjectHeader (targetAppRoot, projectRoot, bundledHeader, useEmbeddedProject) {
+async function copyProjectHeader (targetAppRoot, projectRoot, bundledHeader, useEmbeddedProject, headerColor = '') {
   const projectHeader = path.join(projectRoot, 'src', 'header.vue')
   const headerSource = useEmbeddedProject || !fs.existsSync(projectHeader) ? bundledHeader : projectHeader
   const headerTarget = path.join(targetAppRoot, 'vue-userList', 'src', 'header.vue')
   await fsp.mkdir(path.dirname(headerTarget), { recursive: true })
-  await fsp.copyFile(headerSource, headerTarget)
+  // 打包配置选择了标题栏颜色时随复制写入；未选颜色保持源文件原样。
+  const content = applyHeaderColor(await fsp.readFile(headerSource, 'utf8'), headerColor)
+  await fsp.writeFile(headerTarget, content, 'utf8')
 }
 
 async function materializeAppIcon (config, tempRoot, appRoot) {

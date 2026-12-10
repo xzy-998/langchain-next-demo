@@ -20,6 +20,7 @@ export function createPreviewDefaults(template: templateType, platform: platform
     licenseContent: "",
     exeName: "",
     version: "1.0.0",
+    headerColor: "",
     publisher: "demo",
     legal: "demo Copyright (c) 2026",
     outputName: "exe-demo.exe",
