@@ -5,7 +5,7 @@ const { spawnSync } = require('child_process')
 const { detectFrontendBuildScript, detectProjectBuildMode, getProjectName, getProjectRoot, resolveProjectOutputDirectory, rewriteAbsolutePageAssets } = require("./workbench/project/project-config")
 const { createBuildEnvironment } = require("./workbench/build/vite4-build-compatibility")
 const { withProjectAssetPathPatch } = require('./workbench/project-path-patch')
-const { detectUseVue3Header, getInjectedHeaderPath, withProjectHeaderPatch } = require('./workbench/project-header-patch')
+const { detectUseVue3Header, getInjectedHeaderPath, resolveProjectHeaderColor, withProjectHeaderPatch } = require('./workbench/project-header-patch')
 const { withProjectMutationGuard } = require('./workbench/project-mutation-guard')
 const { withProjectInjection } = require('./workbench/project-injector')
 const { withProjectWorkspace } = require('./workbench/project-workspace')
@@ -37,10 +37,11 @@ function readProjectPackage (projectRoot) {
 
 // 标题栏和资源适配仅发生在独立副本，调用方必须在该目录执行构建。
 async function buildBusinessPage (sourceProjectRoot, useVue3, callback) {
+  const headerColor = resolveProjectHeaderColor(sourceProjectRoot)
   return withProjectWorkspace(sourceProjectRoot, (projectRoot) => withProjectMutationGuard(projectRoot, () => (
     withProjectHeaderPatch(projectRoot, getInjectedHeaderPath(useVue3), useVue3, () => (
       withProjectAssetPathPatch(projectRoot, () => callback(projectRoot))
-    ))
+    ), headerColor)
   )))
 }
 

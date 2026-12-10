@@ -2,6 +2,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 const { createRequire } = require('node:module')
 const { randomBytes } = require('node:crypto')
+const { applyHeaderColor } = require('../project-header-patch')
 
 // 悬停提示留在 40px 标题栏内，避免透明原生视图覆盖业务页面。
 const headerTooltipStyle = `
@@ -29,13 +30,14 @@ const headerTooltipStyle = `
 `
 
 // 仅为连接 URL 的开发窗口编译现有 Vue 3 标题栏，资源保留在内存中，不写业务项目。
-async function createUrlHeaderPage (appRoot) {
+// headerColor 来自打包配置，仅替换标题栏默认底色后编译。
+async function createUrlHeaderPage (appRoot, headerColor = '') {
   const frontendRoot = path.join(appRoot, 'vue3-frontend')
   const frontendRequire = createRequire(path.join(frontendRoot, 'package.json'))
   const { parse, compileScript } = frontendRequire('@vue/compiler-sfc')
   const { build } = frontendRequire('esbuild')
   const filename = path.join(appRoot, 'injected-runtime', 'vue-userList', 'src', 'header.vue3.vue')
-  const source = await fs.readFile(filename, 'utf8')
+  const source = applyHeaderColor(await fs.readFile(filename, 'utf8'), headerColor)
   const { descriptor, errors } = parse(source, { filename })
   if (errors.length) throw errors[0]
   const component = compileScript(descriptor, { id: 'url-runtime-header', inlineTemplate: true, genDefaultAs: 'RuntimeHeader' })

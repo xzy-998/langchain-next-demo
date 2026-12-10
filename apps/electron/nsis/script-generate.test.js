@@ -4,7 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { applyInstallerTextConfig, replaceUninstallProcessCheck } = require('./script-generate')
 const { createUninstallProcessCheck } = require('../nsis-process-guard')
-const { getDefaults, getTemplateRoot, templateConfig } = require('./config')
+const { getDefaults, getTemplateRoot, getToolRoot, templateConfig } = require('./config')
 const { copyBuildAssets } = require('./workspace')
 
 
@@ -38,6 +38,34 @@ function uninstallBody (source) {
   const end = source.indexOf('FunctionEnd', start)
   assert.ok(start >= 0, 'missing un.onUninstall')
   return source.slice(start, end)
+}
+
+// 安装脚本必须嵌入指定的新版解压器目录；未传入时沿用工具链自带 7-Zip。
+async function verifyExtractorEmbedding (template) {
+  const current = templateConfig[template]
+  const root = getTemplateRoot(template)
+  const extractorDirectory = path.join(await fsp.mkdtemp(path.join(os.tmpdir(), `nsis-extractor-src-`)), 'custom-7z')
+  for (const extractor of [{ directory: extractorDirectory, modern: true }, null]) {
+    const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), `nsis-extractor-${template}-`))
+    try {
+      const tempScripts = path.join(tempRoot, 'SetupScripts')
+      const tempSkin = path.join(tempScripts, current.skin)
+      await fsp.mkdir(tempSkin, { recursive: true })
+      await fsp.copyFile(path.join(root, 'SetupScripts', 'commonfunc.nsh'), path.join(tempScripts, 'commonfunc.nsh'))
+      await fsp.copyFile(path.join(root, 'SetupScripts', current.skin, current.uiFile), path.join(tempSkin, current.uiFile))
+      await applyInstallerTextConfig({ licenseAgreementText: '', defaultSetupPath: '' }, current, tempRoot, extractor)
+      const common = await fsp.readFile(path.join(tempScripts, 'commonfunc.nsh'), 'utf16le')
+      if (extractor) {
+        assert.ok(common.includes(`File /oname=7z.exe "${path.join(extractorDirectory, '7z.exe')}"`), '安装脚本应嵌入所选新版解压器')
+        assert.ok(common.includes(`File /oname=7z.dll "${path.join(extractorDirectory, '7z.dll')}"`), '安装脚本应嵌入配套解压库')
+      } else {
+        assert.ok(common.includes(`File /oname=7z.exe "${path.join(getToolRoot(), '7z.exe')}"`), '未传入解压器时嵌入工具链自带版本')
+      }
+    } finally {
+      await fsp.rm(tempRoot, { recursive: true, force: true })
+    }
+  }
+  await fsp.rm(path.dirname(extractorDirectory), { recursive: true, force: true })
 }
 
 // 验证空正文不会带入模板协议，自定义纯文本和富文本只写入实际配置。
@@ -93,6 +121,7 @@ async function main () {
 
   for (const template of ['demo1', 'demo2']) {
     await verifyLicenseAssets(template)
+    await verifyExtractorEmbedding(template)
     const { common, ui } = await patchTemplate(template)
     assert.match(common, /Function un\.FindBlockingProcesses/)
     assert.match(common, /Function un\.TerminateBlockingProcesses/)

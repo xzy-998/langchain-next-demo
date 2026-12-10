@@ -5,7 +5,7 @@ const { materializeWindowsIcon } = require("../workbench/runtime/windows-icon")
 const { applyInstallerTextConfig, createLicenseRtf } = require('./script-generate')
 
 // 复制皮肤和图标，并按实际配置生成许可协议，留空时不继承模板正文。
-async function copyBuildAssets (config, current, root, tempRoot, iconDirectory) {
+async function copyBuildAssets (config, current, root, tempRoot, iconDirectory, extractor = null) {
   const tempScripts = path.join(tempRoot, 'SetupScripts')
   const tempSkin = path.join(tempScripts, current.skin)
   const tempSkinDir = path.join(tempSkin, 'skin')
@@ -33,7 +33,7 @@ async function copyBuildAssets (config, current, root, tempRoot, iconDirectory) 
     finish: config.finishBackground,
     uninstall: config.uninstallBackground
   })
-  await applyInstallerTextConfig(config, current, tempRoot)
+  await applyInstallerTextConfig(config, current, tempRoot, extractor)
   return tempSkinDir
 }
 
