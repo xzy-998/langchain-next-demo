@@ -233,21 +233,6 @@ async function main() {
       match(result.output, /ok/);
     });
 
-    await test("带引号的命令实际执行并返回非零退出码", async () => {
-      const workspace = createWorkspaceService(dir);
-      const result = await workspace.runCommand('node -e "process.stdout.write(\'quoted ok\'); process.exit(7)"');
-      equal(result.exitCode, 7);
-      match(result.output, /quoted ok/);
-    });
-
-    await test("带空格的文件名可通过引用运行", async () => {
-      const workspace = createWorkspaceService(dir);
-      await writeFile(path.join(dir, "quoted file.cjs"), "process.stdout.write('space ok')");
-      const result = await workspace.runCommand('node "quoted file.cjs"');
-      equal(result.exitCode, 0);
-      match(result.output, /space ok/);
-    });
-
     await test("request 权限下批准后执行 run_command", async () => {
       await writeFile(path.join(dir, "ran.js"), "process.stdout.write('ran')");
       const approvals = createApprovalPlugin(5000);

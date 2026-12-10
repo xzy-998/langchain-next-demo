@@ -1,26 +1,6 @@
 // vue-userList 独立桌面应用预加载脚本，仅暴露页面实际使用的固定接口。
 const { contextBridge, ipcRenderer } = require('electron')
 
-// 安装后的聊天页面使用固定缓存接口，不暴露文件系统或可配置路径。
-contextBridge.exposeInMainWorld('chatCache', {
-  // 读取应用安装目录下的历史会话、草稿和偏好。
-  read: () => ipcRenderer.invoke('chat-cache:read'),
-  // 写入明确改变的会话和偏好，响应式对象先转换为可克隆数据。
-  write: (changes) => ipcRenderer.invoke('chat-cache:write', JSON.parse(JSON.stringify(changes))),
-  // 初始化成功后启用关闭与刷新前的保存协调。
-  ready: () => ipcRenderer.invoke('chat-cache:ready'),
-  // 保存完成后再确认关闭，失败时保留页面及未保存内容。
-  onFlush: (callback) => {
-    const listener = async () => {
-      try { await callback(); await ipcRenderer.invoke('chat-cache:flushed', '') } catch (error) {
-        await ipcRenderer.invoke('chat-cache:flushed', error instanceof Error ? error.message : '缓存保存失败')
-      }
-    }
-    ipcRenderer.on('chat-cache:flush', listener)
-    return () => ipcRenderer.removeListener('chat-cache:flush', listener)
-  }
-})
-
 let pageContentReady = false
 // 观察实际页面内容，不等待会被远程 defer 脚本延后的 DOMContentLoaded。
 const notifyPageContentReady = () => {

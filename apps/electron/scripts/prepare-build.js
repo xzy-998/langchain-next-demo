@@ -7,7 +7,7 @@ const { setupProject } = require('./setup-project')
 const { writeFileAtomic } = require("../workbench/atomic-write")
 const { buildBusinessFrontend } = require('../nsis/frontend-build')
 const { detectProjectBuildMode } = require('../workbench/project/project-config')
-const { detectUseVue3Header, getInjectedHeaderPath } = require('../workbench/project-header-patch')
+const { detectUseVue3Header, getInjectedHeaderPath, resolveProjectHeaderColor } = require('../workbench/project-header-patch')
 
 const electronRoot = path.resolve(__dirname, "..")
 const cacheFile = path.join(electronRoot, '.electron-data', 'prepare-cache.json')
@@ -104,7 +104,7 @@ async function buildPreparedBusinessPage (projectRoot, outputDirectory) {
   await buildBusinessFrontend({
     projectRoot,
     targetVueDist: outputDirectory,
-    config: { buildCommand: 'npm run build', projectBuildMode: detectProjectBuildMode(projectRoot) },
+    config: { buildCommand: 'npm run build', projectBuildMode: detectProjectBuildMode(projectRoot), headerColor: resolveProjectHeaderColor(projectRoot) },
     bundledHeader: getInjectedHeaderPath(detectUseVue3Header(projectRoot)),
     // 转发实际构建输出，准备失败由统一入口抛错并清理副本。
     onLog: line => console.log(line)

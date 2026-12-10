@@ -17,7 +17,8 @@ async function main () {
     productName: 'Demo',
     appIcon: '',
     appArchivePath: saved,
-    vueDistPath: ''
+    vueDistPath: '',
+    archiveCacheVersion: 2
   })
   const stored = await cache.read('proj1')
   // NSIS 缓存不会还原其他打包器的业务产物，目录缺失时必须重新执行构建。
@@ -68,6 +69,14 @@ async function main () {
   )
   assert.strictEqual(staleHeaderCache.skipFrontend, false)
 
+  // 压缩参数版本变更后旧压缩包必须重新生成，保证安装速度优化生效。
+  const staleArchiveCache = decideBuildSkips(
+    { fingerprint: 'abc' },
+    { nsisConfig: { productName: 'Demo', appIcon: '' } },
+    { ...stored, archiveCacheVersion: 1 }
+  )
+  assert.strictEqual(staleArchiveCache.skipApplicationArchive, false)
+
   // 同大小源码和旧版 webpack 的 build 目录也必须参与摘要，生成目录及依赖不参与。
   const sourceRoot = path.join(root, 'source')
   await fsp.mkdir(path.join(sourceRoot, 'build'), { recursive: true })
@@ -77,10 +86,6 @@ async function main () {
   await fsp.mkdir(path.join(sourceRoot, '.nsis-output'), { recursive: true })
   await fsp.writeFile(path.join(sourceRoot, 'node_modules', 'dependency.js'), 'ignored')
   await fsp.writeFile(path.join(sourceRoot, '.nsis-output', 'index.html'), 'output')
-  assert.strictEqual(await createSourceContentFingerprint(sourceRoot), first)
-  // 会话数据变化不属于源码变化，不能让打包缓存失效或被纳入源码摘要。
-  await fsp.mkdir(path.join(sourceRoot, '.chat-data'), { recursive: true })
-  await fsp.writeFile(path.join(sourceRoot, '.chat-data', 'state.json'), '{"draft":"用户草稿"}')
   assert.strictEqual(await createSourceContentFingerprint(sourceRoot), first)
   await fsp.writeFile(path.join(sourceRoot, 'build', 'build.js'), 'other')
   assert.notStrictEqual(await createSourceContentFingerprint(sourceRoot), first)

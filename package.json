@@ -11,6 +11,11 @@
     "build": "node scripts/build-chat-installer.cjs --prepare",
     "build:win": "node scripts/build-chat-installer.cjs --package-only",
     "build:chat:win": "node scripts/build-chat-installer.cjs",
+    "push:all": "node scripts/push-all.mjs",
+    "push:master": "node scripts/push-all.mjs master",
+    "push:ai-chat": "node scripts/push-all.mjs ai-chat",
+    "push:anime-frame-studio": "node scripts/push-all.mjs anime-frame-studio",
+    "push:local-project-manager": "node scripts/push-all.mjs local-project-manager",
     "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "node scripts/start-langchain.mjs"
   },
@@ -20,6 +25,11 @@
     "build": "为工作台编译内置 NestJS 后端和同源聊天页面",
     "build:win": "将已编译的聊天前后端打入 Windows 安装包",
     "build:chat:win": "构建包含聊天前后端的独立 Windows 安装包",
+    "push:all": "把所有分支和标签同时推送到 origin（Gitee）与 github 两个远程仓库（github 上本地 master 映射为 main），任一失败即以非零码退出；也可用 npm run push:all -- <分支名> 只推指定分支",
+    "push:master": "只推送 master 分支：origin（Gitee）推送为 master，github 推送为 main",
+    "push:ai-chat": "只推送 ai-chat 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:anime-frame-studio": "只推送 anime-frame-studio 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:local-project-manager": "只推送 local-project-manager 分支到 origin（Gitee）与 github 两个远程仓库",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "同时启动 NestJS 后端、Vue 聊天前端和 Electron 桌面窗口（vue + electron + nestJS 全链路），任一退出则整体停止"
   },

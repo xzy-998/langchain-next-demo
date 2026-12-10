@@ -350,13 +350,13 @@ function applyUninstallDataCleanup (source) {
 }
 
 // 按实际配置写入文案，接入两套皮肤的安装卸载进度、进程检查和自动更新流程。
-async function applyInstallerTextConfig (config, current, tempRoot) {
+async function applyInstallerTextConfig (config, current, tempRoot, extractor = null) {
   const commonPath = path.join(tempRoot, 'SetupScripts', 'commonfunc.nsh')
   const uiPath = path.join(tempRoot, 'SetupScripts', current.skin, current.uiFile)
   let commonSource = await fsp.readFile(commonPath, 'utf16le')
 
   // 旧解压插件会漏掉长路径文件；复用工具链的 7-Zip，并以退出码阻止损坏安装继续登记。
-  const toolRoot = getToolRoot()
+  const toolRoot = extractor?.directory || getToolRoot()
   const extraction = [
     'Function ExtractFunc',
     '  StrCpy $installExtracted "0"',

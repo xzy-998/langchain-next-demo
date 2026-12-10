@@ -8,6 +8,49 @@ const { getBuildRollbackPaths } = require('./project-workspace')
 const injectedHeaderDir = path.join(__dirname, '..', 'injected-runtime', 'vue-userList', 'src')
 const appVueCandidates = ['src/App.vue', 'src/app.vue', 'App.vue', 'app.vue']
 const shellRootTags = /^(div|main|section|el-config-provider|ElConfigProvider|config-provider|a-config-provider|n-config-provider)$/i
+// 两个内置标题栏源文件中写死的默认底色，作为未选颜色时的回退值。
+const defaultHeaderColorDeclaration = 'background-color: pink;'
+const hexColorPattern = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const rgbColorPattern = /^rgba?\(\s*(?:\d{1,3}%?\s*)(?:,\s*\d{1,3}%?\s*){2}(?:,\s*(?:0|0?\.\d+|1)\s*)?\)$/i
+
+// 只放行 hex 与 rgb(a) 字面量颜色，配置文件里的任意文本不得进入注入样式。
+function normalizeHeaderColor (value) {
+  const text = String(value || '').trim()
+  if (hexColorPattern.test(text) || rgbColorPattern.test(text)) return text
+  return ''
+}
+
+// 把标题栏源码的默认底色替换为打包配置选择的颜色；未选或非法颜色时保持原样。
+function applyHeaderColor (content, headerColor) {
+  const color = normalizeHeaderColor(headerColor)
+  if (!color) return String(content || '')
+  const index = String(content || '').indexOf(defaultHeaderColorDeclaration)
+  if (index < 0) return String(content || '')
+  return `${content.slice(0, index)}background-color: ${color};${content.slice(index + defaultHeaderColorDeclaration.length)}`
+}
+
+// 读取项目本机打包配置里的标题栏颜色；没有配置文件或颜色非法时返回空值。
+function resolveProjectHeaderColor (projectRoot) {
+  try {
+    const raw = fs.readFileSync(path.join(projectRoot, '.electron-workbench', 'config.json'), 'utf8')
+    const saved = JSON.parse(raw)
+    return normalizeHeaderColor(saved?.config?.headerColor)
+  } catch {
+    return ''
+  }
+}
+
+// 读取数据目录当前选中项目保存的标题栏颜色，供开发窗口启动时着色；异常一律回退空值。
+function resolveSelectedProjectHeaderColorSync (dataRoot) {
+  try {
+    const raw = fs.readFileSync(path.join(dataRoot, 'workspace-selection.json'), 'utf8')
+    const selectedRoot = String(JSON.parse(raw).selectedRoot || '').trim()
+    if (!selectedRoot) return ''
+    return resolveProjectHeaderColor(selectedRoot)
+  } catch {
+    return ''
+  }
+}
 
 // 计算临时标题栏补丁内容摘要，恢复时避免覆盖用户在构建期间的修改。
 function getContentHash (content) {
@@ -168,7 +211,7 @@ function convertLayoutToUseHeader (content, useVue3 = true, importPath = '@/head
 
 // 记录并写入本次构建需要的标题栏源码和根组件补丁。
 // 按项目壳组件的实际位置临时挂载标题栏，构建后通过恢复记录还原。
-async function applyProjectHeaderPatches (projectRoot, sourceHeaderPath, useVue3) {
+async function applyProjectHeaderPatches (projectRoot, sourceHeaderPath, useVue3, headerColor = '') {
   const patches = []
   const remember = async (relativePath, nextContent, createIfMissing = false) => {
     const filePath = path.join(projectRoot, relativePath)
@@ -183,7 +226,8 @@ async function applyProjectHeaderPatches (projectRoot, sourceHeaderPath, useVue3
   try {
     const headerPath = path.join(projectRoot, 'src', 'header.vue')
     const existingHeader = await fsp.readFile(headerPath, 'utf8').catch(() => null)
-    const headerSource = await fsp.readFile(sourceHeaderPath, 'utf8')
+    let headerSource = await fsp.readFile(sourceHeaderPath, 'utf8')
+    headerSource = applyHeaderColor(headerSource, headerColor)
     const leftoverInjectedHeader = isInjectedHeaderSource(existingHeader)
     const vueMajor = detectVueMajor(projectRoot) || (useVue3 ? 3 : 2)
     const appRel = resolveAppVueRelativePath(projectRoot)
@@ -273,9 +317,9 @@ async function restoreProjectHeaderPatches (projectRoot, patches = []) {
 }
 
 // 在回调期间临时应用标题栏补丁，普通 Git 构建改动留给任务统一收尾。
-async function withProjectHeaderPatch (projectRoot, sourceHeaderPath, useVue3, callback) {
+async function withProjectHeaderPatch (projectRoot, sourceHeaderPath, useVue3, callback, headerColor = '') {
   await restoreLeftoverHeaderPatches(projectRoot)
-  const patches = await applyProjectHeaderPatches(projectRoot, sourceHeaderPath, useVue3)
+  const patches = await applyProjectHeaderPatches(projectRoot, sourceHeaderPath, useVue3, headerColor)
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await fsp.rm(path.join(projectRoot, 'node_modules', '.cache'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
@@ -292,6 +336,7 @@ async function withProjectHeaderPatch (projectRoot, sourceHeaderPath, useVue3, c
 }
 
 module.exports = {
+  applyHeaderColor,
   applyProjectHeaderPatches,
   convertAppToUseHeader,
   convertLayoutToUseHeader,
@@ -300,8 +345,11 @@ module.exports = {
   getInjectedHeaderPath,
   hasHeaderMount,
   isInjectedHeaderSource,
+  normalizeHeaderColor,
   resolveAppVueRelativePath,
   resolveHeaderImportPath,
+  resolveProjectHeaderColor,
+  resolveSelectedProjectHeaderColorSync,
   restoreLeftoverHeaderPatches,
   restoreProjectHeaderPatches,
   withProjectHeaderPatch

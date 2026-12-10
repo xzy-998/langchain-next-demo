@@ -33,26 +33,6 @@ window.addEventListener('DOMContentLoaded', () => {
 // 统一发送渲染进程消息，避免桥接层重复实现相同逻辑。
 const send = (channel, ...args) => ipcRenderer.send(channel, ...args)
 
-// 聊天数据只通过固定通道读写，页面不能指定磁盘目录或任意文件路径。
-contextBridge.exposeInMainWorld('chatCache', {
-  // 读取完整会话、草稿和偏好，同时返回实际缓存目录。
-  read: () => ipcRenderer.invoke('chat-cache:read'),
-  // 提交本次改变的会话、删除标识和偏好。
-  write: (changes) => ipcRenderer.invoke('chat-cache:write', toPlainData(changes)),
-  // 页面缓存初始化成功后开启退出前保存协调。
-  ready: () => ipcRenderer.invoke('chat-cache:ready'),
-  // 注册退出前保存回调，失败时保留窗口供用户重试。
-  onFlush: (callback) => {
-    const listener = async () => {
-      try { await callback(); await ipcRenderer.invoke('chat-cache:flushed', '') } catch (error) {
-        await ipcRenderer.invoke('chat-cache:flushed', error instanceof Error ? error.message : '缓存保存失败')
-      }
-    }
-    ipcRenderer.on('chat-cache:flush', listener)
-    return () => ipcRenderer.removeListener('chat-cache:flush', listener)
-  }
-})
-
 // 将 Vue 响应式代理转换为 Electron IPC 可克隆的普通数据。
 function toPlainData (value) {
   if (value === undefined || value === null) return value
@@ -129,6 +109,8 @@ contextBridge.exposeInMainWorld('workbenchApi', {
   readProjectBuildConfig: (payload) => ipcRenderer.invoke('workbench:read-project-build-config', toPlainData(payload)),
   // 将安装表单写入当前项目的 Git 忽略目录，供下次启动与流水线复用。
   saveProjectBuildConfig: (payload) => ipcRenderer.invoke('workbench:save-project-build-config', toPlainData(payload)),
+  // 开发窗口实时预览打包配置选择的标题栏颜色；安装包窗口没有该通道时调用方静默忽略。
+  previewHeaderColor: (payload) => ipcRenderer.invoke('workbench:preview-header-color', toPlainData(payload)),
   // 扫描默认示例与本机登记的有效项目，返回项目列表和当前选择目录。
   scanProjects: () => ipcRenderer.invoke('workbench:scan-projects'),
   // 保存 payload.root 指定的工作区项目，供下次启动恢复当前选择。

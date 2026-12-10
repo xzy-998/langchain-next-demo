@@ -1,70 +1,54 @@
+// 将分支和标签推送到两个远程仓库：origin（Gitee）+ github。
+// GitHub 上本地 master 分支映射为 main，其余分支同名。
+// 用法：
+//   npm run push:all                 推送所有分支和标签到两个远程仓库
+//   npm run push:all -- <分支名>      只推送指定分支（可传多个分支名）到两个远程仓库
+//   npm run push:master 等分支命令    见 package.json 中 push:<分支名>
 import { spawnSync } from 'node:child_process';
 
-const mainRemote = process.env.PUSH_MAIN_REMOTE || 'origin';
+// github 远程的分支名映射：本地 master 对应 github 的 main。
+const REMOTES = [
+  { name: 'origin', branchMap: {} },
+  { name: 'github', branchMap: { master: 'main' } },
+];
 
-// 执行 Git 命令并沿用当前终端输出，保证用户能看到当前仓库的推送结果。
-function runGit(args) {
-  const result = spawnSync('git', args, {
-    stdio: 'inherit',
+// 全量模式下读取本地分支；排除重写历史用的 temp-* 临时分支。
+const listLocalBranches = () => {
+  const result = spawnSync('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], {
     encoding: 'utf8',
-    shell: false,
   });
+  if (result.status !== 0) throw new Error('无法读取本地分支列表');
+  return result.stdout
+    .split(/\r?\n/)
+    .map((branch) => branch.trim())
+    .filter(Boolean)
+    .filter((branch) => !branch.startsWith('temp-'));
+};
 
-  if (result.error) {
-    throw result.error;
-  }
+const requested = process.argv.slice(2);
+const branches = requested.length > 0 ? requested : listLocalBranches();
+const failed = [];
 
+for (const { name, branchMap } of REMOTES) {
+  const refspecs = branches.flatMap((branch) => [`${branch}:${branchMap[branch] ?? branch}`]);
+  const args = ['push', name, ...refspecs];
+  console.log(`\n===== git ${args.join(' ')} =====`);
+  const result = spawnSync('git', args, { stdio: 'inherit' });
   if (result.status !== 0) {
-    throw new Error(`git ${args.join(' ')} 执行失败，退出码：${result.status ?? 1}`);
+    failed.push(args.join(' '));
+  }
+  if (requested.length === 0) {
+    const tagArgs = ['push', name, '--tags'];
+    console.log(`\n===== git ${tagArgs.join(' ')} =====`);
+    const tagResult = spawnSync('git', tagArgs, { stdio: 'inherit' });
+    if (tagResult.status !== 0) {
+      failed.push(tagArgs.join(' '));
+    }
   }
 }
 
-// 读取当前分支，避免把推送目标分支写死为 main。
-function getCurrentBranch() {
-  const result = spawnSync('git', ['branch', '--show-current'], {
-    encoding: 'utf8',
-    shell: false,
-  });
-
-  if (result.error) {
-    throw result.error;
-  }
-
-  const branch = result.stdout.trim();
-  if (result.status !== 0 || !branch) {
-    throw new Error('当前不是有效分支，无法执行推送。');
-  }
-
-  return branch;
+if (failed.length > 0) {
+  console.error(`\nPUSH FAILED (${failed.length}): ${failed.join('; ')}`);
+  process.exit(1);
 }
-
-// 推送前确认主仓库远程存在，配置错误时提前中止。
-function ensureRemote(remote) {
-  const result = spawnSync('git', ['remote', 'get-url', remote], {
-    stdio: 'ignore',
-    shell: false,
-  });
-
-  if (result.error || result.status !== 0) {
-    throw new Error(`未找到 Git 远程“${remote}”，请先执行 git remote add ${remote} <仓库地址>。`);
-  }
-}
-
-// 只推送当前仓库；Electron 独立仓库仅进行过一次快照推送，后续不再同步。
-function main() {
-  const branch = getCurrentBranch();
-
-  ensureRemote(mainRemote);
-
-  console.log(`正在推送当前仓库：${mainRemote}/${branch}`);
-  runGit(['push', mainRemote, `HEAD:${branch}`]);
-
-  console.log('当前仓库已推送完成。');
-}
-
-try {
-  main();
-} catch (error) {
-  console.error(`仓库推送失败：${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
-}
+console.log('\nDone: pushed to origin and github.');

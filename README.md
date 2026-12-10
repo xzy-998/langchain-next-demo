@@ -107,6 +107,9 @@ npm run start:all
 | `npm run build` | 准备聊天安装包产物：编译前后端，不打包 |
 | `npm run build:win` | 仅打包，用已准备的产物生成 Windows 安装包 |
 | `npm run build:chat:win` | 一键准备并打包 Windows 聊天安装包 |
+| `npm run push:all` | 所有分支和标签同时推送到 origin（Gitee）与 github，github 上本地 master 映射为 main |
+| `npm run push:master` | 只推送 master：Gitee 推为 master，github 推为 main |
+| `npm run push:<分支名>` | 只推送指定分支到两个远程，支持 `push:ai-chat`、`push:anime-frame-studio`、`push:local-project-manager` |
 
 根目录提供以上入口。`npm run start:all` 和 `npm run electron` 都会启动本次的后端与前端，等待 Vite 就绪后打开固定聊天地址，退出 Electron 或按 `Ctrl+C` 时结束本次启动的前后端。需要连接自行启动的前端时，不通过这两个命令，而是使用下方工作台的「连接前端地址启动 Electron」，或直接执行：
 
@@ -141,7 +144,7 @@ node dist/main
 node node_modules/typescript/bin/tsc --noEmit
 ```
 
-原有 `scripts/prepare-start-all.mjs` 和 `scripts/push-all.mjs` 保留。本分支未把推送映射为 npm 脚本，需要时用 `node scripts/push-all.mjs ai-chat` 直接推送到 origin（Gitee）与 github 两个远程；也可在 master 分支用 `npm run push:ai-chat` 完成同一操作。
+双仓库推送统一通过 `npm run push:all` 或 `npm run push:<分支名>` 完成，封装的是 `scripts/push-all.mjs`；`scripts/prepare-start-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
 
 ## 操作文档
 

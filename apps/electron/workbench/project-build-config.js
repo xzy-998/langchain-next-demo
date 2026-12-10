@@ -14,7 +14,7 @@ const configFields = [
   'welcomeBackground', 'directoryBackground', 'finishBackground', 'uninstallBackground',
   'packageManager', 'buildCommand', 'packageCommand', 'packager', 'artifactOutputDirectory',
   'targetPlatform', 'signaturePolicy', 'signCertificatePath', 'signTimestampUrl',
-  'windowsRuntime', 'windowsArch', 'updateFeedUrl'
+  'windowsRuntime', 'windowsArch', 'updateFeedUrl', 'headerColor'
 ]
 
 // 保留已知表单的字符串字段及显式空值，防止清空的配置在重新加载时恢复旧值。

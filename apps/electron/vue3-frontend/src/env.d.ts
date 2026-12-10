@@ -46,6 +46,8 @@ interface nsisConfig {
   windowsRuntime?: "current" | "win7";
   windowsArch?: "x64" | "ia32";
   updateFeedUrl?: string;
+  /** 应用标题栏背景颜色；留空使用默认粉色。 */
+  headerColor?: string;
 }
 
 interface nsisBuildProgress { stage: string; message: string; percent: number; }
@@ -468,6 +470,7 @@ interface Window {
     saveNotificationSettings: (payload: { title?: string } | string) => Promise<ipcResult<{ title: string }>>;
     savePreset: (payload: { project: projectProfile; presetId: string; config: nsisConfig }) => Promise<ipcResult<Record<string, string>>>;
     readProjectBuildConfig: (payload: { project: projectProfile }) => Promise<ipcResult<Partial<nsisConfig> | null>>;
+    previewHeaderColor: (payload: { color: string }) => Promise<ipcResult<boolean>>;
     saveProjectBuildConfig: (payload: { project: projectProfile; config: nsisConfig }) => Promise<ipcResult<{ path: string; config: Partial<nsisConfig> }>>;
     previewBuildDiff: (payload: { project: projectProfile; config: nsisConfig }) => Promise<ipcResult<{ lastBuildId: string; lastStartedAt: string; changes: Array<{ field: string; previous: string; next: string }> }>>;
     exportDiagnostics: (payload: Record<string, unknown>) => Promise<ipcResult<string | null>>;

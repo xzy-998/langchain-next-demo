@@ -173,16 +173,44 @@ function validateNsisConfig (rawConfig) {
 // 查找本机安装的 7-Zip，未找到时使用随工具链提供的程序。
 function resolveSevenZip (context = getAppContext()) {
   const bundled = path.join(getToolRoot(context), '7z.exe')
+  const modern = getModernSevenZipPath('x64', context)
   const candidates = [
     ...[process.env.ProgramW6432, process.env.ProgramFiles].filter(Boolean).map((root) => path.join(root, '7-Zip', '7z.exe')),
+    ...(modern ? [modern] : []),
     bundled
   ]
   return candidates.find((file) => fs.existsSync(file)) || bundled
 }
 
-// 生成应用压缩参数，限制内存、线程并固定UTF-8日志，避免Windows中文路径和错误信息乱码。
-function createAppArchiveArgs (archivePath, sourceDir) {
-  return ['a', '-t7z', '-sccUTF-8', archivePath, path.join(sourceDir, '*'), '-r', '-mx=5', '-md=16m', '-mmt=2']
+// 返回工具链内置的新版 7-Zip 解压器路径；位数目录缺失时返回空值。
+function getModernSevenZipPath (bitness, context = getAppContext()) {
+  const directory = getModernSevenZipDirectory(bitness, context)
+  return directory ? path.join(directory, '7z.exe') : ''
+}
+
+// 新版解压器随工具链一起分发，打包版与开发版都从同一相对位置读取。
+function getModernSevenZipDirectory (bitness, context = getAppContext()) {
+  const directory = path.join(getToolRoot(context), '7z-modern', bitness)
+  return fs.existsSync(path.join(directory, '7z.exe')) && fs.existsSync(path.join(directory, '7z.dll')) ? directory : ''
+}
+
+// 选择安装包内嵌的解压器：优先新版 7-Zip（64 位系统用 x64，32 位目标用 x86），缺失时回退旧版。
+// 新版解压 7z 包可多线程并行，安装速度显著快于旧版单线程解压。
+function resolveInstallerExtractor (config, context = getAppContext()) {
+  const bitness = (config && config.windowsArch) === 'ia32' ? 'x86' : 'x64'
+  const modernDirectory = getModernSevenZipDirectory(bitness, context)
+  if (modernDirectory) return { directory: modernDirectory, bitness, modern: true }
+  return { directory: getToolRoot(context), bitness: 'x86', modern: false }
+}
+
+// 生成应用压缩参数，固定 UTF-8 日志避免 Windows 中文路径和错误信息乱码。
+// parallelExtract 使用分块存储（非固实），配合新版解压器多线程并行解压，缩短安装时间；
+// 分块会略微增大压缩包体积，因此仅在确认内嵌新版解压器时启用。
+function createAppArchiveArgs (archivePath, sourceDir, options = {}) {
+  if (options.parallelExtract) {
+    return ['a', '-t7z', '-sccUTF-8', archivePath, path.join(sourceDir, '*'), '-r', '-ms=off', '-mx=7', '-md=16m']
+  }
+  return ['a', '-t7z', '-sccUTF-8', archivePath, path.join(sourceDir, '*'), '-r', '-mx=5', '-md=16m']
 }
 
 module.exports = {
@@ -193,9 +221,12 @@ module.exports = {
   getAllTemplateRoots,
   getAppContext,
   getDefaults,
+  getModernSevenZipDirectory,
+  getModernSevenZipPath,
   getTemplateRoot,
   getToolRoot,
   normalizeDefaultSetupPath,
+  resolveInstallerExtractor,
   resolveSevenZip,
   templateConfig,
   validateNsisConfig

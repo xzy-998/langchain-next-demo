@@ -21,11 +21,21 @@
 
 生成安装包时在产品信息中填写版本号。自动更新地址留空则走本机本地更新；填写 http(s) 目录后，已安装应用从该地址下载 `latest.yml` 和安装包。不再推送 Gitee 发行版。
 
+## 数据存储位置（双模式）
+
+安装版采用双模式数据根，启动时自动判定，无需配置：
+
+- **绿色模式**：安装目录可写（如用户自选的 `D:\Apps\...`）时，工作台数据放在程序旁 `data\workbench-data\`，日志、运行时包和打包输出全部跟着程序走，删除文件夹即彻底卸载。
+- **回退模式**：装在 `C:\Program Files\` 等只读位置时，数据自动退回系统用户数据目录 `%APPDATA%\Electron 可视化界面\workbench-data\`。
+- 切换到绿色模式后的首次启动会把旧位置数据整体搬迁到 `data\workbench-data\`；跨盘搬迁失败时本次沿用旧位置，不会把数据拆成两份。
+- 开发模式（未打包）不受影响，仍然使用项目内 `apps/electron/.electron-data/`。
+
 ## 跨平台构建要求
 
 - Windows 实际构建在 Windows 节点执行，并使用 Authenticode 检查签名。
 - 业务安装包可选 Windows 7 通道：使用独立的 Electron 22.3.27 运行时和 `win7/` 更新目录，不改变工作台自身的 Electron 44。目标电脑需要 KB4474419、KB2999226。
 - macOS 实际构建在 Mac 节点执行，并使用 `codesign` 检查签名；正式发布还需公证。
+- 没有本机 Mac 时，仓库自带 `.github/workflows/build-mac.yml`：镜像到 GitHub 后可手动触发或推送 `v*` 标签，使用免费 macOS 节点构建工作台 DMG（默认 Apple Silicon 架构）。
 - Linux 实际构建在 Linux 节点执行，可检查与产物同名的 `.sig` 旁路签名。
 - 其他系统上的配置和静态诊断不会被标记为实际构建成功。
 
@@ -358,7 +368,7 @@ npm --prefix apps/electron run resources:pack
 - 源码指纹未变化时会跳过依赖检查和业务页面构建，只重打 NSIS。
 - 可视化业务安装包生成只支持 Windows NSIS。
 - 自动更新不再上传 Gitee 发行版。未填写更新地址时使用本机本地更新目录；填写地址后请自行把 `latest.yml` 和安装包放到该目录。
-- macOS 工具构建需要自行提供 `icon/icon.icns`。
+- macOS 构建须在 macOS 系统上执行；图标 `icon/icon.icns` 由构建准备阶段自动生成，缺失或损坏时会根据项目图片重建。
 - 浏览器预览没有 Electron 文件选择、窗口控制和 NSIS 构建能力。
 - 示例业务页面中的登录、注册、消息和微信按钮主要用于演示 Electron 接口，不代表完整业务系统。
 - 应用程序菜单中的“打开”“保存”等部分项目是 Electron 演示项，不参与业务打包流程。

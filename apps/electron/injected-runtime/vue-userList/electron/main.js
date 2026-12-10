@@ -7,7 +7,6 @@ const { pathToFileURL } = require('node:url')
 const { autoUpdateApp } = require('./auto-update')
 const packageConfig = require('./package.json')
 const { assertBusinessSender, configureBusinessWindow } = require('./desktop-security')
-const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('./chat-cache')
 const {
   registerDesktopProtocol,
   registerDesktopScheme,
@@ -39,7 +38,6 @@ let mainWindow = null
 let startupWindow = null
 let tray = null
 let windowRevealed = false
-let chatCache = null
 
 app.setName(packageConfig.productName || packageConfig.name || 'vue-userList')
 
@@ -147,7 +145,6 @@ const createWindow = () => {
   const pagePath = getBundledFilePath(path.join('vue-dist', 'index.html'))
   const pageUrl = resolveDesktopPageUrl()
   configureBusinessWindow(mainWindow, pageUrl, resolvePageRoot(__dirname), pathToFileURL(pagePath).href)
-  chatCache?.attachWindow(mainWindow)
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     const detail = `错误 ${errorCode}：${errorDescription}\n${validatedURL || pageUrl}`
     dialog.showErrorBox('页面加载失败', detail)
@@ -289,18 +286,6 @@ if (!hasSingleInstance) {
 } else {
   app.on('second-instance', showMainWindow)
   app.whenReady().then(() => {
-    // 安装版业务窗口与开发窗口使用同一缓存协议，但保留各自已有的来源校验。
-    chatCache = registerChatCacheHandlers(getMainWindow, resolveChatCacheDirectory({
-      packaged: app.isPackaged,
-      executablePath: app.getPath('exe'),
-      projectRoot: path.resolve(__dirname, '..')
-    }), (getWindow, listener) => {
-      // 仅允许已绑定业务窗口的可信主页面读写缓存。
-      return async (event, ...args) => {
-        assertBusinessSender(event, getWindow())
-        return listener(event, ...args)
-      }
-    })
     if (typeof app.configureHostResolver === 'function') {
       app.configureHostResolver({ secureDnsMode: 'off' })
     }

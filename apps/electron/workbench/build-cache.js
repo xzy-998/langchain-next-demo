@@ -27,8 +27,7 @@ async function createSourceContentFingerprint (projectRoot, signal, outputDirect
     if (fs.existsSync(path.join(directory, '.git'))) { sourceRoot = directory; break }
     if (path.dirname(directory) === directory) break
   }
-  // 用户聊天缓存只属于运行数据，不参与源码摘要和构建缓存失效判断。
-  const ignored = new Set(['.git', 'node_modules', '.next', '.nuxt', '.output', '.cache', '.vite', '.turbo', '.nsis-output', '.electron-data', '.chat-data'])
+  const ignored = new Set(['.git', 'node_modules', '.next', '.nuxt', '.output', '.cache', '.vite', '.turbo', '.nsis-output', '.electron-data'])
   // 仅排除当前项目声明的产物目录，保留其他包的 dist 及旧版 webpack 的 build 源码。
   const outputPaths = new Set([...(outputDirectories?.business || []), ...(outputDirectories?.package || [])].map((directory) => path.resolve(projectRoot, directory)).filter((directory) => {
     const relative = path.relative(projectRoot, directory)
@@ -75,8 +74,8 @@ async function createSourceContentFingerprint (projectRoot, signal, outputDirect
   }
 }
 
-// 聊天缓存运行时接入后，旧应用压缩包必须重新生成以包含新的主进程和预加载接口。
-const frontendCacheVersion = 'electron-chat-cache-6'
+// 路由入口与窗口控制栏修复后，旧页面及应用压缩包必须重新生成。
+const frontendCacheVersion = 'electron-desktop-route-window-5'
 
 function createBuildCache (root) {
   const directory = path.join(root, 'build-cache')
@@ -110,6 +109,8 @@ function createBuildCache (root) {
       windowsArch: entry.windowsArch || 'x64',
       vueDistPath: entry.vueDistPath || '',
       appArchivePath: entry.appArchivePath || '',
+      // 压缩参数版本随保存时间戳固定，参数变更后旧压缩包自动失效。
+      archiveCacheVersion,
       frontendCacheVersion,
       savedAt: new Date().toISOString()
     }
@@ -153,6 +154,9 @@ function createBuildCache (root) {
 }
 
 // 比较源码、构建命令和产品配置，决定本次可复用的构建产物。
+// 应用压缩包生成参数变更后递增 archiveCacheVersion，旧压缩包不复用。
+const archiveCacheVersion = 2
+
 function decideBuildSkips (project, profile = {}, cache = null) {
   const fingerprint = project?.fingerprint || profile.projectFingerprint || ''
   const productName = profile.nsisConfig?.productName || profile.productName || ''
@@ -175,7 +179,7 @@ function decideBuildSkips (project, profile = {}, cache = null) {
     String(cache.version || '') === String(version || '') &&
     String(cache.updateFeedUrl || '') === updateFeedUrl
   const vueDistReady = sameFrontend && fileExists(cache.vueDistPath)
-  const archiveReady = sameRuntime && fileExists(cache.appArchivePath)
+  const archiveReady = sameRuntime && (cache.archiveCacheVersion || 1) === archiveCacheVersion && fileExists(cache.appArchivePath)
   return {
     // 依赖二进制可能在源码未变化时损坏，始终执行轻量完整性检查。
     skipDependencies: false,
