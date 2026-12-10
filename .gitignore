@@ -47,7 +47,8 @@ Thumbs.db
 # 本地临时验证目录，不允许提交。
 /tmp-ui-inspect/
 
-# 本地模型连接加密配置和密钥，不提交 Git。
-/config/anime-model-settings.json.enc
-/config/anime-model-settings.key
-/config/*.tmp
+# Claude 会话的本地工作区与 worktree，不提交 Git。
+/.claude/
+
+# 本地模型配置密钥与加密数据，绝不提交远程。
+/config/

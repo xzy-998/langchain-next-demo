@@ -296,7 +296,66 @@ async function testUserEditsSurviveRestore () {
   )
 }
 
-Promise.all([testApplyAndRestore(), testUserEditsSurviveRestore()]).then(() => {
+// 标题栏颜色只替换默认粉色声明，非法颜色一律回退默认。
+async function testHeaderColor () {
+  const { applyHeaderColor, normalizeHeaderColor, resolveProjectHeaderColor, resolveSelectedProjectHeaderColorSync } = require('./project-header-patch')
+  const injectedSource = fs.readFileSync(path.join(injectedHeaderDir, 'header.vue3.vue'), 'utf8')
+  const vue2Source = fs.readFileSync(path.join(injectedHeaderDir, 'header.vue'), 'utf8')
+
+  assert.equal(normalizeHeaderColor('#FFC0CB'), '#FFC0CB', 'hex 颜色应被接受')
+  assert.equal(normalizeHeaderColor('  #409eff  '), '#409eff', 'hex 颜色应去除空白')
+  assert.equal(normalizeHeaderColor('rgb(64, 158, 255)'), 'rgb(64, 158, 255)', 'rgb 颜色应被接受')
+  assert.equal(normalizeHeaderColor('rgba(64,158,255,0.5)'), 'rgba(64,158,255,0.5)', 'rgba 颜色应被接受')
+  assert.equal(normalizeHeaderColor(''), '', '空颜色回退空值')
+  assert.equal(normalizeHeaderColor(undefined), '', '未填颜色回退空值')
+  assert.equal(normalizeHeaderColor('pink; } body { display:none'), '', '含 CSS 结构的文本不得放行')
+  assert.equal(normalizeHeaderColor('expression(alert(1))'), '', '表达式内容不得放行')
+
+  assert.equal(applyHeaderColor('background-color: pink;', '#123ABC'), 'background-color: #123ABC;', '默认粉色应被替换')
+  assert.equal(applyHeaderColor(injectedSource, '#409eff').includes('background-color: #409eff;'), true, 'Vue3 标题栏应写入所选颜色')
+  assert.equal(applyHeaderColor(vue2Source, '#409eff').includes('background-color: #409eff;'), true, 'Vue2 标题栏应写入所选颜色')
+  assert.equal(applyHeaderColor(injectedSource, '').includes('background-color: pink;'), true, '未选颜色保持默认粉色')
+  assert.equal(applyHeaderColor(injectedSource, 'not-a-color').includes('background-color: pink;'), true, '非法颜色保持默认粉色')
+
+  await withTempProject(
+    { name: 'colored-header', dependencies: { vue: '^3.2.0', 'element-plus': '^2.0.0' } },
+    { 'src/App.vue': '<template><div id="app"><router-view /></div></template>' },
+    async (root) => {
+      const headerFile = path.join(root, 'injected-header.vue')
+      await fsp.writeFile(headerFile, '<template><div class="header"><span class="header-update">u</span></div></template>')
+      const configDirectory = path.join(root, '.electron-workbench')
+      await fsp.mkdir(configDirectory)
+      await fsp.writeFile(path.join(configDirectory, 'config.json'), JSON.stringify({ format: 1, config: { headerColor: '#409eff' } }))
+      await fsp.writeFile(path.join(root, 'workspace-selection.json'), JSON.stringify({ selectedRoot: root }))
+      assert.equal(resolveProjectHeaderColor(root), '#409eff', '应从项目打包配置读取标题栏颜色')
+      assert.equal(resolveSelectedProjectHeaderColorSync(root), '#409eff', '选中项目配置应返回标题栏颜色')
+
+      const patches = await applyProjectHeaderPatches(root, headerFile, true, resolveProjectHeaderColor(root))
+      const injected = await fsp.readFile(path.join(root, 'src/header.vue'), 'utf8')
+      assert.equal(injected.includes('background-color: #409eff;'), false, '示例标题栏无默认粉色声明时保持原样')
+      await restoreProjectHeaderPatches(root, patches)
+
+      await fsp.writeFile(headerFile, injectedSource)
+      const coloredPatches = await applyProjectHeaderPatches(root, headerFile, true, '#409eff')
+      const colored = await fsp.readFile(path.join(root, 'src/header.vue'), 'utf8')
+      assert.equal(colored.includes('background-color: #409eff;'), true, '注入的标题栏应带上所选颜色')
+      assert.equal(colored.includes('background-color: pink;'), false, '注入的标题栏不应保留默认粉色')
+      await restoreProjectHeaderPatches(root, coloredPatches)
+      assert.equal(fs.existsSync(path.join(root, 'src/header.vue')), false, '工具新建的标题栏恢复后应被移除')
+
+      await fsp.writeFile(path.join(configDirectory, 'config.json'), JSON.stringify({ format: 1, config: { headerColor: 'javascript:alert(1)' } }))
+      assert.equal(resolveProjectHeaderColor(root), '', '非法配置颜色回退空值')
+      const fallbackPatches = await applyProjectHeaderPatches(root, headerFile, true, resolveProjectHeaderColor(root))
+      const fallbackContent = await fsp.readFile(path.join(root, 'src/header.vue'), 'utf8')
+      assert.equal(fallbackContent.includes('background-color: pink;'), true, '非法颜色注入后保持默认粉色')
+      await restoreProjectHeaderPatches(root, fallbackPatches)
+    }
+  )
+
+  assert.equal(resolveProjectHeaderColor(path.join(os.tmpdir(), 'no-such-project')), '', '没有配置文件时回退空值')
+}
+
+Promise.all([testApplyAndRestore(), testUserEditsSurviveRestore(), testHeaderColor()]).then(() => {
   console.log('project-header-patch.test.js passed')
 }).catch((error) => {
   console.error(error)

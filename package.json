@@ -12,7 +12,12 @@
     "electron": "node scripts/start-anime.mjs --electron",
     "build": "node scripts/build-anime-installer.cjs --prepare",
     "build:win": "node scripts/build-anime-installer.cjs",
-    "build:win7": "node scripts/build-anime-installer.cjs --win7"
+    "build:win7": "node scripts/build-anime-installer.cjs --win7",
+    "push:all": "node scripts/push-all.mjs",
+    "push:master": "node scripts/push-all.mjs master",
+    "push:ai-chat": "node scripts/push-all.mjs ai-chat",
+    "push:anime-frame-studio": "node scripts/push-all.mjs anime-frame-studio",
+    "push:local-project-manager": "node scripts/push-all.mjs local-project-manager"
   },
   "scriptDescriptions": {
     "anime": "浏览器启动逐帧动漫工坊，前端 33200、后端 32200，支持最高 240 fps 的原画序列与 MP4",
@@ -21,7 +26,12 @@
     "electron": "启动逐帧动漫工坊前后端，就绪后使用 Electron 打开独立应用页面",
     "build": "编译逐帧动漫工坊前端和 NestJS 后端",
     "build:win": "生成内置 NestJS 的逐帧动漫工坊 Windows 安装包",
-    "build:win7": "生成内置 NestJS 的逐帧动漫工坊 Windows 7 安装包"
+    "build:win7": "生成内置 NestJS 的逐帧动漫工坊 Windows 7 安装包",
+    "push:all": "把所有分支和标签同时推送到 origin（Gitee）与 github 两个远程仓库（github 上本地 master 映射为 main），任一失败即以非零码退出；也可用 npm run push:all -- <分支名> 只推指定分支",
+    "push:master": "只推送 master 分支：origin（Gitee）推送为 master，github 推送为 main",
+    "push:ai-chat": "只推送 ai-chat 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:anime-frame-studio": "只推送 anime-frame-studio 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:local-project-manager": "只推送 local-project-manager 分支到 origin（Gitee）与 github 两个远程仓库"
   },
   "workbench": {
     "standalonePackage": true

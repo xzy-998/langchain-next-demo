@@ -181,6 +181,17 @@ function changeWindowsArch(value: string | number | boolean | undefined) {
   if (value === "x64" || value === "ia32") localConfig.value.windowsArch = value;
 }
 
+// 打包配置可选的标题栏预设颜色，覆盖常见品牌色。
+const headerColorPresets = ["#FFC0CB", "#F56C6C", "#E6A23C", "#67C23A", "#409EFF", "#0F172A", "#FFFFFF"];
+
+// 更新标题栏颜色并请求开发窗口实时预览；安装包窗口没有预览通道时静默忽略。
+function changeHeaderColor(value: string | null | undefined) {
+  const color = String(value || "").trim();
+  localConfig.value.headerColor = color;
+  const preview = window.workbenchApi?.previewHeaderColor?.({ color });
+  if (preview && typeof preview.catch === "function") preview.catch(() => {});
+}
+
 // 返回图标输入框展示文案，未自定义时显示默认说明。
 function getIconDisplay(key: iconKey) {
   const value = String(localConfig.value[key] || "");
@@ -230,6 +241,18 @@ function canResetIcon(key: iconKey) {
             <el-form-item label="工作区标识"><el-input model-value="按项目工作区自动生成" disabled /><p class="field-help">同一工作区保持一致，名称与安装信息可修改，禁止跨工作区更新。</p></el-form-item>
             <el-form-item label="法律声明"><el-input v-model="localConfig.legal" /><p class="field-help">写入主程序版本信息。</p></el-form-item>
           </template>
+          <el-form-item label="标题栏颜色">
+            <div class="header-color-field">
+              <el-color-picker :model-value="localConfig.headerColor || ''" :predefine="headerColorPresets" @change="changeHeaderColor" />
+              <span class="header-color-value">{{ localConfig.headerColor || "默认粉色" }}</span>
+              <el-button v-if="localConfig.headerColor" link type="primary" @click="changeHeaderColor('')">恢复默认</el-button>
+            </div>
+            <div class="header-color-preview" :style="{ backgroundColor: localConfig.headerColor || '#ffc0cb' }">
+              <span class="header-color-preview-label">标题栏预览</span>
+              <span class="header-color-preview-title">{{ localConfig.productName || "应用名称" }}</span>
+            </div>
+            <p class="field-help">打包后应用顶部标题栏的背景颜色，选色即可在上方预览条查看效果，打包前记得保存配置。留空使用默认粉色。</p>
+          </el-form-item>
           <el-form-item v-if="!standaloneMode" class="full-width-field" label="页面构建命令">
             <el-input v-model="localConfig.buildCommand" placeholder="留空默认 npm run build" clearable />
             <p class="field-help">打包时用来构建业务页面。留空则执行 npm run build。可填写 npm run build:prod、pnpm run build:h5、yarn build 等。</p>
@@ -351,4 +374,8 @@ function canResetIcon(key: iconKey) {
 <style scoped>
 .project-config-actions { display: flex; align-items: center; flex-shrink: 0; }
 .project-config-actions > .el-button { margin-right: 12px; }
+.header-color-field { display: flex; align-items: center; gap: 12px; width: 100%; }
+.header-color-value { font-size: 13px; color: var(--el-text-color-regular); }
+.header-color-preview { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 40px; box-sizing: border-box; padding: 0 14px; margin-top: 10px; border-radius: 8px; }
+.header-color-preview-label, .header-color-preview-title { font-size: 12px; color: #fff; mix-blend-mode: difference; }
 </style>

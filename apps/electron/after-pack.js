@@ -58,7 +58,7 @@ function resolveAppResourcesDirectory (appOutDir, platform, productName) {
   return path.join(appOutDir, 'resources')
 }
 
-// 在签名前校验后端随包资源、写入 Electron Fuse 并裁剪非目标架构的模块。
+// 在签名前校验后端随包资源、写入 Electron Fuse 并裁剪非目标架构的原生模块。
 async function afterPack (context) {
   const executable = resolveElectronExecutable(context)
   const resources = context.electronPlatformName === 'darwin'

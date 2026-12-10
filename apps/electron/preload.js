@@ -109,6 +109,8 @@ contextBridge.exposeInMainWorld('workbenchApi', {
   readProjectBuildConfig: (payload) => ipcRenderer.invoke('workbench:read-project-build-config', toPlainData(payload)),
   // 将安装表单写入当前项目的 Git 忽略目录，供下次启动与流水线复用。
   saveProjectBuildConfig: (payload) => ipcRenderer.invoke('workbench:save-project-build-config', toPlainData(payload)),
+  // 开发窗口实时预览打包配置选择的标题栏颜色；安装包窗口没有该通道时调用方静默忽略。
+  previewHeaderColor: (payload) => ipcRenderer.invoke('workbench:preview-header-color', toPlainData(payload)),
   // 扫描默认示例与本机登记的有效项目，返回项目列表和当前选择目录。
   scanProjects: () => ipcRenderer.invoke('workbench:scan-projects'),
   // 由主进程选择当前源码仓库，渲染页无需提供项目路径。

@@ -19,10 +19,18 @@ function attachUrlHeader (window, pageUrl, webPreferences, onError) {
   rootView.addChildView(headerView)
   let overlay = false
   let headerHeight = 40
+  // 标题栏页面可随标题栏颜色预览整体重建，信任校验始终跟随当前页面地址。
+  let currentPageUrl = pageUrl
 
   // 标题栏仅接受自身固定内存页面主框架的消息，不放开业务页面以外的 IPC 来源。
   const isTrustedSender = (event) => !headerContents.isDestroyed() &&
-    event.sender === headerContents && event.senderFrame === headerContents.mainFrame && event.senderFrame.url === pageUrl
+    event.sender === headerContents && event.senderFrame === headerContents.mainFrame && event.senderFrame.url === currentPageUrl
+
+  // 用新的内存页面替换标题栏内容，保留原有的视图结构与监听。
+  const loadHeaderPage = (nextPageUrl) => {
+    currentPageUrl = nextPageUrl
+    return headerContents.loadURL(nextPageUrl).catch(onError)
+  }
 
   // 窗口尺寸变化时重新布局，固定定位及 100vh 均以业务页面自身视口计算。
   const updateBounds = () => {
@@ -47,7 +55,7 @@ function attachUrlHeader (window, pageUrl, webPreferences, onError) {
   ipcMain.on('runtime-header:layout', onLayout)
   window.on('resize', updateBounds)
   updateBounds()
-  headerContents.loadURL(pageUrl).catch(onError)
+  loadHeaderPage(pageUrl)
 
   // 关闭外层窗口前先执行业务页的 beforeunload，保留表单等页面原有的退出拦截。
   const onWindowClose = (event) => {
@@ -72,7 +80,7 @@ function attachUrlHeader (window, pageUrl, webPreferences, onError) {
     if (!pageContents.isDestroyed()) pageContents.close({ waitForBeforeUnload: false })
   }
   window.once('closed', cleanup)
-  return { isTrustedSender }
+  return { isTrustedSender, loadHeaderPage }
 }
 
 module.exports = { attachUrlHeader }

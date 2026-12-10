@@ -115,14 +115,14 @@ function createBuilderAdapter (platform, dependencies = {}) {
           const executable = process.platform === 'win32'
             ? path.join('node_modules', '.bin', 'electron-builder.cmd')
             : path.join('node_modules', '.bin', 'electron-builder')
-          // 相对项目 cwd 执行本地工具，避免 Windows cmd 将带空格的路径截断。
+          // 相对项目 cwd 执行本地工具，避免 Windows cmd 将带空格的绝对路径截断。
           await run(executable, [targetFlag, outputArgument], { cwd: projectRoot, signal: context.signal, onLog: context.onLog, onChild: context.onChild })
         }
         if (context.signal?.aborted) throw Object.assign(new Error('构建已取消'), { code: 'build-cancelled' })
         // 保留安装包目录中的相对链接，避免 macOS 应用内部链接被改成临时目录的绝对路径。
         await fsp.cp(stageDirectory, outputDirectory, { recursive: true, verbatimSymlinks: true })
       } finally {
-        // 即使打包失败或取消，也只删除本次创建的中间目录。
+        // 即使打包失败或取消，也只删除本次创建的中间目录；交付目录由产物中心管理。
         await fsp.rm(stageDirectory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
       }
     }, { signal: context.signal, onProgress: (progress) => context.onLog?.(progress.message) })

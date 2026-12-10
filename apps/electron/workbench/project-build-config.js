@@ -14,7 +14,7 @@ const configFields = [
   'welcomeBackground', 'directoryBackground', 'finishBackground', 'uninstallBackground',
   'packageManager', 'buildCommand', 'packageCommand', 'packager', 'artifactOutputDirectory',
   'targetPlatform', 'signaturePolicy', 'signCertificatePath', 'signTimestampUrl',
-  'windowsRuntime', 'windowsArch', 'updateFeedUrl'
+  'windowsRuntime', 'windowsArch', 'updateFeedUrl', 'headerColor'
 ]
 
 // 保留已知表单字段和明确选择的打包模式，避免历史配置覆盖用户选择。
