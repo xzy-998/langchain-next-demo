@@ -39,7 +39,7 @@ export const toolsPlugin: Plugin = {
         return () => tools.delete(tool.name);
       },
       list: () => [...tools.values()],
-      schemas: () => [...tools.values()].map(toSchema),
+      schemas: () => [...tools.values()].filter((tool) => !tool.available || tool.available()).map(toSchema),
       async execute(name, rawArgs, exec) {
         const tool = tools.get(name);
         if (!tool) return JSON.stringify({ error: `未注册工具：${name}` });

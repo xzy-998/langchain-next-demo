@@ -1,7 +1,11 @@
-import { deepEqual, equal, match } from "node:assert/strict";
-import type { AgentLoop } from "../harness/plugins/agent-loop";
+import { deepEqual, equal, match, throws } from "node:assert/strict";
+import { createHarness, type Plugin } from "../harness/kernel";
+import { agentLoopPlugin } from "../harness/plugins/agent-loop";
+import { sessionPlugin } from "../harness/plugins/session";
+import { systemPromptPlugin } from "../harness/plugins/system-prompt";
+import { toolsPlugin, type ToolRegistry } from "../harness/plugins/tools";
 import type { LoopInput } from "../harness/types";
-import { runDispatch, isTrivialMessage, type DispatchEvent } from "./dispatch-runner";
+import { DISPATCH_TOOL_NAME, dispatchToolDefinition, runDispatch, validateSubtaskList, type DispatchEvent, type DispatchSubtask } from "./dispatch-runner";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -9,36 +13,50 @@ function deferred<T = void>() {
   return { promise, resolve };
 }
 
-type SubtaskGate = Record<string, { promise: Promise<void>; resolve: () => void }>;
+// 可编程假模型：主回合按 roleInstruction 含「分派协议」识别，子回合含「当前角色」识别。
+// 回合内每次 stream 调用按次数取脚本元素：tool=发起工具调用，text=输出文本，fail=抛错。
+type FakeRound = { tool?: { name: string; args: unknown }; text?: string; fail?: string };
+type FakeSubScript = Array<FakeRound | (() => Promise<FakeRound>)>;
 
-// 可编程假循环：按 roleInstruction 识别规划/整合/子任务，子任务由测试用闸门控制完成时机。
-function fakeLoop(handlers: {
-  plan: string[];
-  subtask?: (input: LoopInput) => Promise<string> | string;
-  final?: string;
-}): AgentLoop {
-  let planIndex = 0;
+function subTaskTitle(input: LoopInput): string {
+  return /# 你负责的子任务\n(.+)\n/.exec(input.message || "")?.[1] || "";
+}
+
+function scriptedLlm(script: { main: FakeRound[]; subs?: Record<string, FakeSubScript>; subDefault?: FakeSubScript; toolResults?: string[] }): Plugin {
   return {
-    async *run(input: LoopInput) {
-      const instruction = input.roleInstruction || "";
-      if (instruction.includes("分派协议")) {
-        const text = handlers.plan[Math.min(planIndex, handlers.plan.length - 1)];
-        planIndex += 1;
-        yield { type: "message", data: { delta: text } };
-        yield { type: "done", data: { answer: text } };
-        return;
-      }
-      if (instruction.includes("整合协议")) {
-        const text = handlers.final || "整合结论";
-        yield { type: "message", data: { delta: text } };
-        yield { type: "done", data: { answer: text, usage: { input: 3, cached: 0, output: 2, reasoning: 0 } } };
-        return;
-      }
-      const output = await handlers.subtask?.(input as LoopInput);
-      yield { type: "message", data: { delta: output || "" } };
-      yield { type: "done", data: { answer: output || "" } };
+    name: "llm",
+    description: "可编程假模型：按脚本轮流吐工具调用与文本",
+    kind: "core",
+    required: true,
+    apply(ctx) {
+      ctx.provide("llm", {
+        create(config: unknown) {
+          const input = config as LoopInput;
+          const isSub = Boolean(input.roleInstruction?.includes("当前角色"));
+          let round = 0;
+          return {
+            async *stream(messages: Array<unknown>, _options: unknown) {
+              round += 1;
+              // 捕获工具结果消息，供断言分派工具返回给模型的完整内容。
+              for (const message of messages || []) {
+                if ((message as { _getType?: () => string })._getType?.() === "tool" && script.toolResults) {
+                  script.toolResults.push(String((message as { content?: unknown }).content));
+                }
+              }
+              const rounds: FakeSubScript = isSub
+                ? script.subs?.[subTaskTitle(input)] || script.subDefault || [{ text: `${subTaskTitle(input) || "子任务"} 的产出` }]
+                : script.main;
+              const current = rounds[round - 1] || rounds.at(-1)!;
+              const step = typeof current === "function" ? await current() : current;
+              if (step.fail) throw new Error(step.fail);
+              if (step.tool) yield { content: "", tool_calls: [{ id: `call-${round}`, name: step.tool.name, args: step.tool.args }] };
+              if (step.text) yield { content: step.text };
+            },
+          };
+        },
+      });
     },
-  } as unknown as AgentLoop;
+  };
 }
 
 const body = {
@@ -51,11 +69,18 @@ const body = {
   turnId: "u1",
 };
 
-async function drain(generator: AsyncGenerator<DispatchEvent>, onEvent?: (event: DispatchEvent) => void) {
+function setup(script: Parameters<typeof scriptedLlm>[0]) {
+  const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, scriptedLlm(script), agentLoopPlugin]);
+  ctx.get<ToolRegistry>("tools").register(dispatchToolDefinition);
+  return ctx.get<Parameters<typeof runDispatch>[0]>("agentLoop");
+}
+
+async function drain(generator: AsyncGenerator<DispatchEvent>) {
   const events: DispatchEvent[] = [];
   for await (const event of generator) {
     events.push(event);
-    onEvent?.(event);
+    if (event.type === "error") throw new Error(`意外错误事件：${event.data.error}`);
+    if (event.type === "interrupted") throw new Error("意外的中断事件");
   }
   return events;
 }
@@ -64,39 +89,46 @@ const dispatchEvents = (events: DispatchEvent[]) => events.filter((event) => eve
 const subtaskEvent = (events: DispatchEvent[], id: string) =>
   (events.filter((event) => event.type === "subtask") as Extract<DispatchEvent, { type: "subtask" }>[]).filter((event) => event.data.id === id).at(-1)!;
 
+const subtasksArg = (list: Array<Partial<DispatchSubtask> & { id: string; title: string }>): unknown =>
+  list.map((item) => ({ kind: "research", dependsOn: [], objective: `${item.title} 的要求`, role: "调研员", ...item }));
+
 async function main() {
+  // 1. 简单任务：主回合不调用分派工具，一次模型调用直接回答，无任何分派卡片与子任务事件。
   await (async () => {
-    const gates: SubtaskGate = {
-      r1: deferred(),
-      r2: deferred(),
-    };
+    const loop = setup({ main: [{ text: "2" }] });
+    const events = await drain(runDispatch(loop, { ...body, message: "1+1" }, { workspaceCwd: "" }, undefined));
+    equal(events.some((event) => event.type === "dispatch"), false, "简单任务不出现分派卡片");
+    equal(events.some((event) => event.type === "subtask"), false, "简单任务无子任务事件");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "2", "主回合输出直接作为最终答案");
+  })();
+
+  // 2. 拆分执行：两个只读子任务并行（闸门验证同时运行），work 依赖 r1 串行，主模型整合产出。
+  await (async () => {
+    const gates = { r1: deferred(), r2: deferred() };
     const started: string[] = [];
-    const plan = JSON.stringify({
-      mode: "dispatch",
-      subtasks: [
-        { id: "r1", title: "调研一", role: "调研员", objective: "调研方案一", kind: "research", dependsOn: [] },
-        { id: "r2", title: "调研二", role: "调研员", objective: "调研方案二", kind: "research", dependsOn: [] },
-        { id: "w1", title: "实现", role: "实现者", objective: "实现方案", kind: "work", dependsOn: ["r1"] },
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "调研一" },
+          { id: "r2", title: "调研二" },
+          { id: "w1", title: "实现", role: "实现者", kind: "work", dependsOn: ["r1"] },
+        ]) } } },
+        { text: "最终结论：全部完成" },
       ],
-    });
-    const loop = fakeLoop({
-      plan: [plan],
-      subtask: async (input) => {
-        const title = /# 你负责的子任务\n(.+)\n/.exec(input.message)?.[1] || "";
-        started.push(title);
-        if (title === "调研一") await gates.r1.promise;
-        if (title === "调研二") await gates.r2.promise;
-        return `${title} 的产出`;
+      subs: {
+        "调研一": [async () => { started.push("调研一"); await gates.r1.promise; return { text: "调研一 的产出" }; }],
+        "调研二": [async () => { started.push("调研二"); await gates.r2.promise; return { text: "调研二 的产出" }; }],
+        "实现": [{ text: "实现 的产出" }],
       },
-      final: "整合结论",
-    });
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const loop = setup(script);
     const events: DispatchEvent[] = [];
     let released = false;
-    const generator = runDispatch(loop, body, { workspaceCwd: "" }, undefined);
-    for await (const event of generator) {
+    for await (const event of runDispatch(loop, body, { workspaceCwd: "" }, undefined)) {
       events.push(event);
       const snapshot = dispatchEvents(events).at(-1)?.data.subtasks || [];
-      const bothRunning = snapshot.filter((sub) => sub.status === "running").length >= 2;
+      const bothRunning = snapshot.filter((sub) => sub.id !== "w1" && sub.status === "running").length >= 2;
       if (bothRunning && !released) {
         released = true;
         gates.r1.resolve();
@@ -105,175 +137,214 @@ async function main() {
     }
     equal(released, true, "两个只读子任务应当同时处于运行状态");
     equal(started.filter((title) => title === "调研一").length, 1, "调研一只执行一次");
-    const firstSnapshot = dispatchEvents(events)[0].data.subtasks;
-    equal(firstSnapshot[0].id, "plan", "回合开始先出现分派规划行");
-    equal(firstSnapshot[0].status, "running", "规划行以进行中开始");
-    const planDone = subtaskEvent(events, "plan");
-    equal(planDone.data.status, "completed", "规划完成后标记");
-    match(planDone.data.output || "", /拆分为 3 个子任务/, "规划行记录拆分决定");
     const w1 = subtaskEvent(events, "w1");
     equal(w1.data.status, "completed", "依赖 r1 的实现任务应当完成");
     match(w1.data.output || "", /实现 的产出/);
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
-    equal(done.data.answer, "整合结论", "整合者输出作为最终答案");
-    match(JSON.stringify((events.find((event) => event.type === "done") as unknown as { data: { answer: string } }).data), /整合结论/);
+    equal(done.data.answer, "最终结论：全部完成", "主模型基于子任务产出给出最终答案");
     const finalSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
-    equal(finalSnapshot.find((sub) => sub.id === "r2")!.status, "completed", "调研二并行完成");
-    equal(finalSnapshot.find((sub) => sub.id === "integrate")!.status, "completed", "整合者行随整合完成打勾");
-    equal(finalSnapshot.find((sub) => sub.id === "plan")!.status, "completed", "规划行保留在最终卡片中供回看");
+    deepEqual(finalSnapshot.map((sub) => sub.id), ["r1", "r2", "w1"], "快照只含真实子任务，无规划/直连/整合行");
+    equal(finalSnapshot.every((sub) => sub.status === "completed"), true);
   })();
 
+  // 3. 失败隔离：上游失败 → 下游级联 skip、独立子任务照常完成，主模型仍正常收尾。
   await (async () => {
-    const started: string[] = [];
-    const plan = JSON.stringify({
-      mode: "dispatch",
-      subtasks: [
-        { id: "w1", title: "任务甲", role: "实现者", objective: "先做", kind: "work", dependsOn: [] },
-        { id: "w2", title: "任务乙", role: "实现者", objective: "后做", kind: "work", dependsOn: [] },
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "会失败" },
+          { id: "r2", title: "被牵连", dependsOn: ["r1"] },
+          { id: "r3", title: "独立" },
+        ]) } } },
+        { text: "部分完成：独立子任务已交付" },
       ],
-    });
-    const loop = fakeLoop({
-      plan: [plan],
-      subtask: async (input) => {
-        const title = /# 你负责的子任务\n(.+)\n/.exec(input.message)?.[1] || "";
-        started.push(title);
-        return `${title} 的产出`;
+      subs: {
+        "会失败": [{ fail: "上游出错" }],
+        "独立": [{ text: "正常产出" }],
       },
-      final: "整合结论",
-    });
-    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
-    deepEqual(started, ["任务甲", "任务乙"], "无依赖的 work 子任务也必须串行执行");
-    equal(subtaskEvent(events, "w2").data.status, "completed");
-    equal((events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>).data.answer, "整合结论");
-  })();
-
-  await (async () => {
-    const plan = JSON.stringify({
-      mode: "dispatch",
-      subtasks: [
-        { id: "r1", title: "会失败", role: "调研员", objective: "必然失败", kind: "research", dependsOn: [] },
-        { id: "r2", title: "被牵连", role: "调研员", objective: "依赖失败者", kind: "research", dependsOn: ["r1"] },
-        { id: "r3", title: "独立", role: "调研员", objective: "不受影响", kind: "research", dependsOn: [] },
-      ],
-    });
-    const loop = fakeLoop({
-      plan: [plan],
-      subtask: async (input) => {
-        if (/# 你负责的子任务\n会失败\n/.test(input.message)) throw new Error("上游出错");
-        return "正常产出";
-      },
-      final: "部分整合结论",
-    });
-    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
     equal(subtaskEvent(events, "r1").data.status, "failed");
     equal(subtaskEvent(events, "r2").data.status, "skipped");
     equal(subtaskEvent(events, "r3").data.status, "completed");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
-    equal(done.data.answer, "部分整合结论", "有失败子任务时整合者仍汇总已完成部分");
+    equal(done.data.answer, "部分完成：独立子任务已交付", "有失败子任务时主模型仍基于工具结果收尾");
   })();
 
+  // 4. 无依赖的 work 子任务串行执行。
   await (async () => {
-    const loop = fakeLoop({ plan: [JSON.stringify({ mode: "direct", reason: "问题简单，单步即可完成" })], subtask: () => "直接回复内容", final: "不应执行" });
-    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
-    const firstSnapshot = dispatchEvents(events)[0].data.subtasks;
-    equal(firstSnapshot[0].id, "plan", "direct 模式同样先出现分派规划行");
-    const planDone = subtaskEvent(events, "plan");
-    equal(planDone.data.status, "completed", "规划完成后标记");
-    equal(planDone.data.output, "问题简单，单步即可完成", "direct 判定理由必须保留展示");
-    const lastSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
-    const direct = lastSnapshot.find((sub) => sub.id === "direct")!;
-    equal(direct.status, "completed", "direct 行随直连回合完成打勾");
-    equal(direct.role, "主智能体");
-    match(direct.title, /直接执行/);
-    match(direct.title, /问题简单/);
-    equal(subtaskEvent(events, "direct").data.status, "completed");
-    equal((events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>).data.answer, "直接回复内容", "direct 回合输出作为最终答案");
-  })();
-
-  await (async () => {
-    // 规划两次都输出无效：规划行标记失败并携带原因，回合以错误结束。
-    const loop = fakeLoop({ plan: [JSON.stringify({ mode: "nonsense" }), JSON.stringify({ mode: "nonsense" })], subtask: () => "不应执行", final: "不应执行" });
-    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
-    equal(subtaskEvent(events, "plan").data.status, "failed", "规划失败时规划行标记失败");
-    match(subtaskEvent(events, "plan").data.error || "", /分派规划/, "错误信息说明规划失败原因");
-    equal(events.some((event) => event.type === "error"), true, "回合以错误事件结束");
-  })();
-
-  await (async () => {
-    const goodPlan = JSON.stringify({
-      mode: "dispatch",
-      subtasks: [
-        { id: "r1", title: "调研", role: "调研员", objective: "调研", kind: "research", dependsOn: [] },
-        { id: "r2", title: "复核", role: "审查者", objective: "复核", kind: "research", dependsOn: ["r1"] },
+    const started: string[] = [];
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "w1", title: "任务甲", role: "实现者", kind: "work" },
+          { id: "w2", title: "任务乙", role: "实现者", kind: "work" },
+        ]) } } },
+        { text: "两个实现任务已按顺序完成" },
       ],
-    });
-    const loop = fakeLoop({ plan: [JSON.stringify({ mode: "nonsense" }), goodPlan], subtask: () => "产出", final: "结论" });
-    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
-    equal(subtaskEvent(events, "r1").data.status, "completed", "规划输出无效时应重试并成功");
-    equal((events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>).data.answer, "结论");
-  })();
-
-  await (async () => {
-    // 依赖者排在被依赖者之前且上游失败：级联 skip 必须传导到不动点，而不是误判死锁。
-    const plan = JSON.stringify({
-      mode: "dispatch",
-      subtasks: [
-        { id: "c", title: "下游", role: "调研员", objective: "依赖 b", kind: "research", dependsOn: ["b"] },
-        { id: "b", title: "中游", role: "调研员", objective: "依赖 a", kind: "research", dependsOn: ["a"] },
-        { id: "a", title: "会失败", role: "调研员", objective: "必然失败", kind: "research", dependsOn: [] },
-        { id: "d", title: "独立", role: "调研员", objective: "不受影响", kind: "research", dependsOn: [] },
-      ],
-    });
-    const loop = fakeLoop({
-      plan: [plan],
-      subtask: async (input) => {
-        if (/# 你负责的子任务\n会失败\n/.test(input.message)) throw new Error("上游出错");
-        return "正常产出";
+      subs: {
+        "任务甲": [() => { started.push("任务甲"); return Promise.resolve({ text: "任务甲 的产出" } satisfies FakeRound); }],
+        "任务乙": [() => { started.push("任务乙"); return Promise.resolve({ text: "任务乙 的产出" } satisfies FakeRound); }],
       },
-      final: "剩余整合结论",
-    });
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const loop = setup(script);
     const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
+    deepEqual(started, ["任务甲", "任务乙"], "无依赖的 work 子任务也必须串行执行");
+    equal(subtaskEvent(events, "w2").data.status, "completed");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "两个实现任务已按顺序完成");
+  })();
+
+  // 5. 非法参数：模型给了 1 个子任务 → 校验拒绝并以工具结果返回错误，主模型继续直接完成。
+  await (async () => {
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: [{ id: "only", title: "唯一", role: "调研员", objective: "唯一要求", kind: "research", dependsOn: [] }] } } },
+        { text: "任务简单，我直接完成了" },
+      ],
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    equal(events.some((event) => event.type === "dispatch"), false, "校验失败不出现分派卡片");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "任务简单，我直接完成了", "校验错误交回模型后由它直接完成");
+  })();
+
+  // 6. 乱序依赖：依赖者排在被依赖者之前且上游失败，级联 skip 必须传导到不动点。
+  await (async () => {
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "c", title: "下游", dependsOn: ["b"] },
+          { id: "b", title: "中游", dependsOn: ["a"] },
+          { id: "a", title: "会失败" },
+          { id: "d", title: "独立" },
+        ]) } } },
+        { text: "仅独立子任务完成" },
+      ],
+      subs: {
+        "会失败": [{ fail: "上游出错" }],
+        "独立": [{ text: "正常产出" }],
+      },
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
     equal(subtaskEvent(events, "a").data.status, "failed");
     equal(subtaskEvent(events, "b").data.status, "skipped", "中游被失败上游连带跳过");
     equal(subtaskEvent(events, "c").data.status, "skipped", "级联必须传导到依赖者排在数组前面的子任务");
     equal(subtaskEvent(events, "d").data.status, "completed");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
-    equal(done.data.answer, "剩余整合结论", "不应误抛「存在无法派发的子任务依赖」");
+    equal(done.data.answer, "仅独立子任务完成", "不应误抛「存在无法派发的子任务依赖」");
   })();
 
+  // 7. 嵌套分派被拒：子回合内模型再调分派工具只收到拒绝提示，快照不出现新子任务。
   await (async () => {
-    // 琐碎消息快速通道：1+1 这类消息跳过规划 LLM 调用，直接单智能体执行，省一次慢模型调用。
-    equal(isTrivialMessage("1+1"), true);
-    equal(isTrivialMessage("(2+3)×4=?"), true);
-    equal(isTrivialMessage("你好"), true);
-    equal(isTrivialMessage("hi！"), true);
-    equal(isTrivialMessage(""), true);
-    equal(isTrivialMessage("帮我修改 src/app.ts 的登录逻辑"), false, "工作请求不算琐碎");
-    equal(isTrivialMessage("1+1，另外帮我改下代码"), false, "混合请求不算琐碎");
-    equal(isTrivialMessage("总结成 10000 字文档"), false);
-
-    let subCalls = 0;
-    const loop = fakeLoop({
-      plan: [],
-      subtask: (input) => {
-        subCalls += 1;
-        equal(input.roleInstruction, undefined, "直连执行不应带分派协议");
-        return "2";
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "调研" },
+          { id: "w1", title: "实现", role: "实现者", kind: "work", dependsOn: ["r1"] },
+        ]) } } },
+        { text: "嵌套拒绝后正常收尾" },
+      ],
+      subs: {
+        "实现": [
+          { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+            { id: "nested", title: "嵌套" },
+            { id: "nested2", title: "嵌套二" },
+          ]) } } },
+          { text: "实现完成（嵌套被拒后继续）" },
+        ],
       },
-    });
-    // 若规划被误触发，假循环 plan 分支返回 undefined 令解析失败，测试必红。
-    const events = await drain(runDispatch(loop, { ...body, message: "1+1" }, { workspaceCwd: "" }, undefined));
-    equal(subCalls, 1, "琐碎消息只跑一次直连，不做规划与整合");
-    equal(events.some((event) => event.type === "subtask" && (event.data as { id?: string }).id === "plan"), false, "跳过规划时不留规划行");
-    const firstSnapshot = dispatchEvents(events)[0].data.subtasks;
-    deepEqual(firstSnapshot.map((sub) => sub.id), ["direct"], "首快照只有直连行");
-    const direct = subtaskEvent(events, "direct");
-    equal(direct.data.status, "completed");
-    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
-    equal(done.data.answer, "2");
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const finalSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
+    deepEqual(finalSnapshot.map((sub) => sub.id), ["r1", "w1"], "子回合内的分派调用未产生新子任务");
+    equal(subtaskEvent(events, "w1").data.status, "completed", "子回合收到拒绝提示后继续完成任务");
   })();
 
-  console.log("ok 自动分派：并行、串行、级联、乱序级联、直连留痕、规划失败、规划重试、琐碎直通");
+  // 8. 校验函数单元断言：循环依赖、重复 id、数量越界、依赖缺失。
+  await (async () => {
+    const one = [{ id: "a", title: "单", role: "调研员", objective: "要求", kind: "research", dependsOn: [] }];
+    throws(() => validateSubtaskList(one), /2～6/, "少于 2 个子任务拒绝");
+    throws(() => validateSubtaskList([
+      { id: "a", title: "甲", role: "调研员", objective: "要求", kind: "research", dependsOn: ["b"] },
+      { id: "b", title: "乙", role: "调研员", objective: "要求", kind: "research", dependsOn: ["a"] },
+    ]), /循环依赖/, "循环依赖拒绝");
+    throws(() => validateSubtaskList([
+      { id: "a", title: "甲", role: "调研员", objective: "要求", kind: "research", dependsOn: [] },
+      { id: "a", title: "乙", role: "调研员", objective: "要求", kind: "research", dependsOn: [] },
+    ]), /重复/, "重复 id 拒绝");
+    throws(() => validateSubtaskList([
+      { id: "a", title: "甲", role: "调研员", objective: "要求", kind: "research", dependsOn: ["missing"] },
+      { id: "b", title: "乙", role: "调研员", objective: "要求", kind: "research", dependsOn: [] },
+    ]), /依赖不存在/, "依赖缺失拒绝");
+  })();
+
+  // 9. 预算边界回归：前 7 轮普通工具调用后第 8 轮才分派 → 分派轮不占预算，整合轮仍在，最终答案不丢。
+  await (async () => {
+    const wasted: FakeRound = { tool: { name: "read_file", args: { path: "x" } } };
+    const script = {
+      main: [
+        wasted, wasted, wasted, wasted, wasted, wasted, wasted,
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "预算内调研" },
+          { id: "r2", title: "预算内调研二" },
+        ]) } } },
+        { text: "分派后仍能整合：预算修复生效" },
+      ],
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "分派后仍能整合：预算修复生效", "分派轮不占预算，最终答案不被工具上限吞掉");
+    equal(subtaskEvent(events, "r1").data.status, "completed", "子任务照常执行完成");
+  })();
+
+  // 10. 同回合二次分派被拒：首次成功后再调只收到拒绝提示，快照保持第一批，模型照常整合。
+  await (async () => {
+    const toolResults: string[] = [];
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "首批调研" },
+          { id: "r2", title: "首批调研二" },
+        ]) } } },
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "n1", title: "二批调研" },
+          { id: "n2", title: "二批调研二" },
+        ]) } } },
+        { text: "二次分派被拒后整合完成" },
+      ],
+      toolResults,
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const finalSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
+    deepEqual(finalSnapshot.map((sub) => sub.id), ["r1", "r2"], "二次分派不产生新子任务、第一批不丢");
+    match(toolResults.at(-1) || "", /已经分派过/, "二次调用收到拒绝提示");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "二次分派被拒后整合完成");
+  })();
+
+  // 11. 全部子任务失败：工具结果附显式提示，模型直接向用户说明而非重新分派。
+  await (async () => {
+    const toolResults: string[] = [];
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "f1", title: "失败甲" },
+          { id: "f2", title: "失败乙" },
+        ]) } } },
+        { text: "两个子任务都失败了，直接说明原因" },
+      ],
+      subs: { "失败甲": [{ fail: "上游出错" }], "失败乙": [{ fail: "上游出错" }] },
+      toolResults,
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    equal(subtaskEvent(events, "f1").data.status, "failed");
+    match(toolResults.at(-1) || "", /所有子任务都未成功完成/, "全失败时工具结果带显式提示");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "两个子任务都失败了，直接说明原因");
+  })();
+
+  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示");
 }
 
 main().catch((error) => {

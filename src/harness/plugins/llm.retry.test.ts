@@ -1,6 +1,8 @@
-import { deepEqual, equal, rejects } from "node:assert/strict";
+import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import { abortError } from "../abort";
-import { MODEL_CALL_MAX_RETRIES, retryModelCall, retryableStream } from "./llm";
+import { MODEL_CALL_MAX_RETRIES, retryModelCall, retryableStream, wrapModel } from "./llm";
+
+type BaseLike = Parameters<typeof wrapModel>[0];
 
 function test(name: string, fn: () => void | Promise<void>) {
   return Promise.resolve()
@@ -144,7 +146,31 @@ async function main() {
     equal(opens, 1);
   });
 
-  console.log("ok llm.retry：429/401 重试、10 次耗尽、Abort 跳过、退避中中止、建流重试、产出后不重试");
+  // wrapModel：bindTools 必须以 base 为 this 调用（裸函数调用会丢 this，
+  // langchain 内部读 undefined.supportsStrictToolCalling 直接崩——分派回合曾因此全挂）。
+  await test("wrapModel bindTools 保留 this 绑定", () => {
+    let captured: unknown = null;
+    const inner = {
+      invoke: async () => ({}) as never,
+      stream: async () => (async function* () {})(),
+    };
+    const base = {
+      invoke: async () => ({}) as never,
+      stream: async () => (async function* () {})(),
+      bindTools(tools: unknown[]) {
+        captured = this;
+        void tools;
+        return inner;
+      },
+    } as unknown as BaseLike;
+    const bound = wrapModel(base).bindTools!([]);
+    ok(captured === base, "bindTools 必须以 base 为 this");
+    // 绑定产物也应继续包着重试层（invoke/stream 可用）。
+    equal(typeof bound.invoke, "function");
+    equal(typeof bound.stream, "function");
+  });
+
+  console.log("ok llm.retry：429/401 重试、10 次耗尽、Abort 跳过、退避中中止、建流重试、产出后不重试、bindTools this 绑定");
 }
 
 main().catch((error) => {

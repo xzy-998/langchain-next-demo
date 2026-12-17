@@ -14,6 +14,8 @@ import type { ToolRegistry } from "./tools";
 import { workspaceToolPolicy, type WorkspaceService } from "./workspace";
 
 const maxToolRounds = 8;
+// free 回合（编排类工具，如 dispatch_subtasks）单独限额：防止校验持续失败时模型无限免费重试。
+const maxFreeRounds = 2;
 
 type TurnProgress = { answer: string; usage?: TokenUsage };
 
@@ -115,6 +117,8 @@ export const agentLoopPlugin: Plugin = {
             return;
           }
           const message = "模型请求失败，请检查 Base URL、模型名、Key 和网络配置";
+          // 原始错误落到服务端日志：用户只看到固定文案，排障需要上游真实状态码与报文。
+          console.error("[agent-loop] 模型回合失败：", error);
           sessions.append(turnId, { type: "error", data: { error: message } });
           yield { type: "error", data: { error: message } };
         }
@@ -144,8 +148,9 @@ async function* runTurn(
   let model = llm.create(options.input);
   if (schemas.length && model.bindTools) model = model.bindTools(schemas);
   const messages = [...options.messages];
+  let freeRounds = 0;
 
-  for (let round = 0; round < maxToolRounds; round += 1) {
+  for (let round = 0; round < maxToolRounds; ) {
     throwIfAborted(options.signal);
     let usage: TokenUsage | undefined;
     let reasoning = "";
@@ -259,6 +264,14 @@ async function* runTurn(
         if (steps.length) yield { type: "plan", data: { steps, explanation: String(parsed.explanation || args.explanation || "") } };
       }
       messages.push(new ToolMessage({ content: result, tool_call_id: callId }));
+    }
+    // 编排类工具（free）的回合不占预算：分派产出还要再给模型一轮整合——
+    // 否则预算恰好在分派轮耗尽时，子任务产出随工具结果一起被丢弃，最终答案永不生成。
+    const freeRound = calls.every((call) => tools.list().some((def) => def.name === call.name && def.free));
+    if (freeRound && freeRounds < maxFreeRounds) {
+      freeRounds += 1;
+    } else {
+      round += 1;
     }
   }
 

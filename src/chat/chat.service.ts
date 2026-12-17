@@ -11,11 +11,13 @@ import { createImageBatches, createUserMessage, getImageRequestError } from "../
 import type { ApprovalGate } from "../harness/plugins/approvals";
 import { createWorkspaceService, type WorkspaceService } from "../harness/plugins/workspace";
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
-import { runDispatch, type DispatchEvent } from "./dispatch-runner";
+import { runDispatch, dispatchToolDefinition, type DispatchEvent } from "./dispatch-runner";
+import type { ToolRegistry } from "../harness/plugins/tools";
 import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
 import type { WorkflowRequest, WorkflowEvent } from "../workflows/workflow-types";
 import { GitWorkspaceManager } from "../workspaces/git-workspaces";
+import { abortError } from "../harness/abort";
 import { createWorkspaceHarness } from "../workspaces/workspace-host";
 import type { BranchWorkspaceTarget, WorkspaceDiffArea, WorkspaceIndexAction } from "../workspaces/workspace-types";
 import { listWorkspaceChanges, readWorkspaceFileDiff, updateWorkspaceIndex } from "../workspaces/workspace-review";
@@ -39,11 +41,19 @@ export class ChatService {
     this.ctx = createHarness(backendProfile);
   }
 
-  private acquireWorkGate(): Promise<() => void> {
+  // 排队即占槽，授予时检查中止：等待期间被中断的等待者不把闸门握在手里，
+  // 授予到达时直接放行下一个并拒绝本等待者，队列不断、也不会双写工作区。
+  private acquireWorkGate(signal?: AbortSignal): Promise<() => void> {
     const previous = this.workGate;
     let release!: () => void;
     this.workGate = new Promise<void>((resolve) => { release = resolve; });
-    return previous.then(() => release);
+    return previous.then(() => {
+      if (signal?.aborted) {
+        release();
+        throw abortError();
+      }
+      return release;
+    });
   }
 
   // 分支任务使用独立宿主，避免全局工作目录变化使其他会话的文件和命令串用。
@@ -204,9 +214,19 @@ export class ChatService {
     }
   }
 
-  // 自动分派：规划拆分 → 并行子智能体 → 整合，全部由模型自行解析，用户只下达需求。
+  // 自动分派：主回合模型按需调用 dispatch_subtasks 工具内联拆分，没有独立规划与整合回合，
+  // 简单任务一次调用直接回答，复杂任务由模型自行拆分并由它本人整合产出。
   streamDispatch(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
-    return this.trackTurnDispatch(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { workspaceCwd: this.ctx.get<WorkspaceService>("workspace").cwd, acquireWork: () => this.acquireWorkGate() }, signal));
+    this.ensureDispatchTool();
+    return this.trackTurnDispatch(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { workspaceCwd: this.ctx.get<WorkspaceService>("workspace").cwd, acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal) }, signal));
+  }
+
+  // 分派工具注册进全局工具表，available 随回合上下文开关（仅分派主回合可见）。
+  private dispatchToolRegistered = false;
+  private ensureDispatchTool() {
+    if (this.dispatchToolRegistered) return;
+    this.ctx.get<ToolRegistry>("tools").register(dispatchToolDefinition);
+    this.dispatchToolRegistered = true;
   }
 
   private async *trackTurnDispatch(events: AsyncGenerator<DispatchEvent>): AsyncGenerator<DispatchEvent> {

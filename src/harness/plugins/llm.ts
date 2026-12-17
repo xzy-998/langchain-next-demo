@@ -92,14 +92,16 @@ export async function* retryableStream<T>(
   }
 }
 
-function wrapModel(base: GraphModel): GraphModel {
+// 给模型包上统一重试层；导出供测试验证 bindTools 的 this 绑定。
+export function wrapModel(base: GraphModel): GraphModel {
   const wrapped: GraphModel = {
     invoke: (messages) => retryModelCall(() => base.invoke(messages)),
     async stream(messages, options) {
       return retryableStream(() => base.stream(messages, options), { signal: options?.signal });
     },
   };
-  const bindTools = base.bindTools;
+  // bind(self) 固定 this：裸调用会让 langchain 内部读到 undefined（supportsStrictToolCalling 报错）。
+  const bindTools = base.bindTools?.bind(base);
   if (bindTools) wrapped.bindTools = (tools) => wrapModel(bindTools(tools));
   return wrapped;
 }

@@ -1115,7 +1115,11 @@ export const useChatStore = defineStore("chat", () => {
       const upsertDispatch = (subtasks: DispatchSubtaskView[]) => {
         if (!dispatchItem) {
           dispatchItem = createItem({ role: "assistant", kind: "dispatch", text: "任务分派", subtasks });
-          target.items.push(dispatchItem);
+          // 模型可能在调用分派工具前先输出过文本（气泡已插入）：卡片插到气泡前面，
+          // 保证最终整合答案始终流式渲染在分派卡下方，而不是叠在过渡文本后跑到卡上方。
+          const bubbleAt = target.items.indexOf(assistant);
+          if (bubbleAt >= 0) target.items.splice(bubbleAt, 0, dispatchItem);
+          else target.items.push(dispatchItem);
           // 分派启动即展开任务侧栏，让用户看到各子智能体的任务与进度。
           if (!inspectorOpen.value) inspectorOpen.value = true;
         } else {
