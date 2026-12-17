@@ -82,6 +82,60 @@ async function main() {
     equal(events.some((event) => event.type === "interrupted"), true);
     equal(events.some((event) => event.type === "done"), false);
   });
+
+  await test("记忆索引注入与 read_memory 按需读取", async () => {
+    let userTail = "";
+    const scripted: Plugin = {
+      name: "llm",
+      description: "scripted memory llm",
+      kind: "core",
+      required: true,
+      apply(ctx) {
+        let round = 0;
+        ctx.provide("llm", {
+          create() {
+            return {
+              async *stream(messages: Array<{ _getType?: () => string; content: unknown }>) {
+                round += 1;
+                const lastUser = [...messages].reverse().find((message) => message._getType?.() === "human");
+                userTail = String(lastUser?.content || "");
+                if (round === 1) yield { content: "", tool_calls: [{ id: "call-m1", name: "read_memory", args: { ids: ["mm1", "mm9"] } }] };
+                else yield { content: "记忆已读取" };
+              },
+            };
+          },
+        });
+      },
+    };
+    const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, scripted, agentLoopPlugin]);
+    const loop = ctx.get<AgentLoop>("agentLoop");
+    const events: StreamEvent[] = [];
+    for await (const event of loop.run({
+      message: "帮我看下这个偏好",
+      apiKey: "k",
+      baseUrl: "http://localhost",
+      model: "mock",
+      mode: "agent",
+      memories: [
+        { id: "mm1", type: "user", description: "界面偏好深色主题", content: "用户所有界面偏好深色主题，包括聊天与设置页。" },
+        { id: "mm2", type: "project", description: "包管理器是 pnpm", content: "本项目包管理器固定 pnpm。" },
+      ],
+    }, undefined)) events.push(event);
+    ctx.dispose();
+    // 索引常驻：用户消息尾部带 id 与摘要，不带完整内容。
+    equal(userTail.includes("[mm1] user: 界面偏好深色主题"), true, "索引注入含 id 与摘要");
+    equal(userTail.includes("包括聊天与设置页"), false, "完整内容不随索引注入");
+    const toolEvents = events.filter((event) => event.type === "tool") as Extract<StreamEvent, { type: "tool" }>[];
+    const completed = toolEvents.find((event) => event.data.name === "read_memory" && event.data.status === "completed");
+    equal(Boolean(completed), true, "read_memory 执行完成");
+    const detail = completed?.data.detail as { result?: string } | undefined;
+    const parsed = JSON.parse(String(detail?.result || "{}")) as { entries: Array<{ id: string; content: string }>; missing: string[] };
+    equal(parsed.entries.length, 1);
+    equal(parsed.entries[0].id, "mm1");
+    equal(parsed.entries[0].content, "用户所有界面偏好深色主题，包括聊天与设置页。");
+    equal(parsed.missing[0], "mm9", "不存在的 id 进 missing");
+    equal(events.some((event) => event.type === "done"), true);
+  });
 }
 
 main().catch((error) => {

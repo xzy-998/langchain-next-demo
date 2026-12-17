@@ -12,6 +12,27 @@ export class ChatHistoryMessageDto {
   content: string;
 }
 
+export class MemoryItemDto {
+  @ApiPropertyOptional({ description: "记忆条目标识", example: "mm12" })
+  @IsOptional()
+  @IsString({ message: "记忆标识必须是字符串" })
+  id?: string;
+
+  @ApiPropertyOptional({ description: "记忆分类", enum: ["user", "feedback", "project", "reference"] })
+  @IsOptional()
+  @IsIn(["user", "feedback", "project", "reference"], { message: "记忆分类无效" })
+  type?: "user" | "feedback" | "project" | "reference";
+
+  @ApiPropertyOptional({ description: "一句话摘要（索引注入用）" })
+  @IsOptional()
+  @IsString({ message: "记忆摘要必须是字符串" })
+  description?: string;
+
+  @ApiProperty({ description: "记忆完整内容" })
+  @IsString({ message: "记忆内容必须是字符串" })
+  content: string;
+}
+
 export class ChatImageDto {
   @ApiProperty({ description: "图片文件名", example: "screen.png" })
   @IsString({ message: "图片名称必须是字符串" })
@@ -98,11 +119,12 @@ export class ChatRequestDto {
   @IsString()
   goal?: string;
 
-  @ApiPropertyOptional({ description: "长期记忆上下文", type: [String] })
+  @ApiPropertyOptional({ description: "长期记忆（含 id/分类/摘要/完整内容）", type: [MemoryItemDto] })
   @IsOptional()
   @IsArray({ message: "长期记忆必须是数组" })
-  @IsString({ each: true, message: "长期记忆每项必须是字符串" })
-  memories?: string[];
+  @ValidateNested({ each: true })
+  @Type(() => MemoryItemDto)
+  memories?: MemoryItemDto[];
 
   @ApiPropertyOptional({ description: "压缩后的对话摘要" })
   @IsOptional()

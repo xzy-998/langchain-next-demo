@@ -126,8 +126,17 @@ export type ChatProject = {
 
 export type MemorySource = "manual" | "auto";
 
+// 记忆分类：user 用户偏好与画像；feedback 对助手工作方式的反馈；project 项目约定与背景；reference 外部资源指针。
+export type MemoryType = "user" | "feedback" | "project" | "reference";
+
+export const MEMORY_TYPES: MemoryType[] = ["user", "feedback", "project", "reference"];
+
 export type MemoryItem = {
   id: string;
+  type: MemoryType;
+  // 一行摘要：随索引常驻注入，模型据此判断相关性并按需读取完整内容。
+  description: string;
+  // 完整内容：只在 read_memory 按需读取或无工具回合全量注入。
   content: string;
   createdAt: number;
   updatedAt: number;

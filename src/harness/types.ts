@@ -65,7 +65,16 @@ export type LoopInput = LlmConfig & {
   turnId?: string;
   allowedTools?: string[];
   roleInstruction?: string;
-  memories?: string[];
+  // 长期记忆：摘要索引常驻注入；完整内容由 read_memory 工具按需读取（无工具回合全量注入）。
+  memories?: MemoryPayload[];
+};
+
+// 单条长期记忆载荷：id/type/description 用于索引与按需读取，content 为完整内容。
+export type MemoryPayload = {
+  id?: string;
+  type?: string;
+  description?: string;
+  content: string;
 };
 
 export type SessionEvent = {

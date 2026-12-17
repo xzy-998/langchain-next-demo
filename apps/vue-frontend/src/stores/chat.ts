@@ -4,7 +4,8 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { uiProfile } from "../harness/plugins";
-import type { ChatItem, ChatMode, ChatProject, DispatchSubtaskView, ImageAttachment, MemoryItem, MemorySource, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
+import type { ChatItem, ChatMode, ChatProject, DispatchSubtaskView, ImageAttachment, MemoryItem, MemorySource, MemoryType, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
+import { MEMORY_TYPES } from "../lib/chat-types";
 import { isImageAttachment, isTextAttachment } from "../lib/chat-types";
 import { parseCodeBlocks, parsePlanSteps } from "../lib/markdown";
 import { readSse } from "../lib/sse";
@@ -26,6 +27,41 @@ const PROJECTS_KEY = "chat-projects-v1";
 const PROJECT_CONTEXT_KEY = "chat-project-context-v1";
 const MEMORY_KEY = "chat-memories-v1";
 const maxMemories = 200;
+
+// 记忆摘要兜底：取内容首段截断生成一行摘要（索引注入用）。
+function describeMemory(content: string) {
+  const firstLine = content.split(/[。！？\n]/)[0] || content;
+  const trimmed = firstLine.trim().slice(0, 40);
+  return firstLine.trim().length > 40 ? `${trimmed}…` : trimmed;
+}
+
+// 记忆迁移：旧条目（只有 content）补分类与摘要。返回迁移条数，只在变化时写盘。
+function migrateMemoryItems(raw: unknown): { items: MemoryItem[]; migrated: number } {
+  const list = Array.isArray(raw) ? raw : [];
+  const items: MemoryItem[] = [];
+  let migrated = 0;
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const content = typeof record.content === "string" ? record.content.trim() : "";
+    if (!content) continue;
+    const hasType = typeof record.type === "string" && (MEMORY_TYPES as string[]).includes(record.type);
+    const type = (hasType ? record.type : "project") as MemoryType;
+    const hasDescription = typeof record.description === "string" && Boolean(record.description.trim());
+    const description = hasDescription ? (record.description as string).trim() : describeMemory(content);
+    if (!hasType || !hasDescription) migrated += 1;
+    items.push({
+      id: typeof record.id === "string" && record.id ? record.id : createId(),
+      type,
+      description,
+      content,
+      createdAt: typeof record.createdAt === "number" ? record.createdAt : Date.now(),
+      updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : Date.now(),
+      source: record.source === "auto" ? "auto" : "manual",
+    });
+  }
+  return { items, migrated };
+}
 type ThreadDraft = { text: string; attachments: ImageAttachment[] };
 const imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const maxRequestImageLength = 48 * 1024 * 1024;
@@ -254,8 +290,11 @@ export const useChatStore = defineStore("chat", () => {
   // 项目用于把会话归组到侧栏的“项目”区块；上下文决定新聊天默认归属。
   const projects = ref<ChatProject[]>(readJson<ChatProject[]>(PROJECTS_KEY, []));
   const projectContextId = ref<string>(readJson<string>(PROJECT_CONTEXT_KEY, ""));
-  // 长期记忆：跨会话注入到每次对话的系统提示里，支持手动保存与自动提取。
-  const memories = ref<MemoryItem[]>(readJson<MemoryItem[]>(MEMORY_KEY, []));
+  // 长期记忆：跨会话注入到每次对话。索引（分类+一句话摘要）常驻，完整内容由模型按需读取；
+  // 旧数据（只有 content）迁移为 project 分类 + 内容首行作摘要，管理器里可改分类。
+  const loadedMemory = migrateMemoryItems(readJson<unknown>(MEMORY_KEY, []));
+  const memories = ref<MemoryItem[]>(loadedMemory.items);
+  if (loadedMemory.migrated > 0) persistMemories();
   const memoryManagerOpen = ref(false);
   const memoryDraft = ref("");
   // 旧版文字草稿只迁移一次，新版同时保存附件，切换会话时互不串用。
@@ -890,7 +929,7 @@ export const useChatStore = defineStore("chat", () => {
             personality: personality.value,
             goal: target.goal,
             compactedSummary: target.compactedSummary,
-            memories: memories.value.map((item) => item.content),
+            memories: memories.value.map((item) => ({ id: item.id, type: item.type, description: item.description, content: item.content })),
             fast: fast.value,
             permission: permission.value,
             threadId: target.id,
@@ -1099,7 +1138,7 @@ export const useChatStore = defineStore("chat", () => {
           personality: personality.value,
           goal: target.goal,
           compactedSummary: target.compactedSummary,
-          memories: memories.value.map((item) => item.content),
+          memories: memories.value.map((item) => ({ id: item.id, type: item.type, description: item.description, content: item.content })),
           fast: fast.value,
           permission: permission.value,
           ...subPayload,
@@ -1299,7 +1338,8 @@ export const useChatStore = defineStore("chat", () => {
     if (!explicit && memorySaveOpen.value) {
       const content = input.value.replace(/^#\s*/, "").trim();
       input.value = "";
-      if (content) addMemory(content);
+      // 手动 # 保存多为偏好与要求，默认记为 user 分类。
+      if (content) addMemory(content, "manual", { type: "user" });
       return;
     }
     const content = (explicit ?? input.value).trim();
@@ -1579,15 +1619,20 @@ export const useChatStore = defineStore("chat", () => {
     writeJson(MEMORY_KEY, memories.value);
   }
 
-  function addMemory(content: string, source: MemorySource = "manual") {
+  // 新增记忆：content 为完整内容；type 分类（手动保存默认 user：多为偏好与要求）；
+  // description 一行摘要（默认由内容生成，索引注入用）。
+  function addMemory(content: string, source: MemorySource = "manual", meta?: { type?: MemoryType; description?: string }) {
     const trimmed = content.trim();
     if (!trimmed) return "";
     if (memories.value.some((item) => item.content === trimmed)) {
-      notify("这条记忆已经存在");
+      // 自动提取路径静默跳过重复，只有手动保存才提示。
+      if (source === "manual") notify("这条记忆已经存在");
       return "";
     }
     const item: MemoryItem = {
       id: createId(),
+      type: meta?.type || "user",
+      description: meta?.description?.trim() || describeMemory(trimmed),
       content: trimmed,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1600,14 +1645,36 @@ export const useChatStore = defineStore("chat", () => {
     return item.id;
   }
 
-  function updateMemory(id: string, content: string) {
-    const trimmed = content.trim();
+  // 更新记忆：字段 undefined 视为不改动，显式传空串视为清空（content 是记忆主体，空串忽略）。
+  // 返回是否发生实际变更，供调用方准确计数与提示；无变化时不写 updatedAt、不弹提示。
+  function updateMemory(id: string, patch: Partial<Pick<MemoryItem, "content" | "type" | "description">>) {
     const item = memories.value.find((entry) => entry.id === id);
-    if (!item || !trimmed) return;
-    item.content = trimmed;
-    item.updatedAt = Date.now();
-    persistMemories();
-    notify("记忆已更新");
+    if (!item) return false;
+    let changed = false;
+    if (patch.content !== undefined) {
+      const content = patch.content.trim();
+      if (content && content !== item.content) {
+        item.content = content;
+        changed = true;
+      }
+    }
+    if (patch.description !== undefined) {
+      const description = patch.description.trim();
+      if (description !== item.description) {
+        item.description = description;
+        changed = true;
+      }
+    }
+    if (patch.type !== undefined && patch.type !== item.type && (MEMORY_TYPES as string[]).includes(patch.type)) {
+      item.type = patch.type;
+      changed = true;
+    }
+    if (changed) {
+      item.updatedAt = Date.now();
+      persistMemories();
+      notify("记忆已更新");
+    }
+    return changed;
   }
 
   function removeMemory(id: string) {
@@ -1620,7 +1687,7 @@ export const useChatStore = defineStore("chat", () => {
     memoryManagerOpen.value = true;
   }
 
-  // 自动记忆：回合完整结束后让模型提取值得长期记住的事实，默认关闭。
+  // 自动记忆：回合完整结束后让模型对照已有索引提取记忆（新增或更新合并），默认开启。
   const memoryExtracting = ref(false);
   let memoryAbort: AbortController | null = null;
 
@@ -1635,12 +1702,22 @@ export const useChatStore = defineStore("chat", () => {
     memoryExtracting.value = true;
     memoryAbort = new AbortController();
     try {
+      // 把已有记忆索引一并交给模型：重复信息走 update 或跳过，避免语义重复条目堆积。
+      const existingIndex = memories.value.length
+        ? memories.value.map((item) => `- [${item.id}] (${item.type}) ${item.description}`).join("\n")
+        : "（暂无）";
       const response = await fetch(`${apiBaseUrl}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: memoryAbort.signal,
         body: JSON.stringify({
-          message: "请回顾这段对话，提取值得跨会话长期记住的信息（用户偏好、项目约定、重要背景、常用路径等）。只输出 JSON 字符串数组，每条为一句话事实；没有值得记住的内容就输出 []。不要输出其他内容。",
+          message: [
+            "请回顾这段对话，对照已有长期记忆索引，决定需要新增、更新或跳过哪些记忆。",
+            "已有记忆索引（id、分类、摘要）：",
+            existingIndex,
+            '只输出 JSON 数组，元素为操作对象：{"action":"add","type":"user|feedback|project|reference","description":"一句话摘要，不超过40字","content":"完整内容，一句话事实"} 或 {"action":"update","id":"已有记忆id","description":"新摘要","content":"新完整内容"}。',
+            "与已有记忆含义重复或只是微小变体时用 update 合并或直接跳过，不要新增重复条目；与长期记忆无关的不要记；没有值得记住的就输出 []。不要输出其他内容。",
+          ].join("\n"),
           history: recent,
           apiKey: apiKey.value.trim(),
           baseUrl: baseUrl.value.trim(),
@@ -1652,16 +1729,27 @@ export const useChatStore = defineStore("chat", () => {
       const data = await response.json() as { answer?: string };
       const match = (data.answer || "").match(/\[[\s\S]*\]/);
       if (!match) return;
-      const parsed = JSON.parse(match[0]) as unknown;
+      const parsed = JSON.parse(match[0] || "[]") as unknown;
       if (!Array.isArray(parsed)) return;
       let added = 0;
+      let updated = 0;
       for (const entry of parsed) {
-        if (typeof entry !== "string") continue;
-        const before = memories.value.length;
-        addMemory(entry, "auto");
-        if (memories.value.length > before) added += 1;
+        if (!entry || typeof entry !== "object") continue;
+        const op = entry as Record<string, unknown>;
+        const type = typeof op.type === "string" && (MEMORY_TYPES as string[]).includes(op.type) ? (op.type as MemoryType) : "project";
+        const description = typeof op.description === "string" && op.description.trim() ? op.description.trim().slice(0, 60) : "";
+        const content = typeof op.content === "string" ? op.content.trim() : "";
+        if (op.action === "add" && content) {
+          // 用返回值判断是否写入：命中全文去重或已达 200 条上限挤出时不计入新增。
+          if (addMemory(content, "auto", { type, description: description || undefined })) added += 1;
+        } else if (op.action === "update" && typeof op.id === "string") {
+          const patch: Partial<Pick<MemoryItem, "content" | "type" | "description">> = {};
+          if (description) patch.description = description;
+          if (content) patch.content = content;
+          if (Object.keys(patch).length && updateMemory(op.id, patch)) updated += 1;
+        }
       }
-      if (added > 0) notify(`自动记忆：已记住 ${added} 条新信息`);
+      if (added > 0 || updated > 0) notify(`自动记忆：新增 ${added} 条，更新 ${updated} 条`);
     } catch {
       // 提取失败不影响聊天主流程，静默跳过。
     } finally {

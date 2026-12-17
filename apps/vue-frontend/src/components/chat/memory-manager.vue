@@ -2,38 +2,56 @@
 import { nextTick, ref, watch } from "vue";
 import { Delete, EditPen, Plus } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
-import type { MemoryItem } from "../../lib/chat-types";
+import { MEMORY_TYPES, type MemoryItem, type MemoryType } from "../../lib/chat-types";
 
-// Claude 式长期记忆管理：手动增删改查、自动记忆开关，记忆随对话注入系统提示。
+// 长期记忆管理：每条记忆带分类（用户偏好/反馈/项目/参考）、一句话摘要与完整内容。
+// 注入分两层：摘要索引常驻对话，完整内容由模型按需读取（read_memory 工具）。
 const chat = useChatStore();
-const editing = ref<null | { id: string; value: string }>(null);
-const editInput = ref<HTMLInputElement>();
+const addType = ref<MemoryType>("user");
+const editing = ref<null | { id: string; description: string; type: MemoryType; content: string }>(null);
+const editInput = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
+
+// 分类显示名。
+const typeLabels: Record<MemoryType, string> = {
+  user: "用户偏好",
+  feedback: "反馈",
+  project: "项目",
+  reference: "参考",
+};
 
 watch(() => chat.memoryManagerOpen, (open) => {
   if (open) {
     chat.memoryDraft = "";
     editing.value = null;
+    addType.value = "user";
+  } else if (editing.value) {
+    // 弹窗关闭时自动保存未提交的编辑，避免静默丢失。
+    commitEdit();
   }
 });
 
 watch(editing, async (value) => {
   if (!value) return;
   await nextTick();
-  editInput.value?.focus();
+  // v-for 内的字符串 ref 会被 Vue 收集为数组，取首个元素聚焦。
+  const el = Array.isArray(editInput.value) ? editInput.value[0] : editInput.value;
+  el?.focus();
 });
 
 function add() {
-  if (chat.addMemory(chat.memoryDraft)) chat.memoryDraft = "";
+  if (chat.addMemory(chat.memoryDraft, "manual", { type: addType.value })) chat.memoryDraft = "";
 }
 
 function startEdit(item: MemoryItem) {
-  editing.value = { id: item.id, value: item.content };
+  // 切换编辑目标前先保存当前未提交的修改，避免静默丢失。
+  if (editing.value && editing.value.id !== item.id) commitEdit();
+  editing.value = { id: item.id, description: item.description, type: item.type, content: item.content };
 }
 
 function commitEdit() {
   const target = editing.value;
   if (!target) return;
-  chat.updateMemory(target.id, target.value);
+  chat.updateMemory(target.id, { description: target.description, type: target.type, content: target.content });
   editing.value = null;
 }
 
@@ -52,21 +70,24 @@ function formatTime(ts: number) {
   <el-dialog
     v-model="chat.memoryManagerOpen"
     title="长期记忆"
-    width="min(560px, calc(100vw - 48px))"
+    width="min(600px, calc(100vw - 48px))"
     append-to-body
     class="memory-dialog"
   >
-    <p class="memory-lead">记忆会注入每一次对话，让助手跨会话记住你的偏好、项目约定和重要背景。输入 # 开头的消息可随手保存，/remember 命令也可以。</p>
+    <p class="memory-lead">记忆分两类信息：一句话摘要随对话常驻（索引），完整内容由助手按需读取。分类帮助助手判断相关性：用户偏好、反馈、项目、参考。输入 # 开头的消息可随手保存，自动记忆会在回合结束后对照已有索引提取。</p>
 
     <div class="memory-auto">
       <div>
         <strong>自动记忆</strong>
-        <span>回合结束后由模型自动提取值得记住的信息（需要已配置模型）</span>
+        <span>回合结束后由模型对照已有记忆索引提取，重复信息合并更新而不是新增（需要已配置模型）</span>
       </div>
       <el-switch :model-value="chat.autoMemory" @change="(value: boolean) => chat.setAutoMemory(value)" />
     </div>
 
     <div class="memory-add">
+      <select v-model="addType" class="memory-type-select" aria-label="选择记忆分类">
+        <option v-for="type in MEMORY_TYPES" :key="type" :value="type">{{ typeLabels[type] }}</option>
+      </select>
       <input
         v-model="chat.memoryDraft"
         placeholder="添加一条记忆，例如：项目约定用 pnpm，提交前必须跑测试"
@@ -82,20 +103,38 @@ function formatTime(ts: number) {
     <div class="memory-list">
       <div v-for="item in chat.memories" :key="item.id" class="memory-item">
         <template v-if="editing?.id === item.id">
-          <span class="memory-edit">
-            <input
-              ref="editInput"
-              v-model="editing.value"
-              aria-label="编辑记忆"
-              @keydown.enter.prevent="commitEdit"
+          <div class="memory-edit">
+            <div class="memory-edit-row">
+              <select v-model="editing.type" class="memory-type-select" aria-label="编辑记忆分类">
+                <option v-for="type in MEMORY_TYPES" :key="type" :value="type">{{ typeLabels[type] }}</option>
+              </select>
+              <input
+                ref="editInput"
+                v-model="editing.description"
+                placeholder="一句话摘要"
+                aria-label="编辑记忆摘要"
+                @keydown.enter.prevent="commitEdit"
+                @keydown.esc.prevent="cancelEdit"
+              />
+            </div>
+            <textarea
+              v-model="editing.content"
+              rows="2"
+              placeholder="完整内容（Enter 换行）"
+              aria-label="编辑记忆内容"
               @keydown.esc.prevent="cancelEdit"
-              @blur="commitEdit"
-            />
-          </span>
+            ></textarea>
+            <div class="memory-edit-acts">
+              <button type="button" class="memory-edit-save" @click="commitEdit">保存</button>
+              <button type="button" class="memory-edit-cancel" @click="cancelEdit">取消</button>
+            </div>
+          </div>
         </template>
         <template v-else>
-          <p class="memory-content">{{ item.content }}</p>
+          <p class="memory-desc">{{ item.description || item.content }}</p>
+          <p v-if="item.content !== item.description" class="memory-content">{{ item.content }}</p>
           <div class="memory-meta">
+            <span class="memory-tag" :data-type="item.type">{{ typeLabels[item.type] }}</span>
             <span class="memory-tag" :data-source="item.source">{{ item.source === "auto" ? "自动提取" : "手动" }}</span>
             <span class="memory-time">{{ formatTime(item.createdAt) }}</span>
             <span class="memory-actions">
@@ -139,6 +178,16 @@ function formatTime(ts: number) {
   gap: 8px;
   margin-bottom: 16px;
 }
+.memory-type-select {
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  font-size: 13px;
+}
 .memory-add input {
   flex: 1;
   min-width: 0;
@@ -179,9 +228,17 @@ function formatTime(ts: number) {
 .memory-item + .memory-item {
   border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
 }
-.memory-content {
+.memory-desc {
   margin: 0;
   color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.memory-content {
+  margin: 2px 0 0;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -200,6 +257,7 @@ function formatTime(ts: number) {
   font-size: 11px;
 }
 .memory-tag[data-source="auto"] { color: var(--ok); }
+.memory-tag[data-type="user"] { color: var(--ink); }
 .memory-time { color: var(--muted); font-size: 11px; }
 .memory-actions { margin-left: auto; display: inline-flex; gap: 2px; }
 .memory-actions button {
@@ -215,8 +273,15 @@ function formatTime(ts: number) {
 .memory-actions button:hover { background: var(--surface-2); color: var(--ink); }
 .memory-actions button:hover:nth-of-type(2) { color: var(--danger); }
 .memory-edit { display: block; }
-.memory-edit input {
-  width: 100%;
+.memory-edit-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.memory-edit-row .memory-type-select { flex: 0 0 auto; }
+.memory-edit-row input {
+  flex: 1;
+  min-width: 0;
   height: 32px;
   padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--ink) 35%, var(--line));
@@ -226,6 +291,36 @@ function formatTime(ts: number) {
   outline: none;
   font-size: 13px;
 }
+.memory-edit textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink) 35%, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.memory-edit-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.memory-edit-acts button {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.memory-edit-save { background: var(--ink); color: var(--bg); }
+.memory-edit-cancel { background: var(--surface-2); color: var(--muted); }
 .memory-empty {
   margin: 0;
   padding: 28px 0 20px;

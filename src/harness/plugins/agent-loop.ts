@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isAbortError, throwIfAborted } from "../abort";
 import type { Plugin } from "../kernel";
 import { accumulateToolCallChunks, createHistoryMessages, extractStreamDelta, extractUsage, parseJsonObject } from "../stream";
-import type { LoopInput, PlanStep, StreamEvent, TokenUsage } from "../types";
+import type { LoopInput, MemoryPayload, PlanStep, StreamEvent, TokenUsage } from "../types";
 import { createImageBatches, createUserMessage, getImageRequestError, isDeepseekOcrModel } from "../vision";
 import type { LlmFactory } from "./llm";
 import type { SessionLog } from "./session";
@@ -16,6 +16,93 @@ import { workspaceToolPolicy, type WorkspaceService } from "./workspace";
 const maxToolRounds = 8;
 // free 回合（编排类工具，如 dispatch_subtasks）单独限额：防止校验持续失败时模型无限免费重试。
 const maxFreeRounds = 2;
+
+// 长期记忆按需读取工具：消息尾部只注入记忆索引（id、分类、摘要），完整内容由模型按 id 调用本工具读取。
+export const MEMORY_TOOL_NAME = "read_memory";
+
+type LocalTool = {
+  name: string;
+  description: string;
+  parameters: Record<string, { type: string; description?: string; required?: boolean }>;
+  execute: (args: Record<string, unknown>) => unknown;
+};
+
+// read_memory 本回合是否可达：有工具可用，且角色工具白名单未排除它。
+function memoryReachableFor(input: LoopInput, allowTools: boolean) {
+  return allowTools && (!input.allowedTools || input.allowedTools.includes(MEMORY_TOOL_NAME));
+}
+
+// 过滤出内容有效的记忆条目；无 id 的条目按序补确定性 id，索引注入与 read_memory 两侧共用一致标识。
+function validMemories(input: LoopInput): MemoryPayload[] {
+  return (input.memories || [])
+    .filter((item) => Boolean(item && typeof item.content === "string" && item.content.trim()))
+    .map((item, index) => (item.id ? item : { ...item, id: `m${index + 1}` }));
+}
+
+// 记忆注入文本：索引层只带摘要（正文按需读取），无工具回合全量注入（与旧行为一致）。
+function buildMemoryExtra(items: MemoryPayload[], indexOnly: boolean) {
+  if (!items.length) return "";
+  if (indexOnly) {
+    return [
+      "以下是跨会话保留的长期记忆索引（id、分类与一句话摘要）。与当前任务相关且索引信息不足时，按 id 调用 read_memory 工具读取完整内容；不要凭摘要臆测细节，也不要复述本段：",
+      ...items.map((item) => `- [${item.id || ""}] ${item.type || "project"}: ${item.description || item.content}`),
+    ].join("\n");
+  }
+  return [
+    "以下是跨会话保留的长期记忆（用户明确要求或确认过的偏好、约定与背景）。回答时主动运用，不要复述本段内容：",
+    ...items.map((item) => `- ${item.type ? `${item.type}: ` : ""}${item.content}`),
+  ].join("\n");
+}
+
+// 按请求的记忆集合构造 read_memory 局部工具实例（注册表是全局的，记忆按请求传入，不能进全局表）。
+function createMemoryTool(items: MemoryPayload[]): LocalTool {
+  return {
+    name: MEMORY_TOOL_NAME,
+    description: "读取长期记忆的完整内容。消息尾部只附带记忆索引（id、分类、一句话摘要）；当某条记忆与本任务相关且索引信息不足以完成任务时，按 id 调用本工具读取完整内容。",
+    parameters: {
+      ids: { type: "array", required: true, description: "要读取的记忆条目 id 数组（来自记忆索引）" },
+    },
+    execute(args) {
+      const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string" && Boolean(value.trim())) : [];
+      if (!ids.length) return { error: "ids 必须是非空字符串数组。" };
+      const entries: Array<Record<string, unknown>> = [];
+      const missing: string[] = [];
+      for (const id of ids) {
+        const item = items.find((entry) => entry.id === id);
+        if (item) entries.push({ id: item.id, type: item.type || "project", description: item.description || "", content: item.content });
+        else missing.push(id);
+      }
+      return { entries, ...(missing.length ? { missing } : {}) };
+    },
+  };
+}
+
+// 局部工具的 schema，与注册表 schema 同形。
+function localToolSchema(tool: LocalTool) {
+  const properties: Record<string, { type: string; description?: string }> = {};
+  const required: string[] = [];
+  for (const [key, spec] of Object.entries(tool.parameters)) {
+    properties[key] = { type: spec.type, description: spec.description };
+    if (spec.required) required.push(key);
+  }
+  return {
+    type: "function" as const,
+    function: { name: tool.name, description: tool.description, parameters: { type: "object", properties, required } },
+  };
+}
+
+// 局部工具执行：与注册表 execute 相同的防护（中止重抛、异常转错误 JSON）。
+async function executeLocalTool(tool: LocalTool, args: Record<string, unknown>, signal?: AbortSignal) {
+  try {
+    throwIfAborted(signal);
+    const result = tool.execute(args);
+    throwIfAborted(signal);
+    return typeof result === "string" ? result : JSON.stringify(result);
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) throw error;
+    return JSON.stringify({ error: error instanceof Error ? error.message : "工具执行失败" });
+  }
+}
 
 type TurnProgress = { answer: string; usage?: TokenUsage };
 
@@ -59,10 +146,10 @@ export const agentLoopPlugin: Plugin = {
         // 技能与记忆只影响当前回合，追加到最后一条用户消息而不是 system：system 逐字节稳定，
         // 供应商前缀缓存不会因为某回合用了技能或记忆增删而整段失效。
         const skillExtra = skills?.promptFor(input.message.match(/\$[a-z0-9-]+/gi) || []) || "";
-        const memoryItems = (input.memories || []).map((item) => item.trim()).filter(Boolean);
-        const memoryExtra = memoryItems.length
-          ? `以下是跨会话保留的长期记忆（用户明确要求或确认过的偏好、约定与背景）。回答时主动运用，不要复述本段内容：\n${memoryItems.map((item) => `- ${item}`).join("\n")}`
-          : "";
+        // 记忆注入分两层：有 read_memory 工具的回合只注入索引（id+分类+摘要），完整内容按需读取；
+        // 无工具或白名单不含 read_memory 的回合（聊天模式、DeepSeek OCR、research 子任务）全量注入。
+        const allowTools = (input.mode || "chat") !== "chat" && !isDeepseekOcrModel(input.model);
+        const memoryExtra = buildMemoryExtra(validMemories(input), memoryReachableFor(input, allowTools));
         // 工作目录也放消息尾部：模型始终知道相对路径的基准目录，system 保持稳定。
         const workspaceLine = workspace?.available ? `当前工作目录：${workspace.cwd}。read_file、write_file、list_files 的路径相对该目录解析，run_command 与 git 命令在该目录执行。` : "";
         const tailExtra = [skillExtra, workspaceLine, memoryExtra].filter(Boolean).join("\n\n");
@@ -92,7 +179,7 @@ export const agentLoopPlugin: Plugin = {
               signal,
               turnId,
               sessions,
-              allowTools: (input.mode || "chat") !== "chat" && !isDeepseekOcrModel(input.model),
+              allowTools,
               workspace,
               approvals,
               progress,
@@ -144,7 +231,14 @@ async function* runTurn(
     progress: TurnProgress;
   },
 ): AsyncGenerator<StreamEvent, boolean> {
-  const schemas = options.allowTools ? tools.schemas().filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name)) : [];
+  // read_memory 为局部工具：记忆集合按请求传入，全局注册表放不了（并发请求会互相串数据），
+  // 因此每回合按需构造，schema 与注册表同形地并入本轮绑定，执行入口在本文件。
+  const localTools = memoryReachableFor(options.input, options.allowTools) && validMemories(options.input).length
+    ? new Map([[MEMORY_TOOL_NAME, createMemoryTool(validMemories(options.input))]])
+    : new Map<string, LocalTool>();
+  const registrySchemas = options.allowTools ? tools.schemas() : [];
+  const schemas = [...registrySchemas, ...[...localTools.values()].map(localToolSchema)]
+    .filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name));
   let model = llm.create(options.input);
   if (schemas.length && model.bindTools) model = model.bindTools(schemas);
   const messages = [...options.messages];
@@ -254,7 +348,10 @@ async function* runTurn(
         }
       }
       yield { type: "tool", data: { id, name: call.name, status: "running", detail: args } };
-      const result = await tools.execute(call.name, args, { signal: options.signal });
+      const localTool = localTools.get(call.name);
+      const result = localTool
+        ? await executeLocalTool(localTool, args, options.signal)
+        : await tools.execute(call.name, args, { signal: options.signal });
       const status = toolStatusFromResult(result);
       options.sessions.append(options.turnId, { type: "tool/result", data: { name: call.name, result } });
       yield { type: "tool", data: { id, name: call.name, status, detail: { args, result } } };
