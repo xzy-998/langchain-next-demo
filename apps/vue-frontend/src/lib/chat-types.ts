@@ -112,6 +112,8 @@ export type Thread = {
   workflow?: WorkflowRunState;
   projectId?: string;
   temporary?: boolean;
+  // 软删除标记：带此字段的会话位于缓存回收站，2 小时后自动清除，期间可恢复。
+  deletedAt?: number;
 };
 
 export type ChatProject = {

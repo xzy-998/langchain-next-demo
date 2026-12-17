@@ -3,10 +3,15 @@ import type { Thread } from "./chat-types";
 
 export type ChatCacheSnapshot = { threads: Thread[]; values: Record<string, unknown> };
 export type ChatCacheChanges = ChatCacheSnapshot & { deletedThreadIds: string[] };
+export type TrashedThread = Thread & { deletedAt: number };
 export type ChatCacheBackend = {
   read: () => Promise<ChatCacheSnapshot | null>;
   write: (changes: ChatCacheChanges) => Promise<void>;
 };
+// 已删会话默认保留 2 小时，期间可在「最近删除」里恢复，超时自动清除。
+export const TRASH_RETENTION_MS = 2 * 60 * 60 * 1000;
+const TRASH_KEY = "chat-trash-v1";
+const TRASH_MAX_ENTRIES = 100;
 // loading 读取中，saved 已保存，pending 等待合并写入，saving 正在写入，error 读取或写入失败。
 type CacheStatus = "loading" | "saved" | "pending" | "saving" | "error";
 const legacyKeys = ["chat-threads-v2", "chat-prefs-v2", "chat-prompt-history", "chat-custom-skills", "chat-disabled-plugins", "chat-drafts-v1", "chat-theme-default-light-v1", "chat-active-thread-v1"];
@@ -27,14 +32,42 @@ function validateSnapshot(snapshot: ChatCacheSnapshot) {
 }
 
 // 合并短时间内的变更，仅在真正写入时复制脏会话，避免每个流式片段序列化全部历史。
-export function createChatCache(backend: ChatCacheBackend, report: (status: CacheStatus, error?: string) => void = () => {}) {
+export function createChatCache(
+  backend: ChatCacheBackend,
+  report: (status: CacheStatus, error?: string) => void = () => {},
+  options: { retentionMs?: number; now?: () => number } = {},
+) {
   let threads = new Map<string, Thread>();
   let values: Record<string, unknown> = {};
+  let trash: TrashedThread[] = [];
   const dirtyThreads = new Set<string>();
   const dirtyValues = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing: Promise<void> | undefined;
   let initialized = false;
+  const retentionMs = options.retentionMs ?? TRASH_RETENTION_MS;
+  const now = options.now ?? Date.now;
+
+  // 回收站条目必须是带数值 deletedAt 的完整会话；坏条目直接丢弃，不影响其余数据。
+  function normalizeTrashEntries(input: unknown): TrashedThread[] {
+    if (!Array.isArray(input)) return [];
+    return input
+      .filter((item): item is TrashedThread => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+        const entry = item as Partial<TrashedThread>;
+        return typeof entry.id === "string" && Boolean(entry.id) && typeof entry.title === "string" && Array.isArray(entry.items) && typeof entry.deletedAt === "number";
+      })
+      .sort((left, right) => right.deletedAt - left.deletedAt);
+  }
+
+  // 超过保留时长的条目按 deletedAt 过滤；有变化时标记脏并排队写回。
+  function purgeExpiredTrash(): boolean {
+    const usable = trash.filter((item) => now() - item.deletedAt < retentionMs);
+    if (usable.length === trash.length) return false;
+    trash = usable;
+    writeValue(TRASH_KEY, trash);
+    return true;
+  }
 
   // 按存储介质的真实完成结果更新状态，失败内容留在待保存集合内供重试。
   async function flush(): Promise<void> {
@@ -84,6 +117,9 @@ export function createChatCache(backend: ChatCacheBackend, report: (status: Cach
       threads = new Map(snapshot.threads.map((thread) => [thread.id, thread]));
       values = snapshot.values;
       initialized = true;
+      // 读入磁盘回收站并清掉已过期的条目；清理动作经 writeValue 排队写回。
+      trash = normalizeTrashEntries(values[TRASH_KEY]);
+      purgeExpiredTrash();
       if (!stored) {
         threads.forEach((thread) => dirtyThreads.add(thread.id));
         Object.keys(values).forEach((key) => dirtyValues.add(key));
@@ -116,8 +152,7 @@ export function createChatCache(backend: ChatCacheBackend, report: (status: Cach
   function saveThreads(current: Thread[], changedId?: string) {
     if (!initialized) return;
     if (changedId) {
-      const target = current.find((thread) => thread.id === changedId);
-      if (target) threads.set(changedId, target);
+      if (current.some((thread) => thread.id === changedId)) threads.set(changedId, current.find((thread) => thread.id === changedId)!);
       dirtyThreads.add(changedId);
     } else {
       const next = new Map(current.map((thread) => [thread.id, thread]));
@@ -128,7 +163,39 @@ export function createChatCache(backend: ChatCacheBackend, report: (status: Cach
     schedule();
   }
 
-  return { initialize, readValue, writeValue, saveThreads, flush, readThreads: () => [...threads.values()] };
+  // 软删除：会话克隆进回收站（同 id 覆盖旧的），磁盘记录由调用方的 persistThreads 移除。
+  // 不占 activeId/历史窗口等任何活动列表状态；临时会话不进回收站，由调用方自行判断。
+  // 按 deletedAt 升序排好再按上限截断，保证淘汰的永远是最旧条目（磁盘读入的数组是最新在前，
+  // 直接尾插截头会把最新条目误删）；克隆发生在删除瞬间，之后中断回调对原会话的修改不会进入回收站。
+  function softDeleteThread(thread: Thread) {
+    if (!initialized) return;
+    const entry = { ...(JSON.parse(JSON.stringify(thread)) as Thread), deletedAt: now() };
+    trash = [...trash.filter((item) => item.id !== thread.id), entry].sort((left, right) => left.deletedAt - right.deletedAt);
+    if (trash.length > TRASH_MAX_ENTRIES) trash = trash.slice(trash.length - TRASH_MAX_ENTRIES);
+    writeValue(TRASH_KEY, trash);
+  }
+
+  // 恢复会话：从回收站移出并返回完整会话（已去掉 deletedAt）；不存在或已过期返回 undefined。
+  function restoreThread(id: string): Thread | undefined {
+    if (!initialized) return undefined;
+    purgeExpiredTrash();
+    const index = trash.findIndex((item) => item.id === id);
+    if (index < 0) return undefined;
+    const [entry] = trash.splice(index, 1);
+    const { deletedAt: _deletedAt, ...thread } = entry;
+    writeValue(TRASH_KEY, trash);
+    return thread as Thread;
+  }
+
+  // 列出未过期的回收站条目，惰性清理过期项并排队写回。
+  // 浅克隆隔离顶层引用即可：嵌套内容只读，避免 60 秒轮询对带大附件的回收站做全量 JSON 深拷贝。
+  function readTrash(): TrashedThread[] {
+    if (!initialized) return [];
+    purgeExpiredTrash();
+    return trash.map((item) => ({ ...item }));
+  }
+
+  return { initialize, readValue, writeValue, saveThreads, softDeleteThread, restoreThread, readTrash, flush, readThreads: () => [...threads.values()] };
 }
 
 // 打开网页端 IndexedDB；桌面端首次启动迁移与网页端读写共用同一打开逻辑。

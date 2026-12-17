@@ -22,6 +22,7 @@ import {
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { useChatStore } from "../../stores/chat";
+import { TRASH_RETENTION_MS } from "../../lib/chat-cache";
 import type { ChatProject, Thread } from "../../lib/chat-types";
 
 // ChatGPT 桌面版式侧边栏：品牌菜单、新聊天、置顶 / 项目 / 临时 / 最近分组，
@@ -186,7 +187,7 @@ async function openBrowser() {
   await desktop.openBrowser();
 }
 
-function runThreadMenu(command: string, item: Thread) {
+async function runThreadMenu(command: string, item: Thread) {
   if (command === "pin") chat.togglePin(item.id);
   else if (command === "rename") startRename("thread", item.id, item.title);
   else if (command === "moveout") chat.moveThread(item.id, null);
@@ -196,9 +197,10 @@ function runThreadMenu(command: string, item: Thread) {
     chat.archiveThread(item.id);
     if (wasActive) void router.push("/chat");
   } else if (command === "delete") {
+    // 二次确认在 deleteThread 内部（Enter 快捷确认）；取消时保持原状，不切换视图。
     const wasActive = item.id === chat.activeId;
-    chat.deleteThread(item.id);
-    if (wasActive) void router.push("/chat");
+    const deleted = await chat.deleteThread(item.id);
+    if (wasActive && deleted) void router.push("/chat");
   } else if (command === "fork" || command === "export") {
     chat.selectThread(item.id);
     emit("navigate");
@@ -216,6 +218,22 @@ function runProjectMenu(command: string, project: ChatProject) {
 
 function restoreArchived(id: string) {
   chat.restoreThread(id);
+  emit("navigate");
+  void router.push("/chat");
+}
+
+// 最近删除：展示剩余保留时间，恢复后回到会话列表。
+function trashExpireText(deletedAt: number) {
+  const left = TRASH_RETENTION_MS - (Date.now() - deletedAt);
+  if (left <= 0) return "即将清除";
+  if (left < 60_000) return "1 分钟内清除";
+  const minutes = Math.round(left / 60_000);
+  if (minutes < 60) return `${minutes} 分钟后清除`;
+  return `${Math.round((minutes / 60) * 10) / 10} 小时后清除`;
+}
+
+function restoreDeleted(id: string) {
+  chat.restoreDeletedThread(id);
   emit("navigate");
   void router.push("/chat");
 }
@@ -428,6 +446,15 @@ function restoreArchived(id: string) {
         <button v-for="item in chat.archivedThreads" :key="item.id" type="button" class="sb-row" @click="restoreArchived(item.id)">
           <span class="sb-row-main"><span>{{ item.title }}</span></span>
         </button>
+      </details>
+
+      <!-- 最近删除：2 小时内点击行即可恢复，超时自动清除。 -->
+      <details v-if="chat.deletedThreads.length" class="sb-archive sb-trash">
+        <summary>最近删除（{{ chat.deletedThreads.length }}）</summary>
+        <button v-for="item in chat.deletedThreads" :key="item.id" type="button" class="sb-row sb-trash-row" :title="`${item.title}（${trashExpireText(item.deletedAt)}）`" @click="restoreDeleted(item.id)">
+          <span class="sb-row-main"><span class="sb-trash-title">{{ item.title }}</span><span class="sb-trash-expire">{{ trashExpireText(item.deletedAt) }}</span></span>
+        </button>
+        <p class="sb-trash-note">已删会话保留 2 小时，点击行即可恢复；超时自动清除</p>
       </details>
     </nav>
 

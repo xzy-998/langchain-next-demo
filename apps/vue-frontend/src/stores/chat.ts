@@ -1,6 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { uiProfile } from "../harness/plugins";
@@ -12,7 +12,7 @@ import { getWorkspaceHost, workspaceUnavailableMessage, type WorkspaceFile } fro
 import { findProvider, providerLabelOf } from "../lib/llm-catalog";
 import { downloadBlob, expandStoredUser, parseComposerMeta, safeFileName, threadToMarkdown } from "../lib/workbench-helpers";
 import { applyRuntimeDataset, isElectron } from "../lib/runtime";
-import { getChatCache } from "../lib/chat-cache";
+import { getChatCache, type TrashedThread } from "../lib/chat-cache";
 import { interruptWorkflow } from "../lib/workflow-state";
 
 const PREF_KEY = "chat-prefs-v2";
@@ -124,14 +124,10 @@ function readJson<T>(key: string, fallback: T): T {
   return getChatCache().readValue(key, fallback);
 }
 
-// 合并偏好变更后异步写入，保存错误由统一缓存状态展示。
-function writeJson(key: string, value: unknown) {
-  getChatCache().writeValue(key, value);
-}
-
-// 恢复重启前的部分回答，清除运行标识并保留可继续执行的中断状态。
-function restoreCachedThreads() {
-  const restored = getChatCache().readThreads().map((thread) => ({
+// 运行态归一化（重启读盘与回收站恢复共用）：清除流式标识、把中断的流式输出标记为已中断、
+// 进行中/待确认的工具卡与子任务按中断收尾，避免恢复后残留「进行中/待确认」的可交互状态。
+function normalizeRestoredThread(thread: Thread): Thread {
+  return {
     ...thread,
     items: thread.items.map((item) => {
       const normalized = {
@@ -140,13 +136,23 @@ function restoreCachedThreads() {
         interrupted: item.streamId && item.kind === "message" && item.role === "assistant" ? true : item.interrupted,
         text: item.kind === "tool" && ["running", "pending"].includes(item.text) ? "interrupted" : item.text,
       };
-      // 重启时没有存活回合，残留的「待处理/进行中」子任务按中断失败收尾。
+      // 恢复时没有存活回合，残留的「待处理/进行中」子任务按中断失败收尾。
       if (item.kind === "dispatch" && item.subtasks?.some((sub) => sub.status === "pending" || sub.status === "running")) {
         normalized.subtasks = item.subtasks.map((sub) => sub.status === "pending" || sub.status === "running" ? { ...sub, status: "failed" as const, error: sub.error || "已中断" } : sub);
       }
       return normalized;
     }),
-  })).sort((left, right) => right.updatedAt - left.updatedAt);
+  };
+}
+
+// 合并偏好变更后异步写入，保存错误由统一缓存状态展示。
+function writeJson(key: string, value: unknown) {
+  getChatCache().writeValue(key, value);
+}
+
+// 恢复重启前的部分回答，清除运行标识并保留可继续执行的中断状态。
+function restoreCachedThreads() {
+  const restored = getChatCache().readThreads().map(normalizeRestoredThread).sort((left, right) => right.updatedAt - left.updatedAt);
   let interrupted = false;
   for (const thread of restored) interrupted = interruptWorkflow(thread, "应用已重新打开，工作流已中断；请在协作页面重新运行") || interrupted;
   if (interrupted) getChatCache().saveThreads(restored);
@@ -1718,17 +1724,62 @@ export const useChatStore = defineStore("chat", () => {
     else newThread();
   }
 
-  // 删除会话及对应草稿，并恢复新选中会话的输入。
-  function deleteThread(id = thread.value.id) {
-    const removedId = id;
-    abortThread(removedId, { continueQueue: false, silent: true });
-    delete drafts.value[removedId];
+  // 回收站镜像：读缓存回收站供「最近删除」展示；定时惰性清理过期条目并刷新剩余时间。
+  const deletedThreads = ref<TrashedThread[]>([]);
+  function refreshDeletedThreads() {
+    deletedThreads.value = getChatCache().readTrash();
+  }
+  refreshDeletedThreads();
+  setInterval(refreshDeletedThreads, 60_000);
+
+  // 删除会话：二次确认（Enter 快捷确认）后软删除——会话进回收站保留 2 小时可恢复，
+  // 活动列表立即移除并恢复新选中会话的输入；临时会话不进回收站，删除即不可恢复。
+  async function deleteThread(id = thread.value.id): Promise<boolean> {
+    const target = threads.value.find((item) => item.id === id);
+    if (!target) return false;
+    try {
+      await ElMessageBox.confirm(
+        target.temporary
+          ? `确定删除临时会话「${target.title}」吗？临时会话不进入「最近删除」，删除后无法恢复。`
+          : `确定删除会话「${target.title}」吗？删除后 2 小时内可在侧栏「最近删除」中恢复，超时将自动清除。`,
+        "删除会话",
+        { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning", confirmButtonClass: "el-button--danger" },
+      );
+    } catch {
+      return false;
+    }
+    abortThread(id, { continueQueue: false, silent: true });
+    delete drafts.value[id];
     persistDrafts();
-    threads.value = threads.value.filter((item) => item.id !== removedId);
+    if (!target.temporary) {
+      getChatCache().softDeleteThread(target);
+      refreshDeletedThreads();
+    }
+    threads.value = threads.value.filter((item) => item.id !== id);
     if (!threads.value.length) threads.value = [emptyThread()];
     activeId.value = threads.value.find((item) => !item.archived && !item.temporary)?.id || threads.value[0].id;
     restoreDraft(activeId.value);
     persistThreads();
+    if (!target.temporary) notify("已删除，2 小时内可在侧栏「最近删除」中恢复");
+    return true;
+  }
+
+  // 恢复最近删除的会话：先做与重启读盘相同的运行态归一化（清流式标识、中断卡收尾、
+  // 工作流标记中断），再按更新时间插回会话列表并置为当前会话。
+  function restoreDeletedThread(id: string) {
+    const restored = getChatCache().restoreThread(id);
+    if (!restored) return;
+    const entry = normalizeRestoredThread({ ...restored, deletedAt: undefined });
+    if (threads.value.some((item) => item.id === entry.id)) entry.id = `${entry.id}-restored-${Date.now()}`;
+    const insertAt = threads.value.findIndex((item) => item.updatedAt < entry.updatedAt);
+    if (insertAt < 0) threads.value.push(entry);
+    else threads.value.splice(insertAt, 0, entry);
+    interruptWorkflow(entry, "会话已恢复，之前运行中的工作流已中断；请在协作页面重新运行");
+    activeId.value = entry.id;
+    restoreDraft(entry.id);
+    persistThreads(entry.id);
+    refreshDeletedThreads();
+    notify("已恢复会话");
   }
 
   // 侧栏行内重命名：直接改任意会话标题，不打开对话框。
@@ -2278,6 +2329,9 @@ export const useChatStore = defineStore("chat", () => {
     renameThread,
     selectThread,
     restoreThread,
+    restoreDeletedThread,
+    deletedThreads,
+    refreshDeletedThreads,
     undoLastTurn,
     retryLast,
     compactThread,
