@@ -136,15 +136,18 @@ function startNewProject() {
   // 桌面端弹系统文件管理器选项目文件夹，项目名自动取文件夹名；网页端退回手动输入。
   const desktop = (window as unknown as { chatDesktop?: { pickDirectory?: (title: string) => Promise<string> } }).chatDesktop;
   if (chat.isElectron && desktop?.pickDirectory) {
-    void desktop.pickDirectory("选择项目文件夹").then(async (folder) => {
-      if (!folder) return;
-      const name = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
-      const id = chat.createProject(name, folder);
-      if (!id) return;
-      const next = new Set(expandedProjects.value);
-      next.add(id);
-      expandedProjects.value = next;
-    });
+    void desktop
+      .pickDirectory("选择项目文件夹")
+      .then(async (folder) => {
+        if (!folder) return;
+        const name = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+        const id = chat.createProject(name, folder);
+        if (!id) return;
+        const next = new Set(expandedProjects.value);
+        next.add(id);
+        expandedProjects.value = next;
+      })
+      .catch(() => ElMessage.warning("目录选择失败，请重试"));
     return;
   }
   newProjectName.value = "";
@@ -184,7 +187,8 @@ async function openBrowser() {
     ElMessage.warning("内置浏览器在桌面版可用");
     return;
   }
-  await desktop.openBrowser();
+  // 桌面桥拒绝（主进程窗口创建失败等）时提示，避免 Promise 落空只在控制台报错。
+  await desktop.openBrowser().catch(() => ElMessage.warning("内置浏览器打开失败"));
 }
 
 async function runThreadMenu(command: string, item: Thread) {

@@ -1002,6 +1002,8 @@ export const useChatStore = defineStore("chat", () => {
         const label = isDeepseekOcr ? `图片 ${index + 1}` : `图片批次 ${index + 1}`;
         answers.push(batches.length > 1 ? `${label}：\n${batchAnswer}` : batchAnswer);
         answeredPrefix = answers.join("\n\n");
+        // 每批完成后清空：下一批从零累积，避免批间流式把上一批答案重复渲染进气泡。
+        batchAnswer = "";
         if (interrupted || controller.signal.aborted) {
           interrupted = true;
           break;
@@ -1223,6 +1225,8 @@ export const useChatStore = defineStore("chat", () => {
           batchAnswer = String(payload.answer || batchAnswer);
           if (payload.usage) usage.value = payload.usage as TokenUsage;
           if (!target.items.includes(assistant)) target.items.push(assistant);
+          // 后端主动推中断（客户端连接还活着）时同样标记气泡，提供「继续」入口而不是把截断答案当完整回答。
+          assistant.interrupted = true;
           flushStreamBuffers();
           persistThreads(target.id);
         } else if (event === "error") {
@@ -1498,20 +1502,27 @@ export const useChatStore = defineStore("chat", () => {
       paused.assistant.interrupted = false;
       error.value = "";
       // 分派回合的「继续」重发原始需求：续写指令对规划者毫无意义，整轮重新分派才可执行。
-      if (dispatchMode.value) {
+      // 带图回合回落普通回合续写（分派子任务无法消费图片），同样走下方续写分支。
+      if (dispatchMode.value && !paused.user.images?.length) {
+        // 整轮重新分派：清掉旧分派卡与残段气泡从零重建——旧残段不再拼进新答案，
+        // 也不会出现新旧两张分派卡并排、history 里重复提问。
+        target.items.splice(userIndex + 1);
         await executeDraft(target, {
           id: createId(),
           content: paused.user.text,
           images: paused.user.images?.slice() || [],
           mentions: paused.user.mentions,
           skill: paused.user.skill,
-        }, { existingUser: paused.user, existingAssistant: paused.assistant });
+        }, { existingUser: paused.user });
         return;
       }
       await executeDraft(target, {
         id: createId(),
         content: "请从上次中断的地方继续输出，不要重复已经写过的内容。",
-        images: [],
+        // 原图片与 @文件 引用随续跑请求重发（图片不进 history，必须走 images 字段）。
+        images: paused.user.images?.slice() || [],
+        mentions: paused.user.mentions,
+        skill: paused.user.skill,
       }, { existingUser: paused.user, existingAssistant: paused.assistant });
       return;
     }
@@ -1692,6 +1703,8 @@ export const useChatStore = defineStore("chat", () => {
   let memoryAbort: AbortController | null = null;
 
   async function autoExtractMemory(target: Thread) {
+    // 临时会话是一次性上下文，不写入长期记忆。
+    if (target.temporary) return;
     if (!autoMemory.value || !credentialsReady.value || memoryExtracting.value) return;
     const turns = target.items.filter((item) => (item.kind === "message" || item.kind === "system") && item.text.trim());
     if (!turns.length) return;
@@ -1788,7 +1801,11 @@ export const useChatStore = defineStore("chat", () => {
     captureDraft();
     const copy: Thread = JSON.parse(JSON.stringify(thread.value)) as Thread;
     copy.id = createId();
-    // 分叉只复制已有产物，活动工作流不能在新会话中显示为仍在执行。
+    // 副本按重启读盘同一套运行态收尾（清除流式标识、中断的工具卡/子任务收尾），
+    // 活动工作流另由 interruptWorkflow 关停；队列是未发送意图，不随副本继承。
+    const normalized = normalizeRestoredThread(copy);
+    normalized.queued = [];
+    Object.assign(copy, normalized);
     interruptWorkflow(copy, "从运行记录分叉，仅保留已有产物");
     copy.title = `${thread.value.title} 副本`;
     copy.createdAt = Date.now();
@@ -1934,7 +1951,16 @@ export const useChatStore = defineStore("chat", () => {
     if (lastUser === -1) return;
     const removed = items.splice(lastUser);
     const user = removed.find((item) => item.role === "user");
-    if (user) input.value = user.text;
+    if (user) {
+      input.value = user.text;
+      // 原消息的图片与 @文件 引用一并回填，重试或重发时不丢附件。
+      attachments.value = (user.images || []).slice();
+    }
+    // 撤销到压缩边界之前时同步回滚摘要，否则请求会带着过期摘要、又因缺 compact 项回退全量历史。
+    if (removed.some((item) => item.kind === "compact")) {
+      thread.value.compactedSummary = "";
+      thread.value.historyWindow = { compactAt: 0, start: 0 };
+    }
     persistThreads();
   }
 
@@ -2174,7 +2200,9 @@ export const useChatStore = defineStore("chat", () => {
     const byId = new Map(threads.value.map((item) => [item.id, item]));
     for (const item of incoming) {
       if (!item?.id) continue;
-      byId.set(item.id, item);
+      // 备份文件可能来自旧版本或手动编辑，导入前归一化并剔除运行期残留（如回收站标记）。
+      const normalized = normalizeRestoredThread(item);
+      byId.set(normalized.id, normalized);
     }
     threads.value = [...byId.values()].sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
     if (payload.customSkills?.length) {

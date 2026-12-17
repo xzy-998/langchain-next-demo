@@ -197,7 +197,9 @@ export const agentLoopPlugin: Plugin = {
           if (usage) yield { type: "usage", data: usage };
           yield { type: "done", data: { answer, usage } };
         } catch (error) {
-          if (signal?.aborted || isAbortError(error)) {
+          // 只把用户主动中止（signal 已置位）上报为 interrupted；上游伪中止（AbortError 名但
+          // signal 健康，多为连接中断）落 error 分支，把真实错误交给用户而不是误导为已中断。
+          if (signal?.aborted) {
             const { answer, usage } = progress;
             sessions.append(turnId, { type: "turn/interrupted", data: { answer, usage } });
             yield { type: "interrupted", data: { answer, usage } };
@@ -362,9 +364,10 @@ async function* runTurn(
       }
       messages.push(new ToolMessage({ content: result, tool_call_id: callId }));
     }
-    // 编排类工具（free）的回合不占预算：分派产出还要再给模型一轮整合——
+    // 编排类工具（free）与记忆读取（read_memory）的回合不占预算：分派产出还要再给模型一轮整合，
     // 否则预算恰好在分派轮耗尽时，子任务产出随工具结果一起被丢弃，最终答案永不生成。
-    const freeRound = calls.every((call) => tools.list().some((def) => def.name === call.name && def.free));
+    // 本轮只要含这类工具就免（模型可能同轮混调 read_memory + dispatch_subtasks），独立限额防滥用。
+    const freeRound = calls.some((call) => call.name === MEMORY_TOOL_NAME || tools.list().some((def) => def.name === call.name && def.free));
     if (freeRound && freeRounds < maxFreeRounds) {
       freeRounds += 1;
     } else {

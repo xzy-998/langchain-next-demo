@@ -55,17 +55,28 @@ async function main() {
     equal(calls, MODEL_CALL_MAX_RETRIES + 1);
   });
 
-  // invoke：AbortError 不重试（用户主动停止）。
-  await test("invoke AbortError 不重试", async () => {
+  // invoke：AbortError 名但 signal 健康属于伪中止（上游断连伪装），按断连重试；
+  // 只有 signal 已置位的用户中止才 0 次重试。
+  await test("invoke 伪中止重试、真中止跳过", async () => {
     let calls = 0;
+    const call = async () => {
+      calls += 1;
+      if (calls <= 2) throw abortError();
+      return "ok";
+    };
+    equal(await retryModelCall(call, fast), "ok");
+    equal(calls, 3, "伪中止（无 signal）应继续重试");
+    const controller = new AbortController();
+    controller.abort();
+    let abortedCalls = 0;
     await rejects(
       () =>
         retryModelCall(async () => {
-          calls += 1;
+          abortedCalls += 1;
           throw abortError();
-        }, fast),
+        }, { ...fast, signal: controller.signal }),
     );
-    equal(calls, 1);
+    equal(abortedCalls, 1, "signal 已置位的真中止立即放弃");
   });
 
   // invoke：退避等待期间用户中止，立即停止且不再发请求。
@@ -129,6 +140,22 @@ async function main() {
       for await (const chunk of retryableStream(open, fast)) void chunk;
     }, /503 unavailable/);
     equal(opens, MODEL_CALL_MAX_RETRIES + 1);
+  });
+
+  // stream：建流阶段伪中止（AbortError 名、signal 健康）同样重试。
+  await test("stream 伪中止建流失败重试", async () => {
+    let opens = 0;
+    const open = async () => {
+      opens += 1;
+      if (opens <= 2) throw abortError();
+      return (async function* () {
+        yield "a";
+      })();
+    };
+    const chunks: string[] = [];
+    for await (const chunk of retryableStream(open, fast)) chunks.push(chunk as string);
+    deepEqual(chunks, ["a"]);
+    equal(opens, 3);
   });
 
   // stream：退避等待期间中止，立即停止且不再建流。

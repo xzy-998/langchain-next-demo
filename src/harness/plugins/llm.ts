@@ -59,7 +59,9 @@ export async function retryModelCall<T>(call: () => Promise<T>, options: RetryOp
     try {
       return await call();
     } catch (error) {
-      if (options.signal?.aborted || isAbortError(error) || attempt >= maxRetries) throw error;
+      // 只有用户主动中止（signal 已置位）才放弃重试；上游把连接中断包装成 AbortError 名字
+      // 而 signal 健康时属于可重试的断连，按承诺继续退避重试。
+      if (options.signal?.aborted || attempt >= maxRetries) throw error;
       const waitMs = retryBackoffMs(attempt, baseDelayMs, maxDelayMs);
       console.warn(`[llm] 模型请求失败，${(waitMs / 1000).toFixed(1)} 秒后重试（第 ${attempt + 1}/${maxRetries} 次）：${describeError(error)}`);
       await delay(waitMs, options.signal);
@@ -84,7 +86,8 @@ export async function* retryableStream<T>(
       return;
     } catch (error) {
       // 已产出内容后的中途报错不能重试：重跑会从头输出造成重复，直接上抛由回合层处理。
-      if (emitted || options.signal?.aborted || isAbortError(error) || attempt >= maxRetries) throw error;
+      // 只有 signal 已置位的用户中止放弃重试；伪中止（AbortError 名但 signal 健康）视为断连重试。
+      if (emitted || options.signal?.aborted || attempt >= maxRetries) throw error;
       const waitMs = retryBackoffMs(attempt, baseDelayMs, maxDelayMs);
       console.warn(`[llm] 模型流建立失败，${(waitMs / 1000).toFixed(1)} 秒后重试（第 ${attempt + 1}/${maxRetries} 次）：${describeError(error)}`);
       await delay(waitMs, options.signal);
