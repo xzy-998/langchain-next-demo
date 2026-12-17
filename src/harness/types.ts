@@ -1,7 +1,8 @@
 export type ChatMode = "agent" | "chat" | "plan";
 export type Personality = "none" | "friendly" | "pragmatic";
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
-export type PermissionMode = "request" | "automatic" | "full";
+// autoEdits：文件写入自动放行，执行命令与 git 变更仍逐次确认（介于询问与全自动之间的中间档）。
+export type PermissionMode = "request" | "autoEdits" | "automatic" | "full";
 
 export type TokenUsage = {
   input: number;
@@ -32,7 +33,6 @@ export type ToolDefinition = {
 };
 
 export type StreamEvent =
-  | { type: "session"; data: { threadId: string; turnId: string } }
   | { type: "reasoning"; data: { delta: string } }
   | { type: "message"; data: { delta: string } }
   | { type: "tool"; data: { id: string; name: string; status: "pending" | "running" | "completed" | "error" | "blocked"; detail?: unknown } }
@@ -61,6 +61,8 @@ export type LoopInput = LlmConfig & {
   goal?: string;
   compactedSummary?: string;
   permission?: PermissionMode;
+  // 提交/合并信息剥离 AI 署名尾注（Co-Authored-By/Generated with）；缺省开启，仅前端显式传 false 时关闭。
+  stripAgentCredits?: boolean;
   threadId?: string;
   turnId?: string;
   allowedTools?: string[];
@@ -77,8 +79,3 @@ export type MemoryPayload = {
   content: string;
 };
 
-export type SessionEvent = {
-  at: number;
-  type: string;
-  data: unknown;
-};

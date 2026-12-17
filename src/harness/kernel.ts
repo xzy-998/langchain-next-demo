@@ -78,7 +78,6 @@ export class HarnessContext {
     this.children.push(child);
     const extra = plugin.apply(child);
     if (typeof extra === "function") child.effect(() => extra);
-    this.emit("plugin/mounted", plugin.name);
     return child;
   }
 
@@ -92,7 +91,6 @@ export class HarnessContext {
     if (this.parent) {
       const index = this.parent.children.indexOf(this);
       if (index >= 0) this.parent.children.splice(index, 1);
-      this.emit("plugin/unmounted", this.meta.name);
     } else {
       this.services.clear();
       this.listeners.clear();

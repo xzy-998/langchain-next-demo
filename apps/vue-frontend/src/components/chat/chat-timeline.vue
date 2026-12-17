@@ -200,14 +200,25 @@ function copyItem(item: ChatItem, button?: HTMLElement) {
 
 // 待确认的工具调用：允许则跑，跳过则标记；同一时刻只允许点一次，避免重复请求。
 const approvingIds = ref<string[]>([]);
-async function decideTool(item: ChatItem, allow: boolean) {
+async function decideTool(item: ChatItem, allow: boolean, always = false) {
   if (approvingIds.value.includes(item.id)) return;
   approvingIds.value = [...approvingIds.value, item.id];
   try {
-    await chat.approveTool(item.id, allow);
+    await chat.approveTool(item.id, allow, always);
   } finally {
     approvingIds.value = approvingIds.value.filter((id) => id !== item.id);
   }
+}
+
+// 可加入「本项目总是允许」白名单的工具：写文件、命令、git 与全部 MCP 工具。
+function canAlwaysAllow(item: ChatItem) {
+  const name = item.toolName || "";
+  return ["write_file", "run_command", "git_command"].includes(name) || name.startsWith("mcp__");
+}
+
+// 限额类错误判定：命中供应商限流/额度特征时提供定时重试选项。
+function isLimitError(message: string) {
+  return /429|quota|额度|限流|速率|rate.?limit|insufficient|too many requests/i.test(message);
 }
 
 // 分派卡片的子任务状态文案与标记，与后端 DispatchSubtaskStatus 对齐。
@@ -354,6 +365,23 @@ function toolPreview(item: ChatItem) {
           </ol>
         </div>
         <div
+          v-else-if="item.kind === 'diff'"
+          :id="`chat-item-${item.id}`"
+          class="item diff"
+          :class="{ 'is-find': matchIds[chat.findIndex] === item.id }"
+        >
+          <details>
+            <summary>
+              <el-icon aria-hidden="true"><Document /></el-icon>
+              <span>{{ item.title || "本回合改动" }}</span>
+            </summary>
+            <div class="diff-files">
+              <code v-for="file in item.diffFiles" :key="file" class="diff-file">{{ file }}</code>
+            </div>
+            <pre class="diff-body">{{ item.text }}</pre>
+          </details>
+        </div>
+        <div
           v-else-if="item.kind === 'dispatch'"
           :id="`chat-item-${item.id}`"
           class="item dispatch"
@@ -399,6 +427,16 @@ function toolPreview(item: ChatItem) {
               <div v-if="item.text === 'pending'" class="tool-actions">
                 <button type="button" class="tool-btn approve" :disabled="approvingIds.includes(item.id)" @click="decideTool(item, true)">
                   <el-icon aria-hidden="true"><Check /></el-icon>允许执行
+                </button>
+                <button
+                  v-if="canAlwaysAllow(item)"
+                  type="button"
+                  class="tool-btn approve"
+                  :disabled="approvingIds.includes(item.id)"
+                  title="批准并把此类操作加入本项目白名单，之后不再询问"
+                  @click="decideTool(item, true, true)"
+                >
+                  <el-icon aria-hidden="true"><Check /></el-icon>本项目总是允许
                 </button>
                 <button type="button" class="tool-btn skip" :disabled="approvingIds.includes(item.id)" @click="decideTool(item, false)">跳过</button>
               </div>
@@ -497,6 +535,17 @@ function toolPreview(item: ChatItem) {
         </div>
       </div>
       <el-alert v-if="chat.error" class="error-alert" :title="chat.error" type="error" :closable="false" show-icon />
+      <div v-if="chat.error" class="error-actions">
+        <template v-if="isLimitError(chat.error)">
+          <button type="button" class="error-action" @click="chat.retryLast()">现在重试</button>
+          <button type="button" class="error-action" @click="chat.scheduleRetry(5)">5 分钟后重试</button>
+          <button type="button" class="error-action" @click="chat.scheduleRetry(30)">30 分钟后重试</button>
+        </template>
+        <button v-else type="button" class="error-action" @click="chat.retryLast()">重试</button>
+        <button v-if="chat.thread.queued.length && !chat.loading" type="button" class="error-action" @click="chat.resumeQueue()">
+          继续发送队列（{{ chat.thread.queued.length }}）
+        </button>
+      </div>
     </div>
     <button v-if="showJump" class="jump-bottom" type="button" title="跳到最新" @click="scrollBottom(true)">
       <el-icon><Bottom /></el-icon>

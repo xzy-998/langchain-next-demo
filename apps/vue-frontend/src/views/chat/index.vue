@@ -65,6 +65,11 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 
     <!-- 消息区、实时改动进度、内置终端和底部输入区。 -->
     <ChatTimeline />
+    <!-- 移动类操作的 5 秒撤销条（归档等）。 -->
+    <div v-if="chat.undoToast" class="undo-toast">
+      <span>{{ chat.undoToast.text }}</span>
+      <button type="button" @click="chat.undoLastAction()">撤销</button>
+    </div>
     <TurnActivity />
     <TerminalPanel />
     <ChatComposer v-if="chat.thread.workflow?.status !== 'running'" />

@@ -1,7 +1,6 @@
 import { equal } from "node:assert/strict";
 import { createHarness, type Plugin } from "./kernel";
 import { agentLoopPlugin, type AgentLoop } from "./plugins/agent-loop";
-import { sessionPlugin } from "./plugins/session";
 import { systemPromptPlugin } from "./plugins/system-prompt";
 import { toolsPlugin } from "./plugins/tools";
 import type { StreamEvent } from "./types";
@@ -44,7 +43,7 @@ function hangingLlm(): Plugin {
 }
 
 function createLoop() {
-  const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, hangingLlm(), agentLoopPlugin]);
+  const ctx = createHarness([toolsPlugin, systemPromptPlugin, hangingLlm(), agentLoopPlugin]);
   return { ctx, loop: ctx.get<AgentLoop>("agentLoop") };
 }
 
@@ -107,7 +106,7 @@ async function main() {
         });
       },
     };
-    const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, scripted, agentLoopPlugin]);
+    const ctx = createHarness([toolsPlugin, systemPromptPlugin, scripted, agentLoopPlugin]);
     const loop = ctx.get<AgentLoop>("agentLoop");
     const events: StreamEvent[] = [];
     for await (const event of loop.run({

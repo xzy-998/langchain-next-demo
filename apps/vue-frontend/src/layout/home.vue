@@ -133,7 +133,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-shell workspace-shell" :class="{ maximized: chat.maximized && chat.isElectron, web: !chat.isElectron }" :data-density="chat.density">
+  <div class="app-shell workspace-shell" :class="{ web: !chat.isElectron }" :data-density="chat.density">
     <InjectedTitleBar v-if="chat.isElectron" />
     <!-- 缓存读取失败时暂停会话操作，避免覆盖原数据。 -->
     <el-alert v-if="cacheError" :title="cacheReady ? '会话尚未保存，请重试后再关闭' : '会话缓存读取失败'" type="error" :closable="false" show-icon>

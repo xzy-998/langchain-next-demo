@@ -21,14 +21,10 @@ const skillIndex = ref(0);
 const historyCursor = ref(-1);
 const historyStash = ref("");
 const modes: ChatMode[] = ["agent", "chat", "plan"];
-const personalities: Personality[] = ["none", "friendly", "pragmatic"];
 const efforts: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh"];
-const permissions: PermissionMode[] = ["request", "automatic", "full"];
 // ChatGPT 同款底部操作区：模式 / 推理 / 权限均以中文标签展示。
 const modeLabels: Record<ChatMode, string> = { agent: "智能体", chat: "聊天", plan: "计划" };
 const effortLabels: Record<ReasoningEffort, string> = { minimal: "极简", low: "低", medium: "中", high: "高", xhigh: "极高" };
-const permissionLabels: Record<PermissionMode, string> = { request: "询问", automatic: "自动", full: "完全访问" };
-const personalityLabels: Record<Personality, string> = { none: "默认", friendly: "友好", pragmatic: "务实" };
 const slashItems = computed(() => chat.commands.filter(chat.slashQuery));
 const mentionItems = computed(() => chat.workspaceFiles
   .filter((item) => !chat.mentionQuery || item.path.toLowerCase().includes(chat.mentionQuery.toLowerCase()) || item.name.toLowerCase().includes(chat.mentionQuery.toLowerCase()))
@@ -171,10 +167,6 @@ function changeModel(value: string | number | object) {
   }
   const message = workflow.useModelInChat(command);
   if (message) chat.notify(message);
-}
-
-function setPersonality(value: Personality) {
-  chat.setPersonality(value);
 }
 
 // 根据生成和中断状态提示接下来可以执行的输入操作。

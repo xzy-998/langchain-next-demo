@@ -131,12 +131,6 @@ export class ChatController {
     return this.chatService.listPlugins();
   }
 
-  @Get("turns/:turnId")
-  @ApiOperation({ summary: "读取一次回合的追加式轨迹" })
-  readTurn(@Param("turnId") turnId: string) {
-    return this.chatService.readTurn(turnId);
-  }
-
   @Post("chat")
   @ApiOperation({ summary: "调用模型完成对话" })
   async chat(@Body() body: ChatRequestDto) {
@@ -264,8 +258,8 @@ export class ChatController {
   }
 
   @Post("chat/approve")
-  @ApiOperation({ summary: "批准或跳过等待确认的工具调用" })
+  @ApiOperation({ summary: "批准或跳过等待确认的工具调用，可同时加入本项目白名单" })
   approveTool(@Body() body: ApproveToolDto) {
-    return this.chatService.approveTool(body.id, body.allow);
+    return this.chatService.approveTool(body.id, body.allow, body.always);
   }
 }

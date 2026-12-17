@@ -55,7 +55,7 @@ export class WorkflowRequestDto {
   @ApiProperty({ type: [String], description: "顺序模式为步骤；自由协作为参与者，第一位是首次负责人" })
   @IsArray() @ArrayNotEmpty() @IsString({ each: true }) steps: string[];
   @ApiProperty({ minimum: 0, maximum: 5, default: 2 }) @IsInt() @Min(0) @Max(5) maxRepairRounds: number;
-  @ApiProperty({ enum: ["request", "automatic", "full"] }) @IsIn(["request", "automatic", "full"]) permission: PermissionMode;
+  @ApiProperty({ enum: ["request", "autoEdits", "automatic", "full"] }) @IsIn(["request", "autoEdits", "automatic", "full"]) permission: PermissionMode;
   @ApiProperty({ enum: ["sequence", "dynamic", "coordinated"], required: false }) @IsOptional() @IsIn(["sequence", "dynamic", "coordinated"]) mode?: WorkflowMode;
   @ApiProperty({ minimum: 1, maximum: 30, required: false }) @IsOptional() @IsInt() @Min(1) @Max(30) maxTurns?: number;
   @ApiProperty({ type: [WorkflowHistoryDto], required: false }) @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => WorkflowHistoryDto) history?: WorkflowHistoryDto[];

@@ -1,10 +1,11 @@
 import { BadGatewayException, BadRequestException, Injectable } from "@nestjs/common";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { backendProfile } from "../harness/profile";
 import { createChatGraph, normalizeBaseUrl, type LlmFactory } from "../harness/plugins/llm";
 import type { AgentLoop } from "../harness/plugins/agent-loop";
 import type { CompactService } from "../harness/plugins/compact";
-import type { SessionLog } from "../harness/plugins/session";
 import type { StreamEvent } from "../harness/types";
 import { createHistoryMessages } from "../harness/stream";
 import { createImageBatches, createUserMessage, getImageRequestError } from "../harness/vision";
@@ -23,10 +24,6 @@ import type { BranchWorkspaceTarget, WorkspaceDiffArea, WorkspaceIndexAction } f
 import { listWorkspaceChanges, readWorkspaceFileDiff, updateWorkspaceIndex } from "../workspaces/workspace-review";
 import { readWorkspaceComparison, readWorkspaceComparisonFile } from "../workspaces/workspace-comparison";
 
-export { createImageBatches, createUserMessage, getImageRequestError, getModelSettings } from "../harness/vision";
-export { createChatGraph } from "../harness/plugins/llm";
-export { createCompactPrompt } from "../harness/plugins/compact";
-export { extractStreamDelta, accumulateToolCallChunks } from "../harness/stream";
 
 @Injectable()
 export class ChatService {
@@ -39,6 +36,61 @@ export class ChatService {
 
   constructor() {
     this.ctx = createHarness(backendProfile);
+    this.restoreApprovalAllowlist();
+  }
+
+  // 「本项目总是允许」白名单持久化在 .chat-data/approval-allowlist.json，按工作区目录分组；
+  // 启动时只把当前工作区分组恢复进审批门，切换工作区（setRoot）时重载。
+  private restoreApprovalAllowlist() {
+    const gate = this.ctx.get<ApprovalGate>("approvals");
+    const cwd = this.ctx.get<WorkspaceService>("workspace").cwd;
+    gate.addAlwaysAllowed(this.readApprovalAllowlist(cwd));
+  }
+
+  // 读指定工作区的白名单分组；文件缺失或损坏时返回空数组。
+  private readApprovalAllowlist(cwd: string) {
+    try {
+      const file = path.join(process.env.CHAT_DATA_DIRECTORY || ".chat-data", "approval-allowlist.json");
+      const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+      const items = raw[cwd];
+      return Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // 批准选「总是允许」时把操作指纹追加写入当前工作区分组；临时文件 + rename 保证原子性，
+  // 损坏时按当前分组重建而非整份覆盖，避免抹掉其他工作区的白名单。
+  private persistApprovalAlways(cwd: string, fingerprint: string) {
+    try {
+      const dir = path.resolve(process.env.CHAT_DATA_DIRECTORY || ".chat-data");
+      mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, "approval-allowlist.json");
+      const all = (() => {
+        try {
+          return JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+        } catch {
+          // 文件缺失或半截 JSON：保留其他分组无从谈起，按空对象重建（当前分组会重新写入）。
+          return {} as Record<string, unknown>;
+        }
+      })();
+      const items = Array.isArray(all[cwd]) ? (all[cwd] as unknown[]).filter((item): item is string => typeof item === "string") : [];
+      if (!items.includes(fingerprint)) items.push(fingerprint);
+      all[cwd] = items;
+      const tmp = `${file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(all, null, 2), "utf8");
+      renameSync(tmp, file);
+    } catch {
+      // 持久化失败仅影响重启后的记忆，本次会话白名单仍生效。
+    }
+  }
+
+  // 切换工作区后重载审批白名单：清掉旧目录的指纹，注入新目录的分组。
+  reloadApprovalAllowlist() {
+    const gate = this.ctx.get<ApprovalGate>("approvals");
+    gate.resetAlwaysAllowed();
+    const cwd = this.ctx.get<WorkspaceService>("workspace").cwd;
+    gate.addAlwaysAllowed(this.readApprovalAllowlist(cwd));
   }
 
   // 排队即占槽，授予时检查中止：等待期间被中断的等待者不把闸门握在手里，
@@ -168,7 +220,6 @@ export class ChatService {
   }
 
   readTurn(turnId: string) {
-    return { turnId, events: this.ctx.get<SessionLog>("sessions").read(turnId) };
   }
 
   async chat(body: ChatRequestDto) {
@@ -218,7 +269,7 @@ export class ChatService {
   // 简单任务一次调用直接回答，复杂任务由模型自行拆分并由它本人整合产出。
   streamDispatch(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
     this.ensureDispatchTool();
-    return this.trackTurnDispatch(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { workspaceCwd: this.ctx.get<WorkspaceService>("workspace").cwd, acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal) }, signal));
+    return this.trackTurnDispatch(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal) }, signal));
   }
 
   // 分派工具注册进全局工具表，available 随回合上下文开关（仅分派主回合可见）。
@@ -265,6 +316,8 @@ export class ChatService {
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : "切换工作区失败");
     }
+    // 白名单按工作区目录分组：切换后清掉旧目录指纹并注入新目录的分组。
+    this.reloadApprovalAllowlist();
     return this.workspace();
   }
 
@@ -314,9 +367,13 @@ export class ChatService {
     }
   }
 
-  approveTool(id: string, allow: boolean) {
-    const ok = this.ctx.get<ApprovalGate>("approvals").resolve(id, allow);
+  approveTool(id: string, allow: boolean, always?: boolean) {
+    const gate = this.ctx.get<ApprovalGate>("approvals");
+    // 选「总是允许」时先取登记的指纹再结算等待项，随后写入白名单文件。
+    const fingerprint = always && allow ? gate.fingerprintOf(id) : undefined;
+    const ok = gate.resolve(id, allow, always);
     if (!ok) throw new BadRequestException("没有等待确认的操作");
+    if (fingerprint) this.persistApprovalAlways(this.ctx.get<WorkspaceService>("workspace").cwd, fingerprint);
     return { ok: true };
   }
 

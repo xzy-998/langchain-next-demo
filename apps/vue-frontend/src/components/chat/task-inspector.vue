@@ -11,6 +11,14 @@ function formatCount(value: number) {
   return value.toLocaleString("zh-CN");
 }
 
+// 工作区权限一句话说明：按档位描述哪些动作需要确认。
+const permissionHint = computed(() => ({
+  request: "写入和命令需要确认",
+  autoEdits: "写入自动放行，命令需要确认",
+  automatic: "自动放行已授权的操作",
+  full: "全部操作不再询问",
+}[chat.permission] || `权限 ${chat.permission}`));
+
 const subStatusLabels: Record<DispatchSubtaskView["status"], string> = {
   pending: "待处理",
   running: "进行中",
@@ -164,7 +172,7 @@ function outputTail(text?: string) {
     <section v-if="chat.isElectron" data-tone="mint">
       <h2><el-icon><FolderOpened /></el-icon> 工作区</h2>
       <p class="workspace-path">{{ chat.workspace.available ? chat.workspace.cwd || "已接入" : "未接入" }}</p>
-      <p class="muted">{{ chat.workspace.available ? (chat.permission === "request" ? "写入和命令需要确认" : `权限 ${chat.permission}`) : (chat.workspace.hint || "等待后端或宿主接入") }}</p>
+      <p class="muted">{{ chat.workspace.available ? permissionHint : (chat.workspace.hint || "等待后端或宿主接入") }}</p>
     </section>
   </aside>
 </template>

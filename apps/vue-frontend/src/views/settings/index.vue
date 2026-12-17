@@ -25,7 +25,7 @@ const navGroups = computed(() => [
     label: "智能",
     items: [
       { id: "ai", label: "AI 能力", rows: ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知"] },
-      { id: "agent", label: "工作区与权限", rows: ["执行权限", "工作区目录"] },
+      { id: "agent", label: "工作区与权限", rows: ["执行权限", "剥离 AI 署名", "工作区目录"] },
       { id: "features", label: "功能开关", rows: ["仪表盘", "插件", "技能", "代码对比", "AI 协作工作流", "模型配置"] },
     ],
   },
@@ -61,7 +61,7 @@ function hitAny(labels: string[]) {
 }
 
 const aiRowLabels = ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知"];
-const agentRowLabels = ["执行权限", "工作区目录"];
+const agentRowLabels = ["执行权限", "剥离 AI 署名", "工作区目录"];
 const generalRowLabels = ["模型连接", "快捷键", "命令面板"];
 
 // 从对话输入区迁入的设置项：模式、语气、快速档、分派与权限。改动即时生效并持久化。
@@ -77,6 +77,7 @@ const personalityOptions: Array<{ value: Personality; label: string }> = [
 ];
 const permissionOptions: Array<{ value: PermissionMode; label: string; hint: string; tone: "ok" | "warn" | "danger" }> = [
   { value: "request", label: "询问", hint: "写入文件与执行命令前逐次确认（推荐）", tone: "ok" },
+  { value: "autoEdits", label: "编辑自动", hint: "文件写入自动放行，执行命令与 git 变更前仍逐次确认", tone: "warn" },
   { value: "automatic", label: "自动", hint: "自动放行已授权的工具调用，不再询问", tone: "warn" },
   { value: "full", label: "完全访问", hint: "不询问地读写文件并执行命令，风险最高", tone: "danger" },
 ];
@@ -336,6 +337,13 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
               </div>
             </el-popover>
           </div>
+          <div v-show="hit('剥离 AI 署名')" class="settings-row">
+            <div class="settings-row-text">
+              <p class="settings-row-title">剥离 AI 署名</p>
+              <p class="muted">提交与合并信息在执行前自动移除 Co-Authored-By、Generated with 等机器人尾注，保留人类署名。</p>
+            </div>
+            <el-switch :model-value="chat.stripAgentCredits" @change="onSwitch(() => chat.setStripAgentCredits())" />
+          </div>
           <div v-show="hit('工作区目录')" class="settings-row">
             <div class="settings-row-text">
               <p class="settings-row-title">工作区目录</p>
@@ -459,7 +467,6 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
         <el-descriptions v-show="!searchQuery.trim()" class="settings-list" :column="1" border>
           <el-descriptions-item label="产品">998_code · {{ chat.isElectron ? "桌面端" : "网页端" }}</el-descriptions-item>
           <el-descriptions-item label="后端地址">{{ apiBaseUrl }}</el-descriptions-item>
-          <el-descriptions-item v-if="chat.isElectron" label="运行目标">{{ chat.runTarget }}</el-descriptions-item>
           <el-descriptions-item label="会话">{{ chat.threads.length }} · 归档 {{ chat.archivedThreads.length }} · 最近删除 {{ chat.deletedThreads.length }}</el-descriptions-item>
         </el-descriptions>
       </div>

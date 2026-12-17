@@ -56,7 +56,6 @@ const CATALOG: Record<string, PluginVisual> = {
   compact: { icon: Fold, tone: "mint", label: "上下文压缩" },
   "tool-update-plan": { icon: Flag, tone: "amber", label: "计划工具" },
   workspace: { icon: FolderOpened, tone: "mint", label: "工作区", blurb: "文件、diff、审查和本地/云端执行入口。" },
-  sandbox: { icon: Box, tone: "amber", label: "沙箱策略" },
   mcp: { icon: Connection, tone: "sky", label: "MCP 注册表" },
   "agent-loop": { icon: Refresh, tone: "violet", label: "Agent 循环" },
   threads: { icon: ChatDotRound, tone: "cyan", label: "会话命令", blurb: "新建、分叉、归档、重命名和撤销当前线程。" },
@@ -68,7 +67,6 @@ const CATALOG: Record<string, PluginVisual> = {
   images: { icon: Picture, tone: "rose", label: "图片", blurb: "附件、拖拽上传和多模态发送。" },
   reasoning: { icon: Opportunity, tone: "violet", label: "思考过程", blurb: "流式展示模型推理内容。" },
   plan: { icon: Flag, tone: "cyan", label: "计划卡片", blurb: "渲染计划步骤和 update_plan 工具结果。" },
-  "mcp-ui": { icon: Connection, tone: "sky", label: "MCP 界面", blurb: "MCP 状态占位，后续接入真实服务器。" },
 };
 
 export function toneOf(name: string) {
@@ -106,5 +104,5 @@ export function presentPlugin(plugin: PluginRecord) {
 }
 
 export const SKILL_ICON = MagicStick;
-export const AUTOMATION_ICONS = { timer: Timer, monitor: Monitor };
+
 export const LANE_ICONS = { host: SetUp, ui: CollectionTag };

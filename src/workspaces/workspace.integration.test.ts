@@ -11,7 +11,6 @@ import { backendProfile } from "../harness/profile";
 import { createWorkspacePlugin, workspaceToolPolicy, type WorkspaceService } from "../harness/plugins/workspace";
 import type { ToolRegistry } from "../harness/plugins/tools";
 import type { ApprovalGate } from "../harness/plugins/approvals";
-import type { SessionLog } from "../harness/plugins/session";
 
 // 真实 HTTP 和请求宿主隔离测试，确认 API、工具、审批及轨迹指向同一个任务工作区。
 async function main() {
@@ -51,8 +50,6 @@ async function main() {
     equal(realpathSync.native(first.get<WorkspaceService>("workspace").cwd), realpathSync.native(a.cwd));
     equal(realpathSync.native(parent.get<WorkspaceService>("workspace").cwd), realpathSync.native(repository));
     equal(first.get<ApprovalGate>("approvals"), parent.get<ApprovalGate>("approvals"));
-    first.get<SessionLog>("sessions").append("scoped", { type: "test/result", data: "shared trace" });
-    equal(parent.get<SessionLog>("sessions").read("scoped").length, 1);
     equal(workspaceToolPolicy("git_command", "request", true), "confirm");
     equal(workspaceToolPolicy("git_command", "automatic", true), "allow");
     const status = await post("/api/workspaces/git", { ...a, command: "status --short" });

@@ -1,7 +1,6 @@
 import { deepEqual, equal, match, throws } from "node:assert/strict";
 import { createHarness, type Plugin } from "../harness/kernel";
 import { agentLoopPlugin } from "../harness/plugins/agent-loop";
-import { sessionPlugin } from "../harness/plugins/session";
 import { systemPromptPlugin } from "../harness/plugins/system-prompt";
 import { toolsPlugin, type ToolRegistry } from "../harness/plugins/tools";
 import type { LoopInput } from "../harness/types";
@@ -70,7 +69,7 @@ const body = {
 };
 
 function setup(script: Parameters<typeof scriptedLlm>[0]) {
-  const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, scriptedLlm(script), agentLoopPlugin]);
+  const ctx = createHarness([toolsPlugin, systemPromptPlugin, scriptedLlm(script), agentLoopPlugin]);
   ctx.get<ToolRegistry>("tools").register(dispatchToolDefinition);
   return ctx.get<Parameters<typeof runDispatch>[0]>("agentLoop");
 }
@@ -96,7 +95,7 @@ async function main() {
   // 1. 简单任务：主回合不调用分派工具，一次模型调用直接回答，无任何分派卡片与子任务事件。
   await (async () => {
     const loop = setup({ main: [{ text: "2" }] });
-    const events = await drain(runDispatch(loop, { ...body, message: "1+1" }, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(loop, { ...body, message: "1+1" }, undefined));
     equal(events.some((event) => event.type === "dispatch"), false, "简单任务不出现分派卡片");
     equal(events.some((event) => event.type === "subtask"), false, "简单任务无子任务事件");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
@@ -125,7 +124,7 @@ async function main() {
     const loop = setup(script);
     const events: DispatchEvent[] = [];
     let released = false;
-    for await (const event of runDispatch(loop, body, { workspaceCwd: "" }, undefined)) {
+    for await (const event of runDispatch(loop, body)) {
       events.push(event);
       const snapshot = dispatchEvents(events).at(-1)?.data.subtasks || [];
       const bothRunning = snapshot.filter((sub) => sub.id !== "w1" && sub.status === "running").length >= 2;
@@ -163,7 +162,7 @@ async function main() {
         "独立": [{ text: "正常产出" }],
       },
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     equal(subtaskEvent(events, "r1").data.status, "failed");
     equal(subtaskEvent(events, "r2").data.status, "skipped");
     equal(subtaskEvent(events, "r3").data.status, "completed");
@@ -188,7 +187,7 @@ async function main() {
       },
     } satisfies Parameters<typeof scriptedLlm>[0];
     const loop = setup(script);
-    const events = await drain(runDispatch(loop, body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(loop, body, undefined));
     deepEqual(started, ["任务甲", "任务乙"], "无依赖的 work 子任务也必须串行执行");
     equal(subtaskEvent(events, "w2").data.status, "completed");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
@@ -203,7 +202,7 @@ async function main() {
         { text: "任务简单，我直接完成了" },
       ],
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     equal(events.some((event) => event.type === "dispatch"), false, "校验失败不出现分派卡片");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
     equal(done.data.answer, "任务简单，我直接完成了", "校验错误交回模型后由它直接完成");
@@ -226,7 +225,7 @@ async function main() {
         "独立": [{ text: "正常产出" }],
       },
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     equal(subtaskEvent(events, "a").data.status, "failed");
     equal(subtaskEvent(events, "b").data.status, "skipped", "中游被失败上游连带跳过");
     equal(subtaskEvent(events, "c").data.status, "skipped", "级联必须传导到依赖者排在数组前面的子任务");
@@ -255,7 +254,7 @@ async function main() {
         ],
       },
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     const finalSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
     deepEqual(finalSnapshot.map((sub) => sub.id), ["r1", "w1"], "子回合内的分派调用未产生新子任务");
     equal(subtaskEvent(events, "w1").data.status, "completed", "子回合收到拒绝提示后继续完成任务");
@@ -292,7 +291,7 @@ async function main() {
         { text: "分派后仍能整合：预算修复生效" },
       ],
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
     equal(done.data.answer, "分派后仍能整合：预算修复生效", "分派轮不占预算，最终答案不被工具上限吞掉");
     equal(subtaskEvent(events, "r1").data.status, "completed", "子任务照常执行完成");
@@ -315,7 +314,7 @@ async function main() {
       ],
       toolResults,
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     const finalSnapshot = dispatchEvents(events).at(-1)!.data.subtasks;
     deepEqual(finalSnapshot.map((sub) => sub.id), ["r1", "r2"], "二次分派不产生新子任务、第一批不丢");
     match(toolResults.at(-1) || "", /已经分派过/, "二次调用收到拒绝提示");
@@ -337,7 +336,7 @@ async function main() {
       subs: { "失败甲": [{ fail: "上游出错" }], "失败乙": [{ fail: "上游出错" }] },
       toolResults,
     } satisfies Parameters<typeof scriptedLlm>[0];
-    const events = await drain(runDispatch(setup(script), body, { workspaceCwd: "" }, undefined));
+    const events = await drain(runDispatch(setup(script), body, undefined));
     equal(subtaskEvent(events, "f1").data.status, "failed");
     match(toolResults.at(-1) || "", /所有子任务都未成功完成/, "全失败时工具结果带显式提示");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;

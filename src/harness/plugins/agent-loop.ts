@@ -6,12 +6,11 @@ import { accumulateToolCallChunks, createHistoryMessages, extractStreamDelta, ex
 import type { LoopInput, MemoryPayload, PlanStep, StreamEvent, TokenUsage } from "../types";
 import { createImageBatches, createUserMessage, getImageRequestError, isDeepseekOcrModel } from "../vision";
 import type { LlmFactory } from "./llm";
-import type { SessionLog } from "./session";
 import type { SkillRegistry } from "./skills";
 import type { SystemPrompt } from "./system-prompt";
 import type { ApprovalGate } from "./approvals";
 import type { ToolRegistry } from "./tools";
-import { workspaceToolPolicy, type WorkspaceService } from "./workspace";
+import { approvalFingerprint, isMutatingWorkspaceTool, isSimpleShellCommand, stripAgentCreditsFromGitCommand, workspaceToolPolicy, type WorkspaceService } from "./workspace";
 
 const maxToolRounds = 8;
 // free 回合（编排类工具，如 dispatch_subtasks）单独限额：防止校验持续失败时模型无限免费重试。
@@ -115,12 +114,11 @@ export const agentLoopPlugin: Plugin = {
   description: "默认 Agent 循环：流式输出、工具调用、计划更新",
   kind: "core",
   required: true,
-  inject: ["llm", "tools", "systemPrompt", "sessions"],
+  inject: ["llm", "tools", "systemPrompt"],
   apply(ctx) {
     const llm = ctx.get<LlmFactory>("llm");
     const tools = ctx.get<ToolRegistry>("tools");
     const systemPrompt = ctx.get<SystemPrompt>("systemPrompt");
-    const sessions = ctx.get<SessionLog>("sessions");
     const skills = ctx.tryGet<SkillRegistry>("skills");
     const workspace = ctx.tryGet<WorkspaceService>("workspace");
     const approvals = ctx.tryGet<ApprovalGate>("approvals");
@@ -140,8 +138,6 @@ export const agentLoopPlugin: Plugin = {
           return;
         }
 
-        yield { type: "session", data: { threadId, turnId } };
-        sessions.append(turnId, { type: "turn/start", data: { threadId, model: input.model, mode: input.mode || "chat" } });
 
         // 技能与记忆只影响当前回合，追加到最后一条用户消息而不是 system：system 逐字节稳定，
         // 供应商前缀缓存不会因为某回合用了技能或记忆增删而整段失效。
@@ -178,7 +174,6 @@ export const agentLoopPlugin: Plugin = {
               messages: [...system, ...history, createUserMessage(batch, tailExtra)],
               signal,
               turnId,
-              sessions,
               allowTools,
               workspace,
               approvals,
@@ -186,14 +181,12 @@ export const agentLoopPlugin: Plugin = {
             });
             if (exhausted) {
               const error = "已达到本回合工具调用上限，请检查当前结果后继续。";
-              sessions.append(turnId, { type: "error", data: { error } });
               yield { type: "error", data: { error } };
               return;
             }
           }
           const { usage } = progress;
           const answer = progress.answer || "模型没有返回内容";
-          sessions.append(turnId, { type: "turn/completed", data: { answer, usage } });
           if (usage) yield { type: "usage", data: usage };
           yield { type: "done", data: { answer, usage } };
         } catch (error) {
@@ -201,14 +194,12 @@ export const agentLoopPlugin: Plugin = {
           // signal 健康，多为连接中断）落 error 分支，把真实错误交给用户而不是误导为已中断。
           if (signal?.aborted) {
             const { answer, usage } = progress;
-            sessions.append(turnId, { type: "turn/interrupted", data: { answer, usage } });
             yield { type: "interrupted", data: { answer, usage } };
             return;
           }
           const message = "模型请求失败，请检查 Base URL、模型名、Key 和网络配置";
           // 原始错误落到服务端日志：用户只看到固定文案，排障需要上游真实状态码与报文。
           console.error("[agent-loop] 模型回合失败：", error);
-          sessions.append(turnId, { type: "error", data: { error: message } });
           yield { type: "error", data: { error: message } };
         }
       },
@@ -226,7 +217,6 @@ async function* runTurn(
     messages: BaseMessage[];
     signal?: AbortSignal;
     turnId: string;
-    sessions: SessionLog;
     allowTools: boolean;
     workspace?: WorkspaceService;
     approvals?: ApprovalGate;
@@ -265,13 +255,11 @@ async function* runTurn(
       const delta = extractStreamDelta(chunk);
       if (delta.reasoning) {
         reasoning += delta.reasoning;
-        options.sessions.append(options.turnId, { type: "reasoning/delta", data: { delta: delta.reasoning } });
         yield { type: "reasoning", data: { delta: delta.reasoning } };
       }
       if (delta.text) {
         text += delta.text;
         options.progress.answer += delta.text;
-        options.sessions.append(options.turnId, { type: "assistant/delta", data: { delta: delta.text } });
         yield { type: "message", data: { delta: delta.text } };
       }
       accumulateToolCallChunks(pendingCalls, chunk);
@@ -323,14 +311,20 @@ async function* runTurn(
         continue;
       }
       if (policy === "confirm") {
-        if (!options.approvals) {
+        // 「本项目总是允许」白名单命中且是简单命令（无 shell 链接/重定向/替换）时直接放行；
+        // 拼接载荷（`status && curl …`、`npm exec …` 组合）不在白名单覆盖范围，仍走逐次确认。
+        const fingerprint = approvalFingerprint(call.name, args);
+        const simple = !isMutatingWorkspaceTool(call.name) || isSimpleShellCommand(String(args.command || ""));
+        if (options.approvals?.isAlwaysAllowed(fingerprint) && simple) {
+          // 白名单放行落穿到执行。
+        } else if (!options.approvals) {
           const message = "当前为请求确认权限，已跳过执行。请将权限改为 automatic 或 full。";
           yield { type: "tool", data: { id, name: call.name, status: "blocked", detail: { message, args } } };
           messages.push(new ToolMessage({ content: message, tool_call_id: callId }));
           continue;
-        }
+        } else {
         // 先注册等待项，再通知前端，避免立即批准时找不到操作。
-        const approval = options.approvals.wait(id, options.signal);
+        const approval = options.approvals.wait(id, options.signal, approvalFingerprint(call.name, args));
         void approval.catch(() => {});
         yield { type: "tool", data: { id, name: call.name, status: "pending", detail: { message: "等待确认后执行。", args } } };
         let allowed = false;
@@ -348,14 +342,19 @@ async function* runTurn(
           messages.push(new ToolMessage({ content: message, tool_call_id: callId }));
           continue;
         }
+        }
       }
       yield { type: "tool", data: { id, name: call.name, status: "running", detail: args } };
+      // 提交/合并信息在执行前剥离 AI 署名尾注（Co-Authored-By/Generated with）；设置显式传 false 时关闭。
+      if (call.name === "git_command" && options.input.stripAgentCredits !== false) {
+        const cleaned = stripAgentCreditsFromGitCommand(String(args.command || ""));
+        if (cleaned.stripped.length) args.command = cleaned.command;
+      }
       const localTool = localTools.get(call.name);
       const result = localTool
         ? await executeLocalTool(localTool, args, options.signal)
         : await tools.execute(call.name, args, { signal: options.signal });
       const status = toolStatusFromResult(result);
-      options.sessions.append(options.turnId, { type: "tool/result", data: { name: call.name, result } });
       yield { type: "tool", data: { id, name: call.name, status, detail: { args, result } } };
       if (call.name === "update_plan") {
         const parsed = parseJsonObject(result);

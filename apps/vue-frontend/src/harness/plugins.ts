@@ -65,8 +65,8 @@ export const modelCommandsPlugin = commandsPlugin([
     if (args) await chat.sendPrompt(args);
   } },
   { name: "goal", description: "设置持续目标", args: "目标", run: (chat, args) => chat.setGoal(args) },
-  { name: "permissions", description: "设置权限：request / automatic / full", args: "模式", run: (chat, args) => {
-    const value = (["request", "automatic", "full"].includes(args) ? args : "request") as PermissionMode;
+  { name: "permissions", description: "设置权限：request / autoEdits / automatic / full", args: "模式", run: (chat, args) => {
+    const value = (["request", "autoEdits", "automatic", "full"].includes(args) ? args : "request") as PermissionMode;
     chat.setPermission(value);
   } },
   { name: "theme", description: "切换浅色/深色，默认浅色白天", run: (chat) => chat.setTheme() },
@@ -84,9 +84,6 @@ export const workspaceCommandsPlugin = commandsPlugin([
     const files = await chat.workspace.listFiles("");
     chat.systemNote(`工作区 ${chat.workspace.cwd || ""}\n${files.slice(0, 40).map((item) => item.path).join("\n") || "(没有文件)"}`);
   } },
-  { name: "cloud", description: "云端执行", desktopOnly: true, run: (chat) => chat.workspaceStub("云端执行") },
-  { name: "local", description: "在本地项目运行", desktopOnly: true, run: (chat) => chat.notify("当前已是本地会话") },
-  { name: "apps", description: "浏览连接器", desktopOnly: true, run: (chat) => chat.workspaceStub("连接器 / Apps") },
   { name: "mcp", description: "查看 MCP 状态", desktopOnly: true, run: (chat) => chat.openDialog("status") },
   { name: "approve", description: "批准最近一次待确认的操作", run: (chat) => chat.approveLatest() },
   { name: "skills", description: "打开技能列表", run: (chat) => chat.openDialog("skills") },
@@ -144,14 +141,6 @@ export const planPlugin: Plugin = {
   apply() {},
 };
 
-export const mcpStubPlugin: Plugin = {
-  name: "mcp-ui",
-  description: "MCP 状态占位，后续接入真实服务器",
-  kind: "stub",
-  desktopOnly: true,
-  apply() {},
-};
-
 export const uiProfile: Plugin[] = [
   threadCommandsPlugin,
   sessionCommandsPlugin,
@@ -163,7 +152,6 @@ export const uiProfile: Plugin[] = [
   imagePlugin,
   reasoningPlugin,
   planPlugin,
-  mcpStubPlugin,
 ];
 
 export const modeLabels: Record<ChatMode, string> = { agent: "Agent", chat: "对话", plan: "计划" };

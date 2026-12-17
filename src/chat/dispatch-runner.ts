@@ -177,7 +177,7 @@ function snapshot(subtasks: DispatchSubtask[]): DispatchEvent {
   return { type: "dispatch", data: { subtasks: subtasks.map((sub) => ({ ...sub, dependsOn: [...sub.dependsOn], ...(sub.output !== undefined ? { output: sub.output } : {}), ...(sub.error ? { error: sub.error } : {}) })) } };
 }
 
-export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options: { workspaceCwd?: string; acquireWork?: (signal?: AbortSignal) => Promise<() => void> }, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
+export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options?: { acquireWork?: (signal?: AbortSignal) => Promise<() => void> }, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
   // 事件队列：并行子任务的产出乱序到达，生成器按到达顺序吐出。
   const queue: DispatchEvent[] = [];
   let wake: (() => void) | null = null;
@@ -232,7 +232,7 @@ export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options: { wo
             apiKey: body.apiKey, baseUrl: body.baseUrl, model: body.model,
             mode: body.mode || "agent", permission: body.permission, effort: body.effort,
             personality: body.personality, goal: body.goal, compactedSummary: body.compactedSummary,
-            memories: body.memories, fast: body.fast,
+            memories: body.memories, fast: body.fast, stripAgentCredits: body.stripAgentCredits !== false,
             history: body.history, images: body.images,
             threadId: body.threadId, turnId: `${body.turnId || "dispatch"}-main`,
             roleInstruction: dispatchProtocolApplies(body) ? MAIN_DISPATCH_PROTOCOL : undefined,
@@ -288,7 +288,7 @@ export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options: { wo
 async function orchestrateSubtasks(context: {
   loop: AgentLoop;
   body: ChatRequestDto;
-  options: { workspaceCwd?: string; acquireWork?: (signal?: AbortSignal) => Promise<() => void> };
+  options?: { acquireWork?: (signal?: AbortSignal) => Promise<() => void> };
   signal?: AbortSignal;
   push: (event: DispatchEvent) => void;
   sumUsage: (delta?: TokenUsage) => void;
@@ -316,12 +316,12 @@ async function orchestrateSubtasks(context: {
     const subEffort = body.subEffort || body.effort;
     try {
       if (!research) {
-        releaseWork = await acquireWithAbort(options.acquireWork, signal);
+        releaseWork = await acquireWithAbort(options?.acquireWork, signal);
         throwIfAborted(signal);
       }
       const { answer: output, usage: subUsage } = await runWithoutDispatchHandler(() =>
         collectTurn(loop, {
-          apiKey: subApiKey, baseUrl: subBaseUrl, model: subModel, effort: subEffort, fast: body.fast,
+          apiKey: subApiKey, baseUrl: subBaseUrl, model: subModel, effort: subEffort, fast: body.fast, stripAgentCredits: body.stripAgentCredits !== false,
           mode: "agent", permission: body.permission,
           goal: body.goal, compactedSummary: body.compactedSummary,
           memories: body.memories,

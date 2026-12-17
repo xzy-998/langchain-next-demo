@@ -57,7 +57,7 @@ function downloadLogs() {
       <p><strong>语气</strong>{{ chat.personality }}</p>
       <p><strong>目标</strong>{{ chat.thread.goal || "无" }}</p>
       <p v-if="chat.isElectron"><strong>工作区</strong>{{ chat.workspace.available ? chat.workspace.cwd || "已接入" : "未接入" }}</p>
-      <p v-if="chat.isElectron"><strong>MCP</strong>0 台服务器</p>
+      <p v-if="chat.isElectron"><strong>MCP</strong>在插件页管理服务器连接</p>
       <p><strong>宿主插件</strong>{{ chat.hostPlugins.length }}</p>
       <p><strong>界面插件</strong>{{ chat.uiPlugins().length }}</p>
       <p v-if="chat.usage"><strong>用量</strong>in {{ chat.usage.input }} / out {{ chat.usage.output }}</p>

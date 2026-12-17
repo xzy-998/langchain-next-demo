@@ -15,61 +15,12 @@ export const BUILTIN_SKILLS: SkillRecord[] = [
   },
 ];
 
-export function greeting(now = new Date()) {
-  const hour = now.getHours();
-  if (hour < 5) return "夜深了，要继续推进哪件事？";
-  if (hour < 12) return "早上好，今天先做哪一件？";
-  if (hour < 18) return "下午好，有什么可以帮你的？";
-  return "晚上好，要接着哪件事？";
-}
-
-export function formatClock(ts: number) {
-  return new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-}
-
 export function formatRelative(ts: number, now = Date.now()) {
   const delta = Math.max(0, now - ts);
   if (delta < 45_000) return "刚刚";
   if (delta < 3600_000) return `${Math.max(1, Math.floor(delta / 60_000))} 分钟前`;
   if (delta < 22 * 3600_000) return `${Math.max(1, Math.floor(delta / 3600_000))} 小时前`;
   return new Date(ts).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
-}
-
-export type ThreadGroupId = "pinned" | "today" | "yesterday" | "week" | "older";
-
-export const THREAD_GROUP_LABELS: Record<ThreadGroupId, string> = {
-  pinned: "置顶",
-  today: "今天",
-  yesterday: "昨天",
-  week: "近 7 天",
-  older: "更早",
-};
-
-export function threadGroupId(thread: Thread, now = new Date()): Exclude<ThreadGroupId, "pinned"> {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const updated = thread.updatedAt || thread.createdAt || 0;
-  if (updated >= start) return "today";
-  if (updated >= start - 86_400_000) return "yesterday";
-  if (updated >= start - 6 * 86_400_000) return "week";
-  return "older";
-}
-
-export function groupThreads(threads: Thread[]) {
-  const groups: Array<{ id: ThreadGroupId; label: string; items: Thread[] }> = [
-    { id: "pinned", label: THREAD_GROUP_LABELS.pinned, items: [] },
-    { id: "today", label: THREAD_GROUP_LABELS.today, items: [] },
-    { id: "yesterday", label: THREAD_GROUP_LABELS.yesterday, items: [] },
-    { id: "week", label: THREAD_GROUP_LABELS.week, items: [] },
-    { id: "older", label: THREAD_GROUP_LABELS.older, items: [] },
-  ];
-  for (const item of threads) {
-    if (item.pinned) groups[0].items.push(item);
-    else {
-      const id = threadGroupId(item);
-      groups.find((group) => group.id === id)?.items.push(item);
-    }
-  }
-  return groups.filter((group) => group.items.length);
 }
 
 export function findSkill(name: string, custom: SkillRecord[] = []) {

@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHarness } from "../harness/kernel";
-import { sessionPlugin } from "../harness/plugins/session";
 import { toolsPlugin } from "../harness/plugins/tools";
 import { systemPromptPlugin } from "../harness/plugins/system-prompt";
 import { llmPlugin } from "../harness/plugins/llm";
@@ -18,7 +17,7 @@ async function main() {
   const baseUrl = process.env.WORKFLOW_SIM_URL || "http://127.0.0.1:4901";
   const initialHistory = await fetch(`${baseUrl}/history`).then((response) => response.json()) as unknown[];
   const root = await mkdtemp(join(tmpdir(), "workflow-integration-"));
-  const ctx = createHarness([sessionPlugin, toolsPlugin, systemPromptPlugin, llmPlugin, createWorkspacePlugin(root), approvalPlugin, agentLoopPlugin]);
+  const ctx = createHarness([toolsPlugin, systemPromptPlugin, llmPlugin, createWorkspacePlugin(root), approvalPlugin, agentLoopPlugin]);
   const loop = ctx.get<AgentLoop>("agentLoop");
   const body: WorkflowRequest = {
     runId: "integration", goal: "按文档实现计算器并执行验收测试", maxRepairRounds: 2, permission: "automatic",

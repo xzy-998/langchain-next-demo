@@ -14,7 +14,7 @@ export const roleTools: Record<WorkflowRole["kind"], WorkflowTool[]> = {
 export function validateWorkflow(body: WorkflowRequest): string | undefined {
   if (!body.runId?.trim() || !body.goal?.trim()) return "请填写工作流目标";
   if (!Number.isInteger(body.maxRepairRounds) || body.maxRepairRounds < 0 || body.maxRepairRounds > 5) return "修复轮次必须是 0～5 的整数";
-  if (!["request", "automatic", "full"].includes(body.permission)) return "请选择工具执行权限";
+  if (!["request", "autoEdits", "automatic", "full"].includes(body.permission)) return "请选择工具执行权限";
   if (body.mode !== undefined && !["sequence", "dynamic", "coordinated"].includes(body.mode)) return "协作方式无效";
   if ((body.mode === "dynamic" || body.mode === "coordinated") && (!Number.isInteger(body.maxTurns) || body.maxTurns! < 1 || body.maxTurns! > 30)) return "协作总轮数必须是 1～30 的整数";
   if (body.history !== undefined && (!Array.isArray(body.history) || body.history.length > 60 || body.history.some(item => typeof item.roleName !== "string" || typeof item.text !== "string"))) return "协作讨论格式无效";

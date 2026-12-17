@@ -136,10 +136,15 @@ export class ChatRequestDto {
   @IsBoolean()
   fast?: boolean;
 
-  @ApiPropertyOptional({ description: "权限模式", enum: ["request", "automatic", "full"] })
+  @ApiPropertyOptional({ description: "权限模式", enum: ["request", "autoEdits", "automatic", "full"] })
   @IsOptional()
-  @IsIn(["request", "automatic", "full"])
-  permission?: "request" | "automatic" | "full";
+  @IsIn(["request", "autoEdits", "automatic", "full"])
+  permission?: "request" | "autoEdits" | "automatic" | "full";
+
+  @ApiPropertyOptional({ description: "提交信息剥离 AI 署名尾注，默认开启" })
+  @IsOptional()
+  @IsBoolean()
+  stripAgentCredits?: boolean;
 
   @ApiPropertyOptional({ description: "线程 ID" })
   @IsOptional()
@@ -161,6 +166,11 @@ export class ApproveToolDto {
   @ApiProperty({ description: "是否批准执行" })
   @IsBoolean()
   allow: boolean;
+
+  @ApiPropertyOptional({ description: "同时加入本项目总是允许白名单" })
+  @IsOptional()
+  @IsBoolean()
+  always?: boolean;
 }
 
 export class WorkspaceWriteDto {

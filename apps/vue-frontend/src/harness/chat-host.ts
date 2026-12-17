@@ -19,8 +19,14 @@ export type ChatHost = {
   copyLast: (kind?: "full" | "code") => Promise<void>;
   undoLastTurn: () => void;
   retryLast: () => Promise<void>;
+  scheduleRetry: (minutes: number) => void;
+  resumeQueue: () => Promise<void>;
+  // 移动类操作的 5 秒撤销条与点击撤销。
+  undoToast: { text: string; action: () => void } | null;
+  undoLastAction: () => void;
   setMode: (mode: ChatMode) => void;
   setPermission: (mode: PermissionMode) => void;
+  setStripAgentCredits: (value?: boolean) => void;
   setPersonality: (value: Personality) => void;
   setEffort: (value: ReasoningEffort) => void;
   setFast: (value?: boolean) => void;

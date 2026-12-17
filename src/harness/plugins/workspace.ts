@@ -66,20 +66,82 @@ export function isMutatingWorkspaceTool(name: string) {
   return (MUTATING_WORKSPACE_TOOLS as readonly string[]).includes(name);
 }
 
+// 审批白名单的操作指纹：命令类工具按「工具名+命令首词」放行（如 npm 放行、rm 仍要问），其余工具按名整体放行。
+export function approvalFingerprint(name: string, args: Record<string, unknown>) {
+  if (name === "run_command" || name === "git_command") {
+    const head = String(args.command || "").trim().split(/\s+/)[0]?.toLowerCase() || "";
+    return head ? `${name}:${head}` : name;
+  }
+  return name;
+}
+
+// 提交/合并信息中要剥离的 AI 署名行：Co-Authored-By 只在姓名段（< 之前）匹配已知 AI 名称，
+// 避免邮箱域名（如人类作者 lisi@zhipu.com）误触发；Generated with 与机器人 emoji 行整行认定。
+const AGENT_CREDIT_LINE = /^\s*(?:co-authored-by:\s*[^<]*\b(?:claude|anthropic|openai|chatgpt|copilot|gemini|cursor|codex|gpt|grok|qwen|deepseek|glm)\b.*|generated\s+with\s+.*|🤖.*)$/i;
+
+// commit/merge 消息在执行前剥离 AI 署名尾注。只在 -m/--message 的引号值内部逐行过滤，
+// 值外命令结构（收尾引号、--amend、路径参数）原样保留；其余子命令不动。
+export function stripAgentCreditsFromGitCommand(command: string): { command: string; stripped: string[] } {
+  const sub = command.trim().split(/\s+/)[0]?.toLowerCase() || "";
+  if (sub !== "commit" && sub !== "merge") return { command, stripped: [] };
+  const stripped: string[] = [];
+  const valuePattern = /(?:^|\s)(?:-m|--message)(?:\s*=|\s+)"((?:[^"\\]|\\.)*)"/g;
+  let out = "";
+  let lastIndex = 0;
+  for (const match of command.matchAll(valuePattern)) {
+    const valueStart = (match.index ?? 0) + match[0].indexOf('"');
+    const valueEnd = valueStart + 1 + match[1].length;
+    out += command.slice(lastIndex, valueStart + 1);
+    out += stripCreditsInMessage(match[1], stripped);
+    // valueEnd 落在闭合引号上：手动补引号后 lastIndex 越过它，避免闭合引号重复拼入。
+    out += '"';
+    lastIndex = valueEnd + 1;
+  }
+  out += command.slice(lastIndex);
+  if (!stripped.length) return { command, stripped };
+  return { command: out, stripped };
+}
+
+// 消息值内的署名剥离：按真实换行与字面 \n 逐段过滤，命中的段替换为空串，段间分隔与值边界原样保留。
+function stripCreditsInMessage(value: string, stripped: string[]) {
+  const segments = value.split(/(\n|\\n)/);
+  const kept: string[] = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const line = segments[index];
+    if (index % 2 === 0 && AGENT_CREDIT_LINE.test(line)) {
+      stripped.push(line.trim());
+      kept.push("");
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join("");
+}
+
+// 白名单放行只接受「简单命令」：不含 shell 链接、管道、重定向、命令替换与换行，
+// 防止指纹锚定首词后被 `status && curl …` 这类拼接载荷绕过确认。
+export function isSimpleShellCommand(command: string) {
+  return !/[;|<>`$&\n]/.test(command) && !/\$\(/.test(command);
+}
+
 export function workspaceToolPolicy(name: string, permission: PermissionMode | undefined, available: boolean): "allow" | "confirm" | "unavailable" {
+  const mode = permission || "request";
   if (isWorkspaceTool(name)) {
     if (!available) return "unavailable";
-    if ((permission || "request") === "request" && isMutatingWorkspaceTool(name)) return "confirm";
+    // 询问档：写入、命令、git 变更全部逐次确认。
+    if (mode === "request" && isMutatingWorkspaceTool(name)) return "confirm";
+    // 编辑自动档：文件写入自动放行，执行命令与 git 变更仍逐次确认。
+    if (mode === "autoEdits" && (name === "run_command" || name === "git_command")) return "confirm";
     return "allow";
   }
-  // 内置浏览器：动作类操作（打开/点击/输入/执行脚本）在询问权限下需要确认；只读快照与关闭放行。
+  // 内置浏览器：动作类操作（打开/点击/输入/执行脚本）在询问档与编辑自动档需要确认；只读快照与关闭放行。
   if (name.startsWith("browser_")) {
     const confirmTools = ["browser_navigate", "browser_click", "browser_type", "browser_evaluate"];
-    return confirmTools.includes(name) && (permission || "request") === "request" ? "confirm" : "allow";
+    return confirmTools.includes(name) && (mode === "request" || mode === "autoEdits") ? "confirm" : "allow";
   }
-  // 外部 MCP 工具具备任意系统能力（文件、命令、网络、GUI）：询问权限下一律需要用户确认，
-  // 与工作区写操作同强度；automatic/full 档放行。
-  if (name.startsWith("mcp__")) return (permission || "request") === "request" ? "confirm" : "allow";
+  // 外部 MCP 工具具备任意系统能力（文件、命令、网络、GUI）：询问档与编辑自动档一律需要用户确认，
+  // 与工作区命令同强度；automatic/full 档放行。
+  if (name.startsWith("mcp__")) return mode === "request" || mode === "autoEdits" ? "confirm" : "allow";
   return "allow";
 }
 
@@ -357,10 +419,21 @@ export function createWorkspaceService(root: string): WorkspaceService {
       if (!cwd) throw new Error(DISABLED_HINT);
       const extra = (base || "").trim();
       if (extra && !/^[\w./@~-]+$/.test(extra)) throw new Error("git diff 基线不合法");
-      const args = extra ? ["diff", extra] : ["diff"];
+      // 无基线时对比 HEAD：把回合内已暂存的改动也计入；quotepath 关闭让中文文件名直接输出。
+      const args = extra ? ["-c", "core.quotepath=false", "diff", extra] : ["-c", "quotepath=false", "diff", "HEAD"];
       try {
         const result = await runProcess("git", args, cwd, signal);
-        return result.output || "(没有改动)";
+        let output = result.output || "";
+        // 未跟踪文件不在 diff HEAD 里：为每个新文件补一段合成头，让快照与展示能看到新建文件。
+        try {
+          const untracked = await runProcess("git", ["ls-files", "--others", "--exclude-standard"], cwd, signal);
+          for (const file of untracked.output.split("\n").map((line) => line.trim()).filter(Boolean)) {
+            output += `\ndiff --git a/${file} b/${file}\nnew file（未跟踪）\n`;
+          }
+        } catch {
+          // ls-files 失败只影响新文件提示，主体 diff 不受影响。
+        }
+        return output.trim() || "(没有改动)";
       } catch (error) {
         return error instanceof Error ? error.message : "git diff 失败";
       }
@@ -422,7 +495,7 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
     }),
     tools.register({
       name: "git_command",
-      description: "在当前任务工作区执行本机 Git 的任意子命令、参数或别名。command 只填 git 后的内容，例如 status --short、add .、commit -m \"修复问题\"。返回真实退出码，失败不代表成功。",
+      description: "在当前任务工作区执行本机 Git 的任意子命令、参数或别名。command 只填 git 后的内容，例如 status --short、add .、commit -m \"修复问题\"。返回真实退出码，失败不代表成功。提交信息不要添加 AI 署名尾注（Co-Authored-By、Generated with 等），这类行会在执行前被自动剥离。",
       parameters: { command: { type: "string", description: "git 后的完整命令参数", required: true } },
       execute: (args, exec) => guard(() => service.gitCommand(String(args.command || ""), exec.signal)),
     }),

@@ -4,13 +4,12 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { uiProfile } from "../harness/plugins";
-import type { ChatItem, ChatMode, ChatProject, DispatchSubtaskView, ImageAttachment, MemoryItem, MemorySource, MemoryType, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, RunTarget, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
+import type { ChatItem, ChatMode, ChatProject, DispatchSubtaskView, ImageAttachment, MemoryItem, MemorySource, MemoryType, PermissionMode, Personality, PlanStep, ProviderItem, QueuedDraft, ReasoningEffort, SkillRecord, Thread, ThreadActivity, TokenUsage, UiDensity } from "../lib/chat-types";
 import { MEMORY_TYPES } from "../lib/chat-types";
 import { isImageAttachment, isTextAttachment } from "../lib/chat-types";
 import { parseCodeBlocks, parsePlanSteps } from "../lib/markdown";
 import { readSse } from "../lib/sse";
 import { getWorkspaceHost, workspaceUnavailableMessage, type WorkspaceFile } from "../lib/workspace-host";
-import { findProvider, providerLabelOf } from "../lib/llm-catalog";
 import { downloadBlob, expandStoredUser, parseComposerMeta, safeFileName, threadToMarkdown } from "../lib/workbench-helpers";
 import { applyRuntimeDataset, isElectron } from "../lib/runtime";
 import { getChatCache, type TrashedThread } from "../lib/chat-cache";
@@ -87,12 +86,12 @@ type Prefs = {
   effort: ReasoningEffort;
   personality: Personality;
   permission: PermissionMode;
+  stripAgentCredits: boolean;
   fast: boolean;
   theme: "light" | "dark";
   vimMode: boolean;
   inspectorOpen: boolean;
-  runTarget: RunTarget;
-  sendWithEnter: boolean;
+    sendWithEnter: boolean;
   density: UiDensity;
   sidebarCollapsed: boolean;
   autoCompact: boolean;
@@ -100,7 +99,6 @@ type Prefs = {
   notifyOnDone: boolean;
   dispatchMode: boolean;
   agentMode: boolean;
-  dispatchModelId: string;
   features: Record<string, boolean>;
   prefVersion?: number;
 };
@@ -165,6 +163,8 @@ function readJson<T>(key: string, fallback: T): T {
 function normalizeRestoredThread(thread: Thread): Thread {
   return {
     ...thread,
+    // 自主推进轮数是运行态，重启后不自动续跑。
+    goalRounds: 0,
     items: thread.items.map((item) => {
       const normalized = {
         ...item,
@@ -205,12 +205,12 @@ export const useChatStore = defineStore("chat", () => {
     effort: "medium",
     personality: "none",
     permission: "request",
+    stripAgentCredits: true,
     fast: false,
     theme: "light",
     vimMode: false,
     inspectorOpen: false,
-    runTarget: "local",
-    sendWithEnter: true,
+        sendWithEnter: true,
     density: "comfortable",
     sidebarCollapsed: false,
     autoCompact: false,
@@ -218,7 +218,6 @@ export const useChatStore = defineStore("chat", () => {
     notifyOnDone: true,
     dispatchMode: true,
     agentMode: true,
-    dispatchModelId: "",
     features: { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true },
     prefVersion: 2,
   });
@@ -248,20 +247,17 @@ export const useChatStore = defineStore("chat", () => {
   const apiKey = ref(prefs.apiKey || "");
   const lastModel = ref(prefs.model || "");
   const model = ref(prefs.model || "");
-  const models = ref<string[]>([]);
-  const modelsLoading = ref(false);
-  const modelsFetched = ref(false);
-  let modelRequestId = 0;
   const effort = ref<ReasoningEffort>(prefs.effort);
   const personality = ref<Personality>(prefs.personality);
   const permission = ref<PermissionMode>(prefs.permission);
+  // 提交/合并信息剥离 AI 署名尾注；默认开启，与「提交严禁 AI 署名」的项目规则一致。
+  const stripAgentCredits = ref<boolean>(prefs.stripAgentCredits ?? true);
   const fast = ref(prefs.fast);
   const vimMode = ref(prefs.vimMode);
   const vimInsert = ref(true);
   const theme = ref<"light" | "dark">(prefs.theme);
   // 首次打开收起任务详情，后续沿用用户保存的展开状态。
   const inspectorOpen = ref(prefs.inspectorOpen === true);
-  const runTarget = ref<RunTarget>("local");
   const sendWithEnter = ref(prefs.sendWithEnter !== false);
   const density = ref<UiDensity>(prefs.density === "compact" ? "compact" : "comfortable");
   const sidebarCollapsed = ref(Boolean(prefs.sidebarCollapsed));
@@ -273,14 +269,12 @@ export const useChatStore = defineStore("chat", () => {
   // 智能体总开关：关闭后回合按纯聊天执行，不调用工具、不自动分派。
   const agentMode = ref(prefs.agentMode !== false);
   // 子智能体使用的模型连接：留空表示跟随当前对话的模型与密钥。
-  const dispatchModelId = ref(prefs.dispatchModelId || "");
   // 功能页面开关：全部默认开启，关闭后从侧栏「更多」菜单隐藏对应入口。
   const featureToggles = ref<Record<string, boolean>>({ dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true, ...(prefs.features || {}) });
   const paletteOpen = ref(false);
   // 内置终端抽屉开关：会话内状态，不持久化；Ctrl+` 或菜单切换。
   const terminalOpen = ref(false);
   const paletteQuery = ref("");
-  const maximized = ref(false);
   const dialog = ref<string | null>(null);
   const findQuery = ref("");
   const findIndex = ref(0);
@@ -351,8 +345,6 @@ export const useChatStore = defineStore("chat", () => {
   const tempThreads = computed(() => threads.value.filter((item) => item.temporary && !item.archived));
   const archivedThreads = computed(() => threads.value.filter((item) => item.archived));
   // 工作流和普通聊天共用会话列表，统计各自真实运行状态。
-  const workingCount = computed(() => threads.value.filter((item) => loadingIds.value.includes(item.id) || item.workflow?.status === "running").length);
-  const queueCount = computed(() => threads.value.reduce((sum, item) => sum + item.queued.length, 0));
   const contextWindow = 128000;
   const contextPercent = computed(() => {
     const used = (usage.value?.input || 0) + (usage.value?.output || 0);
@@ -362,23 +354,6 @@ export const useChatStore = defineStore("chat", () => {
   });
   const canFetchModels = computed(() => Boolean(apiKey.value.trim() && baseUrl.value.trim()));
   const credentialsReady = computed(() => Boolean(canFetchModels.value && model.value.trim()));
-  const providerLabel = computed(() => providerLabelOf(provider.value));
-  const modelStatusLabel = computed(() => {
-    if (!apiKey.value.trim()) return "未填写 Key";
-    if (!modelsFetched.value && !model.value.trim()) return "未获取模型";
-    if (!model.value.trim()) return "未选择模型";
-    return model.value;
-  });
-
-  // 配置变化即撤销旧模型列表，避免慢请求覆盖新服务商配置。
-  watch([apiKey, baseUrl], () => {
-    modelRequestId += 1;
-    model.value = "";
-    models.value = [];
-    modelsFetched.value = false;
-    modelsLoading.value = false;
-  }, { flush: "sync" });
-
   function isThreadLoading(id: string) {
     return loadingIds.value.includes(id);
   }
@@ -467,12 +442,12 @@ export const useChatStore = defineStore("chat", () => {
       effort: effort.value,
       personality: personality.value,
       permission: permission.value,
+      stripAgentCredits: stripAgentCredits.value,
       fast: fast.value,
       theme: theme.value,
       vimMode: vimMode.value,
       inspectorOpen: inspectorOpen.value,
-      runTarget: "local",
-      sendWithEnter: sendWithEnter.value,
+            sendWithEnter: sendWithEnter.value,
       density: density.value,
       sidebarCollapsed: sidebarCollapsed.value,
       autoCompact: autoCompact.value,
@@ -480,7 +455,6 @@ export const useChatStore = defineStore("chat", () => {
       notifyOnDone: notifyOnDone.value,
       dispatchMode: dispatchMode.value,
       agentMode: agentMode.value,
-      dispatchModelId: dispatchModelId.value,
       features: featureToggles.value,
       prefVersion: 2,
     });
@@ -601,16 +575,16 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  async function approveTool(id: string, allow: boolean) {
+  async function approveTool(id: string, allow: boolean, always?: boolean) {
     try {
       const response = await fetch(`${apiBaseUrl}/api/chat/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, allow }),
+        body: JSON.stringify({ id, allow, always: always || undefined }),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error || "没有等待确认的操作");
-      notify(allow ? "已批准" : "已跳过");
+      notify(always && allow ? "已批准，本项目内此类操作不再询问" : allow ? "已批准" : "已跳过");
     } catch (approveError) {
       notify(approveError instanceof Error ? approveError.message : "批准失败");
     }
@@ -621,8 +595,7 @@ export const useChatStore = defineStore("chat", () => {
     if (!pending) {
       notify("没有待确认的操作");
       return;
-    }
-    await approveTool(pending.id, true);
+    }    await approveTool(pending.id, true);
   }
 
   async function showWorkspaceDiff() {
@@ -637,6 +610,65 @@ export const useChatStore = defineStore("chat", () => {
     } catch (diffError) {
       notify(diffError instanceof Error ? diffError.message : "无法读取 diff");
     }
+  }
+
+  // 回合级 diff 快照：文件路径 -> 该文件段落的逐字符 hash（等长同行首的修改也能感知），
+  // 附带 diff 全文；失败返回 null（当回合不出卡）。
+  async function takeDiffSnapshot(target: Thread): Promise<{ files: Map<string, number>; text: string } | null> {
+    if (!workspace.value.available) return null;
+    try {
+      const diff = await workspace.value.gitDiff();
+      const text = typeof diff === "string" ? diff : diff.map((item) => `${item.path}\n${item.patch}`).join("\n\n");
+      const files = new Map<string, number>();
+      let current = "";
+      let hash = 0;
+      for (const line of text.split("\n")) {
+        // 兼容 git 的两种头形态：直出（quotepath 关闭）与带引号的八进制转义（兜底旧输出）。
+        const plain = line.match(/^diff --git a\/(.+?) b\//);
+        const quoted = line.match(/^diff --git "a\/(.+?)" "b\//);
+        const match = plain || quoted;
+        if (match) {
+          if (current) files.set(current, hash);
+          current = (plain ? match[1] : match[1].replace(/\\(\d{3})/g, (_all, code) => String.fromCharCode(parseInt(code, 8)))).replace(/"/g, "");
+          hash = 0;
+          continue;
+        }
+        if (current) for (let i = 0; i < line.length; i += 1) hash = (hash * 31 + line.charCodeAt(i)) | 0;
+      }
+      if (current) files.set(current, hash);
+      void target;
+      return { files, text };
+    } catch {
+      return null;
+    }
+  }
+
+  // 回合结束插入 diff 卡：对比回合前后快照，只列本回合新增或变化的文件；无新变更不出卡。
+  async function insertTurnDiffCard(target: Thread, baseline: { files: Map<string, number> } | null) {
+    if (!baseline) return;
+    const after = await takeDiffSnapshot(target);
+    if (!after) return;
+    const changed = [...after.files.entries()].filter(([file, hash]) => baseline.files.get(file) !== hash).map(([file]) => file);
+    if (!changed.length) return;
+    // 正文只保留本回合变更文件的段落；全文截断防止卡片与缓存膨胀。
+    const sections: string[] = [];
+    let current = "";
+    let keep = false;
+    for (const line of after.text.split("\n")) {
+      if (/^diff --git /.test(line)) {
+        const name = line.match(/b\/(.+?)(?:"|$)/)?.[1] || "";
+        keep = changed.some((file) => name === file || name.endsWith(file));
+        if (keep && current) sections.push(current);
+        current = keep ? line : "";
+        continue;
+      }
+      if (keep) current += `\n${line}`;
+    }
+    if (current && keep) sections.push(current);
+    const fullDiff = sections.join("\n") || changed.map((file) => `（${file} 的变更内容不在 diff 输出中）`).join("\n");
+    const truncated = fullDiff.length > 8000 ? `${fullDiff.slice(0, 8000)}\n…（diff 过长已截断）` : fullDiff;
+    target.items.push(createItem({ role: "system", kind: "diff", title: `本回合改动（${changed.length} 个文件）`, text: truncated, diffFiles: changed }));
+    touch(target);
   }
 
   function addPromptHistory(text: string) {
@@ -751,53 +783,6 @@ export const useChatStore = defineStore("chat", () => {
     }
     if (current.length) batches.push(current);
     return batches;
-  }
-
-  function handleProviderChange(value: ProviderItem) {
-    provider.value = value;
-    models.value = [];
-    modelsFetched.value = false;
-    model.value = "";
-    baseUrl.value = findProvider(value)?.baseUrl || "";
-    persistPrefs();
-  }
-
-  // 获取当前配置的模型列表，只接收最后一次请求的结果。
-  async function handleLoadModels() {
-    const key = apiKey.value.trim();
-    const endpoint = baseUrl.value.trim();
-    if (!key || !endpoint) {
-      error.value = "请先填写 API Key 和 Base URL，再拉取模型";
-      modelsFetched.value = false;
-      return;
-    }
-    error.value = "";
-    modelsLoading.value = true;
-    const requestId = ++modelRequestId;
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/models`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey: key, baseUrl: endpoint }),
-      });
-      const data = (await response.json()) as { models?: string[]; error?: string };
-      if (requestId !== modelRequestId) return;
-      if (!response.ok) throw new Error(data.error || "获取模型失败");
-      models.value = data.models || [];
-      modelsFetched.value = true;
-      if (!model.value.trim()) {
-        if (lastModel.value && models.value.includes(lastModel.value)) model.value = lastModel.value;
-        else if (models.value.length === 1) model.value = models.value[0];
-      }
-      persistPrefs();
-    } catch (loadError) {
-      if (requestId !== modelRequestId) return;
-      models.value = [];
-      modelsFetched.value = false;
-      error.value = loadError instanceof Error ? loadError.message : "获取模型失败，当前配置不可用";
-    } finally {
-      if (requestId === modelRequestId) modelsLoading.value = false;
-    }
   }
 
   async function loadHostPlugins() {
@@ -932,6 +917,7 @@ export const useChatStore = defineStore("chat", () => {
             memories: memories.value.map((item) => ({ id: item.id, type: item.type, description: item.description, content: item.content })),
             fast: fast.value,
             permission: permission.value,
+            stripAgentCredits: stripAgentCredits.value,
             threadId: target.id,
             turnId: assistant.id,
           }),
@@ -966,7 +952,7 @@ export const useChatStore = defineStore("chat", () => {
             const id = String(payload.id || createId());
             let item = target.items.find((entry) => entry.id === id);
             if (!item) {
-              item = createItem({ id, role: "tool", kind: "tool", title: String(payload.name || "工具"), text: String(payload.status || ""), detail: toolDetail(payload) });
+              item = createItem({ id, role: "tool", kind: "tool", title: String(payload.name || "工具"), toolName: String(payload.name || ""), text: String(payload.status || ""), detail: toolDetail(payload) });
               target.items.push(item);
               persistThreads(target.id);
             }
@@ -1106,10 +1092,10 @@ export const useChatStore = defineStore("chat", () => {
       const subPayload: Record<string, string> = {};
       const { useWorkflowStore } = await import("./workflow");
       const workflowStore = useWorkflowStore();
-      // 优先用设置里的全局子智能体模型；未设置时回退到当前供应商配置里的子代理模型。
-      let subTarget = dispatchModelId.value ? workflowStore.models.find((item) => item.id === dispatchModelId.value) : undefined;
-      let subKey = subTarget ? workflowStore.apiKeys[subTarget.id] || "" : "";
-      let subEffort = subTarget?.effort || "";
+      // 回退到当前供应商配置里的子代理模型。
+      let subTarget: (typeof workflowStore.models)[number] | undefined = undefined;
+      let subKey = "";
+      let subEffort = "";
       if (!subTarget && workflowStore.activeProviderId) {
         const provider = workflowStore.providers.find((item) => item.id === workflowStore.activeProviderId);
         const sub = provider?.models.find((item) => item.id === provider.subModelId);
@@ -1143,6 +1129,7 @@ export const useChatStore = defineStore("chat", () => {
           memories: memories.value.map((item) => ({ id: item.id, type: item.type, description: item.description, content: item.content })),
           fast: fast.value,
           permission: permission.value,
+          stripAgentCredits: stripAgentCredits.value,
           ...subPayload,
           threadId: target.id,
           turnId: assistant.id,
@@ -1200,7 +1187,8 @@ export const useChatStore = defineStore("chat", () => {
             let item = target.items.find((entry) => entry.id === id);
             if (!item) {
               const roleLabel = subId ? roleBySub.get(subId) || subId : "";
-              item = createItem({ id, role: "tool", kind: "tool", title: roleLabel ? `${roleLabel}·${String(innerData.name || "工具")}` : String(innerData.name || "工具"), text: String(innerData.status || ""), detail: toolDetail(innerData) });
+              const toolName = String(innerData.name || "");
+              item = createItem({ id, role: "tool", kind: "tool", title: roleLabel ? `${roleLabel}·${toolName || "工具"}` : toolName || "工具", toolName, text: String(innerData.status || ""), detail: toolDetail(innerData) });
               target.items.push(item);
             }
             item.text = String(innerData.status || item.text);
@@ -1273,6 +1261,8 @@ export const useChatStore = defineStore("chat", () => {
   // 顺序发送草稿；失败时保留未发送队列，只有用户主动引导的消息立即继续。
   async function executeDraft(target: Thread, first: QueuedDraft, options?: { existingUser?: ChatItem; existingAssistant?: ChatItem }) {
     if (target.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
+    // 队列、自主目标、手动恢复任何续跑路径启动时，作废待执行的定时重试，防止到点重发已完成的回合。
+    cancelScheduledRetry();
     if (isThreadLoading(target.id) && controllers.has(target.id)) {
       target.queued.push(first);
       touch(target);
@@ -1289,7 +1279,10 @@ export const useChatStore = defineStore("chat", () => {
         controllers.set(target.id, controller);
         // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
         const useDispatch = dispatchMode.value && agentMode.value && !draft.images.some(isImageAttachment);
+        // 回合级 diff：回合前后各取一次工作区快照，结束时插入只含本回合新变更的 diff 卡。
+        const diffBaseline = await takeDiffSnapshot(target);
         completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
+        await insertTurnDiffCard(target, diffBaseline);
         const flags = runFlags.get(target.id);
         if (!completed && flags && !flags.guided) flags.continueQueue = false;
         turnOptions = undefined;
@@ -1302,6 +1295,17 @@ export const useChatStore = defineStore("chat", () => {
       if (leftover) touch(target);
       clearLoading(target.id);
       if (leftover) await executeDraft(target, leftover);
+      else if (completed && shouldContinueGoal(target)) {
+        // 自主目标推进：队列跑完后目标仍未完成，自动续推一轮；模型报告完成或到达轮数上限时停止。
+        target.goalRounds = (target.goalRounds || 0) + 1;
+        await executeDraft(target, {
+          id: createId(),
+          content: GOAL_CONTINUE_PROMPT,
+          images: [],
+          mentions: undefined,
+          skill: undefined,
+        });
+      }
       else if (completed) {
         pingDone(target.title);
         void autoExtractMemory(target);
@@ -1316,6 +1320,23 @@ export const useChatStore = defineStore("chat", () => {
         }
       }
     }
+  }
+
+  // 自主目标推进：单会话最多连续续跑的轮数，防止目标不可达时无限消耗用量。
+  const GOAL_MAX_ROUNDS = 10;
+  // 续推固定指令：要求模型用第一行标记报告状态（目标已完成/目标受阻），便于前端可靠判定收尾。
+  const GOAL_CONTINUE_PROMPT = "继续推进当前目标。若目标已全部完成，回复第一行写「目标已完成」，然后简述结果；若被阻塞无法推进，回复第一行写「目标受阻」并说明原因，然后停下等待用户。";
+
+  // 队列跑完后是否继续自主推进：有目标、未达轮数上限、上一轮未报告完成或受阻。
+  function shouldContinueGoal(target: Thread) {
+    if (!target.goal?.trim()) return false;
+    if ((target.goalRounds || 0) >= GOAL_MAX_ROUNDS) {
+      notify(`目标「${target.goal.slice(0, 20)}」已连续推进 ${GOAL_MAX_ROUNDS} 轮，暂停续跑；发送消息可继续`);
+      return false;
+    }
+    const lastAssistant = [...target.items].reverse().find((item) => item.kind === "message" && item.role === "assistant");
+    const text = lastAssistant?.text?.trim() || "";
+    return !text.startsWith("目标已完成") && !text.startsWith("目标受阻");
   }
 
   function pingDone(title: string) {
@@ -1379,6 +1400,16 @@ export const useChatStore = defineStore("chat", () => {
     }
     error.value = "";
     notice.value = "";
+    // 用户主动发消息即接管：重置自主推进计数，取消待执行的定时重试。
+    target.goalRounds = 0;
+    cancelScheduledRetry();
+    // 打字即拒绝：还有等待确认的工具时，发送消息先逐个跳过它们，模型收到跳过结果后与输入一起处理。
+    const pendingApprovals = target.items.filter((item) => item.kind === "tool" && item.text === "pending");
+    for (const item of pendingApprovals) {
+      item.text = "blocked";
+      void approveTool(item.id, false);
+    }
+    if (pendingApprovals.length) notify(`已跳过 ${pendingApprovals.length} 个待确认操作`);
     addPromptHistory(content);
     if (isThreadLoading(target.id)) {
       enqueueDraft(target, draft);
@@ -1389,6 +1420,9 @@ export const useChatStore = defineStore("chat", () => {
 
   function abortThread(id: string, options?: { continueQueue?: boolean; restoreGuided?: boolean; silent?: boolean }) {
     const flags = runFlags.get(id);
+    // 用户停止当前回合：自主推进计数清零，目标保留，下回合完成后重新计数续推。
+    const stopping = threads.value.find((item) => item.id === id);
+    if (stopping) stopping.goalRounds = 0;
     if (flags) {
       flags.continueQueue = options?.continueQueue ?? false;
       if (options?.restoreGuided && flags.guided) {
@@ -1790,12 +1824,6 @@ export const useChatStore = defineStore("chat", () => {
     persistPrefs();
   }
 
-  // 子智能体模型：传模型库连接 id；空字符串表示跟随当前对话的模型与密钥。
-  function setDispatchModel(value: string) {
-    dispatchModelId.value = value;
-    persistPrefs();
-  }
-
   // 分叉会话时保存原草稿，并切换到新会话自己的输入。
   function forkThread() {
     captureDraft();
@@ -1826,11 +1854,32 @@ export const useChatStore = defineStore("chat", () => {
     target.archived = true;
     const next = threads.value.find((item) => !item.archived && !item.temporary && item.id !== target.id);
     persistThreads(target.id);
+    // 归档给 5 秒撤销窗：误归档可一键恢复原会话。
+    showUndoToast(`已归档「${target.title || "会话"}」`, () => restoreThread(target.id));
     if (next) {
       activeId.value = next.id;
       restoreDraft(next.id);
     }
     else newThread();
+  }
+
+  // 5 秒撤销条：最近的移动类操作（如归档）给出短暂的反悔窗口。
+  const undoToast = ref<{ text: string; action: () => void } | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  function showUndoToast(text: string, action: () => void) {
+    undoToast.value = { text, action };
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => {
+      undoToast.value = null;
+    }, 5000);
+  }
+
+  // 点击撤销条：执行反向操作并收起提示。
+  function undoLastAction() {
+    const action = undoToast.value?.action;
+    undoToast.value = null;
+    if (undoTimer) clearTimeout(undoTimer);
+    action?.();
   }
 
   // 回收站镜像：读缓存回收站供「最近删除」展示；定时惰性清理过期条目并刷新剩余时间。
@@ -1916,6 +1965,8 @@ export const useChatStore = defineStore("chat", () => {
     if (id === activeId.value) return;
     captureDraft();
     activeId.value = id;
+    // 错误条属于发生时的会话：切走即清，避免重试按钮在别的会话上误触发。
+    error.value = "";
     // 切到项目会话时同步上下文，新聊天默认跟随当前项目。
     const target = threads.value.find((item) => item.id === id);
     projectContextId.value = target?.projectId || "";
@@ -1944,6 +1995,8 @@ export const useChatStore = defineStore("chat", () => {
     let lastUser = -1;
     for (let index = items.length - 1; index >= 0; index -= 1) {
       if (items[index].role === "user" && items[index].kind === "message") {
+        // 自主推进的续推指令是内部固定文案，不是用户原话：撤销时跳过，回填上一条真实输入。
+        if (items[index].text === GOAL_CONTINUE_PROMPT) continue;
         lastUser = index;
         break;
       }
@@ -1965,8 +2018,46 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function retryLast() {
+    cancelScheduledRetry();
     undoLastTurn();
     await sendMessage();
+  }
+
+  // 限额/失败后的定时重试：绑定触发时的会话，到点后仅当错误仍在、用户没在输入、会话空闲时自动重发。
+  const scheduledRetry = ref<{ threadId: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  function scheduleRetry(minutes: number) {
+    cancelScheduledRetry();
+    const threadId = thread.value.id;
+    const timer = setTimeout(() => {
+      scheduledRetry.value = null;
+      if (thread.value.id !== threadId || isThreadLoading(threadId)) return;
+      // 错误已被后续成功回合清除（队列恢复等）或用户正在输入草稿时，不自动重发。
+      if (!error.value || input.value.trim()) {
+        notify("已跳过自动重试：会话状态已变化");
+        return;
+      }
+      notify("定时重试开始");
+      void retryLast();
+    }, minutes * 60 * 1000);
+    scheduledRetry.value = { threadId, timer };
+    notify(`将在 ${minutes} 分钟后自动重试`);
+  }
+
+  // 取消待执行的定时重试（发新消息或再次手动重试时调用）。
+  function cancelScheduledRetry() {
+    if (!scheduledRetry.value) return;
+    clearTimeout(scheduledRetry.value.timer);
+    scheduledRetry.value = null;
+  }
+
+  // 队列暂停后手动恢复：取出队首草稿继续执行，并清掉触发恢复前的错误条。
+  async function resumeQueue() {
+    const target = thread.value;
+    if (isThreadLoading(target.id) || !target.queued.length) return;
+    error.value = "";
+    const draft = target.queued.shift();
+    if (!draft) return;
+    await executeDraft(target, draft);
   }
 
   // 将压缩结果写回发起请求的会话，避免切换会话后串写摘要。
@@ -2024,6 +2115,12 @@ export const useChatStore = defineStore("chat", () => {
     persistPrefs();
   }
 
+  // 切换提交信息 AI 署名剥离；改动即时生效并持久化。
+  function setStripAgentCredits(value?: boolean) {
+    stripAgentCredits.value = value ?? !stripAgentCredits.value;
+    persistPrefs();
+  }
+
   function setPersonality(value: Personality) {
     personality.value = value;
     persistPrefs();
@@ -2048,19 +2145,14 @@ export const useChatStore = defineStore("chat", () => {
 
   function setGoal(value: string) {
     thread.value.goal = value.trim();
+    thread.value.goalRounds = 0;
     persistThreads();
-    notify(thread.value.goal ? `目标：${thread.value.goal}` : "已清除目标");
+    notify(thread.value.goal ? `目标已设置，将自主推进直到完成（上限 ${GOAL_MAX_ROUNDS} 轮）；停止或发送消息可随时接管` : "已清除目标");
   }
 
   function setTheme(value?: "light" | "dark") {
     theme.value = value || (theme.value === "light" ? "dark" : "light");
     persistPrefs();
-  }
-
-  function setRunTarget(value: RunTarget) {
-    runTarget.value = value;
-    persistPrefs();
-    if (value !== "local") notify(value === "cloud" ? "云端执行尚未接入，当前仍在本地发送" : "Worktree 尚未接入，当前仍在本地发送");
   }
 
   function toggleInspector() {
@@ -2075,10 +2167,6 @@ export const useChatStore = defineStore("chat", () => {
 
   function toggleTerminal(open?: boolean) {
     terminalOpen.value = open ?? !terminalOpen.value;
-  }
-
-  function toggleMaximized() {
-    maximized.value = !maximized.value;
   }
 
   function setVim(value?: boolean) {
@@ -2179,6 +2267,7 @@ export const useChatStore = defineStore("chat", () => {
           effort: effort.value,
           personality: personality.value,
           permission: permission.value,
+          stripAgentCredits: stripAgentCredits.value,
           fast: fast.value,
           theme: theme.value,
           vimMode: vimMode.value,
@@ -2242,8 +2331,16 @@ export const useChatStore = defineStore("chat", () => {
     copyLast,
     undoLastTurn,
     retryLast,
+    // host 是普通对象不会解包 ref，用 getter 每次取最新撤销条状态。
+    get undoToast() {
+      return undoToast.value;
+    },
+    undoLastAction,
+    scheduleRetry,
+    resumeQueue,
     setMode,
     setPermission,
+    setStripAgentCredits,
     setPersonality,
     setEffort,
     setFast,
@@ -2331,23 +2428,19 @@ export const useChatStore = defineStore("chat", () => {
     baseUrl,
     apiKey,
     model,
-    models,
-    modelsLoading,
     effort,
     personality,
     permission,
+    stripAgentCredits,
     fast,
     dispatchMode,
     agentMode,
     featureToggles,
     setFeature,
-    dispatchModelId,
-    setDispatchModel,
     vimMode,
     vimInsert,
     theme,
     inspectorOpen,
-    runTarget,
     sendWithEnter,
     density,
     sidebarCollapsed,
@@ -2355,7 +2448,6 @@ export const useChatStore = defineStore("chat", () => {
     notifyOnDone,
     paletteOpen,
     paletteQuery,
-    maximized,
     dialog,
     findQuery,
     findIndex,
@@ -2376,15 +2468,10 @@ export const useChatStore = defineStore("chat", () => {
     canResume,
     visibleThreads,
     archivedThreads,
-    workingCount,
-    queueCount,
     contextWindow,
     contextPercent,
     canFetchModels,
     credentialsReady,
-    modelsFetched,
-    providerLabel,
-    modelStatusLabel,
     dashboardGroups,
     latestPlan,
     latestTools,
@@ -2403,19 +2490,12 @@ export const useChatStore = defineStore("chat", () => {
     tryAttachLargePaste,
     removeImage,
     isThreadLoading,
-    isThreadPaused: (id: string) => {
-      const item = threads.value.find((entry) => entry.id === id);
-      return Boolean(item && !isThreadLoading(id) && pausedTurnOf(item));
-    },
     wasStoppedRecently,
     removeQueuedMessage,
     clearQueuedMessages,
-    guideQueuedMessage,
     sendNow,
     resumeGeneration,
     stopGeneration,
-    handleProviderChange,
-    handleLoadModels,
     sendMessage,
     sendPrompt,
     newThread,
@@ -2428,7 +2508,6 @@ export const useChatStore = defineStore("chat", () => {
     deleteProject,
     moveThread,
     setProjectContext,
-    setModel,
     setItemFeedback,
     renameThreadById,
     memories,
@@ -2454,22 +2533,25 @@ export const useChatStore = defineStore("chat", () => {
     refreshDeletedThreads,
     undoLastTurn,
     retryLast,
+    undoToast,
+    undoLastAction,
+    scheduleRetry,
+    resumeQueue,
     compactThread,
     copyLast,
     setMode,
     setPermission,
+    setStripAgentCredits,
     setPersonality,
     setEffort,
     setFast,
     setDispatchMode,
     setGoal,
     setTheme,
-    setRunTarget,
     toggleInspector,
     togglePalette,
     toggleTerminal,
     terminalOpen,
-    toggleMaximized,
     setVim,
     openDialog,
     openModelSettings,

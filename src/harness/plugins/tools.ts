@@ -75,7 +75,6 @@ export const planToolPlugin: Plugin = {
       },
       execute(args) {
         const steps = normalizeSteps(args.steps);
-        ctx.emit("agent/plan", { explanation: String(args.explanation || ""), steps });
         return { ok: true, steps };
       },
     });

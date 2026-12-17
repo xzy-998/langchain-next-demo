@@ -3,9 +3,8 @@ import type { WorkflowRunState } from "../../../../src/workflows/workflow-types"
 export type ChatMode = "agent" | "chat" | "plan";
 export type Personality = "none" | "friendly" | "pragmatic";
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
-export type PermissionMode = "request" | "automatic" | "full";
+export type PermissionMode = "request" | "autoEdits" | "automatic" | "full";
 export type ProviderItem = string;
-export type RunTarget = "local" | "worktree" | "cloud";
 export type ThreadActivity = "working" | "queued" | "idle" | "empty";
 export type UiDensity = "comfortable" | "compact";
 
@@ -52,7 +51,7 @@ export type SkillRef = { name: string; path?: string; displayName?: string };
 export type PlanStep = { step: string; status: "pending" | "inProgress" | "completed" };
 export type TokenUsage = { input: number; cached: number; output: number; reasoning: number };
 
-export type ChatItemKind = "message" | "reasoning" | "plan" | "tool" | "command" | "approval" | "compact" | "system" | "error" | "dispatch";
+export type ChatItemKind = "message" | "reasoning" | "plan" | "tool" | "compact" | "system" | "error" | "dispatch" | "diff";
 
 // 自动分派卡片里的子任务视图，字段与后端 DispatchSubtask 对齐。
 export type DispatchSubtaskView = {
@@ -72,6 +71,10 @@ export type ChatItem = {
   kind: ChatItemKind;
   text: string;
   title?: string;
+  // 工具注册名（工具卡片用）：批准卡按它判断能否提供「本项目总是允许」。
+  toolName?: string;
+  // 回合级 diff 卡：本回合新增变更的文件路径列表。
+  diffFiles?: string[];
   images?: ImageAttachment[];
   mentions?: FileMention[];
   skill?: SkillRef;
@@ -104,6 +107,8 @@ export type Thread = {
   pinned?: boolean;
   mode: ChatMode;
   goal: string;
+  // 自主推进已连续执行的轮数（运行态，不持久化）：防止目标未达成时无限续跑。
+  goalRounds?: number;
   items: ChatItem[];
   queued: QueuedDraft[];
   compactedSummary: string;

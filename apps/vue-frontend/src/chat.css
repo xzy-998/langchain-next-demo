@@ -894,7 +894,7 @@ html[data-theme="light"] .starter-card[data-tone="sky"] { --tile: #0284c7; }
   padding: 12px 16px;
 }
 /* 推理/计划/工具不再包边框盒：留白 + 灰字分层，ChatGPT 同款。 */
-.item.reasoning, .item.plan, .item.tool {
+.item.reasoning, .item.plan, .item.tool, .item.diff {
   display: block;
   width: min(768px, 100%);
   margin: 14px auto 0;
@@ -943,7 +943,7 @@ html[data-theme="light"] .starter-card[data-tone="sky"] { --tile: #0284c7; }
   border-radius: 12px;
   padding: 10px 12px;
 }
-.item.reasoning, .item.plan, .item.tool {
+.item.reasoning, .item.plan, .item.tool, .item.diff {
   display: block;
   position: relative;
   overflow: hidden;
@@ -2449,7 +2449,7 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
   box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .item.assistant .item-bubble::before { width: 4px; background: var(--accent-2); }
-.item.reasoning, .item.plan, .item.tool {
+.item.reasoning, .item.plan, .item.tool, .item.diff {
   width: min(840px, 100%);
   margin-top: 18px;
   padding: 13px 16px;
@@ -2761,3 +2761,20 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
     margin: 12px 14px 0;
   }
 }
+
+/* 回合级 diff 卡：文件列表与折叠的 diff 正文，复用计划卡的卡片骨架。 */
+.item.diff summary { display: flex; align-items: center; cursor: pointer; font-weight: 650; color: var(--ink); list-style: none; }
+.item.diff summary::-webkit-details-marker { display: none; }
+.diff-files { display: flex; flex-wrap: wrap; margin: 10px 0 0; }
+.diff-file { font-size: 12px; padding: 2px 8px; margin: 0 6px 6px 0; border-radius: 6px; background: color-mix(in srgb, var(--accent-2) 10%, transparent); color: var(--accent-2); word-break: break-all; }
+.diff-body { margin: 10px 0 0; max-height: 320px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre; }
+
+/* 错误卡下的操作行：限额重试与队列恢复按钮。 */
+.error-actions { width: min(768px, 100%); margin: 8px auto 0; display: flex; flex-wrap: wrap; }
+.error-action { font-size: 13px; padding: 5px 12px; margin: 0 8px 8px 0; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.error-action:hover { border-color: var(--accent-2); color: var(--accent-2); }
+
+/* 移动类操作的 5 秒撤销条：悬浮在底部居中，不占消息区流内空间，避免出现/消失时高度跳动。 */
+.undo-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; margin: 0; padding: 6px 14px; z-index: 30; border-radius: 999px; border: 1px solid var(--line); background: var(--panel, var(--bg)); font-size: 13px; color: var(--ink); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
+.undo-toast span { margin-right: 12px; }
+.undo-toast button { border: none; background: transparent; color: var(--accent-2); font-weight: 650; cursor: pointer; }
