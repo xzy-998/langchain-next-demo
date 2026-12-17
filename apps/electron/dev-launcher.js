@@ -11,6 +11,7 @@ const { resolveRendererUrl } = require('./workbench/runtime/renderer-target')
 
 const shouldSetup = process.argv.includes('--setup')
 const electronOnly = process.argv.includes('--electron-only')
+const chatProjectPicker = process.argv.includes('--chat-project-picker')
 const projectName = getProjectName(electronOnly ? [] : process.argv.slice(2))
 const targetBuildMode = detectProjectBuildMode(getProjectRoot(projectName))
 const uiOnly = process.argv.includes('--ui-only')
@@ -136,6 +137,7 @@ async function startElectron (rendererUrl) {
       ...process.env,
       ELECTRON_RENDERER_URL: rendererUrl,
       ELECTRON_INJECT_HEADER: electronOnly ? '1' : '',
+      ELECTRON_CHAT_PROJECT_PICKER: chatProjectPicker ? '1' : '',
       ELECTRON_FRONTEND_MODE: targetBuildMode,
       NSIS_NODE_EXECUTABLE: process.execPath,
     },

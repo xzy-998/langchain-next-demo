@@ -46,4 +46,19 @@ assert.match(sidebar, /pickDirectory\("选择项目文件夹"\)/, '新建项目�
 assert.match(sidebar, /chat\.createProject\(name, folder\)/, '项目创建必须携带关联文件夹')
 assert.match(fs.readFileSync(path.join(projectRoot, 'apps/vue-frontend/src/lib/chat-types.ts'), 'utf8'), /folderPath\?/, '项目类型必须支持关联文件夹')
 
+// 独立启动命令只为聊天开发窗口启用工作台项目目录选择桥。
+const rootPackage = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'))
+const launcher = fs.readFileSync(path.join(projectRoot, 'scripts/start-langchain.mjs'), 'utf8')
+const electronLauncher = fs.readFileSync(path.join(projectRoot, 'apps/electron/dev-launcher.js'), 'utf8')
+const workbenchPreload = fs.readFileSync(path.join(projectRoot, 'apps/electron/preload.js'), 'utf8')
+const workbenchMain = fs.readFileSync(path.join(projectRoot, 'apps/electron/main.js'), 'utf8')
+assert.equal(rootPackage.scripts.electron, 'node scripts/start-langchain.mjs', '原 electron 命令必须保持原行为')
+assert.equal(rootPackage.scripts['electron:chat'], 'node scripts/start-langchain.mjs --chat-project-picker', '必须提供启用目录选择的独立启动命令')
+assert.match(launcher, /--electron-only[\s\S]*--chat-project-picker/, '独立启动命令必须把目录选择开关传给 Electron 启动器')
+assert.match(electronLauncher, /ELECTRON_CHAT_PROJECT_PICKER/, 'Electron 启动器必须传递目录选择开关')
+assert.match(workbenchMain, /ELECTRON_CHAT_PROJECT_PICKER/, '工作台主进程必须识别目录选择开关')
+assert.match(workbenchMain, /chat-window:pick-directory/, '工作台主进程必须处理项目目录选择 IPC')
+assert.match(workbenchPreload, /chatProjectPickerEnabled/, '工作台 preload 必须按开关暴露目录选择桥')
+assert.match(workbenchPreload, /process\.argv\.includes\('--chat-project-picker'\)/, '开关必须由 Electron 启动参数传入 preload')
+
 console.log('chat title bar integration passed')

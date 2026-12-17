@@ -5,12 +5,14 @@ import {
   ArrowDown,
   ArrowUp,
   Bottom,
+  Check,
   Close,
   CopyDocument,
   Document,
   EditPen,
   Flag,
   Opportunity,
+  Reading,
   RefreshRight,
   Search,
   Share,
@@ -33,6 +35,8 @@ const finding = computed(() => chat.dialog === "find");
 const findNeedle = computed(() => chat.findQuery.trim());
 const items = computed(() => chat.thread.items);
 const lastUserId = computed(() => [...items.value].reverse().find((item) => item.role === "user" && item.kind === "message")?.id);
+// 最新一条回复的操作行常驻显示，其余回复悬停或聚焦时才出现，降低视觉噪音。
+const lastAssistantId = computed(() => [...items.value].reverse().find((item) => item.role === "assistant" && item.kind === "message" && !item.streamId)?.id);
 const matchIds = computed(() => {
   if (!finding.value || !findNeedle.value) return [] as string[];
   const query = findNeedle.value.toLowerCase();
@@ -58,6 +62,21 @@ const greeting = computed(() => {
   const project = chat.projects.find((item) => item.id === projectId);
   return project ? `我们应该在${project.name}中做些什么？` : "有什么可以帮忙的吗？";
 });
+// 空会话起步建议：点一下就把提示词填进输入框，新手不必先记命令写法。
+const starters = [
+  { label: "解释一段代码", prompt: "帮我解释下面这段代码的作用，并指出可能的问题：\n", icon: "Explain" },
+  { label: "整理成文档", prompt: "把所有内容整理成一份结构清晰、可以直接分享的 Markdown 文档。\n", icon: "Doc" },
+  { label: "排查报错", prompt: "我遇到了一个报错，帮我定位原因并给出修复方案：\n", icon: "Bug" },
+  { label: "制定计划", prompt: "帮我把这个目标拆成可执行的步骤计划：\n", icon: "Plan" },
+] as const;
+function useStarter(prompt: string) {
+  chat.input = prompt;
+  chat.focusComposer();
+  void nextTick(() => {
+    const el = document.querySelector<HTMLTextAreaElement>(".composer-input");
+    el?.setSelectionRange(prompt.length, prompt.length);
+  });
+}
 
 function jumpFind(delta: number) {
   if (!matchIds.value.length) return;
@@ -150,6 +169,14 @@ watch(() => [items.value.length, items.value[items.value.length - 1]?.text, chat
 // 切换会话时回到对应会话的最新消息。
 watch(() => chat.activeId, () => { void scrollBottom(); }, { immediate: true });
 
+// 查找时把当前命中的消息滚到视窗中间，长会话不必手动翻。
+watch(() => [chat.findQuery, chat.findIndex], () => {
+  if (!finding.value || !findNeedle.value) return;
+  const id = matchIds.value[chat.findIndex];
+  if (!id) return;
+  document.getElementById(`chat-item-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+});
+
 function onCopyClick(event: MouseEvent) {
   const button = (event.target as HTMLElement).closest("button.md-copy") as HTMLButtonElement | null;
   if (!button) return;
@@ -159,8 +186,28 @@ function onCopyClick(event: MouseEvent) {
   setTimeout(() => { button.textContent = "复制"; }, 1200);
 }
 
-function copyItem(item: ChatItem) {
+function copyItem(item: ChatItem, button?: HTMLElement) {
   void navigator.clipboard.writeText(item.text);
+  if (!button) return;
+  button.classList.add("copied");
+  const original = button.title;
+  button.title = "已复制";
+  window.setTimeout(() => {
+    button.classList.remove("copied");
+    button.title = original;
+  }, 1200);
+}
+
+// 待确认的工具调用：允许则跑，跳过则标记；同一时刻只允许点一次，避免重复请求。
+const approvingIds = ref<string[]>([]);
+async function decideTool(item: ChatItem, allow: boolean) {
+  if (approvingIds.value.includes(item.id)) return;
+  approvingIds.value = [...approvingIds.value, item.id];
+  try {
+    await chat.approveTool(item.id, allow);
+  } finally {
+    approvingIds.value = approvingIds.value.filter((id) => id !== item.id);
+  }
 }
 
 // 分派卡片的子任务状态文案与标记，与后端 DispatchSubtaskStatus 对齐。
@@ -244,6 +291,24 @@ function toolPreview(item: ChatItem) {
         </svg>
         <h2>{{ greeting }}</h2>
         <button v-if="!chat.credentialsReady" type="button" class="empty-model-link" @click="router.push('/model')">配置模型</button>
+        <template v-else>
+          <p class="empty-hint">
+            <kbd>/</kbd> 命令 · <kbd>@</kbd> 引用文件 · <kbd>$</kbd> 技能 · <kbd>#</kbd> 记住一句话
+          </p>
+          <ul class="empty-starters" aria-label="起步建议">
+            <li v-for="item in starters" :key="item.label">
+              <button type="button" class="empty-starter" @click="useStarter(item.prompt)">
+                <el-icon aria-hidden="true">
+                  <Reading v-if="item.icon === 'Explain'" />
+                  <Document v-else-if="item.icon === 'Doc'" />
+                  <Tools v-else-if="item.icon === 'Bug'" />
+                  <Flag v-else />
+                </el-icon>
+                <span>{{ item.label }}</span>
+              </button>
+            </li>
+          </ul>
+        </template>
       </div>
 
       <!-- 消息与按需展开的运行过程。 -->
@@ -321,19 +386,24 @@ function toolPreview(item: ChatItem) {
           class="item tool"
           :class="[item.text, { 'is-find': matchIds[chat.findIndex] === item.id }]"
         >
+          <!-- 待确认时默认展开且允许 / 跳过放在详情下方，按钮最醒目。 -->
           <details :open="item.text === 'pending'">
             <summary class="tool-head">
               <el-icon aria-hidden="true"><Tools /></el-icon>
               <strong>{{ item.title || "工具" }}</strong>
               <span class="kind" :data-kind="item.text || '工具'">{{ toolStatusLabel[item.text] || item.text || "工具" }}</span>
             </summary>
-            <p v-if="toolMessage(item)" class="tool-message">{{ toolMessage(item) }}</p>
-            <pre v-if="toolPreview(item)">{{ toolPreview(item) }}</pre>
+            <div class="tool-body">
+              <p v-if="toolMessage(item)" class="tool-message">{{ toolMessage(item) }}</p>
+              <pre v-if="toolPreview(item)">{{ toolPreview(item) }}</pre>
+              <div v-if="item.text === 'pending'" class="tool-actions">
+                <button type="button" class="tool-btn approve" :disabled="approvingIds.includes(item.id)" @click="decideTool(item, true)">
+                  <el-icon aria-hidden="true"><Check /></el-icon>允许执行
+                </button>
+                <button type="button" class="tool-btn skip" :disabled="approvingIds.includes(item.id)" @click="decideTool(item, false)">跳过</button>
+              </div>
+            </div>
           </details>
-          <div v-if="item.text === 'pending'" class="tool-actions">
-            <button type="button" class="chip on" @click="chat.approveTool(item.id, true)">批准</button>
-            <button type="button" class="chip" @click="chat.approveTool(item.id, false)">跳过</button>
-          </div>
         </div>
         <div
           v-else-if="item.kind === 'error'"
@@ -382,12 +452,12 @@ function toolPreview(item: ChatItem) {
             <p v-if="item.role === 'user'" class="message-copy" v-html="highlightHtml(item.text)"></p>
             <p v-else-if="item.interrupted && !item.text.trim()" class="message-copy">已中断。</p>
             <div v-else class="md-body" v-html="html(item)"></div>
-            <div v-if="item.role === 'assistant' && !item.streamId" class="item-actions">
+            <div v-if="item.role === 'assistant' && !item.streamId" class="item-actions" :class="{ 'is-latest': item.id === lastAssistantId }">
               <button v-if="item.interrupted && !item.workflowAttemptId" type="button" class="resume-inline" title="继续执行" @click="chat.resumeGeneration()">
                 <el-icon><VideoPlay /></el-icon>
                 继续执行
               </button>
-              <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
+              <button type="button" title="复制" aria-label="复制回复" @click="copyItem(item, $event.currentTarget as HTMLElement)"><el-icon><CopyDocument /></el-icon></button>
               <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
               <button
                 type="button"
@@ -417,7 +487,7 @@ function toolPreview(item: ChatItem) {
             <button type="button" title="编辑并重发" @click="chat.undoLastTurn()">
               <el-icon><EditPen /></el-icon>
             </button>
-            <button type="button" title="复制" @click="copyItem(item)"><el-icon><CopyDocument /></el-icon></button>
+            <button type="button" title="复制" aria-label="复制消息" @click="copyItem(item, $event.currentTarget as HTMLElement)"><el-icon><CopyDocument /></el-icon></button>
           </div>
         </div>
       </template>

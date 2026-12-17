@@ -7,6 +7,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const frontendRoot = path.join(projectRoot, "apps", "vue-frontend");
 const backendUrl = "http://127.0.0.1:32000";
 const frontendUrl = "http://127.0.0.1:33000";
+const chatProjectPicker = process.argv.includes("--chat-project-picker");
 
 // 根据实际 HTTP 响应等待服务就绪，给首次编译预留一分钟，超时后停止本次联合启动。
 async function waitForService(url, label) {
@@ -34,11 +35,13 @@ async function startElectron() {
   console.log(`聊天页面：${frontendUrl}/#/chat`);
 
   await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [
+    const launchArgs = [
       path.join(projectRoot, "apps", "electron", "dev-launcher.js"),
       "--electron-only",
       `${frontendUrl}/#/chat`,
-    ], { cwd: projectRoot, stdio: "inherit", windowsHide: true });
+    ];
+    if (chatProjectPicker) launchArgs.push("--chat-project-picker");
+    const child = spawn(process.execPath, launchArgs, { cwd: projectRoot, stdio: "inherit", windowsHide: true });
     child.once("error", reject);
     // 启动器退出时结束 Electron 命令，交由 concurrently 清理本次启动的前后端。
     child.once("exit", (code, signal) => {
@@ -56,10 +59,13 @@ async function startAll() {
   }
 
   const { default: concurrently } = await import("concurrently");
+  const electronCommand = chatProjectPicker
+    ? "node scripts/start-langchain.mjs --electron --chat-project-picker"
+    : "node scripts/start-langchain.mjs --electron";
   const { result } = concurrently([
     { name: "NestJS", command: "node node_modules/@nestjs/cli/bin/nest.js start --watch" },
     { name: "Vue", command: "npm run dev", cwd: frontendRoot },
-    { name: "Electron", command: "node scripts/start-langchain.mjs --electron" },
+    { name: "Electron", command: electronCommand },
   ], {
     cwd: projectRoot,
     prefix: "name",

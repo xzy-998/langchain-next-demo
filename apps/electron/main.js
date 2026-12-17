@@ -1,5 +1,5 @@
 // Electron 应用主进程，负责应用生命周期和窗口管理。
-const { app, Menu, BaseWindow, BrowserWindow, shell, protocol, session, ipcMain } = require('electron')
+const { app, dialog, Menu, BaseWindow, BrowserWindow, shell, protocol, session, ipcMain } = require('electron')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -36,6 +36,7 @@ let protocolCleanup = null
 let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
 let chatCache = null
+let chatProjectPickerCleanup = null
 let urlHeaderPage = ''
 let urlHeaderController = null
 const packaged = isPackagedApp(app)
@@ -71,6 +72,7 @@ function resolveDataRootSync () {
 const dataRoot = resolveDataRootSync()
 const appLogger = createAppLogger(dataRoot)
 const businessMode = process.argv.includes('--business')
+const chatProjectPickerEnabled = !businessMode && process.env.ELECTRON_CHAT_PROJECT_PICKER === '1'
 const businessProjectName = getProjectName()
 const businessProjectRoot = getProjectRoot(businessProjectName)
 const businessDebugPort = String(process.env.ELECTRON_BUSINESS_DEBUG_PORT || '').trim()
@@ -126,6 +128,18 @@ applyNotificationIdentity(app, {
 function getMainWindow () {
   if (!mainWindow || mainWindow.isDestroyed()) return null
   return mainWindow
+}
+
+// 仅为显式开启项目目录选择的聊天开发窗口注册系统目录选择 IPC。
+function registerChatProjectPickerHandler () {
+  ipcMain.handle('chat-window:pick-directory', createTrustedIpcHandler(getMainWindow, async (event, title) => {
+    const result = await dialog.showOpenDialog(getMainWindow(), {
+      title: String(title || '选择目录'),
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return result.canceled ? '' : result.filePaths[0]
+  }))
+  return () => ipcMain.removeHandler('chat-window:pick-directory')
 }
 
 // 将已显示的窗口带到前台，不在首次绘制前强行 show。
@@ -206,7 +220,8 @@ const createWindow = () => {
     preload: rendererTarget.preload,
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: !(businessMode && rendererTarget.type === 'protocol')
+    sandbox: !(businessMode && rendererTarget.type === 'protocol'),
+    ...(chatProjectPickerEnabled ? { additionalArguments: ['--chat-project-picker'] } : {})
   }
 
   // URL 模式由外层窗口容纳标题栏和业务页两个内容视图，各自参与布局。
@@ -371,6 +386,7 @@ if (!hasSingleInstance) {
         userDataPath: app.getPath('userData'),
         settingsFile: workbenchSettingsFile
       }), createTrustedIpcHandler, { settingsFile: workbenchSettingsFile })
+      if (chatProjectPickerEnabled) chatProjectPickerCleanup = registerChatProjectPickerHandler()
     }
     showMainWindow()
     if (!businessMode) {
@@ -399,11 +415,13 @@ if (!hasSingleInstance) {
       if (eventCleanup) eventCleanup()
       if (typeof workbenchCleanup === 'function') workbenchCleanup()
       if (typeof nsisCleanup === 'function') nsisCleanup()
+      if (typeof chatProjectPickerCleanup === 'function') chatProjectPickerCleanup()
       if (typeof processGuardCleanup === 'function') processGuardCleanup()
       if (typeof sessionSecurityCleanup === 'function') sessionSecurityCleanup()
       if (typeof protocolCleanup === 'function') protocolCleanup()
       if (typeof currentAutoUpdateModule?.disposeAutoUpdate === 'function') currentAutoUpdateModule.disposeAutoUpdate()
       currentAutoUpdateModule = null
+      chatProjectPickerCleanup = null
       urlHeaderPage = ''
       urlHeaderController = null
       if (businessMode && developmentUserDataPath) removeDirectorySync(developmentUserDataPath)

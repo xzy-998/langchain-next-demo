@@ -34,6 +34,9 @@ const dispatchProgress = computed(() => {
   return `${done}/${subtasks.length}`;
 });
 
+// 待用户确认的工具调用数量：任务栏和顶栏侧栏按钮上给出红点提醒。
+const pendingCount = computed(() => chat.thread.items.filter((item) => item.kind === "tool" && item.text === "pending").length);
+
 function basename(path: string) {
   const normalized = path.replace(/\\/g, "/");
   return normalized.split("/").pop() || path;
@@ -57,6 +60,7 @@ function outputTail(text?: string) {
   <aside class="task-inspector" aria-label="任务侧栏">
     <header>
       <strong>任务</strong>
+      <span v-if="pendingCount" class="ti-pending">{{ pendingCount }} 项待确认</span>
       <button type="button" class="ghost" @click="chat.toggleInspector()">收起</button>
     </header>
 

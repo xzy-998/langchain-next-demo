@@ -1,0 +1,344 @@
+/* 对话页易用性打磨：在 chat.css / workspace.css 之后加载，只做局部覆盖。
+   1) 设置项迁出输入区后，焦点工具栏只保留：附件 + 对话模式 + 模型 + 强度 + 发送。
+   2) 空会话给出可直接点击的起步建议，新用户不必先记斜杠命令。 */
+
+/* ---------- 输入区工具条 ---------- */
+.composer-shell .composer-toolbar {
+  gap: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.composer-shell .composer-toolbar > .composer-icon { flex: 0 0 32px; }
+@media (max-width: 620px) {
+  .composer-shell .composer-toolbar { flex-wrap: wrap; }
+}
+.composer-modes {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-2);
+}
+.mode-chip {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.mode-chip:hover { color: var(--ink); }
+.mode-chip.on {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+html[data-theme="dark"] .mode-chip.on { background: var(--surface-2); }
+.mode-chip:focus-visible,
+.cbar-chip:focus-visible,
+.ctx-meter:focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 40%, transparent); outline-offset: 1px; }
+
+/* 模型名是主控件：给一点底色，修长模型名截断时也能看出可点的范围。 */
+.composer-shell .cbar-chip {
+  height: 30px;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  border-radius: 999px;
+}
+.composer-shell .cbar-chip:hover { background: var(--surface-2); }
+.composer-shell .cbar-chip.model-chip {
+  background: var(--bg-2);
+  font-weight: 550;
+  max-width: 220px;
+}
+.composer-shell .cbar-chip.model-chip:hover { background: var(--surface-2); }
+.composer-shell .cbar-chip .cbar-chip-label { max-width: 180px; }
+.composer-shell .cbar-chip .chip-caret { opacity: 0.55; }
+/* 权限不再在输入区出现；若旧缓存残留 cbar-chip 权限类，保持中性样式即可。 */
+
+/* 模型下拉：主名 + 小号模型 ID，避免同名配置难分辨。 */
+.model-opt { display: inline-flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.model-opt strong { font-weight: 550; font-size: 13px; }
+.model-opt em { font-style: normal; font-size: 11px; color: var(--muted); }
+
+/* 上下文占用环：只留一个低噪音指标，明细放悬停提示。 */
+.ctx-meter {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 8px 0 3px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.ctx-meter i {
+  --pct: 0%;
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ink) var(--pct), color-mix(in srgb, var(--ink) 12%, transparent) 0);
+  -webkit-mask: radial-gradient(circle, transparent 54%, #000 56%);
+  mask: radial-gradient(circle, transparent 54%, #000 56%);
+}
+.ctx-meter em { font-style: normal; }
+.ctx-meter.hot { color: var(--warn); }
+.ctx-meter.hot i { background: conic-gradient(var(--warn) var(--pct), color-mix(in srgb, var(--warn) 16%, transparent) 0); }
+
+/* 输入框底部：给足呼吸，工具条贴底。 */
+.composer-shell .composer { padding-bottom: 8px; }
+.composer-shell .composer-input { min-height: 56px; }
+.composer-shell .composer-foot { margin-top: 6px; font-size: 11px; opacity: 0.85; }
+
+/* ---------- 消息区 ---------- */
+/* 助手回复：正文直接落在页面底色上，只保留左侧细线作为 AI 标识；
+   用户消息仍用气泡，两边一眼可分，长回答也不会被卡片框住。 */
+.timeline .item.assistant .item-bubble {
+  padding: 2px 0 0 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.timeline .item.assistant .item-bubble::before {
+  inset: 6px auto 6px 0;
+  width: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-2) 70%, transparent);
+}
+.timeline .item.assistant.streaming .item-bubble::before {
+  background: linear-gradient(180deg, var(--accent-2), color-mix(in srgb, var(--accent-2) 25%, transparent));
+}
+.timeline .item.user .item-bubble {
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.timeline .item.tool,
+.timeline .item.reasoning {
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+/* 最新回复与前一条用户消息的操作行常驻，复制不再需要先悬停。 */
+.timeline .item.assistant .item-actions.is-latest,
+.timeline .item.user .item-actions.user-actions { opacity: 1; }
+.item-actions button.copied { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+
+/* 待确认的工具调用：详情在上，两个大按钮固定在下，一眼知道要你点哪个。 */
+.item.tool .tool-body { display: block; }
+.item.tool .tool-head { padding: 2px 0 4px; }
+.item.tool .tool-message { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+.item.tool .tool-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
+}
+.tool-btn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.tool-btn:hover { background: var(--surface-2); }
+.tool-btn:disabled { opacity: 0.5; cursor: default; }
+.tool-btn.approve {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--bg);
+}
+.tool-btn.approve:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
+.tool-btn.skip { color: var(--muted); }
+
+/* 上下文横幅：压在消息区顶部不再占一整行高度，图标 + 两行说明 + 一个动作。 */
+.chat-main .context-banner {
+  width: min(768px, calc(100% - 48px));
+  padding: 10px 14px;
+  border-color: color-mix(in srgb, var(--warn) 38%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+}
+.context-banner-text { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.context-banner-text > .el-icon { flex: 0 0 auto; color: var(--warn); font-size: 16px; }
+.context-banner-text > span { display: grid; gap: 1px; min-width: 0; }
+.context-banner-text strong { font-size: 13px; }
+.context-banner-text em { font-style: normal; color: var(--muted); font-size: 12px; }
+
+/* ---------- 空会话起步建议 ---------- */
+.empty-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 640px;
+  margin: 22px auto 0;
+  padding: 0;
+  list-style: none;
+}
+.empty-starter {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+.empty-starter:hover {
+  border-color: color-mix(in srgb, var(--ink) 26%, var(--line));
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+.empty-starter .el-icon { color: var(--muted); font-size: 15px; }
+.empty-starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-hint {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.empty-hint kbd {
+  margin: 0 1px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg-2);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* ---------- 侧边栏 ---------- */
+/* 会话行操作（归档/删除/更多）统一悬停或聚焦时才出现，当前行常驻，列表更安静。 */
+.sb-row-acts { opacity: 0; transition: opacity 0.12s ease; }
+.sb-row:hover .sb-row-acts,
+.sb-row:focus-within .sb-row-acts,
+.sb-row.active .sb-row-acts { opacity: 1; }
+@media (hover: none) { .sb-row-acts { opacity: 1; } }
+.chat-sidebar .sb-row-main { height: 38px; border-radius: 10px; }
+.chat-sidebar .sb-new { border-radius: 999px; }
+.chat-sidebar .sb-section { margin-top: 16px; letter-spacing: 0.02em; }
+
+/* ---------- 对话检索响应 ---------- */
+/* 查找条定位到匹配消息时，给当前命中一条淡色底，更容易扫到。 */
+.item.is-find { border-radius: 10px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
+.item.is-find .item-bubble { background-color: color-mix(in srgb, var(--warn) 8%, var(--surface)); }
+
+/* ---------- 任务侧栏 ---------- */
+/* 有待确认的工具调用时，任务侧栏标题给出醒目的计数，引导用户回到对话处理。 */
+.ti-pending {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 16%, var(--surface));
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.task-inspector header { align-items: center; }
+.task-inspector header .ghost { margin-left: auto; }
+
+/* ---------- 设置页：选择器按钮与下拉菜单 ---------- */
+.settings-row.is-wrap { flex-wrap: wrap; }
+.settings-row.is-wrap > .settings-row-text { flex: 1 1 240px; }
+.settings-select-btn,
+.settings-select-btn.el-button {
+  display: inline-flex;
+  min-width: 112px;
+  height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.settings-select-btn:hover { border-color: color-mix(in srgb, var(--ink) 26%, var(--line)); background: var(--bg-2); }
+.settings-select-btn > span { overflow: hidden; text-overflow: ellipsis; }
+.settings-select-btn .el-icon { color: var(--muted); font-size: 12px; }
+.settings-select-btn.perm-full { color: var(--warn); font-weight: 600; }
+.settings-select-btn.perm-automatic { color: var(--ok); }
+.perm-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.perm-dot[data-tone="ok"] { background: var(--ok); }
+.perm-dot[data-tone="warn"] { background: var(--warn); }
+.perm-dot[data-tone="danger"] { background: var(--danger); }
+
+.settings-menu { display: grid; gap: 2px; }
+.settings-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-menu-item:hover { background: var(--surface-2); }
+.settings-menu-item.active { background: var(--surface-2); }
+.settings-menu-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.settings-menu-text strong { font-weight: 550; }
+.settings-menu-text em { font-style: normal; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.settings-menu-check { flex: 0 0 auto; color: var(--ink); font-size: 14px; }
+.cat-intro { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; }
+
+/* 设置页的分区标题更醒目一点，行内标题与说明层级更清晰。 */
+.settings-cat h2 { font-size: 16px; letter-spacing: -0.01em; }
+.settings-row { padding: 13px 0; }
+.settings-row-title { font-size: 13.5px; }
+.settings-row .muted { line-height: 1.55; }
+.settings-more { border-radius: 999px; }
+
+@media (max-width: 720px) {
+  .empty-starters { gap: 6px; margin-top: 16px; }
+  .empty-starter { height: 34px; padding: 0 11px; font-size: 12.5px; }
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
+import { WarningFilled } from "@element-plus/icons-vue";
 import ChatTimeline from "../../components/chat/chat-timeline.vue";
 import ChatComposer from "../../components/chat/chat-composer.vue";
 import TurnActivity from "../../components/chat/turn-activity.vue";
@@ -52,7 +53,13 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <button type="button" class="rail-new" @click="router.push({ path: '/workflows', query: { run: chat.thread.id } })">查看协作</button>
     </div>
     <div v-else-if="showContextBanner && chat.credentialsReady" class="context-banner">
-      <strong>上下文已用 {{ chat.contextPercent }}%</strong>
+      <span class="context-banner-text">
+        <el-icon aria-hidden="true"><WarningFilled /></el-icon>
+        <span>
+          <strong>上下文已用 {{ chat.contextPercent }}%</strong>
+          <em>{{ chat.autoCompact ? "对话过长时会自动压缩历史" : "自动压缩已关闭，建议手动压缩" }}</em>
+        </span>
+      </span>
       <button type="button" class="chip on" :disabled="chat.loading" @click="chat.compactThread()">压缩上下文</button>
     </div>
 

@@ -7,6 +7,7 @@ import router from "./router";
 import "./style.css";
 import "./chat.css";
 import "./workspace.css";
+import "./conversation-polish.css";
 import { applyRuntimeDataset } from "./lib/runtime";
 import { initializeChatCache } from "./lib/chat-cache";
 

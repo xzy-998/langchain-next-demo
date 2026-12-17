@@ -32,6 +32,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // 统一发送渲染进程消息，避免桥接层重复实现相同逻辑。
 const send = (channel, ...args) => ipcRenderer.send(channel, ...args)
+const chatProjectPickerEnabled = process.argv.includes('--chat-project-picker')
 
 // 将 Vue 响应式代理转换为 Electron IPC 可克隆的普通数据。
 function toPlainData (value) {
@@ -80,6 +81,13 @@ contextBridge.exposeInMainWorld('electronApi', {
   // 请求下载已发现的工作台更新包，完成后由主进程提示安装。
   requestUpdateDownload: () => send('notifyUpdate')
 })
+
+// 仅在聊天开发命令显式开启时，为页面提供系统项目目录选择能力。
+if (chatProjectPickerEnabled) {
+  contextBridge.exposeInMainWorld('chatDesktop', {
+    pickDirectory: (title) => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录'))
+  })
+}
 
 // 向 Vue 3 页面暴露 NSIS 配置、文件选择和构建能力。
 contextBridge.exposeInMainWorld('nsisApi', {

@@ -58,6 +58,7 @@ function sanitizeSpawnEnvironment (source = {}, options = {}) {
   if (options.spawnsElectron) {
     delete env.ELECTRON_RENDERER_URL
     delete env.ELECTRON_INJECT_HEADER
+    delete env.ELECTRON_CHAT_PROJECT_PICKER
     delete env.ELECTRON_FRONTEND_URL
     delete env.ELECTRON_FRONTEND_MODE
     const nodeOptions = String(env.NODE_OPTIONS || '').replace(/--openssl-legacy-provider/g, '').replace(/\s+/g, ' ').trim()

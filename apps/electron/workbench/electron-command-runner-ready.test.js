@@ -23,6 +23,7 @@ assert.ok(frontendCommand?.rendererUrlRequired, '工作台必须提供手动输�
 const sanitized = sanitizeSpawnEnvironment({
   ELECTRON_RENDERER_URL: 'http://127.0.0.1:61222',
   ELECTRON_INJECT_HEADER: '1',
+  ELECTRON_CHAT_PROJECT_PICKER: '1',
   ELECTRON_FRONTEND_MODE: 'vite',
   ELECTRON_BUSINESS_DEBUG_PORT: '9333',
   NODE_OPTIONS: '--openssl-legacy-provider --max-old-space-size=4096',
@@ -30,6 +31,7 @@ const sanitized = sanitizeSpawnEnvironment({
 }, { spawnsElectron: true })
 assert.equal(sanitized.ELECTRON_RENDERER_URL, undefined)
 assert.equal(sanitized.ELECTRON_INJECT_HEADER, undefined, '新工作台窗口不能继承临时标题栏注入标志')
+assert.equal(sanitized.ELECTRON_CHAT_PROJECT_PICKER, undefined, '新工作台窗口不能继承聊天项目目录选择标志')
 assert.equal(sanitized.ELECTRON_FRONTEND_MODE, undefined)
 assert.equal(sanitized.ELECTRON_BUSINESS_DEBUG_PORT, '9333')
 assert.equal(sanitized.NODE_OPTIONS, '--max-old-space-size=4096')

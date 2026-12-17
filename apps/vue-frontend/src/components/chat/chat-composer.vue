@@ -20,7 +20,6 @@ const mentionIndex = ref(0);
 const skillIndex = ref(0);
 const historyCursor = ref(-1);
 const historyStash = ref("");
-const showOptions = ref(false);
 const modes: ChatMode[] = ["agent", "chat", "plan"];
 const personalities: Personality[] = ["none", "friendly", "pragmatic"];
 const efforts: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh"];
@@ -39,10 +38,10 @@ const skills = computed(() => [
   ...chat.customSkills,
 ].filter((item) => !chat.skillQuery || item.name.includes(chat.skillQuery.toLowerCase())));
 // 当前聊天对应的模型库行名；没对上时退回模型名或占位。
-const activeModelLabel = computed(() => {
-  const row = workflow.models.find((item) => item.baseUrl.trim() === chat.baseUrl.trim() && item.model.trim() === chat.model.trim() && Boolean(item.model.trim()));
-  return row?.name || chat.model || "选择模型";
-});
+const activeModelRow = computed(() => workflow.models.find((item) => item.baseUrl.trim() === chat.baseUrl.trim() && item.model.trim() === chat.model.trim() && Boolean(item.model.trim())));
+const activeModelLabel = computed(() => activeModelRow.value?.name || chat.model || "选择模型");
+// 上下文的占用百分比只做一个小环，放量信息收进悬停提示。
+const contextRingStyle = computed(() => ({ "--pct": `${Math.max(0, Math.min(100, chat.contextPercent))}%` }));
 
 // 可切换的模型行：模型 ID 已填的才有意义，手动加的空行不进下拉。
 const usableModels = computed(() => workflow.models.filter((item) => item.model.trim()));
@@ -261,11 +260,6 @@ function handleKeydown(event: KeyboardEvent) {
     return;
   }
   if (event.key === "Escape") {
-    if (showOptions.value) {
-      event.preventDefault();
-      showOptions.value = false;
-      return;
-    }
     if (chat.loading) {
       event.preventDefault();
       chat.stopGeneration();
@@ -408,6 +402,16 @@ function handleKeydown(event: KeyboardEvent) {
             <el-icon aria-hidden="true"><Close /></el-icon>
           </button>
         </span>
+        <!-- 用量与快捷键已收进设置；这里只保留一个低噪音的上下文占用环。 -->
+        <span
+          class="ctx-meter"
+          :class="{ hot: chat.contextPercent >= 80 }"
+          :title="chat.usage ? `上下文 ${chat.contextPercent}% · 输入 ${chat.usage.input} · 缓存 ${chat.usage.cached} · 输出 ${chat.usage.output}` : `上下文 ${chat.contextPercent}%`"
+          aria-label="上下文占用"
+        >
+          <i :style="contextRingStyle" aria-hidden="true"></i>
+          <em>{{ chat.contextPercent }}%</em>
+        </span>
       </div>
 
       <form
@@ -453,66 +457,36 @@ function handleKeydown(event: KeyboardEvent) {
         />
         <div class="composer-toolbar">
           <input ref="fileInput" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.json,.md,text/plain,application/json" multiple @change="handleImageChange" />
-          <button class="composer-icon" type="button" title="添加图片或文本文件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
+          <button class="composer-icon" type="button" title="添加图片或文本文件" aria-label="添加附件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
 
-          <!-- 对话选项：模式、语气与用量，Esc 关闭。 -->
-          <span class="options-anchor">
+          <!-- 模式是每次对话都会改的，留在手边；语气 / fast / 分派等配置项收进「设置」。 -->
+          <div class="composer-modes" role="group" aria-label="对话模式">
             <button
-              class="composer-icon"
+              v-for="mode in modes"
+              :key="mode"
               type="button"
-              title="对话选项"
-              aria-label="对话选项"
-              :aria-expanded="showOptions"
-              @click="showOptions = !showOptions"
-            ><el-icon aria-hidden="true"><Setting /></el-icon></button>
-            <div v-if="showOptions" class="options-pop">
-              <div class="row">
-                <div class="composer-modes" role="group" aria-label="对话模式">
-                  <button v-for="mode in modes" :key="mode" type="button" class="chip" :class="{ on: chat.thread.mode === mode }" :aria-pressed="chat.thread.mode === mode" @click="chat.setMode(mode)">{{ modeLabels[mode] }}</button>
-                </div>
-                <el-dropdown trigger="click" @command="(value: Personality) => setPersonality(value)">
-                  <button class="chip" type="button">语气 {{ personalityLabels[chat.personality] }}</button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item v-for="item in personalities" :key="item" :command="item">{{ personalityLabels[item] }}</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
-                <button class="chip" type="button" :class="{ on: chat.fast }" @click="chat.setFast()">fast</button>
-                <button class="chip" type="button" :class="{ on: chat.dispatchMode }" title="自动拆分子任务并分派多个智能体分工协作" @click="chat.setDispatchMode()">分派</button>
-              </div>
-              <p class="option-note">
-                上下文已用 {{ chat.contextPercent }}%<template v-if="chat.usage"> · 输入 {{ chat.usage.input }} · 缓存 {{ chat.usage.cached }} · 输出 {{ chat.usage.output }}</template>
-              </p>
-              <p class="option-note">{{ chat.sendWithEnter ? "Enter 发送 · Shift+Enter 换行" : "Ctrl+Enter 发送 · Enter 换行" }}</p>
-              <p v-if="chat.isElectron" class="option-note">{{ chat.workspace.available ? `工作区 ${chat.workspace.cwd} · 点击输入框上方目录徽标可更换` : "工作区未接入，权限模式不会改动文件。" }}</p>
-            </div>
-          </span>
-
-          <el-dropdown v-if="chat.isElectron" trigger="click" @command="(value: PermissionMode) => chat.setPermission(value)">
-            <button class="cbar-chip" :class="`perm-${chat.permission}`" type="button" :title="`权限：${permissionLabels[chat.permission]}`" aria-label="选择权限模式">
-              <span class="cbar-chip-label">{{ permissionLabels[chat.permission] }}</span>
-              <el-icon class="chip-caret" aria-hidden="true"><ArrowDown /></el-icon>
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-for="item in permissions" :key="item" :command="item" :class="{ selected: item === chat.permission }">
-                  {{ permissionLabels[item] }}
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+              class="mode-chip"
+              :class="{ on: chat.thread.mode === mode }"
+              :aria-pressed="chat.thread.mode === mode"
+              @click="chat.setMode(mode)"
+            >{{ modeLabels[mode] }}</button>
+          </div>
 
           <div class="composer-trailing">
             <el-dropdown trigger="click" @command="changeModel">
-              <button class="cbar-chip" type="button" :title="activeModelLabel" aria-label="选择模型">
+              <button class="cbar-chip model-chip" type="button" :title="activeModelLabel" aria-label="选择模型">
                 <span class="cbar-chip-label">{{ activeModelLabel }}</span>
                 <el-icon class="chip-caret" aria-hidden="true"><ArrowDown /></el-icon>
               </button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <template v-if="usableModels.length">
-                    <el-dropdown-item v-for="profile in usableModels" :key="profile.id" :command="profile.id">{{ profile.name || profile.model }}（{{ profile.model }}）</el-dropdown-item>
+                    <el-dropdown-item v-for="profile in usableModels" :key="profile.id" :command="profile.id">
+                      <span class="model-opt">
+                        <strong>{{ profile.name || profile.model }}</strong>
+                        <em>{{ profile.model }}</em>
+                      </span>
+                    </el-dropdown-item>
                   </template>
                   <el-dropdown-item v-else disabled>先在模型配置里连接厂商并获取模型</el-dropdown-item>
                   <el-dropdown-item divided command="__manage">管理模型配置…</el-dropdown-item>

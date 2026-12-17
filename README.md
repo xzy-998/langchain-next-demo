@@ -103,6 +103,7 @@ npm run start:all
 | `npm run install:all` | 一次安装根项目和所有子项目的 npm 依赖 |
 | `npm run start:all` | 同时启动 NestJS、Vue 聊天前端和 Electron，任一进程退出即停止其余进程 |
 | `npm run electron` | 与 `start:all` 相同：启动后端和前端，就绪后用 Electron 打开 `http://127.0.0.1:33000/#/chat` |
+| `npm run electron:chat` | 与 `electron` 相同，但新建项目时弹出系统文件夹选择框并关联所选目录 |
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
 | `npm run build` | 准备聊天安装包产物：编译前后端，不打包 |
 | `npm run build:win` | 仅打包，用已准备的产物生成 Windows 安装包 |
