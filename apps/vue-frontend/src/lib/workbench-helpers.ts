@@ -1,19 +1,8 @@
 import type { ChatItem, FileMention, SkillRecord, SkillRef, Thread } from "./chat-types";
+import { BUILTIN_SKILLS } from "../../../../src/harness/skill-catalog";
 
-export const BUILTIN_SKILLS: SkillRecord[] = [
-  {
-    name: "review",
-    description: "按代码审查方式查看当前问题",
-    prompt: "请像代码审查一样指出风险、遗漏测试和可简化之处。",
-    enabled: true,
-  },
-  {
-    name: "explain",
-    description: "用更清楚的方式解释",
-    prompt: "请用简洁的步骤解释，并补充一个最小例子。",
-    enabled: true,
-  },
-];
+// 内置技能唯一事实源在后端 src/harness/skill-catalog.ts，这里原样转出给界面与 $技能展开共用。
+export { BUILTIN_SKILLS };
 
 export function formatRelative(ts: number, now = Date.now()) {
   const delta = Math.max(0, now - ts);

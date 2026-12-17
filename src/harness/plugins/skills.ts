@@ -1,5 +1,6 @@
 import type { Plugin } from "../kernel";
 import type { SystemPrompt } from "./system-prompt";
+import { BUILTIN_SKILLS } from "../skill-catalog";
 
 export type SkillRecord = {
   name: string;
@@ -35,18 +36,8 @@ export const skillsPlugin: Plugin = {
           .join("\n\n");
       },
     };
-    service.register({
-      name: "review",
-      description: "按代码审查方式查看当前问题",
-      prompt: "请像代码审查一样指出风险、遗漏测试和可简化之处。",
-      enabled: true,
-    });
-    service.register({
-      name: "explain",
-      description: "用更清楚的方式解释",
-      prompt: "请用简洁的步骤解释，并补充一个最小例子。",
-      enabled: true,
-    });
+    // 内置技能从唯一事实源注册，与前端共用同一份数据。
+    for (const skill of BUILTIN_SKILLS) service.register(skill);
     ctx.provide("skills", service);
     const systemPrompt = ctx.get<SystemPrompt>("systemPrompt");
     return systemPrompt.add("skills", "用户可用 $技能名 触发技能。若消息中出现 $review 或 $explain，按对应技能约束回答。");

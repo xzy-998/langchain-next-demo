@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import { throwIfAborted } from "../harness/abort";
-import { runProcess } from "../harness/plugins/workspace";
+import { runShell } from "../harness/plugins/workspace";
 import type { AutomationAction, AutomationMonitor, AutomationResult } from "./automation-types";
 
 const maxLogReadBytes = 256 * 1024;
@@ -34,9 +34,7 @@ function monitorFailure(kind: "http" | "log", message: string, previous: Automat
 async function executeCommand(action: Extract<AutomationAction, { kind: "command" }>, signal: AbortSignal): Promise<AutomationResult> {
   const timeoutMs = timeoutMilliseconds(action.timeoutSeconds);
   try {
-    const result = process.platform === "win32"
-      ? await runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${action.command}"`], action.cwd, signal, timeoutMs, true)
-      : await runProcess("/bin/sh", ["-c", action.command], action.cwd, signal, timeoutMs);
+    const result = await runShell(action.command, action.cwd, signal, timeoutMs);
     const status = result.exitCode === 0 ? "succeeded" : "failed";
     const summary = result.exitCode === 0 ? "命令执行成功" : `命令执行失败，退出码 ${result.exitCode}`;
     return { ...result, status, summary, notice: { level: status === "succeeded" ? "info" : "error", summary } };

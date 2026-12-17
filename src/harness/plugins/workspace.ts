@@ -221,11 +221,11 @@ export async function runProcess(command: string, args: string[], cwd: string, s
 }
 
 // Windows 按 cmd 的命令行规则保留内部引号，避免 Node 再次转义后执行成字符串字面量。
-function runShell(command: string, cwd: string, signal?: AbortSignal) {
+export function runShell(command: string, cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS) {
   if (process.platform === "win32") {
-    return runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${command}"`], cwd, signal, COMMAND_TIMEOUT_MS, true);
+    return runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${command}"`], cwd, signal, timeoutMs, true);
   }
-  return runProcess("/bin/sh", ["-c", command], cwd, signal);
+  return runProcess("/bin/sh", ["-c", command], cwd, signal, timeoutMs);
 }
 
 // 界面切换过的目录持久化到数据目录，重启后端仍然生效；WORKSPACE_DISABLED 或

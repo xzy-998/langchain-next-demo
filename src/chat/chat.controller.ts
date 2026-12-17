@@ -8,6 +8,41 @@ import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto"
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
 import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto } from "../workspaces/workspace-request.dto";
 
+// SSE 响应泵公共骨架：统一响应头与客户端断开取消，返回取消控制器供上游流使用。
+function openSse(res: Response) {
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+  const controller = new AbortController();
+  // 请求体读取完成也会触发 req.close，不能将它当成客户端断开。
+  const abort = () => controller.abort();
+  res.once("close", abort);
+  return { controller, offClose: () => res.off("close", abort) };
+}
+
+// 逐事件写出直到流结束或连接关闭；上游异常转一条 error 事件，收尾统一由调用方 done 处理。
+async function pumpSse<T extends { type: string }>(
+  res: Response,
+  handle: { offClose: () => void },
+  source: AsyncGenerator<T>,
+  write: (event: T) => void,
+  fallbackError: string,
+) {
+  try {
+    for await (const event of source) {
+      if (res.destroyed || res.writableEnded) break;
+      write(event);
+    }
+  } catch (error) {
+    if (!res.destroyed && !res.writableEnded) writeSse(res, "error", { error: error instanceof Error ? error.message : fallbackError });
+  } finally {
+    handle.offClose();
+    if (!res.destroyed && !res.writableEnded) res.end();
+  }
+}
 @ApiTags("LangGraph")
 @Controller("api")
 export class ChatController {
@@ -104,25 +139,8 @@ export class ChatController {
   @ApiOperation({ summary: "按智能体动态交接或顺序模板协作，SSE 返回执行与交接记录" })
   // 连接关闭时同时取消当前模型请求、审批等待及工作区命令。
   async workflow(@Body() body: WorkflowRequestDto, @Res() res: Response) {
-    res.status(200);
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    const controller = new AbortController();
-    // 响应连接断开才停止，避免请求体读取结束造成误取消。
-    const abort = () => controller.abort();
-    res.once("close", abort);
-    try {
-      for await (const event of this.chatService.streamWorkflow(body, controller.signal)) {
-        if (res.destroyed || res.writableEnded) break;
-        writeSse(res, event.type, event.data);
-      }
-    } finally {
-      res.off("close", abort);
-      if (!res.destroyed && !res.writableEnded) res.end();
-    }
+    const handle = openSse(res);
+    await pumpSse(res, handle, this.chatService.streamWorkflow(body, handle.controller.signal), (event) => writeSse(res, event.type, event.data), "协作执行失败");
   }
 
   @Get("plugins")
@@ -141,31 +159,8 @@ export class ChatController {
   @ApiOperation({ summary: "流式调用插件化 Agent 循环" })
   // 持续发送模型事件，并在客户端关闭响应连接时取消模型请求。
   async stream(@Body() body: ChatRequestDto, @Res() res: Response) {
-    res.status(200);
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-
-    const controller = new AbortController();
-    // 请求体读取完成也会触发 req.close，不能将它当成客户端断开。
-    const abort = () => controller.abort();
-    res.once("close", abort);
-
-    try {
-      for await (const event of this.chatService.streamChat(body, controller.signal)) {
-        if (res.destroyed || res.writableEnded) break;
-        writeSse(res, event.type, event.data);
-      }
-    } catch (error) {
-      if (!res.destroyed && !res.writableEnded) {
-        writeSse(res, "error", { error: error instanceof Error ? error.message : "流式请求失败" });
-      }
-    } finally {
-      res.off("close", abort);
-      if (!res.destroyed && !res.writableEnded) res.end();
-    }
+    const handle = openSse(res);
+    await pumpSse(res, handle, this.chatService.streamChat(body, handle.controller.signal), (event) => writeSse(res, event.type, event.data), "流式请求失败");
   }
 
   @Post("chat/compact")
@@ -233,28 +228,17 @@ export class ChatController {
   @ApiOperation({ summary: "自动分派：模型自行拆分子任务并分派多个智能体协作，SSE 返回" })
   // 与流式聊天同一取消语义：客户端断开时取消全部子任务。
   async dispatch(@Body() body: ChatRequestDto, @Res() res: Response) {
-    res.status(200);
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    res.once("close", abort);
-    try {
-      for await (const event of this.chatService.streamDispatch(body, controller.signal)) {
-        if (res.destroyed || res.writableEnded) break;
-        // 原生事件包一层 subtaskId，前端据此把工具卡片归属到对应子任务。
-        if (event.type === "event") writeSse(res, "event", { ...(event.subtaskId ? { subtaskId: event.subtaskId } : {}), event: event.data });
-        else writeSse(res, event.type, event.data);
-      }
-    } catch (error) {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, "error", { error: error instanceof Error ? error.message : "分派执行失败" });
-    } finally {
-      res.off("close", abort);
-      if (!res.destroyed && !res.writableEnded) res.end();
-    }
+    const handle = openSse(res);
+    await pumpSse(
+      res,
+      handle,
+      this.chatService.streamDispatch(body, handle.controller.signal),
+      // 原生事件包一层 subtaskId，前端据此把工具卡片归属到对应子任务。
+      (event) => event.type === "event"
+        ? writeSse(res, "event", { ...(event.subtaskId ? { subtaskId: event.subtaskId } : {}), event: event.data })
+        : writeSse(res, event.type, event.data),
+      "分派执行失败",
+    );
   }
 
   @Post("chat/approve")

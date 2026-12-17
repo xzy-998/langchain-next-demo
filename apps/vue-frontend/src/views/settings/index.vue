@@ -26,7 +26,7 @@ const navGroups = computed(() => [
     items: [
       { id: "ai", label: "AI 能力", rows: ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知"] },
       { id: "agent", label: "工作区与权限", rows: ["执行权限", "剥离 AI 署名", "工作区目录"] },
-      { id: "features", label: "功能开关", rows: ["仪表盘", "插件", "技能", "代码对比", "AI 协作工作流", "模型配置"] },
+      { id: "features", label: "功能开关", rows: ["技能"] },
     ],
   },
   {
@@ -96,12 +96,7 @@ const appearanceRowLabels = ["发送键", "布局密度", "主题", "会话栏",
 const dataRowLabels = ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"];
 
 const featureItems = [
-  { key: "dashboard", label: "仪表盘", description: "项目、会话与用量的总览页面", path: "/dashboard" },
-  { key: "plugins", label: "插件", description: "查看已挂载的界面插件与系统能力", path: "/plugins" },
   { key: "skills", label: "技能", description: "可复用提示包，输入 $名称 触发", path: "/skills" },
-  { key: "codeReview", label: "代码对比", description: "审阅工作区变更与差异对比", path: "/code-review" },
-  { key: "workflows", label: "AI 协作工作流", description: "多阶段协作任务与工作区审阅", path: "/workflows" },
-  { key: "model", label: "模型配置", description: "独立模型参数与连接配置页", path: "/model" },
 ] as const;
 
 const effortOptions: Array<{ value: ReasoningEffort; label: string }> = [

@@ -219,9 +219,6 @@ export class ChatService {
     };
   }
 
-  readTurn(turnId: string) {
-  }
-
   async chat(body: ChatRequestDto) {
     if (!body.message.trim() && !body.images?.length) throw new BadRequestException("请输入问题或添加图片");
     const imageRequestError = getImageRequestError(body);

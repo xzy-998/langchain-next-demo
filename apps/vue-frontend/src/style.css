@@ -276,19 +276,6 @@ html[data-runtime="web"] .title-bar { display: none; }
   flex-direction: column;
   overflow: hidden;
 }
-.status-line {
-  display: flex;
-  flex: 0 0 28px;
-  align-items: center;
-  gap: 16px;
-  height: 28px;
-  padding: 0 16px;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
-  background: var(--bg-2);
-  color: var(--muted);
-  font-size: 12px;
-}
-.status-line .warn { color: var(--warn); font-weight: 650; }
 .status-link {
   border: 0;
   padding: 0;
@@ -817,5 +804,4 @@ html[data-runtime="web"] .title-bar { display: none; }
 @media (max-width: 860px) {
   .activity-rail { width: 64px; flex-basis: 64px; padding-right: 6px; padding-left: 6px; }
   .rail-label { font-size: 11px; }
-  .status-line { overflow-x: auto; white-space: nowrap; }
 }
