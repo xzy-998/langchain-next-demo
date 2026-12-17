@@ -1,4 +1,4 @@
-import { equal, match, rejects } from "node:assert/strict";
+import { equal, match, ok, rejects } from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,6 +131,48 @@ async function main() {
     );
     equal(stripAgentCreditsFromGitCommand("status --short").stripped.length, 0);
     equal(stripAgentCreditsFromGitCommand("status --short").command, "status --short");
+  });
+
+  await test("剥离 AI 署名：合并短选项与单引号消息同样剥离", () => {
+    // -am（git commit 最高频形态）此前不匹配导致署名漏剥，必须覆盖。
+    equal(
+      stripAgentCreditsFromGitCommand('commit -am "修复登录超时\n\nCo-Authored-By: Claude <noreply@anthropic.com>"').command,
+      'commit -am "修复登录超时\n\n"',
+    );
+    equal(
+      stripAgentCreditsFromGitCommand('commit -am "正常提交，无尾注"').stripped.length,
+      0,
+    );
+    equal(
+      stripAgentCreditsFromGitCommand("commit -m '标题\\n\\nCo-Authored-By: Claude <noreply@anthropic.com>'").command,
+      "commit -m '标题\\n\\n'",
+    );
+    equal(
+      stripAgentCreditsFromGitCommand('commit --message="修复\nCo-Authored-By: Claude <noreply@anthropic.com>"').stripped.length,
+      1,
+    );
+    // 引号未闭合的命令保持原样，交由真实执行报错。
+    equal(
+      stripAgentCreditsFromGitCommand('commit -m "未闭合').command,
+      'commit -m "未闭合',
+    );
+    // 双引号值内的转义引号不终止值区间。
+    equal(
+      stripAgentCreditsFromGitCommand('commit -m "他说\\"停止\\"\\nCo-Authored-By: Claude <noreply@anthropic.com>"').stripped.length,
+      1,
+    );
+  });
+
+  await test("多行命令在 Windows 经临时脚本执行全部行", async () => {
+    if (process.platform !== "win32") return;
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-multiline-"));
+    const service = createWorkspaceService(directory);
+    const result = await service.runCommand("echo one\necho two\necho three");
+    equal(result.exitCode, 0);
+    ok(result.output.includes("one"));
+    ok(result.output.includes("two"));
+    ok(result.output.includes("three"));
+    await rm(directory, { recursive: true, force: true });
   });
 
   await test("白名单简单命令判定：拼接、管道、重定向、替换一律不放行", () => {

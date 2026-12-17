@@ -76,6 +76,8 @@ export type ChatItem = {
   // 回合级 diff 卡：本回合新增变更的文件路径列表。
   diffFiles?: string[];
   images?: ImageAttachment[];
+  // 多批次图片回合中断时已回答的图片数：续写只重发未回答的图片，避免整段答案重复。
+  answeredImages?: number;
   mentions?: FileMention[];
   skill?: SkillRef;
   plan?: PlanStep[];

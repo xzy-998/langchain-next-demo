@@ -73,7 +73,11 @@ const rows = computed<Row[]>(() => {
   for (const project of chat.projects) {
     list.push({ kind: "project", id: `p-${project.id}`, project });
     if (expandedProjects.value.has(project.id)) {
-      for (const item of projectThreads(project.id)) list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 1 });
+      // 已置顶的会话固定显示在置顶分区：项目分区内跳过，避免同一行渲染两次产生重复 key。
+      for (const item of projectThreads(project.id)) {
+        if (item.pinned) continue;
+        list.push({ kind: "thread", id: `t-${item.id}`, item, depth: 1 });
+      }
       list.push({ kind: "project-new", id: `pn-${project.id}`, projectId: project.id });
     }
   }

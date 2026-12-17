@@ -1,5 +1,5 @@
 import * as fs from "node:fs/promises";
-import { throwIfAborted } from "../harness/abort";
+import { throwIfAborted, abortError } from "../harness/abort";
 import { runShell } from "../harness/plugins/workspace";
 import type { AutomationAction, AutomationMonitor, AutomationResult } from "./automation-types";
 
@@ -76,15 +76,43 @@ async function executeHttp(action: Extract<AutomationAction, { kind: "http" }>, 
   }
 }
 
+// 日志监控文件 I/O 不接受中止信号（open/read 在慢盘或网络盘上可能长期挂起）：
+// 整体加固定超时兜底，保证 stop() 与调度器不会被一次慢读取卡死。
+const LOG_READ_TIMEOUT_MS = 30_000;
+
+// 给不可中止的异步操作加超时与外部中止两路竞速，完成或失败都释放定时器。
+async function withTimeout<T>(operation: () => Promise<T>, label: string, signal: AbortSignal, timeoutMs = LOG_READ_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label}超时`)), timeoutMs);
+  });
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(abortError()), { once: true });
+  });
+  try {
+    return await Promise.race([operation(), timeout, aborted]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // 日志首次只建立 EOF 游标，后续按有界字节块检测新增字面关键字。
 async function executeLog(action: Extract<AutomationAction, { kind: "log" }>, previous: AutomationMonitor | undefined, signal: AbortSignal): Promise<AutomationResult> {
   const keyword = Buffer.from(action.keyword, "utf8");
   if (!keyword.length) throw new Error("日志关键字不能为空");
   try {
-    const handle = await fs.open(action.path, "r");
-    try {
-      throwIfAborted(signal);
-      const stat = await handle.stat();
+    return await withTimeout(() => readLogMonitor(action, previous, keyword), "日志读取", signal);
+  } catch (error) {
+    throwIfAborted(signal);
+    return monitorFailure("log", errorDescription(error), previous);
+  }
+}
+
+// 日志读取本体：不再自行捕获异常，超时与中止由外层竞速裁决。
+async function readLogMonitor(action: Extract<AutomationAction, { kind: "log" }>, previous: AutomationMonitor | undefined, keyword: Buffer): Promise<AutomationResult> {
+  const handle = await fs.open(action.path, "r");
+  try {
+    const stat = await handle.stat();
       if (!stat.isFile()) throw new Error("监控路径不是普通文件");
       const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
       const cursor = previous?.log;
@@ -109,7 +137,6 @@ async function executeLog(action: Extract<AutomationAction, { kind: "log" }>, pr
         tail = tailLength > 0 ? combined.subarray(Math.max(0, combined.length - tailLength)) : Buffer.alloc(0);
         offset += bytesRead;
       }
-      throwIfAborted(signal);
       const summary = !cursor ? "日志监控已从文件末尾开始" : matched ? `日志新增内容匹配关键字：${action.keyword}` : "日志新增内容未匹配关键字";
       const recovered = Boolean(previous?.signature && previous.signature !== "log:ok");
       return {
@@ -117,13 +144,8 @@ async function executeLog(action: Extract<AutomationAction, { kind: "log" }>, pr
         monitor: { signature: "log:ok", log: { identity, offset, tail: tail.toString("base64") } },
         ...(recovered ? { notice: { level: "recovery", summary: `日志读取已恢复；${summary}` } as const } : matched ? { notice: { level: "info", summary } as const } : {}),
       };
-    } finally {
-      await handle.close();
-      throwIfAborted(signal);
-    }
-  } catch (error) {
-    throwIfAborted(signal);
-    return monitorFailure("log", errorDescription(error), previous);
+  } finally {
+    await handle.close();
   }
 }
 

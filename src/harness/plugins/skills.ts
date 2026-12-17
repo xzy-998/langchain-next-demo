@@ -25,12 +25,14 @@ export const skillsPlugin: Plugin = {
     const service: SkillRegistry = {
       list: () => [...skills.values()],
       register(skill) {
-        skills.set(skill.name, skill);
-        return () => skills.delete(skill.name);
+        // 键统一小写：触发提取正则带 i 标志，$REVIEW 与 $review 必须命中同一条目。
+        const key = skill.name.toLowerCase();
+        skills.set(key, skill);
+        return () => skills.delete(key);
       },
       promptFor(names) {
         return names
-          .map((name) => skills.get(name.replace(/^\$/, "")))
+          .map((name) => skills.get(name.replace(/^\$/, "").toLowerCase()))
           .filter((skill): skill is SkillRecord => Boolean(skill?.enabled))
           .map((skill) => `技能 ${skill.name}：${skill.prompt}`)
           .join("\n\n");

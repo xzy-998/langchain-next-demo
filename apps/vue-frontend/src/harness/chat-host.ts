@@ -20,6 +20,9 @@ export type ChatHost = {
   undoLastTurn: () => void;
   retryLast: () => Promise<void>;
   scheduleRetry: (minutes: number) => void;
+  // 定时重试进行中的状态（含到点时间），错误条据此显示倒计时与取消按钮。
+  scheduledRetry: { threadId: string; at: number; timer: ReturnType<typeof setTimeout> } | null;
+  cancelScheduledRetry: () => void;
   resumeQueue: () => Promise<void>;
   // 移动类操作的 5 秒撤销条与点击撤销。
   undoToast: { text: string; action: () => void } | null;

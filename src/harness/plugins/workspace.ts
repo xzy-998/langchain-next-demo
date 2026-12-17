@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { promises as fs, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, type Dirent } from "node:fs";
+import { promises as fs, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
 import * as path from "node:path";
+import { tmpdir } from "node:os";
 import { abortError, throwIfAborted } from "../abort";
 import type { Plugin } from "../kernel";
 import type { PermissionMode } from "../types";
@@ -79,22 +80,33 @@ export function approvalFingerprint(name: string, args: Record<string, unknown>)
 // 避免邮箱域名（如人类作者 lisi@zhipu.com）误触发；Generated with 与机器人 emoji 行整行认定。
 const AGENT_CREDIT_LINE = /^\s*(?:co-authored-by:\s*[^<]*\b(?:claude|anthropic|openai|chatgpt|copilot|gemini|cursor|codex|gpt|grok|qwen|deepseek|glm)\b.*|generated\s+with\s+.*|🤖.*)$/i;
 
-// commit/merge 消息在执行前剥离 AI 署名尾注。只在 -m/--message 的引号值内部逐行过滤，
-// 值外命令结构（收尾引号、--amend、路径参数）原样保留；其余子命令不动。
+// 提交/合并消息在执行前剥离 AI 署名尾注。识别 -m、合并短选项（-am 等含 m 的组合）与 --message（含 = 连写），
+// 值支持双引号（容忍 \" 转义）与单引号；只在引号值内部逐行过滤，值外命令结构（--amend、路径参数）原样保留。
 export function stripAgentCreditsFromGitCommand(command: string): { command: string; stripped: string[] } {
   const sub = command.trim().split(/\s+/)[0]?.toLowerCase() || "";
   if (sub !== "commit" && sub !== "merge") return { command, stripped: [] };
   const stripped: string[] = [];
-  const valuePattern = /(?:^|\s)(?:-m|--message)(?:\s*=|\s+)"((?:[^"\\]|\\.)*)"/g;
+  const flagPattern = /(?:^|\s)(?:-[a-z]*m[a-z]*|--message)(?:\s*=|\s+)(["'])/g;
   let out = "";
   let lastIndex = 0;
-  for (const match of command.matchAll(valuePattern)) {
-    const valueStart = (match.index ?? 0) + match[0].indexOf('"');
-    const valueEnd = valueStart + 1 + match[1].length;
+  for (const match of command.matchAll(flagPattern)) {
+    const quote = match[1];
+    const valueStart = (match.index ?? 0) + match[0].length - 1;
+    // 手动扫描到同字符的闭引号：双引号值跳过反斜杠转义，单引号值无转义语义。
+    let index = valueStart + 1;
+    let valueEnd = -1;
+    while (index < command.length) {
+      const char = command[index];
+      if (char === "\\" && quote === '"') { index += 2; continue; }
+      if (char === quote) { valueEnd = index; break; }
+      index += 1;
+    }
+    // 引号未闭合的命令不动，交由真实执行报错。
+    if (valueEnd === -1) continue;
     out += command.slice(lastIndex, valueStart + 1);
-    out += stripCreditsInMessage(match[1], stripped);
-    // valueEnd 落在闭合引号上：手动补引号后 lastIndex 越过它，避免闭合引号重复拼入。
-    out += '"';
+    out += stripCreditsInMessage(command.slice(valueStart + 1, valueEnd), stripped);
+    out += quote;
+    // lastIndex 越过闭引号，避免它重复拼入。
     lastIndex = valueEnd + 1;
   }
   out += command.slice(lastIndex);
@@ -221,8 +233,20 @@ export async function runProcess(command: string, args: string[], cwd: string, s
 }
 
 // Windows 按 cmd 的命令行规则保留内部引号，避免 Node 再次转义后执行成字符串字面量。
-export function runShell(command: string, cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS) {
+export async function runShell(command: string, cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS) {
   if (process.platform === "win32") {
+    // cmd /c 执行带引号命令串时会在第一个真实换行处静默截断：多行命令写入临时脚本执行，
+    // 保留全部行且退出码完整；先 chcp 65001 让 cmd 按 UTF-8 解析后续行，中文内容不乱码。
+    if (/\r?\n/.test(command)) {
+      const dir = mkdtempSync(path.join(tmpdir(), "chat-shell-"));
+      const script = path.join(dir, "run.cmd");
+      writeFileSync(script, `@echo off\r\nchcp 65001>nul\r\n${command.replace(/\r?\n/g, "\r\n")}\r\n`, "utf8");
+      try {
+        return await runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${script}"`], cwd, signal, timeoutMs, true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
     return runProcess(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${command}"`], cwd, signal, timeoutMs, true);
   }
   return runProcess("/bin/sh", ["-c", command], cwd, signal, timeoutMs);

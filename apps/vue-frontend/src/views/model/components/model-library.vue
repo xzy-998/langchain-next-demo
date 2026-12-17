@@ -285,7 +285,7 @@ function subModelOptions(draft: ModelProvider | null): ModelProfile[] {
               placeholder="例如：128000"
               aria-label="上下文窗口"
             />
-            <el-select :model-value="profile.effort || ''" class="cell-select" aria-label="思考等级">
+            <el-select :model-value="profile.effort || ''" class="cell-select" aria-label="思考等级" @update:model-value="profile.effort = $event || undefined">
               <el-option value="" label="未设置" />
               <el-option v-for="level in effortLevels" :key="level" :value="level" :label="effortLabels[level]" />
             </el-select>

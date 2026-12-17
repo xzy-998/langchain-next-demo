@@ -247,6 +247,7 @@ export class McpManager {
     const entry = this.requireEntry(id);
     const config = normalizeServerInput(entry.config, patch, [...this.entries.values()].map((item) => item.config.key));
     const connectionChanged = config.transport !== entry.config.transport
+      || config.key !== entry.config.key
       || config.command !== entry.config.command
       || JSON.stringify(config.args) !== JSON.stringify(entry.config.args)
       || JSON.stringify(config.env) !== JSON.stringify(entry.config.env)
@@ -263,7 +264,7 @@ export class McpManager {
       throw new Error(`保存 MCP 配置失败：${errorMessage(error)}`);
     }
     this.notify();
-    // 连接相关字段变化或启停切换才重建连接，仅改名不影响已建立会话。
+    // 连接相关字段（含 key：工具名前缀 mcp__<key>__<tool> 随之变化）或启停切换才重建连接。
     if (connectionChanged || wasEnabled !== config.enabled) {
       await this.teardown(entry);
       if (config.enabled) void this.connect(config.id).catch(() => undefined);

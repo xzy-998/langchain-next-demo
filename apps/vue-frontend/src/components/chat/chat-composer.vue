@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowDown, Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
@@ -33,6 +33,15 @@ const skills = computed(() => [
   ...BUILTIN_SKILLS,
   ...chat.customSkills,
 ].filter((item) => !chat.skillQuery || item.name.includes(chat.skillQuery.toLowerCase())));
+// 过滤结果随输入变短后选中索引可能越界：列表变化时归零，取值前再收敛一次防 undefined。
+watch(() => slashItems.value.length, (size) => { if (slashIndex.value >= size) slashIndex.value = 0; });
+watch(() => mentionItems.value.length, (size) => { if (mentionIndex.value >= size) mentionIndex.value = 0; });
+watch(() => skills.value.length, (size) => { if (skillIndex.value >= size) skillIndex.value = 0; });
+function clampCompletionIndex(index: Ref<number>, size: number) {
+  if (!size) return 0;
+  const value = index.value;
+  return value >= size ? size - 1 : value < 0 ? 0 : value;
+}
 // 当前聊天对应的模型库行名；没对上时退回模型名或占位。
 const activeModelRow = computed(() => workflow.models.find((item) => item.baseUrl.trim() === chat.baseUrl.trim() && item.model.trim() === chat.model.trim() && Boolean(item.model.trim())));
 const activeModelLabel = computed(() => activeModelRow.value?.name || chat.model || "选择模型");
@@ -187,7 +196,7 @@ function handleKeydown(event: KeyboardEvent) {
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      applySlash(slashItems.value[slashIndex.value].name);
+      applySlash(slashItems.value[clampCompletionIndex(slashIndex, slashItems.value.length)].name);
       return;
     }
     if (event.key === "Escape") {
@@ -204,7 +213,7 @@ function handleKeydown(event: KeyboardEvent) {
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      applyMention(mentionItems.value[mentionIndex.value].path);
+      applyMention(mentionItems.value[clampCompletionIndex(mentionIndex, mentionItems.value.length)].path);
       return;
     }
   }
@@ -216,7 +225,7 @@ function handleKeydown(event: KeyboardEvent) {
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      applySkill(skills.value[skillIndex.value].name);
+      applySkill(skills.value[clampCompletionIndex(skillIndex, skills.value.length)].name);
       return;
     }
   }

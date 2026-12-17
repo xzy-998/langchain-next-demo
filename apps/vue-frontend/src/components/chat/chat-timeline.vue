@@ -542,6 +542,10 @@ function toolPreview(item: ChatItem) {
           <button type="button" class="error-action" @click="chat.scheduleRetry(30)">30 分钟后重试</button>
         </template>
         <button v-else type="button" class="error-action" @click="chat.retryLast()">重试</button>
+        <span v-if="chat.scheduledRetry && chat.scheduledRetry.threadId === chat.thread.id" class="retry-scheduled">
+          将于 {{ new Date(chat.scheduledRetry.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) }} 自动重试
+          <button type="button" class="error-action" @click="chat.cancelScheduledRetry()">取消自动重试</button>
+        </span>
         <button v-if="chat.thread.queued.length && !chat.loading" type="button" class="error-action" @click="chat.resumeQueue()">
           继续发送队列（{{ chat.thread.queued.length }}）
         </button>

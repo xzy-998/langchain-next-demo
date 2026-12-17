@@ -295,7 +295,9 @@ export const useChatStore = defineStore("chat", () => {
   const savedDrafts = readJson<Record<string, string | ThreadDraft>>(DRAFT_KEY, {});
   const drafts = ref<Record<string, ThreadDraft>>(Object.fromEntries(Object.entries(savedDrafts).map(([id, draft]) => [id, typeof draft === "string" ? { text: draft, attachments: [] } : draft])));
   let restoringDraft = false;
-  const usage = ref<TokenUsage | null>(null);
+  // 用量按会话记录：SSE 事件来自任意线程，全局单例会让切换后显示上一个会话的 token 数。
+  const usageByThread = ref<Record<string, TokenUsage>>({});
+  const usage = computed<TokenUsage | null>(() => usageByThread.value[thread.value.id] || null);
   const hostPlugins = ref<Array<{ name: string; description: string; kind: string }>>([]);
   const hostPluginsReady = ref(false);
   const disabledPlugins = ref<string[]>(readJson(PLUGIN_KEY, []));
@@ -561,14 +563,20 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // 桌面端调宿主原生目录选择框；取消选择（空串）保持不变。
+  // 聊天桌面窗口注入 chatDesktop.pickDirectory；构建工作台窗口的 nsisApi.selectDirectory 作为回退。
   async function pickWorkspaceDirectory() {
-    const picker = (window as unknown as { nsisApi?: { selectDirectory?: (defaultPath?: string) => Promise<string> } }).nsisApi;
-    if (!picker?.selectDirectory) {
+    const host = window as unknown as {
+      chatDesktop?: { pickDirectory?: (title: string) => Promise<string> };
+      nsisApi?: { selectDirectory?: (defaultPath?: string) => Promise<string> };
+    };
+    if (!host.chatDesktop?.pickDirectory && !host.nsisApi?.selectDirectory) {
       notify("当前环境没有目录选择器，可用 WORKSPACE_ROOT 环境变量指定工作区");
       return;
     }
     try {
-      const dir = await picker.selectDirectory(workspace.value.cwd || "");
+      const dir = host.chatDesktop?.pickDirectory
+        ? await host.chatDesktop.pickDirectory("选择工作区目录")
+        : await host.nsisApi!.selectDirectory!(workspace.value.cwd || "");
       if (dir) await changeWorkspaceRoot(dir);
     } catch (pickError) {
       notify(pickError instanceof Error ? pickError.message : "选择目录失败");
@@ -966,20 +974,20 @@ export const useChatStore = defineStore("chat", () => {
             else target.items.push(createItem({ role: "assistant", kind: "plan", text: String(payload.explanation || "计划"), plan: steps, streamId: assistant.streamId }));
             persistThreads(target.id);
           }
-          if (event === "usage") usage.value = payload as unknown as TokenUsage;
+          if (event === "usage") usageByThread.value[target.id] = payload as unknown as TokenUsage;
           if (event === "done") {
             finished = true;
             batchAnswer = String(payload.answer || batchAnswer);
             flushStreamBuffers();
             persistThreads(target.id);
-            if (payload.usage) usage.value = payload.usage as TokenUsage;
+            if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
           }
           if (event === "interrupted") {
             interrupted = true;
             batchAnswer = String(payload.answer || batchAnswer);
             flushStreamBuffers();
             persistThreads(target.id);
-            if (payload.usage) usage.value = payload.usage as TokenUsage;
+            if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
           }
           if (event === "error") throw new Error(String(payload.error || "流式请求失败"));
         });
@@ -1002,6 +1010,9 @@ export const useChatStore = defineStore("chat", () => {
         for (const item of target.items) {
           if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) item.text = "interrupted";
         }
+        // 记录已完成批次的图片数到用户消息：续写时据此只重发未回答的图片。
+        const answeredImages = batches.slice(0, answers.length).reduce((sum, batch) => sum + batch.length, 0);
+        if (answeredImages) userItem.answeredImages = (userItem.answeredImages || 0) + answeredImages;
       } else {
         if (!target.items.includes(assistant)) target.items.push(assistant);
         assistant.text = previousText + answers.join("\n\n");
@@ -1019,10 +1030,12 @@ export const useChatStore = defineStore("chat", () => {
       for (const item of target.items) {
         if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) item.text = "interrupted";
       }
-      // 用户取消时只保留可恢复状态，其他异常追加错误原因。
+      // 用户取消时只保留可恢复状态，其他异常追加错误原因；错误卡始终写入出错会话，
+      // 全局错误条只在当前会话显示，避免后台会话的失败在其他会话上出现「重试」误撤完好回合。
       if (!isAbortError(submitError) && !controller.signal.aborted) {
-        error.value = submitError instanceof Error ? submitError.message : "请求失败，请稍后重试";
-        target.items.push(createItem({ role: "error", kind: "error", text: error.value }));
+        const message = submitError instanceof Error ? submitError.message : "请求失败，请稍后重试";
+        target.items.push(createItem({ role: "error", kind: "error", text: message }));
+        if (target.id === thread.value.id) error.value = message;
       }
     } finally {
       flushStreamBuffers();
@@ -1142,12 +1155,15 @@ export const useChatStore = defineStore("chat", () => {
       const roleBySub = new Map<string, string>();
       const upsertDispatch = (subtasks: DispatchSubtaskView[]) => {
         if (!dispatchItem) {
-          dispatchItem = createItem({ role: "assistant", kind: "dispatch", text: "任务分派", subtasks });
+          const card = createItem({ role: "assistant", kind: "dispatch", text: "任务分派", subtasks });
           // 模型可能在调用分派工具前先输出过文本（气泡已插入）：卡片插到气泡前面，
           // 保证最终整合答案始终流式渲染在分派卡下方，而不是叠在过渡文本后跑到卡上方。
           const bubbleAt = target.items.indexOf(assistant);
-          if (bubbleAt >= 0) target.items.splice(bubbleAt, 0, dispatchItem);
-          else target.items.push(dispatchItem);
+          if (bubbleAt >= 0) target.items.splice(bubbleAt, 0, card);
+          else target.items.push(card);
+          // createItem 返回原始对象，局部持有原始引用的后续变更会绕过响应式代理；
+          // 从会话条目数组读回代理对象，子任务状态与输出的变更才能触发界面更新。
+          dispatchItem = target.items[bubbleAt >= 0 ? bubbleAt : target.items.length - 1];
           // 分派启动即展开任务侧栏，让用户看到各子智能体的任务与进度。
           if (!inspectorOpen.value) inspectorOpen.value = true;
         } else {
@@ -1200,18 +1216,18 @@ export const useChatStore = defineStore("chat", () => {
             persistThreads(target.id);
           }
         } else if (event === "usage") {
-          usage.value = payload as unknown as TokenUsage;
+          usageByThread.value[target.id] = payload as unknown as TokenUsage;
         } else if (event === "done") {
           finished = true;
           batchAnswer = String(payload.answer || batchAnswer);
-          if (payload.usage) usage.value = payload.usage as TokenUsage;
+          if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
           if (!target.items.includes(assistant)) target.items.push(assistant);
           flushStreamBuffers();
           persistThreads(target.id);
         } else if (event === "interrupted") {
           interrupted = true;
           batchAnswer = String(payload.answer || batchAnswer);
-          if (payload.usage) usage.value = payload.usage as TokenUsage;
+          if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
           if (!target.items.includes(assistant)) target.items.push(assistant);
           // 后端主动推中断（客户端连接还活着）时同样标记气泡，提供「继续」入口而不是把截断答案当完整回答。
           assistant.interrupted = true;
@@ -1230,8 +1246,10 @@ export const useChatStore = defineStore("chat", () => {
       if (!target.items.includes(assistant)) target.items.push(assistant);
       assistant.interrupted = true;
       if (!isAbortError(submitError) && !controller.signal.aborted) {
-        error.value = submitError instanceof Error ? submitError.message : "请求失败，请稍后重试";
-        target.items.push(createItem({ role: "error", kind: "error", text: error.value }));
+        // 错误卡始终写进出错会话；全局错误条只在当前会话显示，避免跨会话误重试。
+        const message = submitError instanceof Error ? submitError.message : "请求失败，请稍后重试";
+        target.items.push(createItem({ role: "error", kind: "error", text: message }));
+        if (target.id === thread.value.id) error.value = message;
       }
     } finally {
       flushStreamBuffers();
@@ -1509,6 +1527,13 @@ export const useChatStore = defineStore("chat", () => {
     error.value = "";
     const flags = runFlags.get(target.id);
     if (flags && isThreadLoading(target.id)) {
+      // 已有等待接管的引导草稿时不再覆盖：第二条放回队首，避免先点的那条被顶掉丢失。
+      if (flags.guided) {
+        target.queued.unshift(draft);
+        touch(target);
+        notify("已有优先发送的草稿，本条已放回队列队首");
+        return;
+      }
       flags.continueQueue = true;
       flags.guided = draft;
       controllers.get(target.id)?.abort();
@@ -1553,8 +1578,12 @@ export const useChatStore = defineStore("chat", () => {
       await executeDraft(target, {
         id: createId(),
         content: "请从上次中断的地方继续输出，不要重复已经写过的内容。",
-        // 原图片与 @文件 引用随续跑请求重发（图片不进 history，必须走 images 字段）。
-        images: paused.user.images?.slice() || [],
+        // 图片不进 history，续写必须携带未回答的图片重发；已完成批次的图片剔除，
+        // 否则多批次回合里已回答的批次会被模型重新生成，正文出现整段重复。
+        images: [
+          ...(paused.user.images || []).filter((item) => !isImageAttachment(item)),
+          ...(paused.user.images || []).filter(isImageAttachment).slice(paused.user.answeredImages || 0),
+        ],
         mentions: paused.user.mentions,
         skill: paused.user.skill,
       }, { existingUser: paused.user, existingAssistant: paused.assistant });
@@ -1573,6 +1602,8 @@ export const useChatStore = defineStore("chat", () => {
 
   function newThread(projectId = projectContextId.value || undefined) {
     captureDraft();
+    // 新会话不继承上一会话的错误条与重试按钮，避免把失败状态带进全新会话。
+    error.value = "";
     const created = emptyThread({ projectId: projectId || undefined });
     created.mode = thread.value.mode;
     threads.value.unshift(created);
@@ -1585,6 +1616,8 @@ export const useChatStore = defineStore("chat", () => {
   // 临时聊天只驻留内存：不写入缓存，重启后自动消失。
   function newTemporaryThread() {
     captureDraft();
+    // 与 newThread 一致：不把上一会话的错误条带进临时会话。
+    error.value = "";
     const created = emptyThread({ temporary: true, title: "临时聊天" });
     threads.value.unshift(created);
     activeId.value = created.id;
@@ -2024,7 +2057,8 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // 限额/失败后的定时重试：绑定触发时的会话，到点后仅当错误仍在、用户没在输入、会话空闲时自动重发。
-  const scheduledRetry = ref<{ threadId: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // 确认与状态变化提示都不清空 error：错误条保留在界面上，才能显示倒计时并供到点校验。
+  const scheduledRetry = ref<{ threadId: string; at: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   function scheduleRetry(minutes: number) {
     cancelScheduledRetry();
     const threadId = thread.value.id;
@@ -2033,14 +2067,13 @@ export const useChatStore = defineStore("chat", () => {
       if (thread.value.id !== threadId || isThreadLoading(threadId)) return;
       // 错误已被后续成功回合清除（队列恢复等）或用户正在输入草稿时，不自动重发。
       if (!error.value || input.value.trim()) {
-        notify("已跳过自动重试：会话状态已变化");
+        ElMessage({ message: "已跳过自动重试：会话状态已变化", duration: 1600, grouping: true });
         return;
       }
       notify("定时重试开始");
       void retryLast();
     }, minutes * 60 * 1000);
-    scheduledRetry.value = { threadId, timer };
-    notify(`将在 ${minutes} 分钟后自动重试`);
+    scheduledRetry.value = { threadId, at: Date.now() + minutes * 60 * 1000, timer };
   }
 
   // 取消待执行的定时重试（发新消息或再次手动重试时调用）。
@@ -2054,6 +2087,8 @@ export const useChatStore = defineStore("chat", () => {
   async function resumeQueue() {
     const target = thread.value;
     if (isThreadLoading(target.id) || !target.queued.length) return;
+    // 与 executeDraft 同一守卫前移到取出之前：工作流运行中恢复会把草稿移出队列又静默丢弃。
+    if (target.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
     error.value = "";
     const draft = target.queued.shift();
     if (!draft) return;
@@ -2291,6 +2326,8 @@ export const useChatStore = defineStore("chat", () => {
       if (!item?.id) continue;
       // 备份文件可能来自旧版本或手动编辑，导入前归一化并剔除运行期残留（如回收站标记）。
       const normalized = normalizeRestoredThread(item);
+      // 备份可能导出自运行中的工作流：导入即中断，避免留下无法停止的僵尸运行状态锁死会话。
+      interruptWorkflow(normalized, "导入的会话已中断遗留运行；请在协作页面重新运行");
       byId.set(normalized.id, normalized);
     }
     threads.value = [...byId.values()].sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
@@ -2337,6 +2374,11 @@ export const useChatStore = defineStore("chat", () => {
     },
     undoLastAction,
     scheduleRetry,
+    // 定时重试状态与取消：错误条上显示倒计时并提供手动取消入口。
+    get scheduledRetry() {
+      return scheduledRetry.value;
+    },
+    cancelScheduledRetry,
     resumeQueue,
     setMode,
     setPermission,
@@ -2536,6 +2578,8 @@ export const useChatStore = defineStore("chat", () => {
     undoToast,
     undoLastAction,
     scheduleRetry,
+    scheduledRetry,
+    cancelScheduledRetry,
     resumeQueue,
     compactThread,
     copyLast,
