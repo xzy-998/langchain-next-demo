@@ -249,12 +249,12 @@ export class ChatService {
     }
   }
 
-  // 统计进行中的回合数，切换工作区时拒绝带未决审批或进行中回合的切换。
   streamChat(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
-    return this.trackTurn(this.ctx.get<AgentLoop>("agentLoop").run(body, signal));
+    return this.trackActive(this.ctx.get<AgentLoop>("agentLoop").run(body, signal));
   }
 
-  private async *trackTurn(events: AsyncGenerator<StreamEvent>): AsyncGenerator<StreamEvent> {
+  // 统计进行中的回合数（普通回合与分派回合共用）：切换工作区时拒绝带未决审批或进行中回合的切换。
+  private async *trackActive<T>(events: AsyncGenerator<T>): AsyncGenerator<T> {
     this.activeTurns += 1;
     try {
       yield* events;
@@ -267,7 +267,7 @@ export class ChatService {
   // 简单任务一次调用直接回答，复杂任务由模型自行拆分并由它本人整合产出。
   streamDispatch(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
     this.ensureDispatchTool();
-    return this.trackTurnDispatch(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal) }, signal));
+    return this.trackActive(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal) }, signal));
   }
 
   // 分派工具注册进全局工具表，available 随回合上下文开关（仅分派主回合可见）。
@@ -277,15 +277,6 @@ export class ChatService {
     this.ctx.get<ToolRegistry>("tools").register(dispatchToolDefinition);
     this.ctx.get<ToolRegistry>("tools").register(readSubtaskToolDefinition);
     this.dispatchToolRegistered = true;
-  }
-
-  private async *trackTurnDispatch(events: AsyncGenerator<DispatchEvent>): AsyncGenerator<DispatchEvent> {
-    this.activeTurns += 1;
-    try {
-      yield* events;
-    } finally {
-      this.activeTurns -= 1;
-    }
   }
 
   async compact(body: CompactRequestDto) {

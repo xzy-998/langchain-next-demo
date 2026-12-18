@@ -3,7 +3,7 @@ const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
-const { bindWorkbenchWindow, createChatWindowIpcHandler, createChatWindowIpcListener, createTrustedIpcHandler } = require('../workbench/ipc-guard')
+const { bindWorkbenchWindow, createChatWindowIpcHandler, createChatWindowIpcListener } = require('../workbench/ipc-guard')
 const { handleBrowserCommand, showBrowser } = require('./browser-driver')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 const { stopChatBackend } = require('./backend-lifecycle')
@@ -31,6 +31,7 @@ let backendStopped = false
 const chatWindows = new Set()
 const terminalOwners = new Map()
 let terminalSession = null
+let chatCache = null
 let chatOrigin = ''
 
 // 固定当前桌面主窗口，用于缓存握手判定与 second-instance 恢复。
@@ -144,8 +145,7 @@ async function createChatWindow ({ primary = false } = {}) {
 
   if (!backend) chatOrigin = await startBackend()
   if (!chatWindows.has(window)) return
-  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createChatWindowIpcHandler, { settingsFile: dataSettingsFile })
-  cache.attachWindow(window)
+  if (chatCache) chatCache.attachWindow(window)
   await window.loadURL(`${chatOrigin}/#/chat`)
   loading = false
   window.webContents.navigationHistory.clear()
@@ -153,7 +153,7 @@ async function createChatWindow ({ primary = false } = {}) {
 
 // 聊天窗口 IPC：只注册一次；信任判定按发送方所属窗口解析，操作作用于发起请求的窗口。
 function startChatIpc () {
-  ipcMain.on('chat-window:ready', createChatWindowIpcListener((event) => { windowOf(event)?.show() }))
+  chatCache = registerChatCacheHandlers(getWindow, dataDirectory, createChatWindowIpcHandler, { settingsFile: dataSettingsFile })
   // toTray 为真时隐藏窗口并驻留托盘，否则普通最小化到任务栏。
   ipcMain.on('chat-window:minimize', createChatWindowIpcListener((event, toTray) => {
     const requester = windowOf(event)

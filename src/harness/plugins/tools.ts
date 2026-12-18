@@ -1,4 +1,5 @@
 import { isAbortError, throwIfAborted } from "../abort";
+import { parseJsonObject } from "../stream";
 import type { Plugin } from "../kernel";
 import type { PlanStep, ToolDefinition } from "../types";
 
@@ -9,7 +10,7 @@ export type ToolRegistry = {
   execute: (name: string, rawArgs: Record<string, unknown> | string, exec?: { signal?: AbortSignal }) => Promise<string>;
 };
 
-function toSchema(tool: ToolDefinition) {
+export function toSchema(tool: ToolDefinition) {
   const properties: Record<string, { type: string; description?: string }> = {};
   const required: string[] = [];
   for (const [key, spec] of Object.entries(tool.parameters)) {
@@ -43,7 +44,7 @@ export const toolsPlugin: Plugin = {
       async execute(name, rawArgs, exec) {
         const tool = tools.get(name);
         if (!tool) return JSON.stringify({ error: `未注册工具：${name}` });
-        const args = typeof rawArgs === "string" ? safeParse(rawArgs) : rawArgs;
+        const args = typeof rawArgs === "string" ? parseJsonObject(rawArgs) : rawArgs;
         try {
           throwIfAborted(exec?.signal);
           const result = await tool.execute(args, exec || {});
@@ -80,15 +81,6 @@ export const planToolPlugin: Plugin = {
     });
   },
 };
-
-function safeParse(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
 
 function normalizeSteps(value: unknown): PlanStep[] {
   const parsed = typeof value === "string" ? JSON.parse(value) : value;

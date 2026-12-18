@@ -10,7 +10,7 @@ import type { HookRunner } from "./hooks";
 import type { SkillRegistry } from "./skills";
 import type { SystemPrompt } from "./system-prompt";
 import type { ApprovalGate } from "./approvals";
-import type { ToolRegistry } from "./tools";
+import { toSchema, type ToolRegistry } from "./tools";
 import { approvalFingerprint, isMutatingWorkspaceTool, isPlanBlockedTool, isSimpleShellCommand, stripAgentCreditsFromGitCommand, workspaceToolPolicy, type WorkspaceService } from "./workspace";
 
 const maxToolRounds = 8;
@@ -74,20 +74,6 @@ function createMemoryTool(items: MemoryPayload[]): LocalTool {
       }
       return { entries, ...(missing.length ? { missing } : {}) };
     },
-  };
-}
-
-// 局部工具的 schema，与注册表 schema 同形。
-function localToolSchema(tool: LocalTool) {
-  const properties: Record<string, { type: string; description?: string }> = {};
-  const required: string[] = [];
-  for (const [key, spec] of Object.entries(tool.parameters)) {
-    properties[key] = { type: spec.type, description: spec.description };
-    if (spec.required) required.push(key);
-  }
-  return {
-    type: "function" as const,
-    function: { name: tool.name, description: tool.description, parameters: { type: "object", properties, required } },
   };
 }
 
@@ -240,7 +226,7 @@ async function* runTurn(
     : new Map<string, LocalTool>();
   const registrySchemas = options.allowTools ? tools.schemas() : [];
   // 计划模式：变更类工具不绑定给模型（避免模型反复尝试被拦调用耗尽工具轮次），执行侧拦截仍保留作纵深防御。
-  const schemas = [...registrySchemas, ...[...localTools.values()].map(localToolSchema)]
+  const schemas = [...registrySchemas, ...[...localTools.values()].map(toSchema)]
     .filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name))
     .filter((schema) => !(options.input.mode === "plan" && isPlanBlockedTool(schema.function.name)));
   let model = llm.create(options.input);

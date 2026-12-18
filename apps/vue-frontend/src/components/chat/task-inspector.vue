@@ -2,7 +2,7 @@
 import { Box, Cpu, Document, Flag, FolderOpened, Odometer, Tools } from "@element-plus/icons-vue";
 import { computed } from "vue";
 import { useChatStore } from "../../stores/chat";
-import { attachmentSummary } from "../../lib/chat-types";
+import { attachmentSummary, TOOL_STATUS_LABELS, SUBTASK_STATUS_LABELS } from "../../lib/chat-types";
 import type { DispatchSubtaskView } from "../../lib/chat-types";
 
 const chat = useChatStore();
@@ -18,22 +18,6 @@ const permissionHint = computed(() => ({
   automatic: "自动放行已授权的操作",
   full: "全部操作不再询问",
 }[chat.permission] || `权限 ${chat.permission}`));
-
-const subStatusLabels: Record<DispatchSubtaskView["status"], string> = {
-  pending: "待处理",
-  running: "进行中",
-  completed: "已完成",
-  failed: "失败",
-  skipped: "已跳过",
-};
-
-const fileStatusLabels: Record<string, string> = {
-  running: "进行中",
-  pending: "待确认",
-  blocked: "已跳过",
-  completed: "完成",
-  error: "失败",
-};
 
 // 分派进度：已到终态（完成/失败/跳过）的子任务数。
 const dispatchProgress = computed(() => {
@@ -103,7 +87,7 @@ function outputTail(text?: string) {
       <ul v-if="chat.latestTools.length" class="tool-list">
         <li v-for="item in chat.latestTools" :key="item.id">
           <strong>{{ item.title }}</strong>
-          <span>{{ { running: "进行中", pending: "待确认", blocked: "已跳过", completed: "完成", error: "失败" }[item.text] || item.text }}</span>
+          <span>{{ TOOL_STATUS_LABELS[item.text] || item.text }}</span>
         </li>
       </ul>
       <p v-else class="muted">本回合还没有工具调用。</p>
@@ -119,7 +103,7 @@ function outputTail(text?: string) {
             <p v-if="sub.output" class="sub-output">{{ outputTail(sub.output) }}</p>
             <p v-else-if="sub.error" class="sub-output error">{{ sub.error }}</p>
           </div>
-          <span class="sub-status">{{ subStatusLabels[sub.status] }}</span>
+          <span class="sub-status">{{ SUBTASK_STATUS_LABELS[sub.status] }}</span>
         </li>
       </ul>
     </section>
@@ -133,7 +117,7 @@ function outputTail(text?: string) {
             <p class="file-name" :title="entry.path">{{ basename(entry.path) }}</p>
             <p class="file-dir">{{ dirname(entry.path) || entry.path }}</p>
           </div>
-          <span class="file-status">{{ fileStatusLabels[entry.status] || entry.status }}</span>
+          <span class="file-status">{{ TOOL_STATUS_LABELS[entry.status] || entry.status }}</span>
         </li>
       </ul>
     </section>

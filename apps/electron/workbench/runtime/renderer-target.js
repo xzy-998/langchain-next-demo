@@ -1,5 +1,6 @@
 const path = require('path')
 const { fileURLToPath, pathToFileURL } = require('url')
+const { comparablePath } = require('../path-compare')
 const { resolveActivePackDirectory } = require("../runtime-resource-manager")
 const { resolveProjectOutputDirectory } = require("../project/project-config")
 
@@ -83,11 +84,6 @@ function resolveRendererTarget (options) {
     preload: path.join(runtimeRoot, 'preload.js'),
     runtimeRoot
   }
-}
-
-function comparablePath (targetPath) {
-  const resolved = path.resolve(targetPath)
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
 // 仅允许导航到当前渲染页同源地址或该页面所在目录内的本地文件。

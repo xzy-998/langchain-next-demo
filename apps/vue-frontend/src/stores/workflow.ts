@@ -295,13 +295,12 @@ export const useWorkflowStore = defineStore("workflow", () => {
   // 停止当前角色及等待审批，不自动开始下一角色或下一轮修复。
   function stop(id: string) { controllers.get(id)?.abort(); }
 
-  // 审批仍交由现有宿主处理，按钮锁定期间避免重复发送。
+  // 审批复用聊天 store 的统一接口（同一 POST 通道、白名单与提示逻辑一致），按钮锁定期间避免重复发送。
   async function approve(id: string, allow: boolean) {
     if (approvingIds.value.includes(id)) return;
     approvingIds.value.push(id);
     try {
-      const response = await fetch(`${apiBaseUrl}/api/chat/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, allow }) });
-      if (!response.ok) throw new Error("审批失败，该操作可能已取消或超时");
+      await chat.approveTool(id, allow);
     } catch (failure) { error.value = failure instanceof Error ? failure.message : "审批失败"; }
     finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
   }

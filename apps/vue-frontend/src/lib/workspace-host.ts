@@ -16,7 +16,6 @@ export type WorkspaceHost = {
   writeFile: (path: string, content: string) => Promise<void>;
   gitDiff: (base?: string) => Promise<WorkspaceDiff[] | string>;
   runCommand: (command: string) => Promise<WorkspaceCommandResult>;
-  revealPath: (path: string) => Promise<void>;
   // 回合补丁采集（干净基线判定 + 回合结束抓补丁）；未接入时返回 null（不出现撤销按钮）。
   captureTurnPatch?: () => Promise<TurnPatchInfo | null>;
   // 回滚回合改动：反向应用补丁、删除新建文件并清理暂存。
@@ -89,7 +88,6 @@ function createApiWorkspaceHost(apiBaseUrl: string): WorkspaceHost {
         exitCode: Number(data.exitCode || 0),
       };
     },
-    async revealPath() {},
     async captureTurnPatch() {
       try {
         const data = await readApi(`${apiBaseUrl}/api/workspace/turn-patch`);
@@ -117,32 +115,11 @@ const emptyHost: WorkspaceHost = {
   async writeFile() { throw new Error(unavailable); },
   async gitDiff() { throw new Error(unavailable); },
   async runCommand() { throw new Error(unavailable); },
-  async revealPath() { throw new Error(unavailable); },
   async captureTurnPatch() { return null; },
   async rollbackTurn() { throw new Error(unavailable); },
 };
 
 export function getWorkspaceHost(apiBaseUrl = ""): WorkspaceHost {
-  const injected = typeof window === "undefined" ? undefined : window.workspaceHost;
-  if (injected?.listFiles || injected?.runCommand || injected?.readFile) {
-    return {
-      available: true,
-      // 活取值：宿主切换目录后界面读到的 cwd/hint 与宿主保持一致，而不是创建时的快照。
-      get cwd() { return injected.cwd; },
-      get hint() { return injected.hint ?? "已由宿主注入 window.workspaceHost"; },
-      refresh: injected.refresh?.bind(injected),
-      listFiles: injected.listFiles?.bind(injected) ?? emptyHost.listFiles,
-      readFile: injected.readFile?.bind(injected) ?? emptyHost.readFile,
-      writeFile: injected.writeFile?.bind(injected) ?? emptyHost.writeFile,
-      gitDiff: injected.gitDiff?.bind(injected) ?? emptyHost.gitDiff,
-      runCommand: injected.runCommand?.bind(injected) ?? emptyHost.runCommand,
-      revealPath: injected.revealPath?.bind(injected) ?? emptyHost.revealPath,
-      setRoot: injected.setRoot?.bind(injected),
-      captureTurnPatch: injected.captureTurnPatch?.bind(injected),
-      rollbackTurn: injected.rollbackTurn?.bind(injected),
-    };
-  }
-  if (typeof window === "undefined") return emptyHost;
   return createApiWorkspaceHost(apiBaseUrl);
 }
 

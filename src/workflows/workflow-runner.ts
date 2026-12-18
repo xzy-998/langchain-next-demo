@@ -3,6 +3,17 @@ import type { WorkflowEvent, WorkflowRequest, WorkflowRole, WorkflowTool, TestRe
 import type { AgentLoop } from "../harness/plugins/agent-loop";
 import { runCoordinatedWorkflow } from "./coordinated-workflow";
 
+// run_command 的验收判定：完成且真实退出码为 0、无错误/阻断/超时标记才算通过；其余状态视为未通过。
+function commandPassed(status: string, resultText: string | undefined): boolean {
+  try {
+    const result = JSON.parse(resultText || "null");
+    return status === "completed" && result?.exitCode === 0 && !result.error && !result.blocked && !result.timedOut;
+  } catch {
+    return false;
+  }
+}
+
+
 export const roleTools: Record<WorkflowRole["kind"], WorkflowTool[]> = {
   general: ["read_file", "list_files", "git_diff", "git_command", "write_file", "run_command"],
   document: ["read_file", "list_files", "git_diff"],
@@ -96,11 +107,7 @@ export async function* runWorkflow(loop: AgentLoop, body: WorkflowRequest, signa
           if (event.data.name === "run_command" && ["completed", "error", "blocked"].includes(event.data.status)) {
             const detail = event.data.detail as { args?: { command?: string }; result?: string } | undefined;
             const command = detail?.args?.command;
-            if (command) {
-              let passed = false;
-              try { const result = JSON.parse(detail?.result || "null"); passed = event.data.status === "completed" && result?.exitCode === 0 && !result.error && !result.blocked && !result.timedOut; } catch { /* 缺失退出码视为未通过。 */ }
-              commands.set(command, passed);
-            }
+            if (command) commands.set(command, commandPassed(event.data.status, detail?.result));
           }
         }
         if (event.type === "error") throw new Error(event.data.error);
@@ -171,11 +178,7 @@ async function* runDynamicWorkflow(loop: AgentLoop, body: WorkflowRequest, signa
           if (["pending", "running", "blocked"].includes(event.data.status)) answer = "";
           if (event.data.name === "run_command" && ["completed", "error", "blocked"].includes(event.data.status)) {
             const detail = event.data.detail as { args?: { command?: string }; result?: string } | undefined;
-            if (detail?.args?.command) {
-              let passed = false;
-              try { const result = JSON.parse(detail.result || "null"); passed = event.data.status === "completed" && result?.exitCode === 0 && !result.error && !result.blocked && !result.timedOut; } catch { /* 没有实际退出码时保留未通过。 */ }
-              commands.set(detail.args.command, passed);
-            }
+            if (detail?.args?.command) commands.set(detail.args.command, commandPassed(event.data.status, detail.result));
           }
         }
         if (event.type === "error") throw new Error(event.data.error);

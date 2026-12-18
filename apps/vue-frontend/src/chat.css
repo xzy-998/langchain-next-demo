@@ -319,7 +319,6 @@ html.runtime-header-injected[data-runtime="electron"] .settings-overlay { top: 0
 .el-select-dropdown { border-radius: 12px; }
 .el-select-dropdown__title { font-size: 11.5px; color: var(--muted); }
 .el-select-dropdown__item { border-radius: 8px; margin: 0 6px; }
-.el-select-dropdown__item.is-hovering { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .el-switch { --el-switch-on-color: var(--ink); }
 @media (max-width: 900px) {
   .settings-body { flex-direction: column; }
@@ -442,29 +441,6 @@ html.runtime-header-injected[data-runtime="electron"] .settings-overlay { top: 0
   gap: 16px;
 }
 .chat-main .setup-banner strong { font-size: 13px; }
-
-.inbox-sidebar {
-  display: flex;
-  width: 272px;
-  flex: 0 0 272px;
-  flex-direction: column;
-  min-height: 0;
-  border-right: 1px solid var(--line);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--bg-2)), var(--bg-2) 120px);
-}
-.rail-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
-.rail-search input { width: 100%; border: 0; outline: none; background: transparent; }
-.rail-list { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
-.rail-item { position: relative; cursor: pointer; }
-.inbox-sidebar .rail-item.active {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.rail-actions { display: none; }
-.rail-item:hover .rail-actions { display: flex; }
-.rail-actions button { display: grid; width: 26px; height: 26px; place-items: center; border: 0; border-radius: 6px; background: var(--surface); color: var(--muted); }
-.rail-empty, .rail-archive { margin: 12px; color: var(--muted); font-size: 12px; }
 
 .chat-main {
   display: flex;
@@ -1371,8 +1347,6 @@ button.ctx-chip:hover {
 }
 .cbar-chip:hover { background: var(--surface-2); }
 .cbar-chip .el-icon { font-size: 14px; color: var(--muted); }
-.cbar-chip.perm-full { color: var(--warn); font-weight: 550; }
-.cbar-chip.perm-automatic { color: var(--ok); }
 .cbar-chip-label { overflow: hidden; max-width: 150px; text-overflow: ellipsis; }
 .cbar-chip .chip-caret { font-size: 12px; color: var(--muted); }
 .item-actions button:hover { background: var(--surface-2); color: var(--ink); }
@@ -1506,7 +1480,6 @@ button.ctx-chip:hover {
   text-align: center;
 }
 /* 对话选项弹出层：从工具按钮向上展开。 */
-.options-anchor { position: relative; display: inline-flex; }
 .composer-modes { display: inline-flex; gap: 4px; }
 .drop-overlay {
   position: absolute;
@@ -1893,23 +1866,6 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
 }
 .workspace-path { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; line-height: 1.55; }
 
-/* 上下文用量气泡 */
-.ctx-popper.el-popper {
-  z-index: 5000 !important;
-  padding: 0 !important;
-  max-width: 260px;
-  border: 1px solid var(--line) !important;
-  border-radius: 12px !important;
-  background: var(--surface) !important;
-  color: var(--ink) !important;
-  box-shadow: var(--shadow) !important;
-}
-.ctx-popper.el-popper.is-light,
-.ctx-popper.el-popper.is-dark {
-  background: var(--surface) !important;
-  border: 1px solid var(--line) !important;
-}
-
 /* 弹窗与全局 */
 .el-dialog { background: var(--surface) !important; border-radius: 16px !important; }
 .el-overlay { background: rgba(0, 0, 0, 0.5) !important; }
@@ -1964,55 +1920,9 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
     align-items: stretch;
     margin: 12px 14px 0;
   }
-  .starter-grid { grid-template-columns: 1fr; }
 }
 
 /* 聊天工作台视觉升级：通过更清晰的层级、边界和状态色提升扫描效率。 */
-.inbox-sidebar {
-  width: 286px;
-  flex-basis: 286px;
-  border-right-color: color-mix(in srgb, var(--line) 78%, transparent);
-  background: var(--bg-2);
-}
-.rail-search {
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 10px;
-  background: var(--surface);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
-}
-.rail-search:focus-within {
-  border-color: color-mix(in srgb, var(--accent-2) 64%, var(--line));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 14%, transparent);
-}
-.rail-list { padding: 8px; }
-.inbox-sidebar .rail-item {
-  min-height: 58px;
-  margin-bottom: 4px;
-  padding: 10px 10px 10px 12px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
-}
-.inbox-sidebar .rail-item:hover {
-  border-color: color-mix(in srgb, var(--line) 88%, transparent);
-  transform: translateX(2px);
-}
-.inbox-sidebar .rail-item.active {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--accent), 0 6px 16px color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.inbox-sidebar .rail-title { font-size: 13px; }
-.inbox-sidebar .rail-meta { margin-top: 2px; line-height: 1.45; }
-.inbox-sidebar .activity-dot { width: 7px; height: 7px; flex-basis: 7px; }
-.rail-actions button {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
 .chat-main {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--surface) 18%, transparent), transparent 180px),
@@ -2129,16 +2039,11 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
 .context-meter-bar { height: 7px; }
 
 @media (max-width: 1100px) {
-  .inbox-sidebar { width: 248px; flex-basis: 248px; }
   .task-inspector { width: 276px; flex-basis: 276px; }
   .timeline { padding-right: 36px; padding-left: 36px; }
 }
 
 @media (max-width: 860px) {
-  .inbox-sidebar { width: 248px; flex-basis: 248px; }
-  .header-actions { width: 100%; justify-content: flex-start; margin-top: 12px; }
-  .header-actions > * + * { margin-left: 0; }
-  .header-actions > * { margin-right: 4px; margin-bottom: 4px; }
   .timeline { padding: 20px 16px 12px; }
   .find-bar { top: 10px; right: 12px; width: calc(100% - 24px); }
   .timeline-wrap.finding.has-messages .timeline { padding-top: 62px; }
@@ -2148,22 +2053,7 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
 
 @media (max-width: 860px) {
   /* 窄屏优先保留聊天内容，辅助侧栏收起避免横向滚动。 */
-  .inbox-sidebar, .task-inspector { display: none; }
-}
-
-.inbox-heading { display: flex; align-items: center; gap: 8px; }
-.rail-title { display: inline-flex; max-width: 100%; align-items: center; gap: 4px; }
-.rail-item.pinned .rail-title { color: var(--ink); }
-
-.setup-steps {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin: 16px auto 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: setup;
+  .task-inspector { display: none; }
 }
 
 .context-banner {
@@ -2241,13 +2131,6 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
   color: #fff;
 }
 
-.composer-hint {
-  max-width: 860px;
-  margin: 8px auto 0;
-  color: var(--muted);
-  font-size: 11px;
-  text-align: center;
-}
 .command-palette h2 {
   margin: 8px 12px 4px;
   color: var(--muted);
@@ -2258,18 +2141,9 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
 }
 .palette-body { overflow: auto; max-height: min(56vh, 480px); }
 
-.settings-block {
-  margin: 0 0 22px;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-}
-.settings-block h2 { margin: 0 0 12px; font-size: 15px; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .app-shell[data-density="compact"] .item { margin-top: 12px; }
-.app-shell[data-density="compact"] .inbox-sidebar { width: 248px; flex-basis: 248px; }
 .app-shell[data-density="compact"] .composer-input { min-height: 56px; }
 
 @media (max-width: 860px) {

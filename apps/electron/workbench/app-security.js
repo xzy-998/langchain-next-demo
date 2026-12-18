@@ -25,12 +25,6 @@ const protocolMimeTypes = {
   '.woff2': 'font/woff2'
 }
 
-// 将路径转换为跨平台可比较形式，Windows 下忽略盘符大小写。
-function comparablePath (targetPath) {
-  const resolved = path.resolve(String(targetPath || ''))
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-}
-
 // 判断地址是否来自当前工作台生产协议或本次开发服务器。
 function isTrustedWorkbenchUrl (targetUrl, options = {}) {
   try {

@@ -1,4 +1,5 @@
 const path = require('node:path')
+const { comparablePath } = require('../path-compare')
 
 // 判断当前可执行文件是否仍是 Electron 开发发行目录中的运行时。
 function isElectronDistRuntime (execPath = process.execPath) {
@@ -24,11 +25,6 @@ function resolveResourcesPath (app, options = {}) {
 // 归档后仍将默认根目录定位到 apps/electron，显式传入的目录保持原语义。
 function resolveAppRoot (fromFile) {
   return path.resolve(fromFile || path.resolve(__dirname, "../.."))
-}
-
-function comparablePath (targetPath) {
-  const resolved = path.resolve(String(targetPath || ''))
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
 // 业务窗口的自动更新模块必须能解析 apps/electron 的 electron-updater。

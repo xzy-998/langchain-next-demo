@@ -1,13 +1,8 @@
 const path = require('node:path')
 const { BrowserWindow } = require('electron')
+const { comparablePath } = require('./path-compare')
 const { resolveTrustedPath } = require('../injected-runtime/vue-userList/electron/desktop-security')
 const trustedWindows = new WeakMap()
-
-// 统一路径比较：Windows 忽略盘符大小写，避免授权目录被误判。
-function comparablePath (targetPath) {
-  const resolved = path.resolve(String(targetPath || ''))
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-}
 
 // 校验目标路径位于指定根目录内，拒绝目录穿越。
 const assertPathInside = (rootDirectory, targetPath, label = '路径') => resolveTrustedPath(rootDirectory, targetPath, label)
@@ -65,8 +60,6 @@ function createTrustedIpcHandler (getWindow, listener) {
 // 业务代码用 event 参数上的窗口做 per-window 操作。
 const createChatWindowIpcListener = listener => createTrustedIpcListener(null, listener)
 const createChatWindowIpcHandler = listener => createTrustedIpcHandler(null, listener)
-
-
 
 module.exports = {
   assertAuthorizedProject,

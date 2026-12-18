@@ -54,6 +54,23 @@ export type TokenUsage = { input: number; cached: number; output: number; reason
 export type ChatItemKind = "message" | "reasoning" | "plan" | "tool" | "compact" | "system" | "error" | "dispatch" | "diff";
 
 // 自动分派卡片里的子任务视图，字段与后端 DispatchSubtask 对齐。
+// 工具卡与分派子任务的状态文案：timeline、task-inspector 等处共用同一张表，避免措辞漂移。
+export const TOOL_STATUS_LABELS: Record<string, string> = {
+  running: "进行中",
+  pending: "待确认",
+  blocked: "已跳过",
+  completed: "完成",
+  error: "失败",
+};
+
+export const SUBTASK_STATUS_LABELS: Record<DispatchSubtaskView["status"], string> = {
+  pending: "待执行",
+  running: "进行中",
+  completed: "已完成",
+  failed: "失败",
+  skipped: "未执行",
+};
+
 export type DispatchSubtaskView = {
   id: string;
   title: string;

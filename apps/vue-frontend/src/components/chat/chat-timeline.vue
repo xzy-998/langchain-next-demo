@@ -23,7 +23,7 @@ import {
 import { useChatStore } from "../../stores/chat";
 import { renderMarkdown } from "../../lib/markdown";
 import type { ChatItem } from "../../lib/chat-types";
-import { formatAttachmentSize, isTextAttachment } from "../../lib/chat-types";
+import { formatAttachmentSize, isTextAttachment, TOOL_STATUS_LABELS, SUBTASK_STATUS_LABELS } from "../../lib/chat-types";
 
 const chat = useChatStore();
 const router = useRouter();
@@ -234,7 +234,6 @@ function approvePlan() {
 }
 
 // 分派卡片的子任务状态文案与标记，与后端 DispatchSubtaskStatus 对齐。
-const dispatchStatusLabels: Record<string, string> = { pending: "待执行", running: "进行中", completed: "已完成", failed: "失败", skipped: "未执行" };
 const dispatchMark = (status: string) => (status === "completed" ? "✓" : status === "running" ? "…" : status === "failed" ? "✕" : status === "skipped" ? "–" : "○");
 // 阶段展示行（规划/直连/整合）不是真实子任务：计数排除，单独标注角色。
 const dispatchMetaIds = ["plan", "direct", "integrate"];
@@ -245,14 +244,6 @@ const dispatchCountLabel = (item: ChatItem) => {
   if (subs.some((sub) => sub.id === "plan")) return "正在分析分派";
   if (subs.some((sub) => sub.id === "direct")) return "单智能体直接执行";
   return "暂无子任务";
-};
-
-const toolStatusLabel: Record<string, string> = {
-  running: "进行中",
-  pending: "待确认",
-  blocked: "已跳过",
-  completed: "完成",
-  error: "失败",
 };
 
 function toolMessage(item: ChatItem) {
@@ -433,7 +424,7 @@ function toolPreview(item: ChatItem) {
                 <strong>{{ sub.title }}</strong>
                 <span class="dispatch-role">{{ dispatchMetaIds.includes(sub.id) ? sub.role : `${sub.role} · ${sub.kind === 'research' ? '并行调研' : '串行执行'}` }}</span>
                 <span v-if="sub.dependsOn.length" class="dispatch-deps">依赖 {{ sub.dependsOn.join('、') }}</span>
-                <span class="kind" :data-kind="sub.status">{{ dispatchStatusLabels[sub.status] || sub.status }}</span>
+                <span class="kind" :data-kind="sub.status">{{ SUBTASK_STATUS_LABELS[sub.status] || sub.status }}</span>
               </div>
               <pre v-if="sub.output" class="dispatch-output">{{ sub.output }}</pre>
               <p v-if="sub.error" class="dispatch-error">{{ sub.error }}</p>
@@ -451,7 +442,7 @@ function toolPreview(item: ChatItem) {
             <summary class="tool-head">
               <el-icon aria-hidden="true"><Tools /></el-icon>
               <strong>{{ item.title || "工具" }}</strong>
-              <span class="kind" :data-kind="item.text || '工具'">{{ toolStatusLabel[item.text] || item.text || "工具" }}</span>
+              <span class="kind" :data-kind="item.text || '工具'">{{ TOOL_STATUS_LABELS[item.text] || item.text || "工具" }}</span>
             </summary>
             <div class="tool-body">
               <p v-if="toolMessage(item)" class="tool-message">{{ toolMessage(item) }}</p>

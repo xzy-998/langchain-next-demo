@@ -27,11 +27,8 @@ contextBridge.exposeInMainWorld('chatCache', {
   }
 })
 
-// 仅暴露界面实际使用的窗口控制与平台信息。
+// 仅暴露界面实际使用的窗口控制信息。
 contextBridge.exposeInMainWorld('versions', {  electronVersion: process.versions.electron,
-  platform: process.platform,
-  arch: process.arch,
-  notifyRendererReady: () => ipcRenderer.send('chat-window:ready'),
   // 传 true 时最小化到系统托盘而不是任务栏。
   minimize: toTray => ipcRenderer.send('chat-window:minimize', toTray === true),
   windowStatus: () => ipcRenderer.send('chat-window:maximize'),

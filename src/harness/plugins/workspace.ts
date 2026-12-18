@@ -147,14 +147,17 @@ export function isSimpleShellCommand(command: string) {
   return !/[;|<>`$&\n]/.test(command) && !/\$\(/.test(command);
 }
 
+// 内置浏览器的动作类工具（打开/点击/输入/执行脚本）：计划模式禁用与权限确认共用同一份清单。
+// 字面量写在 harness 层（harness 不反向 import src/chat 与 src/mcp，保持分层），对应 browser 插件的注册名。
+const BROWSER_ACTION_TOOLS = ["browser_navigate", "browser_click", "browser_type", "browser_evaluate"];
+
 // 计划模式禁止调用的工具：全部变更通道（写文件、命令、git 变更、后台进程）加 MCP 整类、
-// 任务分派与浏览器动作类。dispatch_subtasks 与 browser 动作清单以字面量写在 harness 层
-// （harness 不反向 import src/chat 与 src/mcp，保持分层），分别对应 dispatch-runner 与 browser 插件的注册名。
+// 任务分派与浏览器动作类。
 export function isPlanBlockedTool(name: string) {
   if (isMutatingWorkspaceTool(name)) return true;
   if (name.startsWith("mcp__")) return true;
   if (name === "dispatch_subtasks") return true;
-  return ["browser_navigate", "browser_click", "browser_type", "browser_evaluate"].includes(name);
+  return BROWSER_ACTION_TOOLS.includes(name);
 }
 
 export function workspaceToolPolicy(name: string, permission: PermissionMode | undefined, available: boolean): "allow" | "confirm" | "unavailable" {
@@ -169,8 +172,7 @@ export function workspaceToolPolicy(name: string, permission: PermissionMode | u
   }
   // 内置浏览器：动作类操作（打开/点击/输入/执行脚本）在询问档与编辑自动档需要确认；只读快照与关闭放行。
   if (name.startsWith("browser_")) {
-    const confirmTools = ["browser_navigate", "browser_click", "browser_type", "browser_evaluate"];
-    return confirmTools.includes(name) && (mode === "request" || mode === "autoEdits") ? "confirm" : "allow";
+    return BROWSER_ACTION_TOOLS.includes(name) && (mode === "request" || mode === "autoEdits") ? "confirm" : "allow";
   }
   // 外部 MCP 工具具备任意系统能力（文件、命令、网络、GUI）：询问档与编辑自动档一律需要用户确认，
   // 与工作区命令同强度；automatic/full 档放行。
@@ -205,7 +207,7 @@ function skipDir(name: string) {
 // 执行子进程并收集输出，取消或超时时终止整个进程树。
 export async function runProcess(command: string, args: string[], cwd: string, signal?: AbortSignal, timeoutMs = COMMAND_TIMEOUT_MS, windowsVerbatimArguments = false) {
   throwIfAborted(signal);
-  return new Promise<{ output: string; exitCode: number }>((resolve, reject) => {
+  return new Promise<{ output: string; exitCode: number; timedOut?: boolean }>((resolve, reject) => {
     const child = spawn(command, args, { cwd, windowsHide: true, windowsVerbatimArguments, env: process.env, detached: process.platform !== "win32" });
     let output = "";
     let timedOut = false;
@@ -248,7 +250,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
         reject(abortError());
         return;
       }
-      resolve({ output: output.trimEnd(), exitCode: timedOut ? 1 : code ?? 1 });
+      resolve({ output: output.trimEnd(), exitCode: timedOut ? 1 : code ?? 1, ...(timedOut ? { timedOut: true } : {}) });
     });
   });
 }
@@ -719,7 +721,7 @@ export function createWorkspaceService(root: string): WorkspaceService {
       const text = command.trim();
       if (!text) throw new Error("缺少 command 参数");
       const result = await runShell(text, cwd, signal);
-      return { command: text, output: result.output, exitCode: result.exitCode };
+      return { command: text, output: result.output, exitCode: result.exitCode, ...(result.timedOut ? { timedOut: true } : {}) };
     },
     runProcessBackground(command: string, cwdArg?: string, lifetimeSeconds?: number) {
       if (!cwd) throw new Error(DISABLED_HINT);

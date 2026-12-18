@@ -35,7 +35,6 @@ let processGuardCleanup = null
 let protocolCleanup = null
 let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
-let chatCache = null
 let chatProjectPickerCleanup = null
 let urlHeaderPage = ''
 let urlHeaderController = null
@@ -249,7 +248,6 @@ const createWindow = () => {
     : null
   // 将 IPC 权限绑定到启动时确定的业务页面，不能随导航地址变化而重新授权。
   bindWorkbenchWindow(mainWindow, (url) => isAllowedRendererNavigation(url, rendererTarget))
-  chatCache?.attachWindow(mainWindow)
   windowPresentation = attachHiddenWindowReveal(mainWindow, {
     onReveal: () => console.log('[启动进度 4/4] Electron 运行程序窗口已打开')
   })
@@ -376,16 +374,6 @@ if (!hasSingleInstance) {
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate(template))
     if (!businessMode) {
-      const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('./injected-runtime/vue-userList/electron/chat-cache')
-      // 与聊天桌面壳一致：双模式数据目录 + 设置页更换目录后的选择记录。
-      const workbenchSettingsFile = path.join(app.getPath('userData'), 'chat-data-root.json')
-      chatCache = registerChatCacheHandlers(getMainWindow, resolveChatCacheDirectory({
-        packaged,
-        executablePath: app.getPath('exe'),
-        projectRoot: path.resolve(__dirname, '../..'),
-        userDataPath: app.getPath('userData'),
-        settingsFile: workbenchSettingsFile
-      }), createTrustedIpcHandler, { settingsFile: workbenchSettingsFile })
       if (chatProjectPickerEnabled) chatProjectPickerCleanup = registerChatProjectPickerHandler()
     }
     showMainWindow()

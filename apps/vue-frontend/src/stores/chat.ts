@@ -583,16 +583,15 @@ export const useChatStore = defineStore("chat", () => {
   // 聊天桌面窗口注入 chatDesktop.pickDirectory；构建工作台窗口的 nsisApi.selectDirectory 作为回退。
   async function pickWorkspaceDirectory() {
     const host = window as unknown as {
-      chatDesktop?: { pickDirectory?: (title: string) => Promise<string> };
       nsisApi?: { selectDirectory?: (defaultPath?: string) => Promise<string> };
     };
-    if (!host.chatDesktop?.pickDirectory && !host.nsisApi?.selectDirectory) {
+    if (!window.chatDesktop?.pickDirectory && !host.nsisApi?.selectDirectory) {
       notify("当前环境没有目录选择器，可用 WORKSPACE_ROOT 环境变量指定工作区");
       return;
     }
     try {
-      const dir = host.chatDesktop?.pickDirectory
-        ? await host.chatDesktop.pickDirectory("选择工作区目录")
+      const dir = window.chatDesktop?.pickDirectory
+        ? await window.chatDesktop.pickDirectory("选择工作区目录")
         : await host.nsisApi!.selectDirectory!(workspace.value.cwd || "");
       if (dir) await changeWorkspaceRoot(dir);
     } catch (pickError) {
@@ -603,13 +602,12 @@ export const useChatStore = defineStore("chat", () => {
   // 工具卡路径点击：调宿主在系统文件管理器中显示该文件（桌面端 chatDesktop.revealFile）。
   // 非桌面环境没有该桥，提示走 AI 的 open_in_editor 工具；主进程返回的错误提示直接展示。
   async function revealWorkspaceFile(filePath: string) {
-    const host = window as unknown as { chatDesktop?: { revealFile?: (path: string) => Promise<string> } };
-    if (!host.chatDesktop?.revealFile) {
+    if (!window.chatDesktop?.revealFile) {
       notify("当前环境不支持在文件管理器中显示，可让 AI 用 open_in_editor 工具打开该文件");
       return;
     }
     try {
-      const message = await host.chatDesktop.revealFile(filePath);
+      const message = await window.chatDesktop.revealFile(filePath);
       if (message) notify(message);
     } catch {
       notify("打开文件管理器失败");
@@ -684,46 +682,68 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // 回合结束插入 diff 卡：对比回合前后快照，只列本回合新增或变化的文件；无新变更不出卡。
-  // turnPatch 是回合开始采集的补丁信息：基线干净才有撤销能力；脏基线只出警示。
-  async function insertTurnDiffCard(
-    target: Thread,
-    baseline: { files: Map<string, number> } | null,
-    turnPatch: { clean: boolean; patch?: string; newFiles?: string[] } | null,
-  ) {
+  // 回合结束插入 diff 卡：基线干净时回合改动即整份补丁，一次采集同时供正文展示与一键撤销；
+  // 基线脏（回合前已有未提交改动）时退回哈希对比，只展示本回合变化并警示不可撤销。
+  async function insertTurnDiffCard(target: Thread, baseline: { files: Map<string, number>; text: string } | null, baselineClean: boolean) {
     if (!baseline) return;
-    const after = await takeDiffSnapshot(target);
-    if (!after) return;
-    const changed = [...after.files.entries()].filter(([file, hash]) => baseline.files.get(file) !== hash).map(([file]) => file);
-    if (!changed.length) return;
-    // 正文只保留本回合变更文件的段落；全文截断防止卡片与缓存膨胀。
-    const sections: string[] = [];
-    let current = "";
-    let keep = false;
-    for (const line of after.text.split("\n")) {
-      if (/^diff --git /.test(line)) {
-        const name = line.match(/b\/(.+?)(?:"|$)/)?.[1] || "";
-        keep = changed.some((file) => name === file || name.endsWith(file));
-        if (keep && current) sections.push(current);
-        current = keep ? line : "";
-        continue;
+    let changed: string[] = [];
+    let body = "";
+    let patch = "";
+    let newFiles: string[] = [];
+    if (baselineClean) {
+      const info = await workspace.value.captureTurnPatch?.();
+      if (!info) return;
+      patch = info.patch || "";
+      newFiles = info.newFiles || [];
+      changed = parsePatchFiles(patch);
+      body = patch;
+    } else {
+      const after = await takeDiffSnapshot(target);
+      if (!after) return;
+      changed = [...after.files.entries()].filter(([file, hash]) => baseline.files.get(file) !== hash).map(([file]) => file);
+      if (!changed.length) return;
+      // 正文只保留本回合变更文件的段落；全文截断防止卡片与缓存膨胀。
+      const sections: string[] = [];
+      let current = "";
+      let keep = false;
+      for (const line of after.text.split("\n")) {
+        if (/^diff --git /.test(line)) {
+          const name = line.match(/b\/(.+?)(?:"|$)/)?.[1] || "";
+          keep = changed.some((file) => name === file || name.endsWith(file));
+          if (keep && current) sections.push(current);
+          current = keep ? line : "";
+          continue;
+        }
+        if (keep) current += `\n${line}`;
       }
-      if (keep) current += `\n${line}`;
+      if (current && keep) sections.push(current);
+      body = sections.join("\n") || changed.map((file) => `（${file} 的变更内容不在 diff 输出中）`).join("\n");
     }
-    if (current && keep) sections.push(current);
-    const fullDiff = sections.join("\n") || changed.map((file) => `（${file} 的变更内容不在 diff 输出中）`).join("\n");
-    const truncated = fullDiff.length > 8000 ? `${fullDiff.slice(0, 8000)}\n…（diff 过长已截断）` : fullDiff;
+    if (!changed.length) return;
+    const truncated = body.length > 8000 ? `${body.slice(0, 8000)}\n…（diff 过长已截断）` : body;
     target.items.push(createItem({
       role: "system",
       kind: "diff",
       title: `本回合改动（${changed.length} 个文件）`,
       text: truncated,
       diffFiles: changed,
-      turnPatch: turnPatch?.clean ? turnPatch.patch || "" : undefined,
-      turnNewFiles: turnPatch?.clean ? turnPatch.newFiles || [] : undefined,
-      turnPreDirty: turnPatch ? !turnPatch.clean : undefined,
+      turnPatch: patch || undefined,
+      turnNewFiles: newFiles.length ? newFiles : undefined,
+      turnPreDirty: baselineClean ? undefined : true,
     }));
     touch(target);
+  }
+
+  // 从补丁文本解析变更文件清单：按 diff --git 头取 b/ 侧路径，供卡片列表与撤销后的对比展示。
+  function parsePatchFiles(patch: string): string[] {
+    const files = new Set<string>();
+    for (const line of patch.split("\n")) {
+      const plain = line.match(/^diff --git a\/(.+?) b\/(.+?)\s*$/);
+      const quoted = line.match(/^diff --git "a\/(.+?)" "b\/(.+?)"/);
+      const name = plain ? plain[2] : quoted ? quoted[2].replace(/\\(\d{3})/g, (_all, code) => String.fromCharCode(parseInt(code, 8))).replace(/"/g, "") : "";
+      if (name) files.add(name);
+    }
+    return [...files];
   }
 
   // 撤销本回合改动：确认后反向应用补丁、删除新建文件并清理暂存；成功后标记卡片已回滚。
@@ -1131,10 +1151,13 @@ export const useChatStore = defineStore("chat", () => {
     assistant.interrupted = false;
     assistant.streamId = assistant.streamId || createId();
     if (options?.existingAssistant && !target.items.includes(assistant)) target.items.push(assistant);
+    const reasoning = createItem({ role: "assistant", kind: "reasoning", text: "" });
     let dispatchItem: ChatItem | undefined;
     let finished = false;
     let interrupted = false;
     let batchAnswer = "";
+    let batchReasoning = "";
+    let hasReasoning = false;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     let lastPersistAt = 0;
     const flushStreamBuffers = () => {
@@ -1142,6 +1165,7 @@ export const useChatStore = defineStore("chat", () => {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
+      if (hasReasoning) reasoning.text = batchReasoning;
       assistant.text = previousText + batchAnswer;
     };
     // 终态收尾：中止或失败时工具卡片与子任务卡片不能永久停在「进行中/待确认」。
@@ -1264,6 +1288,20 @@ export const useChatStore = defineStore("chat", () => {
               scheduleStreamFlush();
             }
             // 带归属的子任务文本由 subtask 节流事件统一携带，这里不重复累加。
+          } else if (type === "reasoning" && !subId && typeof innerData.delta === "string") {
+            // 分派主回合的思考流：与普通回合同款展示。
+            if (!hasReasoning) {
+              target.items.push(reasoning);
+              hasReasoning = true;
+            }
+            batchReasoning += innerData.delta;
+            scheduleStreamFlush();
+          } else if (type === "plan" && !subId) {
+            const steps = (innerData.steps || []) as PlanStep[];
+            const existing = target.items.find((entry) => entry.kind === "plan" && entry.streamId === assistant.streamId);
+            if (existing) existing.plan = steps;
+            else target.items.push(createItem({ role: "assistant", kind: "plan", text: String(innerData.explanation || "计划"), plan: steps, streamId: assistant.streamId }));
+            persistThreads(target.id);
           } else if (type === "tool") {
             const id = String(innerData.id || createId());
             let item = target.items.find((entry) => entry.id === id);
@@ -1364,12 +1402,11 @@ export const useChatStore = defineStore("chat", () => {
         // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
         // 计划回合不走分派：分派子任务硬编码执行模式，会绕过计划档的只读约束。
         const useDispatch = dispatchMode.value && agentMode.value && target.mode !== "plan" && !draft.images.some(isImageAttachment);
-        // 回合级 diff：回合前后各取一次工作区快照，结束时插入只含本回合新变更的 diff 卡；
-        // 同时采集补丁（基线干净才有撤销能力）。
+        // 回合级 diff：开始采一次快照并判定基线是否干净；结束按基线状态选路——干净走补丁路径（正文与撤销同源），脏走哈希对比。
         const diffBaseline = await takeDiffSnapshot(target);
-        const turnPatch = await workspace.value.captureTurnPatch?.() || null;
+        const baselineClean = Boolean(diffBaseline && !diffBaseline.text.trim());
         completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
-        await insertTurnDiffCard(target, diffBaseline, turnPatch);
+        await insertTurnDiffCard(target, diffBaseline, baselineClean);
         const flags = runFlags.get(target.id);
         if (!completed && flags && !flags.guided) flags.continueQueue = false;
         turnOptions = undefined;
@@ -1613,10 +1650,6 @@ export const useChatStore = defineStore("chat", () => {
     await executeDraft(target, draft);
   }
 
-  function guideQueuedMessage(id: string) {
-    void sendNow(id);
-  }
-
   async function resumeGeneration() {
     if (loading.value) return;
     if (missingCredentials()) return;
@@ -1746,12 +1779,6 @@ export const useChatStore = defineStore("chat", () => {
   function setProjectContext(id = "") {
     projectContextId.value = id;
     persistProjects();
-  }
-
-  function setModel(value: string) {
-    model.value = value.trim();
-    persistPrefs();
-    notify(model.value ? `已切换到模型 ${model.value}` : "已清空当前模型");
   }
 
   // 消息点赞点踩只记录在本会话里，便于回看时标记有用的回答。

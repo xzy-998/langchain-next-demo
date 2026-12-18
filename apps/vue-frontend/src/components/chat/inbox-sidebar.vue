@@ -139,7 +139,7 @@ function cancelRename() {
 
 function startNewProject() {
   // 桌面端弹系统文件管理器选项目文件夹，项目名自动取文件夹名；网页端退回手动输入。
-  const desktop = (window as unknown as { chatDesktop?: { pickDirectory?: (title: string) => Promise<string> } }).chatDesktop;
+  const desktop = window.chatDesktop;
   if (chat.isElectron && desktop?.pickDirectory) {
     void desktop
       .pickDirectory("选择项目文件夹")
@@ -188,7 +188,7 @@ function runBrandMenu(command: string) {
 
 // 新建聊天窗口：桌面版主进程弹出独立窗口（共享后端与缓存，独立会话视图），网页版提示不可用。
 async function openNewWindow() {
-  const desktop = (window as unknown as { chatDesktop?: { newWindow?: () => Promise<string> } }).chatDesktop;
+  const desktop = window.chatDesktop;
   if (!desktop?.newWindow) {
     ElMessage.warning("多窗口在桌面版可用");
     return;
@@ -198,7 +198,7 @@ async function openNewWindow() {
 
 // 用户主动打开内置浏览器：桌面版主进程弹出可见窗口，网页版提示不可用。
 async function openBrowser() {
-  const desktop = (window as unknown as { chatDesktop?: { openBrowser?: (url?: string) => Promise<unknown> } }).chatDesktop;
+  const desktop = window.chatDesktop;
   if (!desktop?.openBrowser) {
     ElMessage.warning("内置浏览器在桌面版可用");
     return;
