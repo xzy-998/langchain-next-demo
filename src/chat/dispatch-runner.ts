@@ -47,6 +47,7 @@ const MAIN_DISPATCH_PROTOCOL = [
   '参数 subtasks 元素：{"id":"英文短横线标识","title":"子任务标题","role":"智能体角色名（如 调研员、实现者、审查者）","objective":"该子任务的具体要求与验收方式","kind":"research 或 work","dependsOn":["依赖的其他子任务 id"]}',
   "kind 含义：research 只读调研（阅读文件、检索对比，不修改文件，可以多个并行）；work 会修改文件或执行命令（多个 work 之间串行执行）。",
   "规则：拆分时 2～6 个子任务；相互独立的子任务不要写 dependsOn，才能并行；只有产物存在先后依赖时才写依赖；每个 objective 要能独立验收；不要安排纯测试角色，验收要求写进对应 work 子任务。",
+  "产出整合：subtaskResults 里长产出只保留开头摘录，answer 需要某子任务更多细节时，用 read_subtask_output 工具按 id 读取完整产出，再整合。不要复述摘录提示文字本身。",
 ].join("\n");
 
 export const DISPATCH_TOOL_NAME = "dispatch_subtasks";
@@ -59,7 +60,8 @@ function dispatchProtocolApplies(body: { mode?: string; model?: string }): boole
 
 // AsyncLocalStorage 携带当前回合的分派处理器：注册表里的分派工具只在携带处理器的回合可见可调，
 // 子智能体回合被空上下文屏蔽（拒绝嵌套分派），普通聊天回合看不到该工具。
-const dispatchContext = new AsyncLocalStorage<{ handler?: DispatchHandler }>();
+// resultsRef 供 read_subtask_output 读取本回合子任务产出（handler 编排中实时更新）。
+const dispatchContext = new AsyncLocalStorage<{ handler?: DispatchHandler; resultsRef?: () => DispatchSubtask[] }>();
 type DispatchHandler = (subtasks: DispatchSubtask[], signal?: AbortSignal) => Promise<string>;
 
 // 严格校验模型的拆分参数：字段、数量、依赖引用与无环，全部通过才接受。
@@ -123,14 +125,47 @@ export const dispatchToolDefinition = {
   execute: (args: Record<string, unknown>, exec?: { signal?: AbortSignal }) => dispatchToolExecute(args, exec?.signal),
 };
 
-export function runWithDispatchHandler<T>(handler: DispatchHandler, fn: () => Promise<T>): Promise<T> {
-  return dispatchContext.run({ handler }, fn);
+export function runWithDispatchHandler<T>(handler: DispatchHandler, resultsRef: () => DispatchSubtask[], fn: () => Promise<T>): Promise<T> {
+  return dispatchContext.run({ handler, resultsRef }, fn);
 }
 
 // 子智能体回合在空上下文中运行：分派工具对其不可见，即使被调用也只收到拒绝提示。
 function runWithoutDispatchHandler<T>(fn: () => Promise<T>): Promise<T> {
   return dispatchContext.run({}, fn);
 }
+
+// ---- 子任务产出按需读取：长产出对整合者降为开头摘录，完整内容按 id 读取，省整合者上下文 ----
+
+export const READ_SUBTASK_TOOL_NAME = "read_subtask_output";
+// 摘录阈值：不超过该长度的产出原样给整合者，避免短产出还要多一次工具往返。
+const INTEGRATOR_EXCERPT_CHARS = 2000;
+
+// 整合者侧摘录：超阈值截断并注明总长度与读取方式；子任务间的依赖交接仍用全文（不经本函数）。
+function excerptForIntegrator(output: string, id: string) {
+  if (output.length <= INTEGRATOR_EXCERPT_CHARS) return output;
+  return `${output.slice(0, INTEGRATOR_EXCERPT_CHARS)}\n\n…（摘录截止：本子任务产出共 ${output.length} 字符，需要完整内容时用 read_subtask_output 工具按 id "${id}" 读取。）`;
+}
+
+// 工具执行入口：只在分派主回合（携带产出引用）可用；子回合与普通回合收到拒绝提示。
+export function readSubtaskOutputExecute(args: Record<string, unknown>): string {
+  const subtasks = dispatchContext.getStore()?.resultsRef?.();
+  if (!subtasks?.length) return JSON.stringify({ error: "当前回合没有可读取的子任务产出（可能未分派或已在子智能体内）。" });
+  const id = String(args.id || "").trim();
+  const sub = subtasks.find((item) => item.id === id);
+  if (!sub) return JSON.stringify({ error: `没有标识为 ${id} 的子任务，可用 id：${subtasks.map((item) => item.id).join("、")}。` });
+  if (sub.output === undefined) return JSON.stringify({ error: `子任务 ${id}（${sub.title}）尚未产出内容，当前状态：${sub.status}。` });
+  return JSON.stringify({ id: sub.id, title: sub.title, status: sub.status, output: sub.output });
+}
+
+// 注册进工具表用的完整定义（available 保证子回合与普通回合的模型看不到它）。
+export const readSubtaskToolDefinition = {
+  name: READ_SUBTASK_TOOL_NAME,
+  description: "读取已分派子任务的完整产出。分派结果的 subtaskResults 里长产出只保留开头摘录；整合最终答案需要某子任务更多细节时，按 id 调用本工具读取完整内容。",
+  parameters: { id: { type: "string", required: true, description: "子任务标识（来自 subtaskResults 的 id 字段）" } },
+  available: () => Boolean(dispatchContext.getStore()?.resultsRef),
+  free: true,
+  execute: (args: Record<string, unknown>) => readSubtaskOutputExecute(args),
+};
 
 // 闸门获取与中止竞速：回合被中断时立即拒绝，不再拖着编排协程等上一个持有者放行。
 // 授予晚于中止到达时，闸门链由 ChatService.acquireWorkGate 的授予侧检查自动放行，不会断链。
@@ -221,13 +256,16 @@ export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options?: { a
           await orchestrateSubtasks({ loop, body, options, signal: handlerSignal || signal, push, sumUsage, subtasks });
           // 全部子任务未成功时附加显式提示：模型服输直接向用户说明，不再消耗轮次重新分派。
           const allFailed = subtasks.every((sub) => sub.status !== "completed");
+          // 长产出对整合者降为开头摘录（完整内容按需 read_subtask_output 读取）；依赖交接保持全文。
+          const hasLongOutput = subtasks.some((sub) => sub.output && sub.output.length > INTEGRATOR_EXCERPT_CHARS);
           return JSON.stringify({
-            subtaskResults: subtasks.map(({ id, title, role, status, output, error }) => ({ id, title, role, status, ...(output !== undefined ? { output } : {}), ...(error ? { error } : {}) })),
+            subtaskResults: subtasks.map(({ id, title, role, status, output, error }) => ({ id, title, role, status, ...(output !== undefined ? { output: excerptForIntegrator(output, id) } : {}), ...(error ? { error } : {}) })),
+            ...(hasLongOutput ? { hint: "产出较长的子任务在 output 里只保留开头摘录；最终答案需要完整细节时用 read_subtask_output 工具按 id 读取。" } : {}),
             ...(allFailed ? { hint: "所有子任务都未成功完成：请直接向用户说明失败原因与建议，不要再调用 dispatch_subtasks 重新分派。" } : {}),
           });
         };
         // 主回合：与普通聊天完全相同的输入（历史、图片、个性等），只多带分派协议与分派工具。
-        const main = await runWithDispatchHandler(handler, () =>
+        const main = await runWithDispatchHandler(handler, () => subtasks, () =>
           collectTurn(loop, {
             apiKey: body.apiKey, baseUrl: body.baseUrl, model: body.model,
             mode: body.mode || "agent", permission: body.permission, effort: body.effort,

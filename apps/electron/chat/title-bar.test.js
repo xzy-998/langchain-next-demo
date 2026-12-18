@@ -29,6 +29,23 @@ assert.match(preload, /pickDirectory:\s*title\s*=>\s*ipcRenderer\.invoke\('chat-
 assert.match(preload, /openBrowser:\s*url\s*=>\s*ipcRenderer\.invoke\('chat-browser:open'/, 'preload 必须暴露内置浏览器入口')
 assert.match(mainSource, /chat-window:pick-directory/, '主进程必须处理目录选择 IPC')
 assert.match(mainSource, /showBrowser\(url\)/, '主进程必须接通内置浏览器打开调用')
+// 工具卡路径点击：reveal-file 通道要求主进程现读工作区根目录并校验路径边界。
+assert.match(preload, /revealFile:\s*filePath\s*=>\s*ipcRenderer\.invoke\('chat-window:reveal-file'/, 'preload 必须暴露文件显示通道')
+assert.match(mainSource, /chat-window:reveal-file/, '主进程必须处理文件显示 IPC')
+assert.match(mainSource, /workspace-root\.json/, '文件显示必须现读工作区根目录校验路径')
+
+// 多窗口并行会话：IPC 信任按发送方窗口解析，窗口工厂可重复创建，缓存握手按窗口跟踪并广播变更。
+const ipcGuard = fs.readFileSync(path.join(projectRoot, 'apps/electron/workbench/ipc-guard.js'), 'utf8')
+const chatCacheModule = fs.readFileSync(path.join(projectRoot, 'apps/electron/injected-runtime/vue-userList/electron/chat-cache.js'), 'utf8')
+assert.match(ipcGuard, /createChatWindowIpcHandler/, 'ipc-guard 必须提供多窗口信任入口')
+assert.match(ipcGuard, /BrowserWindow\.fromWebContents\(event\?\.sender\)/, '多窗口信任必须按发送方所属窗口解析')
+assert.match(mainSource, /function createChatWindow \(\{ primary = false \}/, '主进程必须提供聊天窗口工厂')
+assert.match(mainSource, /chatWindows\.size >= 6/, '新建窗口必须有数量上限')
+assert.match(chatCacheModule, /attachedWindows/, '缓存握手必须按窗口跟踪保存状态')
+assert.match(chatCacheModule, /chat-cache:changed/, '缓存写入后必须向其他窗口广播变更')
+assert.match(preload, /onCacheChanged/, 'preload 必须暴露跨窗口变更订阅')
+assert.match(sidebar, /新建窗口/, '侧栏菜单必须提供新建窗口入口')
+assert.match(mainSource, /terminalOwners/, '终端事件必须路由到创建会话的窗口')
 assert.match(driver, /async function showBrowser/, '浏览器驱动必须支持用户打开可见窗口')
 assert.match(driver, /window\.show\(\)/, '打开浏览器必须把窗口转为可见')
 assert.match(sidebar, /内置浏览器/, '侧栏菜单必须提供内置浏览器入口')

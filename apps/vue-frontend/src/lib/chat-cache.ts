@@ -195,7 +195,32 @@ export function createChatCache(
     return trash.map((item) => ({ ...item }));
   }
 
-  return { initialize, readValue, writeValue, saveThreads, softDeleteThread, restoreThread, readTrash, flush, readThreads: () => [...threads.values()] };
+  // 其他聊天窗口写入后的变更应用：只更新本地内存副本，不触发写回（磁盘已是对方写入的最新状态，
+  // 再写回会形成双写回环）。删除的会话从本地移除；keepLocal 中的会话（本窗口正在运行）保留本地版本，
+  // 待本地下一次保存时以其内容覆盖。
+  function applyRemoteChanges(payload: { threadIds?: string[]; deletedThreadIds?: string[] }, keepLocal?: Set<string>) {
+    if (!initialized) return;
+    void (async () => {
+      try {
+        for (const id of payload.deletedThreadIds || []) {
+          if (threads.has(id)) {
+            threads.delete(id);
+            dirtyThreads.delete(id);
+          }
+        }
+        const incoming = payload.threadIds || [];
+        if (!incoming.length) return;
+        const stored = await backend.read();
+        for (const thread of stored?.threads || []) {
+          if (!incoming.includes(thread.id) || keepLocal?.has(thread.id)) continue;
+          threads.set(thread.id, thread);
+          dirtyThreads.delete(thread.id);
+        }
+      } catch { /* 跨窗口同步失败不影响本窗口 */ }
+    })();
+  }
+
+  return { initialize, readValue, writeValue, saveThreads, softDeleteThread, restoreThread, readTrash, flush, applyRemoteChanges, readThreads: () => [...threads.values()] };
 }
 
 // 打开网页端 IndexedDB；桌面端首次启动迁移与网页端读写共用同一打开逻辑。
@@ -276,6 +301,10 @@ export const cacheError = ref("");
 export const cacheDirectory = ref("");
 let cache: ReturnType<typeof createChatCache>;
 
+// 跨窗同步时保留本地版本的会话判定（会话层注入：本窗口正在运行回合的会话 id 集合）。
+let remoteKeepLocal: (() => Set<string>) | null = null;
+export function setRemoteKeepLocalProvider(provider: (() => Set<string>) | null) { remoteKeepLocal = provider; }
+
 // 仅在新缓存不存在时迁移明确约定的旧键，不扫描或猜测其他来源。
 function readLegacyCache(): ChatCacheSnapshot {
   const values: Record<string, unknown> = {};
@@ -338,6 +367,8 @@ export async function initializeChatCache() {
       // 浏览器库已完成迁入文件缓存的使命，成功后清理，避免大附件重复占用空间。
       if (migratedFromBrowser) void indexedDB.deleteDatabase("chat-cache-v1");
       desktop.onFlush(() => cache.flush());
+      // 其他聊天窗口写入后的跨窗同步：订阅点在缓存模块，具体保留策略由会话层在 onRemoteSync 提供。
+      desktop.onCacheChanged?.((payload) => cache.applyRemoteChanges(payload, remoteKeepLocal?.()));
       await desktop.ready();
     }
     // 页面隐藏或刷新时尽早发起写入；桌面正常关闭另有主进程等待确认。

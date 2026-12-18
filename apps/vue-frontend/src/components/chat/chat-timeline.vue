@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
 import { useRouter } from "vue-router";
 import {
   ArrowDown,
@@ -221,6 +222,17 @@ function isLimitError(message: string) {
   return /429|quota|额度|限流|速率|rate.?limit|insufficient|too many requests/i.test(message);
 }
 
+// 计划模式批准：切到智能体模式并发出执行指令。智能体总开关关闭时工具不可用，
+// 先提示开启而不是让执行指令以聊天模式空跑。
+function approvePlan() {
+  if (!chat.agentMode) {
+    ElMessage.warning("智能体总开关当前已关闭，请先在输入区开启后再执行计划");
+    return;
+  }
+  chat.setMode("agent");
+  chat.sendPrompt("请按以上计划开始执行");
+}
+
 // 分派卡片的子任务状态文案与标记，与后端 DispatchSubtaskStatus 对齐。
 const dispatchStatusLabels: Record<string, string> = { pending: "待执行", running: "进行中", completed: "已完成", failed: "失败", skipped: "未执行" };
 const dispatchMark = (status: string) => (status === "completed" ? "✓" : status === "running" ? "…" : status === "failed" ? "✕" : status === "skipped" ? "–" : "○");
@@ -246,6 +258,14 @@ const toolStatusLabel: Record<string, string> = {
 function toolMessage(item: ChatItem) {
   const message = item.detail?.message;
   return typeof message === "string" ? message : "";
+}
+
+// 工具参数里的文件路径：读写文件与编辑器打开类工具卡显示可点击路径，便于跳到文件管理器核对。
+function toolPath(item: ChatItem) {
+  const detail = item.detail;
+  const args = detail?.args && typeof detail.args === "object" ? (detail.args as Record<string, unknown>) : {};
+  const value = args.path ?? (detail as Record<string, unknown> | undefined)?.path;
+  return typeof value === "string" && value.trim() ? value.trim() : "";
 }
 
 function toolPreview(item: ChatItem) {
@@ -363,6 +383,13 @@ function toolPreview(item: ChatItem) {
               <span class="plan-text">{{ step.step }}</span>
             </li>
           </ol>
+          <!-- 计划模式批准入口：仅当前会话处于计划档、非流式且是最新一张计划卡时显示。 -->
+          <div
+            v-if="chat.thread.mode === 'plan' && !chat.loading && chat.latestPlan?.id === item.id"
+            class="plan-actions"
+          >
+            <button type="button" class="error-action" @click="approvePlan()">批准并开始执行</button>
+          </div>
         </div>
         <div
           v-else-if="item.kind === 'diff'"
@@ -378,7 +405,12 @@ function toolPreview(item: ChatItem) {
             <div class="diff-files">
               <code v-for="file in item.diffFiles" :key="file" class="diff-file">{{ file }}</code>
             </div>
+            <p v-if="item.turnPreDirty" class="diff-warning">回合开始时工作区已有未提交改动，本回合不提供一键撤销。</p>
             <pre class="diff-body">{{ item.text }}</pre>
+            <div v-if="item.turnPatch || item.turnNewFiles?.length" class="diff-actions">
+              <button v-if="!item.turnRolledBack" type="button" class="error-action" @click="chat.rollbackTurnDiff(chat.thread, item)">撤销本回合改动</button>
+              <span v-else class="diff-rolled-back">已撤销本回合改动</span>
+            </div>
           </details>
         </div>
         <div
@@ -423,6 +455,11 @@ function toolPreview(item: ChatItem) {
             </summary>
             <div class="tool-body">
               <p v-if="toolMessage(item)" class="tool-message">{{ toolMessage(item) }}</p>
+              <p v-if="toolPath(item)" class="tool-path">
+                <button type="button" class="tool-path-btn" title="在文件管理器中显示该文件" @click="chat.revealWorkspaceFile(String(toolPath(item)))">
+                  <el-icon aria-hidden="true"><Document /></el-icon>{{ toolPath(item) }}
+                </button>
+              </p>
               <pre v-if="toolPreview(item)">{{ toolPreview(item) }}</pre>
               <div v-if="item.text === 'pending'" class="tool-actions">
                 <button type="button" class="tool-btn approve" :disabled="approvingIds.includes(item.id)" @click="decideTool(item, true)">

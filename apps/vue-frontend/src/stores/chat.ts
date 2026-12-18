@@ -12,7 +12,7 @@ import { readSse } from "../lib/sse";
 import { getWorkspaceHost, workspaceUnavailableMessage, type WorkspaceFile } from "../lib/workspace-host";
 import { downloadBlob, expandStoredUser, parseComposerMeta, safeFileName, threadToMarkdown } from "../lib/workbench-helpers";
 import { applyRuntimeDataset, isElectron } from "../lib/runtime";
-import { getChatCache, type TrashedThread } from "../lib/chat-cache";
+import { getChatCache, setRemoteKeepLocalProvider, type TrashedThread } from "../lib/chat-cache";
 import { interruptWorkflow } from "../lib/workflow-state";
 
 const PREF_KEY = "chat-prefs-v2";
@@ -317,6 +317,23 @@ export const useChatStore = defineStore("chat", () => {
   const loading = computed(() => loadingIds.value.includes(thread.value.id));
   const submitDisabled = computed(() => !input.value.trim() && attachments.value.length === 0);
 
+  // 跨窗口同步：本窗口正在运行回合的会话保留本地版本，避免对方窗口的写入覆盖流式进度。
+  setRemoteKeepLocalProvider(() => new Set(loadingIds.value));
+  // 他窗口删除的会话从本地列表移除：否则本窗口的下一次保存会把已删除会话写回磁盘（僵尸复活）。
+  if (typeof window !== "undefined") {
+    window.chatCache?.onCacheChanged?.((payload) => {
+      const deleted = payload.deletedThreadIds || [];
+      if (!deleted.length) return;
+      const dropped = new Set(deleted);
+      const target = thread.value;
+      threads.value = threads.value.filter((item) => !dropped.has(item.id));
+      if (target && dropped.has(target.id)) {
+        const next = threads.value[0];
+        if (next) activeId.value = next.id;
+      }
+    });
+  }
+
   // 普通聊天允许继续部分回答；工作流由协作页面显式重新运行，避免重复执行工具。
   function pausedTurnOf(target: Thread) {
     if (target.workflow) return null;
@@ -583,6 +600,22 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  // 工具卡路径点击：调宿主在系统文件管理器中显示该文件（桌面端 chatDesktop.revealFile）。
+  // 非桌面环境没有该桥，提示走 AI 的 open_in_editor 工具；主进程返回的错误提示直接展示。
+  async function revealWorkspaceFile(filePath: string) {
+    const host = window as unknown as { chatDesktop?: { revealFile?: (path: string) => Promise<string> } };
+    if (!host.chatDesktop?.revealFile) {
+      notify("当前环境不支持在文件管理器中显示，可让 AI 用 open_in_editor 工具打开该文件");
+      return;
+    }
+    try {
+      const message = await host.chatDesktop.revealFile(filePath);
+      if (message) notify(message);
+    } catch {
+      notify("打开文件管理器失败");
+    }
+  }
+
   async function approveTool(id: string, allow: boolean, always?: boolean) {
     try {
       const response = await fetch(`${apiBaseUrl}/api/chat/approve`, {
@@ -652,7 +685,12 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // 回合结束插入 diff 卡：对比回合前后快照，只列本回合新增或变化的文件；无新变更不出卡。
-  async function insertTurnDiffCard(target: Thread, baseline: { files: Map<string, number> } | null) {
+  // turnPatch 是回合开始采集的补丁信息：基线干净才有撤销能力；脏基线只出警示。
+  async function insertTurnDiffCard(
+    target: Thread,
+    baseline: { files: Map<string, number> } | null,
+    turnPatch: { clean: boolean; patch?: string; newFiles?: string[] } | null,
+  ) {
     if (!baseline) return;
     const after = await takeDiffSnapshot(target);
     if (!after) return;
@@ -675,8 +713,36 @@ export const useChatStore = defineStore("chat", () => {
     if (current && keep) sections.push(current);
     const fullDiff = sections.join("\n") || changed.map((file) => `（${file} 的变更内容不在 diff 输出中）`).join("\n");
     const truncated = fullDiff.length > 8000 ? `${fullDiff.slice(0, 8000)}\n…（diff 过长已截断）` : fullDiff;
-    target.items.push(createItem({ role: "system", kind: "diff", title: `本回合改动（${changed.length} 个文件）`, text: truncated, diffFiles: changed }));
+    target.items.push(createItem({
+      role: "system",
+      kind: "diff",
+      title: `本回合改动（${changed.length} 个文件）`,
+      text: truncated,
+      diffFiles: changed,
+      turnPatch: turnPatch?.clean ? turnPatch.patch || "" : undefined,
+      turnNewFiles: turnPatch?.clean ? turnPatch.newFiles || [] : undefined,
+      turnPreDirty: turnPatch ? !turnPatch.clean : undefined,
+    }));
     touch(target);
+  }
+
+  // 撤销本回合改动：确认后反向应用补丁、删除新建文件并清理暂存；成功后标记卡片已回滚。
+  async function rollbackTurnDiff(target: Thread, item: ChatItem) {
+    if (item.turnRolledBack) return;
+    const patch = item.turnPatch || "";
+    const newFiles = item.turnNewFiles || [];
+    if (!patch && !newFiles.length) return;
+    const warning = "将撤销本回合 AI 的全部文件改动（反向应用补丁、删除本回合新建文件）。工作区中其他未提交改动不受影响，确认继续吗？";
+    const confirmed = await ElMessageBox.confirm(warning, "撤销本回合改动", { confirmButtonText: "撤销", cancelButtonText: "取消", type: "warning" }).catch(() => false);
+    if (!confirmed) return;
+    try {
+      await workspace.value.rollbackTurn?.(patch, newFiles);
+      item.turnRolledBack = true;
+      notify("已撤销本回合改动");
+      await refreshWorkspace();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "撤销失败，请检查工作区状态");
+    }
   }
 
   function addPromptHistory(text: string) {
@@ -1296,11 +1362,14 @@ export const useChatStore = defineStore("chat", () => {
         const controller = new AbortController();
         controllers.set(target.id, controller);
         // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
-        const useDispatch = dispatchMode.value && agentMode.value && !draft.images.some(isImageAttachment);
-        // 回合级 diff：回合前后各取一次工作区快照，结束时插入只含本回合新变更的 diff 卡。
+        // 计划回合不走分派：分派子任务硬编码执行模式，会绕过计划档的只读约束。
+        const useDispatch = dispatchMode.value && agentMode.value && target.mode !== "plan" && !draft.images.some(isImageAttachment);
+        // 回合级 diff：回合前后各取一次工作区快照，结束时插入只含本回合新变更的 diff 卡；
+        // 同时采集补丁（基线干净才有撤销能力）。
         const diffBaseline = await takeDiffSnapshot(target);
+        const turnPatch = await workspace.value.captureTurnPatch?.() || null;
         completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
-        await insertTurnDiffCard(target, diffBaseline);
+        await insertTurnDiffCard(target, diffBaseline, turnPatch);
         const flags = runFlags.get(target.id);
         if (!completed && flags && !flags.guided) flags.continueQueue = false;
         turnOptions = undefined;
@@ -1347,6 +1416,8 @@ export const useChatStore = defineStore("chat", () => {
 
   // 队列跑完后是否继续自主推进：有目标、未达轮数上限、上一轮未报告完成或受阻。
   function shouldContinueGoal(target: Thread) {
+    // 计划模式不自动续推：规划轮的产出是计划而非进展，自动续推只会空转规划轮次。
+    if (target.mode === "plan") return false;
     if (!target.goal?.trim()) return false;
     if ((target.goalRounds || 0) >= GOAL_MAX_ROUNDS) {
       notify(`目标「${target.goal.slice(0, 20)}」已连续推进 ${GOAL_MAX_ROUNDS} 轮，暂停续跑；发送消息可继续`);
@@ -2620,6 +2691,8 @@ export const useChatStore = defineStore("chat", () => {
     workspaceFiles,
     refreshWorkspace,
     pickWorkspaceDirectory,
+    revealWorkspaceFile,
+    rollbackTurnDiff,
     approveTool,
     approveLatest,
     showWorkspaceDiff,

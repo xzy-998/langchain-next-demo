@@ -12,7 +12,8 @@ import { createImageBatches, createUserMessage, getImageRequestError } from "../
 import type { ApprovalGate } from "../harness/plugins/approvals";
 import { createWorkspaceService, type WorkspaceService } from "../harness/plugins/workspace";
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
-import { runDispatch, dispatchToolDefinition, type DispatchEvent } from "./dispatch-runner";
+import { WorkspaceRollbackDto } from "../workspaces/workspace-request.dto";
+import { runDispatch, dispatchToolDefinition, readSubtaskToolDefinition, type DispatchEvent } from "./dispatch-runner";
 import type { ToolRegistry } from "../harness/plugins/tools";
 import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
@@ -274,6 +275,7 @@ export class ChatService {
   private ensureDispatchTool() {
     if (this.dispatchToolRegistered) return;
     this.ctx.get<ToolRegistry>("tools").register(dispatchToolDefinition);
+    this.ctx.get<ToolRegistry>("tools").register(readSubtaskToolDefinition);
     this.dispatchToolRegistered = true;
   }
 
@@ -361,6 +363,22 @@ export class ChatService {
       return { diff: await this.requireWorkspace().gitDiff(base) };
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : "读取 diff 失败");
+    }
+  }
+
+  async workspaceTurnPatch() {
+    try {
+      return await this.requireWorkspace().captureTurnPatch();
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "采集回合改动失败");
+    }
+  }
+
+  workspaceRollback(body: WorkspaceRollbackDto) {
+    try {
+      return this.requireWorkspace().rollbackTurnPatch(body.patch, body.newFiles || []);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "回滚回合改动失败");
     }
   }
 

@@ -75,6 +75,11 @@ export type ChatItem = {
   toolName?: string;
   // 回合级 diff 卡：本回合新增变更的文件路径列表。
   diffFiles?: string[];
+  // 回合补丁：回合开始基线干净时采集，撤销按钮据此回滚；基线脏时只标 turnPreDirty 警示。
+  turnPatch?: string;
+  turnNewFiles?: string[];
+  turnRolledBack?: boolean;
+  turnPreDirty?: boolean;
   images?: ImageAttachment[];
   // 多批次图片回合中断时已回答的图片数：续写只重发未回答的图片，避免整段答案重复。
   answeredImages?: number;

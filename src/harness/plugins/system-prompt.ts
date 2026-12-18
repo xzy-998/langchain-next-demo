@@ -31,7 +31,7 @@ export const systemPromptPlugin: Plugin = {
           ...sections.map((item) => item.text),
         ];
         if (input.mode === "plan") {
-          parts.push("当前是计划模式。先给出可执行计划，使用 `- [ ] 步骤` 列表，不要声称已经改过文件或执行过命令。");
+          parts.push("当前是计划模式：写文件、命令、git 变更、后台进程、MCP、任务分派与浏览器操作等修改通道均未提供，只做只读调研。请基于调研产出可执行计划，使用 `- [ ] 步骤` 列表，并调用 update_plan 工具登记计划步骤（不要声称已经改过文件或执行过命令）。");
         }
         if (input.mode === "agent") {
           // 规范三件套：人称消歧（防 you/user 混用）、诚实红线（防假装执行）、例外通道（防静默违反规则）。

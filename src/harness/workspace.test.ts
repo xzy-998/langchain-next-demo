@@ -1,6 +1,7 @@
 import { equal, match, ok, rejects } from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { createHarness, type Plugin } from "./kernel";
@@ -13,6 +14,7 @@ import {
   createWorkspacePlugin,
   createWorkspaceService,
   resolveWorkspaceRoot,
+  isPlanBlockedTool,
   isSimpleShellCommand,
   stripAgentCreditsFromGitCommand,
   workspaceToolPolicy,
@@ -89,6 +91,11 @@ async function main() {
   await test("权限策略：request 对写入和命令需要确认", () => {
     equal(workspaceToolPolicy("read_file", "request", true), "allow");
     equal(workspaceToolPolicy("run_command", "request", true), "confirm");
+    equal(workspaceToolPolicy("run_process_background", "request", true), "confirm");
+    equal(workspaceToolPolicy("run_process_background", "autoEdits", true), "confirm");
+    equal(workspaceToolPolicy("run_process_background", "automatic", true), "allow");
+    equal(workspaceToolPolicy("process_output", "request", true), "allow");
+    equal(workspaceToolPolicy("process_stop", "request", true), "allow");
     equal(workspaceToolPolicy("write_file", "automatic", true), "allow");
     equal(workspaceToolPolicy("run_command", "request", false), "unavailable");
     equal(workspaceToolPolicy("update_plan", "request", true), "allow");
@@ -172,6 +179,135 @@ async function main() {
     ok(result.output.includes("one"));
     ok(result.output.includes("two"));
     ok(result.output.includes("three"));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  await test("后台进程：启动、增量读取输出、停止进程树", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-background-"));
+    const service = createWorkspaceService(directory);
+    // 启动即返回 PID，输出异步到达：轮询到退出后校验完整输出。
+    const started = service.runProcessBackground('echo background-ok', undefined, 60);
+    ok(started.pid > 0);
+    // 增量游标语义：每次查询返回自上次游标以来的新输出，末次查询可能为空，必须累计判断。
+    let collected = "";
+    let snapshot = service.processOutput(started.pid);
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      collected += snapshot.output;
+      if (!snapshot.running) break;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      snapshot = service.processOutput(started.pid, snapshot.nextCursor);
+    }
+    equal(snapshot.running, false);
+    equal(snapshot.exitCode, 0);
+    ok(collected.includes("background-ok"));
+    // 游标之后没有新输出：增量读取不再重复返回已读内容。
+    const again = service.processOutput(started.pid, snapshot.nextCursor);
+    equal(again.output, "");
+    // 已退出的进程无法再停止。
+    const stopExited = service.processStop(started.pid);
+    equal(stopExited.stopped, false);
+
+    // 长驻进程启动后可按进程树停止。
+    const longCommand = process.platform === "win32" ? "ping -n 30 127.0.0.1" : "sleep 30";
+    const long = service.runProcessBackground(longCommand, undefined, 120);
+    let longSnapshot = service.processOutput(long.pid);
+    equal(longSnapshot.running, true);
+    // 相同命令重复启动被拒绝，防止堆积重复服务。
+    try {
+      service.runProcessBackground(longCommand, undefined, 120);
+      ok(false, "重复启动未被拒绝");
+    } catch (error) {
+      ok((error as Error).message.includes("已在后台运行"));
+    }
+    const stopped = service.processStop(long.pid);
+    equal(stopped.stopped, true);
+    const stopDeadline = Date.now() + 8000;
+    while (longSnapshot.running && Date.now() < stopDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      longSnapshot = service.processOutput(long.pid);
+    }
+    equal(longSnapshot.running, false);
+    // 相同命令重复启动被拒绝，防止堆积重复服务。
+    if (longSnapshot.running) throw new Error("长驻进程未被停止");
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  await test("后台进程退出事件：自然退出入队、手动停止不入队、drain 清空", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-bg-event-"));
+    const service = createWorkspaceService(directory);
+    equal(service.drainBackgroundEvents(), "");
+    // 自然退出：事件带 PID、命令与输出尾部，drain 一次后清空。
+    const quick = service.runProcessBackground("echo exit-event-ok", undefined, 60);
+    const deadline = Date.now() + 8000;
+    while (service.processOutput(quick.pid).running && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const text = service.drainBackgroundEvents();
+    ok(text.includes(`PID ${quick.pid}`), "应包含 PID");
+    ok(text.includes("exit-event-ok"), "应包含输出尾部");
+    equal(service.drainBackgroundEvents(), "");
+    // 手动停止：原因已在 processStop 返回值告知，不再入队。
+    const longCommand = process.platform === "win32" ? "ping -n 30 127.0.0.1" : "sleep 30";
+    const long = service.runProcessBackground(longCommand, undefined, 60);
+    service.processStop(long.pid);
+    const stopDeadline = Date.now() + 8000;
+    while (service.processOutput(long.pid).running && Date.now() < stopDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    equal(service.drainBackgroundEvents(), "");
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  await test("编辑器打开：越界拒绝，工作区内路径产出打开说明", async () => {
+    // 测试桩：只验证路径校验与返回文本，不真弹编辑器窗口。
+    process.env.CHAT_EDITOR_OPEN_DISABLED = "1";
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-editor-"));
+    const service = createWorkspaceService(directory);
+    await writeFile(path.join(directory, "demo.txt"), "hello");
+    await rejects(() => service.openInEditor("../outside.txt"), /超出工作区/);
+    const note = await service.openInEditor("demo.txt", 3);
+    match(note, /打开/);
+    match(note, /demo\.txt/);
+    ok(note.includes("3"), "应包含行号");
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  await test("回合补丁：脏基线不采集，干净基线抓补丁且回滚恢复原状", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-turnpatch-"));
+    const git = (...args: string[]) =>
+      spawnSync("git", ["-c", "core.quotepath=false", ...args], { cwd: directory, encoding: "utf8", windowsHide: true });
+    git("init");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    await writeFile(path.join(directory, "a.txt"), "原始内容");
+    git("add", ".");
+    git("commit", "-m", "init", "--no-gpg-sign");
+    const service = createWorkspaceService(directory);
+    // 干净基线且无改动：clean=true，无补丁。
+    const empty = await service.captureTurnPatch();
+    equal(empty.clean, true);
+    equal(empty.patch, undefined);
+    // 模拟回合改动：修改 a.txt + 新建 b.txt → 补丁含两文件，newFiles 只含新建。
+    await writeFile(path.join(directory, "a.txt"), "回合修改后的内容");
+    await writeFile(path.join(directory, "b.txt"), "本回合新建");
+    const captured = await service.captureTurnPatch();
+    equal(captured.clean, false, "有改动时 clean 表示工作区不再完全干净");
+    ok(captured.patch?.includes("a.txt"), "补丁含修改文件");
+    ok(captured.patch?.includes("b.txt"), "补丁含新建文件");
+    ok((captured.newFiles || []).includes("b.txt"), "新建清单含 b.txt");
+    // 回滚：反向应用 + 删除新建文件，工作区恢复到回合前。
+    await service.rollbackTurnPatch(captured.patch || "", captured.newFiles || []);
+    equal(await readFile(path.join(directory, "a.txt"), "utf8"), "原始内容");
+    const bGone = await readFile(path.join(directory, "b.txt")).then(() => true, () => false);
+    equal(bGone, false);
+    // 回滚后基线再次干净。
+    const after = await service.captureTurnPatch();
+    equal(after.clean, true);
+    // 脏基线：存在未提交改动时不采集（反向补丁会抹掉回合前工作）。
+    await writeFile(path.join(directory, "c.txt"), "回合前的未提交工作");
+    const dirty = await service.captureTurnPatch();
+    equal(dirty.clean, false);
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -358,6 +494,66 @@ async function main() {
       const completed = events.find((event) => event.type === "tool" && event.data.status === "completed");
       const detail = completed && completed.type === "tool" ? completed.data.detail : {};
       match(JSON.stringify(detail || {}), /ran/);
+    });
+
+    await test("计划档拦截变更工具且不进入审批", async () => {
+      const approvals = createApprovalPlugin(5000);
+      const ctx = createHarness([
+        toolsPlugin,
+        systemPromptPlugin,
+        createWorkspacePlugin(dir),
+        approvals,
+        toolLlm("write_file", { path: "blocked.txt", content: "no" }),
+        agentLoopPlugin,
+      ]);
+      const loop = ctx.get<AgentLoop>("agentLoop");
+      const gate = ctx.get<{ resolve: (id: string, allow: boolean) => boolean }>("approvals");
+      let asked = false;
+      const events = await collect(loop, {
+        message: "写个文件",
+        apiKey: "k",
+        baseUrl: "http://localhost",
+        model: "mock",
+        mode: "plan",
+        permission: "autoEdits",
+      }, (event) => {
+        if (event.type === "tool" && event.data.status === "pending") asked = true;
+      });
+      ctx.dispose();
+      equal(asked, false);
+      const blocked = events.find((event) => event.type === "tool" && event.data.status === "blocked");
+      ok(blocked, "应有 blocked 事件");
+      const exists = await readFile(path.join(dir, "blocked.txt")).then(() => true, () => false);
+      equal(exists, false);
+    });
+
+    await test("isPlanBlockedTool 命中变更类并放行只读类", () => {
+      for (const name of [
+        "write_file",
+        "run_command",
+        "git_command",
+        "run_process_background",
+        "mcp__fs__write",
+        "dispatch_subtasks",
+        "browser_navigate",
+        "browser_click",
+        "browser_type",
+        "browser_evaluate",
+      ]) {
+        equal(isPlanBlockedTool(name), true, name);
+      }
+      for (const name of [
+        "read_file",
+        "list_files",
+        "git_diff",
+        "process_output",
+        "process_stop",
+        "browser_snapshot",
+        "browser_close",
+        "update_plan",
+      ]) {
+        equal(isPlanBlockedTool(name), false, name);
+      }
     });
   } finally {
     await rm(dir, { recursive: true, force: true });

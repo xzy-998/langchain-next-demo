@@ -1,10 +1,10 @@
-import { deepEqual, equal, match, throws } from "node:assert/strict";
+import { deepEqual, equal, match, ok, throws } from "node:assert/strict";
 import { createHarness, type Plugin } from "../harness/kernel";
 import { agentLoopPlugin } from "../harness/plugins/agent-loop";
 import { systemPromptPlugin } from "../harness/plugins/system-prompt";
 import { toolsPlugin, type ToolRegistry } from "../harness/plugins/tools";
 import type { LoopInput } from "../harness/types";
-import { DISPATCH_TOOL_NAME, dispatchToolDefinition, runDispatch, validateSubtaskList, type DispatchEvent, type DispatchSubtask } from "./dispatch-runner";
+import { DISPATCH_TOOL_NAME, READ_SUBTASK_TOOL_NAME, dispatchToolDefinition, readSubtaskOutputExecute, readSubtaskToolDefinition, runDispatch, validateSubtaskList, type DispatchEvent, type DispatchSubtask } from "./dispatch-runner";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -71,6 +71,7 @@ const body = {
 function setup(script: Parameters<typeof scriptedLlm>[0]) {
   const ctx = createHarness([toolsPlugin, systemPromptPlugin, scriptedLlm(script), agentLoopPlugin]);
   ctx.get<ToolRegistry>("tools").register(dispatchToolDefinition);
+  ctx.get<ToolRegistry>("tools").register(readSubtaskToolDefinition);
   return ctx.get<Parameters<typeof runDispatch>[0]>("agentLoop");
 }
 
@@ -343,7 +344,41 @@ async function main() {
     equal(done.data.answer, "两个子任务都失败了，直接说明原因");
   })();
 
-  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示");
+  // 12. 长产出摘录与按需读取：超阈值产出对整合者只留开头摘录，read_subtask_output 读回完整全文；短产出原样。
+  await (async () => {
+    const longOutput = `${"很长的调研结论。".repeat(400)}【全文末尾标记】`;
+    const toolResults: string[] = [];
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "长调研" },
+          { id: "r2", title: "短调研" },
+        ]) } } },
+        { tool: { name: READ_SUBTASK_TOOL_NAME, args: { id: "r1" } } },
+        { text: "整合完成：已读取完整产出" },
+      ],
+      subs: { "长调研": [{ text: longOutput }], "短调研": [{ text: "短产出" }] },
+      toolResults,
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body, undefined));
+    equal(subtaskEvent(events, "r1").data.status, "completed");
+    equal(subtaskEvent(events, "r1").data.output, longOutput, "前端卡片与子任务记录保持全文");
+    const dispatchResult = toolResults.find((text) => text.includes("subtaskResults")) || "";
+    ok(dispatchResult.includes("摘录截止"), "长产出的工具结果带摘录提示");
+    ok(!dispatchResult.includes("【全文末尾标记】"), "工具结果不含长产出全文");
+    ok(dispatchResult.includes("短产出"), "短产出原样透出");
+    const readResult = toolResults.filter((text) => text.includes("很长的调研结论")).at(-1) || "";
+    ok(readResult.includes("【全文末尾标记】"), "按需读取拿到完整全文");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "整合完成：已读取完整产出");
+  })();
+
+  // 13. read_subtask_output 边界：无分派上下文、未知 id 都返回结构化错误。
+  await (async () => {
+    match(readSubtaskOutputExecute({ id: "x" }), /没有可读取的子任务产出/, "无分派上下文时拒绝");
+  })();
+
+  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示、长产出摘录与按需读取");
 }
 
 main().catch((error) => {

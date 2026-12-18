@@ -150,29 +150,82 @@ function createChatCacheStore (directory) {
   return { read, write, relocate }
 }
 
-// 仅向可信业务主页面提供固定缓存操作，正常关闭前等待渲染端完成最后一次保存。
+// 仅向可信业务主页面提供固定缓存操作，正常关闭前等待全部聊天窗口完成最后一次保存。
+// 多窗口：store 在主进程集中串行读写（多窗共享同一份磁盘数据）；保存握手按窗口分别跟踪，
+// 退出或关闭需要所有已就绪窗口都完成 flush 才放行；写入完成后向其他窗口广播变更。
 function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandler, options = {}) {
-  const { app, ipcMain, dialog } = require('electron')
+  const { app, ipcMain, dialog, BrowserWindow } = require('electron')
   let activeDirectory = directory
   const store = createChatCacheStore(directory)
-  let rendererReady = false
-  let waiting = false
-  let allowClose = false
-  let quitting = false
+  // 每个已挂载窗口的握手状态：ready 表示页面就绪、flushed 表示最后一次保存已完成。
+  const attachedWindows = new WeakMap()
   let pendingAction = 'close'
+  // 挂起动作的请求窗口：flush 完成后重入关闭或刷新的就是它（多窗各自独立请求）。
+  let pendingCloseWindow = null
+  let pendingReloadWindow = null
+  let quitting = false
+  // 变更广播合并：流式写入频繁，300ms 内的多次写合并为一次广播，载荷只带涉及的会话标识。
+  let broadcastTimer = null
+  let broadcastThreadIds = new Set()
+  let broadcastDeletedIds = new Set()
+
+  // 当前需要等待 flush 的窗口：已挂载、未销毁、页面已就绪且尚未确认完成保存。
+  function awaitingWindows () {
+    return BrowserWindow.getAllWindows().filter((window) => {
+      const state = attachedWindows.get(window)
+      return state && !window.isDestroyed() && state.ready && !state.flushed
+    })
+  }
+
+  function broadcastChanges (threadIds, deletedIds, sourceId) {
+    for (const id of threadIds) broadcastThreadIds.add(id)
+    for (const id of deletedIds) broadcastDeletedIds.add(id)
+    if (broadcastTimer) return
+    broadcastTimer = setTimeout(() => {
+      broadcastTimer = null
+      const payload = {
+        threadIds: [...broadcastThreadIds],
+        deletedThreadIds: [...broadcastDeletedIds],
+      }
+      broadcastThreadIds = new Set()
+      broadcastDeletedIds = new Set()
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (window.isDestroyed() || window.webContents.id === sourceId) continue
+        const state = attachedWindows.get(window)
+        if (state) window.webContents.send('chat-cache:changed', payload)
+      }
+    }, 300)
+  }
+
   ipcMain.handle('chat-cache:read', createTrustedIpcHandler(getWindow, async () => ({ snapshot: await store.read(), directory: activeDirectory })))
-  ipcMain.handle('chat-cache:write', createTrustedIpcHandler(getWindow, async (event, changes) => store.write(changes)))
-  ipcMain.handle('chat-cache:ready', createTrustedIpcHandler(getWindow, async () => { rendererReady = true }))
+  ipcMain.handle('chat-cache:write', createTrustedIpcHandler(getWindow, async (event, changes) => {
+    await store.write(changes)
+    broadcastChanges((changes?.threads || []).map((thread) => thread.id), changes?.deletedThreadIds || [], event.sender.id)
+  }))
+  ipcMain.handle('chat-cache:ready', createTrustedIpcHandler(getWindow, async (event) => {
+    const state = attachedWindows.get(BrowserWindow.fromWebContents(event.sender))
+    if (state) state.ready = true
+  }))
   ipcMain.handle('chat-cache:flushed', createTrustedIpcHandler(getWindow, async (event, error) => {
-    waiting = false
+    const state = attachedWindows.get(BrowserWindow.fromWebContents(event.sender))
+    if (state) state.flushed = true
     if (error) { quitting = false; return }
+    // 等待全部已就绪窗口完成保存，才执行挂起动作（关闭请求者或退出应用）。
+    if (awaitingWindows().length) return
     if (pendingAction === 'reload' && !quitting) {
-      getWindow()?.webContents.reload()
+      const target = pendingReloadWindow
+      pendingReloadWindow = null
+      if (target && !target.isDestroyed()) target.webContents.reload()
       return
     }
-    allowClose = true
-    if (quitting) app.quit()
-    else getWindow()?.close()
+    if (quitting) {
+      app.quit()
+      return
+    }
+    // 保存完成的重入关闭：只关当初发起 close 的窗口，其他窗口不受影响。
+    const target = pendingCloseWindow
+    pendingCloseWindow = null
+    if (target && !target.isDestroyed()) target.close()
   }))
 
   // 更换数据目录：渲染端已完成最后一次保存才调用；搬移会话文件、记录用户选择并返回新目录。
@@ -188,35 +241,45 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
   }))
 
   // 弹出系统目录选择框，取消时返回空字符串。
-  ipcMain.handle('chat-cache:choose-directory', createTrustedIpcHandler(getWindow, async () => {
-    const result = await dialog.showOpenDialog(getWindow(), { title: '选择数据存储目录', properties: ['openDirectory', 'createDirectory'] })
+  ipcMain.handle('chat-cache:choose-directory', createTrustedIpcHandler(getWindow, async (event) => {
+    const requester = BrowserWindow.fromWebContents(event.sender)
+    const result = await dialog.showOpenDialog(requester && !requester.isDestroyed() ? requester : undefined, { title: '选择数据存储目录', properties: ['openDirectory', 'createDirectory'] })
     return result.canceled ? '' : result.filePaths[0]
   }))
 
   // 同一次退出只请求一次刷新，防止连续点击关闭产生重复写入。
   function requestFlush (action = 'close') {
     pendingAction = action
-    if (waiting) return
-    waiting = true
-    getWindow()?.webContents.send('chat-cache:flush')
+    const pending = awaitingWindows()
+    if (!pending.length) {
+      // 没有等待保存的窗口：多窗全就绪时直接放行退出。
+      if (quitting) app.quit()
+      return
+    }
+    for (const window of pending) {
+      const state = attachedWindows.get(window)
+      state.flushed = false
+      window.webContents.send('chat-cache:flush')
+    }
   }
 
-  // 拦截正常退出，保留 IPC 直至最后一次缓存写入确认完成。
+  // 拦截正常退出，保留 IPC 直至所有聊天窗口的最后一次缓存写入确认完成。
   function beforeQuit (event) {
-    if (!rendererReady || allowClose || !getWindow()) return
+    const pending = awaitingWindows()
+    if (!pending.length) return
     event.preventDefault()
     quitting = true
-    requestFlush()
+    requestFlush('close')
   }
   app.prependListener('before-quit', beforeQuit)
 
-  // URL 标题栏与普通窗口均先完成缓存保存，再执行原有关闭流程。
+  // 聊天窗口挂载：拦截刷新与关闭，先提交缓存；每个窗口独立跟踪握手状态。
   function attachWindow (window) {
-    rendererReady = false
-    allowClose = false
+    attachedWindows.set(window, { ready: false, flushed: false })
     // 菜单及快捷键刷新也先提交缓存，避免最后一次输入还在合并等待窗口内。
     window.reloadWithChatCache = () => {
-      if (rendererReady) requestFlush('reload')
+      const state = attachedWindows.get(window)
+      if (state?.ready) { pendingAction = 'reload'; pendingReloadWindow = window; state.flushed = false; window.webContents.send('chat-cache:flush') }
       else window.webContents.reload()
     }
     // 拦截标准刷新快捷键；菜单 F5 使用同一保存完成后的刷新入口。
@@ -226,13 +289,21 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
       window.reloadWithChatCache()
     })
     window.prependListener('close', (event) => {
-      if (!rendererReady || allowClose || window.webContents.isDestroyed()) return
+      const state = attachedWindows.get(window)
+      if (!state?.ready || state.flushed || window.webContents.isDestroyed()) return
       event.preventDefault()
-      requestFlush()
+      pendingAction = 'close'
+      pendingCloseWindow = window
+      state.flushed = false
+      window.webContents.send('chat-cache:flush')
     })
     window.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => {
-      if (mainFrame && !inPlace) rendererReady = false
+      if (mainFrame && !inPlace) {
+        const state = attachedWindows.get(window)
+        if (state) { state.ready = false; state.flushed = false }
+      }
     })
+    // 最后一个聊天窗口关闭时结束应用（托盘常驻策略由主窗口决定）。
   }
 
   // 应用最终退出时移除本模块注册的通道和监听。

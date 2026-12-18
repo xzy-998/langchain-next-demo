@@ -3,7 +3,7 @@ const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
-const { bindWorkbenchWindow, createTrustedIpcHandler, createTrustedIpcListener } = require('../workbench/ipc-guard')
+const { bindWorkbenchWindow, createChatWindowIpcHandler, createChatWindowIpcListener, createTrustedIpcHandler } = require('../workbench/ipc-guard')
 const { handleBrowserCommand, showBrowser } = require('./browser-driver')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 const { stopChatBackend } = require('./backend-lifecycle')
@@ -27,9 +27,20 @@ let tray = null
 let windowClosing = false
 let quitting = false
 let backendStopped = false
+// 多窗口聊天：primaryWindow 承载托盘与关闭策略；副窗口独立会话视图，共享同一后端与缓存。
+const chatWindows = new Set()
+const terminalOwners = new Map()
+let terminalSession = null
+let chatOrigin = ''
 
-// 固定当前桌面主窗口，用于校验缓存与窗口控制请求来源。
+// 固定当前桌面主窗口，用于缓存握手判定与 second-instance 恢复。
 function getWindow () { return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null }
+
+// IPC 事件所属窗口：窗口操作作用于发起请求的窗口，而不是固定主窗口。
+function windowOf (event) {
+  const window = BrowserWindow.fromWebContents(event?.sender)
+  return window && !window.isDestroyed() ? window : null
+}
 
 // 最小化到托盘时创建常驻托盘：点击恢复窗口，右键提供退出。
 function createTray () {
@@ -85,84 +96,146 @@ function startBackend () {
   })
 }
 
-// 先显示本地加载页面，后端就绪后再切换到聊天界面。
-async function startDesktop () {
+// 创建聊天窗口：主窗口承载托盘与退出策略；副窗口共享后端与缓存，独立会话视图。
+// 加载页可关闭窗口；业务页面只信任本次启动的服务地址。
+async function createChatWindow ({ primary = false } = {}) {
+  startChatInfrastructure()
   const loadingHtml = await fs.promises.readFile(path.join(__dirname, 'loading.html'))
   const loadingUrl = `data:text/html;charset=utf-8;base64,${loadingHtml.toString('base64')}`
   let loading = true
-  let origin = ''
-  mainWindow = new BrowserWindow({
+  const window = new BrowserWindow({
     // 默认尺寸与 ChatGPT 桌面版一致，常规屏幕一屏放下侧栏与会话区。
     width: 1100, height: 740, minWidth: 720, minHeight: 540,
     title: '998_code', frame: false, show: false, backgroundColor: '#fafaf9',
     icon: path.join(__dirname, '../icon/icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
+  if (primary) mainWindow = window
+  chatWindows.add(window)
+  window.on('closed', () => {
+    chatWindows.delete(window)
+    if (mainWindow === window) mainWindow = null
+    // 结束该窗口名下的终端会话。
+    for (const [sessionId, ownerId] of [...terminalOwners]) {
+      if (ownerId === window.webContents.id) { terminalOwners.delete(sessionId); void terminalSession.kill(sessionId) }
+    }
+  })
   // 记录真正开始的关闭，切页被关窗取消时不提示启动故障。
-  mainWindow.on('close', event => { if (!event.defaultPrevented) windowClosing = true })
-  // 加载页可关闭窗口，业务页面只信任本次启动的服务地址。
+  window.on('close', event => { if (!event.defaultPrevented && primary) windowClosing = true })
   const trusted = url => {
     if (loading && url === loadingUrl) return true
-    try { return Boolean(origin) && new URL(url).origin === origin } catch { return false }
+    try { return Boolean(chatOrigin) && new URL(url).origin === chatOrigin } catch { return false }
   }
-  bindWorkbenchWindow(mainWindow, trusted)
-  // 所有窗口操作均校验发送者为当前可信主页面。
-  ipcMain.on('chat-window:ready', createTrustedIpcListener(getWindow, () => mainWindow.show()))
-  // toTray 为真时隐藏窗口并驻留托盘，否则普通最小化到任务栏。
-  ipcMain.on('chat-window:minimize', createTrustedIpcListener(getWindow, (event, toTray) => {
-    if (toTray) { createTray(); mainWindow.hide() } else mainWindow.minimize()
-  }))
-  ipcMain.on('chat-window:maximize', createTrustedIpcListener(getWindow, () => mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize()))
-  ipcMain.on('chat-window:close', createTrustedIpcListener(getWindow, () => mainWindow.close()))
-  // 标题栏通知铃铛的测试通知。
-  ipcMain.on('chat-window:notify', createTrustedIpcListener(getWindow, () => {
-    if (Notification.isSupported()) new Notification({ title: '998_code', body: '通知测试' }).show()
-  }))
-  // 系统目录选择框：新建项目关联文件夹等场景复用；取消时返回空字符串。
-  ipcMain.handle('chat-window:pick-directory', createTrustedIpcHandler(getWindow, async (event, title) => {
-    const result = await dialog.showOpenDialog(getWindow(), { title: String(title || '选择目录'), properties: ['openDirectory', 'createDirectory'] })
-    return result.canceled ? '' : result.filePaths[0]
-  }))
-  // 用户主动打开内置浏览器：可选传入地址，缺省回到 AI 上次浏览的页面。
-  ipcMain.handle('chat-browser:open', createTrustedIpcHandler(getWindow, async (event, url) => showBrowser(url)))
-
-  // 内置终端：真实 PTY 会话（node-pty），渲染进程只拿 sessionId，不接触进程句柄。
-  const terminalSession = createElectronTerminalSession()
-  terminalSession.onEvent(terminalEvent => {
-    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
-    if (window) window.webContents.send('chat-terminal:event', terminalEvent)
-  })
-  ipcMain.handle('chat-terminal:create', createTrustedIpcHandler(getWindow, async (event, payload) => {
-    const request = payload || {}
-    const cwd = String(request.cwd || '').trim()
-    if (!cwd || !fs.existsSync(cwd)) throw new Error('终端启动目录不存在')
-    return terminalSession.create(path.resolve(cwd), request.dimensions || {})
-  }))
-  ipcMain.on('chat-terminal:write', createTrustedIpcListener(getWindow, (event, sessionId, data) => terminalSession.write(sessionId, data)))
-  ipcMain.on('chat-terminal:resize', createTrustedIpcListener(getWindow, (event, sessionId, cols, rows) => terminalSession.resize(sessionId, cols, rows)))
-  ipcMain.handle('chat-terminal:kill', createTrustedIpcHandler(getWindow, async (event, sessionId) => terminalSession.kill(sessionId)))
-  mainWindow.once('closed', () => terminalSession.kill())
-  mainWindow.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault() })
-  mainWindow.webContents.on('will-redirect', (event, url) => { if (!trusted(url)) event.preventDefault() })
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  bindWorkbenchWindow(window, trusted)
+  // 逐窗口导航安全：只允许加载页与本机服务地址，外链交给系统浏览器。
+  window.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault() })
+  window.webContents.on('will-redirect', (event, url) => { if (!trusted(url)) event.preventDefault() })
+  window.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  mainWindow.webContents.session.setPermissionRequestHandler((contents, permission, callback) => callback(false))
+  window.webContents.session.setPermissionRequestHandler((contents, permission, callback) => callback(false))
 
-  // 首帧绘制后立即显示加载页，再启动内置服务。
-  const firstFrame = once(mainWindow, 'ready-to-show')
-  await Promise.all([mainWindow.loadURL(loadingUrl), firstFrame])
-  if (windowClosing || quitting || !getWindow()) return
-  mainWindow.show()
+  // 首帧绘制后立即显示加载页；后端已在首窗口启动时就绪，后续窗口直接等待就绪地址。
+  const firstFrame = once(window, 'ready-to-show')
+  await Promise.all([window.loadURL(loadingUrl), firstFrame])
+  if (!chatWindows.has(window)) return
+  window.show()
 
-  origin = await startBackend()
-  if (windowClosing || quitting || !getWindow()) return
-  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createTrustedIpcHandler, { settingsFile: dataSettingsFile })
-  cache.attachWindow(mainWindow)
-  await mainWindow.loadURL(`${origin}/#/chat`)
+  if (!backend) chatOrigin = await startBackend()
+  if (!chatWindows.has(window)) return
+  const cache = registerChatCacheHandlers(getWindow, dataDirectory, createChatWindowIpcHandler, { settingsFile: dataSettingsFile })
+  cache.attachWindow(window)
+  await window.loadURL(`${chatOrigin}/#/chat`)
   loading = false
-  getWindow()?.webContents.navigationHistory.clear()
+  window.webContents.navigationHistory.clear()
+}
+
+// 聊天窗口 IPC：只注册一次；信任判定按发送方所属窗口解析，操作作用于发起请求的窗口。
+function startChatIpc () {
+  ipcMain.on('chat-window:ready', createChatWindowIpcListener((event) => { windowOf(event)?.show() }))
+  // toTray 为真时隐藏窗口并驻留托盘，否则普通最小化到任务栏。
+  ipcMain.on('chat-window:minimize', createChatWindowIpcListener((event, toTray) => {
+    const requester = windowOf(event)
+    if (!requester) return
+    if (toTray) { createTray(); requester.hide() } else requester.minimize()
+  }))
+  ipcMain.on('chat-window:maximize', createChatWindowIpcListener((event) => {
+    const requester = windowOf(event)
+    if (requester) requester.isMaximized() ? requester.unmaximize() : requester.maximize()
+  }))
+  ipcMain.on('chat-window:close', createChatWindowIpcListener((event) => { windowOf(event)?.close() }))
+  // 标题栏通知铃铛的测试通知。
+  ipcMain.on('chat-window:notify', createChatWindowIpcListener(() => {
+    if (Notification.isSupported()) new Notification({ title: '998_code', body: '通知测试' }).show()
+  }))
+  // 新建聊天窗口：共享同一后端与缓存，独立会话视图；上限防止资源失控。
+  ipcMain.handle('chat-window:new', createChatWindowIpcHandler(async () => {
+    if (chatWindows.size >= 6) return ''
+    await createChatWindow({})
+    return ''
+  }))
+  // 系统目录选择框：新建项目关联文件夹等场景复用；取消时返回空字符串。
+  ipcMain.handle('chat-window:pick-directory', createChatWindowIpcHandler(async (event, title) => {
+    const requester = windowOf(event)
+    const result = await dialog.showOpenDialog(requester, { title: String(title || '选择目录'), properties: ['openDirectory', 'createDirectory'] })
+    return result.canceled ? '' : result.filePaths[0]
+  }))
+  // 用户主动打开内置浏览器：可选传入地址，缺省回到 AI 上次浏览的页面。
+  ipcMain.handle('chat-browser:open', createChatWindowIpcHandler(async (event, url) => showBrowser(url)))
+  // 工具卡路径点击：在系统文件管理器中显示工作区文件。每次现读工作区根目录（后端持久化文件）并
+  // 校验路径边界，只放行工作区内的路径；返回空字符串表示成功，否则为给用户的错误提示。
+  ipcMain.handle('chat-window:reveal-file', createChatWindowIpcHandler((event, rawPath) => {
+    const requested = String(rawPath || '').trim()
+    if (!requested) return '缺少路径'
+    let root = ''
+    try {
+      const raw = fs.readFileSync(path.join(dataDirectory, 'workspace-root.json'), 'utf8')
+      root = String(JSON.parse(raw).root || '')
+    } catch { root = '' }
+    if (!root) return '尚未设置工作区目录'
+    const absolute = path.isAbsolute(requested) ? requested : path.join(root, requested)
+    const relative = path.relative(path.resolve(root), path.resolve(absolute))
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return '路径不在工作区内'
+    if (!fs.existsSync(path.resolve(absolute))) return '文件不存在或已被删除'
+    shell.showItemInFolder(path.resolve(absolute))
+    return ''
+  }))
+  // 内置终端：真实 PTY 会话（node-pty），渲染进程只拿 sessionId，不接触进程句柄。
+  // 事件路由到创建该会话的窗口；窗口关闭时结束其名下的全部会话。
+  terminalSession = createElectronTerminalSession()
+  terminalSession.onEvent(terminalEvent => {
+    const ownerId = terminalOwners.get(terminalEvent.sessionId)
+    const target = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && item.webContents.id === ownerId)
+    if (target) target.webContents.send('chat-terminal:event', terminalEvent)
+  })
+  ipcMain.handle('chat-terminal:create', createChatWindowIpcHandler(async (event, payload) => {
+    const request = payload || {}
+    const cwd = String(request.cwd || '').trim()
+    if (!cwd || !fs.existsSync(cwd)) throw new Error('终端启动目录不存在')
+    const sessionId = await terminalSession.create(path.resolve(cwd), request.dimensions || {})
+    terminalOwners.set(sessionId, event.sender.id)
+    return sessionId
+  }))
+  ipcMain.on('chat-terminal:write', createChatWindowIpcListener((event, sessionId, data) => terminalSession.write(sessionId, data)))
+  ipcMain.on('chat-terminal:resize', createChatWindowIpcListener((event, sessionId, cols, rows) => terminalSession.resize(sessionId, cols, rows)))
+  ipcMain.handle('chat-terminal:kill', createChatWindowIpcHandler(async (event, sessionId) => {
+    terminalOwners.delete(sessionId)
+    return terminalSession.kill(sessionId)
+  }))
+}
+
+// 一次性装配：IPC、终端会话、缓存模块只注册一份；窗口可以随后多次创建。
+let infrastructureStarted = false
+function startChatInfrastructure () {
+  if (infrastructureStarted) return
+  infrastructureStarted = true
+  startChatIpc()
+}
+
+// 原主流程重命名：注册 IPC 后创建主窗口。
+async function startDesktop () {
+  await createChatWindow({ primary: true })
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()

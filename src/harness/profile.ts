@@ -8,6 +8,7 @@ import { browserPlugin } from "./plugins/browser";
 import { skillsPlugin } from "./plugins/skills";
 import { systemPromptPlugin } from "./plugins/system-prompt";
 import { planToolPlugin, toolsPlugin } from "./plugins/tools";
+import { createHooksPlugin } from "./plugins/hooks";
 import { mcpPlugin } from "../mcp/mcp-plugin";
 
 export const backendProfile: Plugin[] = [
@@ -20,6 +21,7 @@ export const backendProfile: Plugin[] = [
   workspacePlugin,
   browserPlugin,
   approvalPlugin,
+  createHooksPlugin(),
   mcpPlugin,
   agentLoopPlugin,
 ];

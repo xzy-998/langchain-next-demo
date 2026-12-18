@@ -893,6 +893,23 @@ html.runtime-header-injected[data-runtime="electron"] .settings-overlay { top: 0
 }
 .item.reasoning summary em + ::after { margin-left: 0; }
 .tool-message { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+/* 工具卡路径行：可点击，调宿主在文件管理器中显示该文件。 */
+.tool-path { margin: 6px 0 0; font-size: 13px; }
+.tool-path-btn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent-2);
+  font-size: 12px;
+  word-break: break-all;
+  text-align: left;
+  cursor: pointer;
+}
+.tool-path-btn:hover { border-color: var(--accent-2); }
 .tool-actions { display: flex; gap: 8px; margin-top: 10px; }
 /* 计划清单卡：Claude 任务清单同款——空心圈待办、脉冲点进行中、打勾完成。 */
 .item.plan {
@@ -2269,6 +2286,10 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
 .diff-files { display: flex; flex-wrap: wrap; margin: 10px 0 0; }
 .diff-file { font-size: 12px; padding: 2px 8px; margin: 0 6px 6px 0; border-radius: 6px; background: color-mix(in srgb, var(--accent-2) 10%, transparent); color: var(--accent-2); word-break: break-all; }
 .diff-body { margin: 10px 0 0; max-height: 320px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre; }
+/* 回合 diff 卡的撤销行：脏基线警示、回滚按钮与已回滚标记。 */
+.diff-warning { margin: 8px 0 0; color: var(--warn); font-size: 12px; }
+.diff-actions { display: flex; align-items: center; margin-top: 10px; }
+.diff-rolled-back { color: var(--muted); font-size: 12px; }
 
 /* 错误卡下的操作行：限额重试与队列恢复按钮。 */
 .error-actions { width: min(768px, 100%); margin: 8px auto 0; display: flex; flex-wrap: wrap; }

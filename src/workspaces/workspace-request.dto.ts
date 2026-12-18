@@ -1,5 +1,5 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { IsIn, IsNotEmpty, IsOptional, IsString, Matches } from "class-validator";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, Matches } from "class-validator";
 import type { WorkspaceDiffArea, WorkspaceIndexAction } from "./workspace-types";
 
 export class BranchWorkspaceDto {
@@ -21,6 +21,11 @@ export class WorkspaceFileDto extends BranchWorkspaceDto {
 export class WorkspaceIndexDto extends BranchWorkspaceDto {
   @ApiProperty({ description: "用户选中的文件相对路径" }) @IsString() @IsNotEmpty() path: string;
   @ApiProperty({ enum: ["stage", "unstage"] }) @IsIn(["stage", "unstage"]) action: WorkspaceIndexAction;
+}
+
+export class WorkspaceRollbackDto {
+  @ApiProperty({ description: "回合开始采集的 git 补丁（diff HEAD --binary 切片）" }) @IsString() patch: string;
+  @ApiPropertyOptional({ description: "本回合新建文件相对路径列表，回滚时删除" }) @IsOptional() @IsArray() @IsString({ each: true }) newFiles?: string[];
 }
 
 export class WorkspaceComparisonDto extends BranchWorkspaceDto {

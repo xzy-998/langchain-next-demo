@@ -7,8 +7,8 @@ import type { Plugin } from "../kernel";
 import type { PermissionMode } from "../types";
 import type { ToolRegistry } from "./tools";
 
-export const WORKSPACE_TOOLS = ["read_file", "write_file", "list_files", "run_command", "git_diff", "git_command"] as const;
-export const MUTATING_WORKSPACE_TOOLS = ["write_file", "run_command", "git_command"] as const;
+export const WORKSPACE_TOOLS = ["read_file", "write_file", "list_files", "run_command", "git_diff", "git_command", "run_process_background", "process_output", "process_stop", "open_in_editor"] as const;
+export const MUTATING_WORKSPACE_TOOLS = ["write_file", "run_command", "git_command", "run_process_background"] as const;
 
 const SKIP_DIRS = new Set([
   "node_modules",
@@ -55,6 +55,17 @@ export type WorkspaceService = {
   writeFile: (input: string, content: string) => Promise<void>;
   listFiles: (query?: string) => Promise<WorkspaceFile[]>;
   runCommand: (command: string, signal?: AbortSignal) => Promise<{ command: string; output: string; exitCode: number }>;
+  runProcessBackground: (command: string, cwdArg?: string, lifetimeSeconds?: number) => { pid: number; note: string };
+  processOutput: (pid: number, since?: number) => ReturnType<typeof backgroundProcessOutput>;
+  processStop: (pid: number) => ReturnType<typeof stopBackgroundProcess>;
+  // 在编辑器中打开工作区文件（VS Code 跳行优先，回退系统默认编辑器）。
+  openInEditor: (input: string, line?: number) => Promise<string>;
+  // 取走并清空后台进程退出事件队列（自然退出才入队；手动停止与到期收尾已带原因，不重复注入）。
+  drainBackgroundEvents: () => string;
+  // 回合补丁采集：基线干净时抓取 diff HEAD --binary 切片；脏基线只返回 clean=false（回滚会抹掉回合前工作）。
+  captureTurnPatch: () => Promise<{ clean: boolean; patch?: string; newFiles?: string[] }>;
+  // 回合补丁回滚：反向应用补丁、删除本回合新建文件、清掉暂存残留。
+  rollbackTurnPatch: (patch: string, newFiles: string[]) => Promise<{ restored: string[] }>;
   gitDiff: (base?: string, signal?: AbortSignal) => Promise<string>;
   gitCommand: (command: string, signal?: AbortSignal) => Promise<{ command: string; output: string; exitCode: number }>;
 };
@@ -69,7 +80,7 @@ export function isMutatingWorkspaceTool(name: string) {
 
 // 审批白名单的操作指纹：命令类工具按「工具名+命令首词」放行（如 npm 放行、rm 仍要问），其余工具按名整体放行。
 export function approvalFingerprint(name: string, args: Record<string, unknown>) {
-  if (name === "run_command" || name === "git_command") {
+  if (name === "run_command" || name === "git_command" || name === "run_process_background") {
     const head = String(args.command || "").trim().split(/\s+/)[0]?.toLowerCase() || "";
     return head ? `${name}:${head}` : name;
   }
@@ -136,14 +147,24 @@ export function isSimpleShellCommand(command: string) {
   return !/[;|<>`$&\n]/.test(command) && !/\$\(/.test(command);
 }
 
+// 计划模式禁止调用的工具：全部变更通道（写文件、命令、git 变更、后台进程）加 MCP 整类、
+// 任务分派与浏览器动作类。dispatch_subtasks 与 browser 动作清单以字面量写在 harness 层
+// （harness 不反向 import src/chat 与 src/mcp，保持分层），分别对应 dispatch-runner 与 browser 插件的注册名。
+export function isPlanBlockedTool(name: string) {
+  if (isMutatingWorkspaceTool(name)) return true;
+  if (name.startsWith("mcp__")) return true;
+  if (name === "dispatch_subtasks") return true;
+  return ["browser_navigate", "browser_click", "browser_type", "browser_evaluate"].includes(name);
+}
+
 export function workspaceToolPolicy(name: string, permission: PermissionMode | undefined, available: boolean): "allow" | "confirm" | "unavailable" {
   const mode = permission || "request";
   if (isWorkspaceTool(name)) {
     if (!available) return "unavailable";
     // 询问档：写入、命令、git 变更全部逐次确认。
     if (mode === "request" && isMutatingWorkspaceTool(name)) return "confirm";
-    // 编辑自动档：文件写入自动放行，执行命令与 git 变更仍逐次确认。
-    if (mode === "autoEdits" && (name === "run_command" || name === "git_command")) return "confirm";
+    // 编辑自动档：文件写入自动放行，执行命令、git 变更与后台进程启动仍逐次确认。
+    if (mode === "autoEdits" && (name === "run_command" || name === "git_command" || name === "run_process_background")) return "confirm";
     return "allow";
   }
   // 内置浏览器：动作类操作（打开/点击/输入/执行脚本）在询问档与编辑自动档需要确认；只读快照与关闭放行。
@@ -252,6 +273,264 @@ export async function runShell(command: string, cwd: string, signal?: AbortSigna
   return runProcess("/bin/sh", ["-c", command], cwd, signal, timeoutMs);
 }
 
+// —— 后台进程注册表：AI 自主启动长驻服务（如前端 dev server）并跟踪输出与停止，配合内置浏览器工具完成实际验证。 ——
+// 启动即返回 PID，进程常驻；输出进有界缓冲并支持游标增量读取；停止按进程树终止。
+const MAX_BACKGROUND_PROCESSES = 8;
+const MAX_BACKGROUND_OUTPUT = 512 * 1024;
+const DEFAULT_BACKGROUND_LIFETIME_MS = 30 * 60_000;
+const MAX_BACKGROUND_LIFETIME_MS = 24 * 60 * 60_000;
+// 退出事件注入上限：单条输出尾部字符数、队列保留条数。
+const BACKGROUND_TAIL_CHARS = 1200;
+const MAX_BACKGROUND_EVENTS = 20;
+
+type BackgroundEntry = {
+  pid: number;
+  command: string;
+  cwd: string;
+  child: ReturnType<typeof spawn>;
+  buffer: string;
+  received: number;
+  dropped: number;
+  startedAt: number;
+  exitedAt?: number;
+  lifetimeTimer?: ReturnType<typeof setTimeout>;
+  exited: boolean;
+  exitCode?: number;
+  stopReason?: string;
+};
+
+// 注册表以 service 实例为单位：单后端进程内工作区服务是单例（行为不变），同时杜绝
+// 跨实例查询串台——Windows 高频 spawn 下 OS PID 会复用，模块级 Map 按 PID 键会被新进程覆盖。
+
+// 已退出的记录保留最近输出供后续读取；超过保留时长清掉，避免注册表无界增长。
+function pruneBackgroundProcesses(registry: Map<number, BackgroundEntry>) {
+  const now = Date.now();
+  for (const [pid, entry] of registry) {
+    if (entry.exited && now - (entry.exitedAt ?? entry.startedAt) > 10 * 60_000) registry.delete(pid);
+  }
+}
+
+// 后台进程退出事件：自然退出（含启动失败）时交给宿主队列，由回合开始注入模型上下文。
+type BackgroundExitEvent = { pid: number; command: string; exitCode?: number; note?: string; tail: string };
+
+// 后台启动命令：spawn 即返回，进程常驻；输出进有界缓冲，超期自动按进程树收尾。
+function startBackgroundProcess(registry: Map<number, BackgroundEntry>, command: string, cwd: string, lifetimeMs: number, onExit?: (event: BackgroundExitEvent) => void): { pid: number; note: string } {
+  const text = command.trim();
+  if (!text) throw new Error("缺少 command 参数");
+  pruneBackgroundProcesses(registry);
+  for (const entry of registry.values()) {
+    if (!entry.exited && entry.command === text && entry.cwd === cwd) {
+      throw new Error(`相同命令已在后台运行（PID ${entry.pid}），如需重启请先停止旧进程`);
+    }
+  }
+  const alive = [...registry.values()].filter((entry) => !entry.exited);
+  if (alive.length >= MAX_BACKGROUND_PROCESSES) {
+    throw new Error(`后台进程已达上限 ${MAX_BACKGROUND_PROCESSES} 个，请先停止不再需要的进程`);
+  }
+  const args = process.platform === "win32"
+    ? ["/d", "/s", "/c", `"${text}"`]
+    : ["-c", text];
+  const shell = process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : "/bin/sh";
+  const child = spawn(shell, args, { cwd, windowsHide: true, windowsVerbatimArguments: process.platform === "win32", detached: process.platform !== "win32" });
+  const entry: BackgroundEntry = {
+    pid: child.pid ?? 0,
+    command: text,
+    cwd,
+    child,
+    buffer: "",
+    received: 0,
+    dropped: 0,
+    startedAt: Date.now(),
+    exited: false,
+  };
+  const append = (chunk: Buffer | string) => {
+    const text = chunk.toString();
+    entry.received += text.length;
+    entry.buffer += text;
+    if (entry.buffer.length > MAX_BACKGROUND_OUTPUT) {
+      const cut = entry.buffer.length - MAX_BACKGROUND_OUTPUT;
+      entry.buffer = entry.buffer.slice(cut);
+      entry.dropped += cut;
+    }
+  };
+  child.stdout?.on("data", append);
+  child.stderr?.on("data", append);
+  // spawn 失败时 error 与 close 都会触发，通知只发一次；手动停止与到期收尾已注明原因，不再入队。
+  let exitNotified = false;
+  const notifyExit = (note?: string) => {
+    if (exitNotified || entry.stopReason) return;
+    exitNotified = true;
+    onExit?.({
+      pid: entry.pid,
+      command: entry.command,
+      exitCode: entry.exitCode,
+      note,
+      tail: entry.buffer.slice(-BACKGROUND_TAIL_CHARS),
+    });
+  };
+  // Windows 实测：进程 close 事件可能先于 pipe 残留数据送达（约两成概率）。退出标记必须等
+  // 「进程退出 + stdio 流全部 end」才置位，否则调用方轮询到退出时尾部输出尚未进缓冲。
+  let processExited = false;
+  let streamsEnded = 0;
+  const expectedStreams = (child.stdout ? 1 : 0) + (child.stderr ? 1 : 0);
+  let finalized = false;
+  let forceTimer: ReturnType<typeof setTimeout> | undefined;
+  const finalize = () => {
+    if (finalized || !processExited) return;
+    if (expectedStreams > 0 && streamsEnded < expectedStreams) return;
+    finalized = true;
+    if (forceTimer) clearTimeout(forceTimer);
+    entry.exited = true;
+    entry.exitedAt = Date.now();
+    if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
+    notifyExit();
+  };
+  child.on("exit", (code) => {
+    processExited = true;
+    entry.exitCode = entry.exitCode ?? code ?? -1;
+    if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
+    // 兜底：孙进程继承 pipe 写端等场景流可能永不 end，1 秒后强制收尾（宁丢尾部输出不挂死）。
+    forceTimer = setTimeout(finalize, 1000);
+    finalize();
+  });
+  child.on("close", () => {
+    processExited = true;
+    finalize();
+  });
+  child.stdout?.on("end", () => { streamsEnded += 1; finalize(); });
+  child.stderr?.on("end", () => { streamsEnded += 1; finalize(); });
+  child.on("error", (error) => {
+    append(`\n[启动失败] ${error.message}\n`);
+    if (finalized) return;
+    finalized = true;
+    if (forceTimer) clearTimeout(forceTimer);
+    entry.exited = true;
+    entry.exitCode = -1;
+    entry.exitedAt = Date.now();
+    if (entry.lifetimeTimer) clearTimeout(entry.lifetimeTimer);
+    notifyExit("启动失败");
+  });
+  // 到期自动按进程树收尾：防漏停的守护，不代表业务失败，输出里注明原因。
+  entry.lifetimeTimer = setTimeout(() => {
+    if (!entry.exited) {
+      entry.stopReason = `已达最大存活时长（${Math.round(lifetimeMs / 60_000)} 分钟），已自动停止`;
+      void stopBackgroundProcess(registry, entry.pid);
+    }
+  }, lifetimeMs);
+  registry.set(entry.pid, entry);
+  return {
+    pid: entry.pid,
+    note: `已后台启动（PID ${entry.pid}）。用 process_output 跟踪输出与退出码；验证完成后用 process_stop 停止，进程最长存活 ${Math.round(lifetimeMs / 60_000)} 分钟。`,
+  };
+}
+
+// 读取后台进程增量输出：游标为绝对字符偏移，被截断丢弃的头部不可再读，返回时注明。
+function backgroundProcessOutput(registry: Map<number, BackgroundEntry>, pid: number, since: number) {
+  const entry = registry.get(pid);
+  if (!entry) {
+    const alive = [...registry.values()].filter((item) => !item.exited).map((item) => item.pid);
+    throw new Error(alive.length ? `没有 PID ${pid} 的后台进程记录，当前存活：${alive.join(", ")}` : "没有后台进程记录");
+  }
+  const from = Math.max(since, entry.dropped);
+  const output = entry.buffer.slice(from - entry.dropped);
+  return {
+    pid,
+    running: !entry.exited,
+    ...(entry.exited ? { exitCode: entry.exitCode ?? -1 } : {}),
+    ...(entry.stopReason ? { note: entry.stopReason } : {}),
+    output,
+    nextCursor: entry.received,
+    ...(entry.dropped > since ? { truncated: true } : {}),
+  };
+}
+
+
+// 独立收集 stdout/stderr 的 git 调用：补丁采集与回滚不允许 stderr 混入正文（apply 会因此失败）。
+function runGitCapture(args: string[], gitCwd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", args, { cwd: gitCwd, windowsHide: true });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout?.on("data", (chunk) => out.push(chunk));
+    child.stderr?.on("data", (chunk) => err.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => resolve({
+      stdout: Buffer.concat(out).toString("utf8"),
+      stderr: Buffer.concat(err).toString("utf8"),
+      exitCode: code ?? -1,
+    }));
+  });
+}
+
+// 单个 diff 段的丢弃上限：超限整段丢弃，避免单文件巨量二进制补丁把会话记录与请求体撑爆。
+const TURN_PATCH_MAX_SECTION = 256 * 1024;
+
+// 按 diff --git 头切片：超限整段丢弃并计数；从 --- /dev/null 段解析本回合新建文件清单。
+function sliceTurnPatch(diffText: string): { patch: string; newFiles: string[]; dropped: number } {
+  const sections: string[] = [];
+  const newFiles: string[] = [];
+  let current: string[] = [];
+  let dropped = 0;
+  const flush = () => {
+    const section = current.join("\n");
+    // 空段（空 diff 输出的尾行）直接跳过，不产生假补丁。
+    if (!current.length || !section.trim()) { current = []; return; }
+    if (section.length > TURN_PATCH_MAX_SECTION) {
+      dropped += 1;
+    } else {
+      sections.push(section);
+      const isNewFile = current.some((line) => /^--- \/dev\/null/.test(line));
+      if (isNewFile) {
+        const target = current.find((line) => line.startsWith("+++ b/"))?.slice(6)?.split("\t")[0];
+        if (target) newFiles.push(target);
+      }
+    }
+    current = [];
+  };
+  for (const line of diffText.split("\n")) {
+    if (line.startsWith("diff --git ")) flush();
+    current.push(line);
+  }
+  flush();
+  return { patch: sections.length ? `${sections.join("\n")}\n` : "", newFiles, dropped };
+}
+
+// 探测 VS Code 可执行文件：Windows 上 code 是 code.cmd，裸 spawn 会 ENOENT，必须先 where 拿完整路径。
+// 探测结果运行期内基本不变，但缓存会引入测试与卸载场景的陈旧值，这里保持每次现查（where 耗时毫秒级）。
+// Windows 上 where code 会列出多行：无扩展名的 sh 包装脚本（spawn 直接 ENOENT）、code.cmd（Node
+// 直接 spawn 批处理会被拒）、可能的 code.exe。只认可执行的两种形态；都没找到视为未安装 VS Code。
+async function resolveEditorCommand(): Promise<{ launcher: "direct" | "cmd"; command: string } | null> {
+  try {
+    const probe = await runProcess(process.platform === "win32" ? "where" : "which", ["code"], process.cwd());
+    if (probe.exitCode !== 0) return null;
+    const lines = probe.output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) return null;
+    if (process.platform !== "win32") return { launcher: "direct", command: lines[0] };
+    const exe = lines.find((line) => /\.exe$/i.test(line));
+    if (exe) return { launcher: "direct", command: exe };
+    const cmdFile = lines.find((line) => /\.cmd$/i.test(line));
+    if (cmdFile) return { launcher: "cmd", command: cmdFile };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// 按进程树终止后台进程：Windows taskkill /T /F；POSIX 向独立进程组发 SIGTERM。
+// 先记下停止原因，退出通知就不会再入队（原因已在本返回值里告知调用方）。
+function stopBackgroundProcess(registry: Map<number, BackgroundEntry>, pid: number) {
+  const entry = registry.get(pid);
+  if (!entry) return { pid, stopped: false };
+  if (entry.exited) return { pid, stopped: false, note: "进程已退出" };
+  entry.stopReason = "已手动停止";
+  if (process.platform === "win32") {
+    runProcess("taskkill", ["/pid", String(pid), "/T", "/F"], process.cwd());
+  } else {
+    try { process.kill(-pid, "SIGTERM"); } catch { /* 进程可能刚退出 */ }
+  }
+  return { pid, stopped: true };
+}
+
 // 界面切换过的目录持久化到数据目录，重启后端仍然生效；WORKSPACE_DISABLED 或
 // WORKSPACE_ROOT=off 是最高优先级的总开关，禁用时不允许切换。
 function chatDataDir() {
@@ -341,6 +620,9 @@ function isManagedBranchWorkspace(root: string) {
 export function createWorkspaceService(root: string): WorkspaceService {
   // 初始根同样做真实路径归一化，与 setRoot 保持一致的拼写（展开 8.3 短名、解析链接）。
   let cwd = root ? canonicalPath(root) : "";
+  // 后台进程退出事件按 service 实例隔离：并发会话（分派/分叉）各自 drain 自己启动的进程，不互相串数据。
+  const backgroundEvents: BackgroundExitEvent[] = [];
+  const backgroundProcesses = new Map<number, BackgroundEntry>();
   return {
     get available() { return Boolean(cwd); },
     get cwd() { return cwd; },
@@ -439,6 +721,111 @@ export function createWorkspaceService(root: string): WorkspaceService {
       const result = await runShell(text, cwd, signal);
       return { command: text, output: result.output, exitCode: result.exitCode };
     },
+    runProcessBackground(command: string, cwdArg?: string, lifetimeSeconds?: number) {
+      if (!cwd) throw new Error(DISABLED_HINT);
+      const requested = (cwdArg || "").trim();
+      const effective = requested ? assertInsideWorkspace(cwd, requested) : cwd;
+      const seconds = lifetimeSeconds ?? DEFAULT_BACKGROUND_LIFETIME_MS / 1000;
+      if (!Number.isFinite(seconds) || seconds < 60 || seconds > MAX_BACKGROUND_LIFETIME_MS / 1000) {
+        throw new Error(`存活时长须为 60～${Math.round(MAX_BACKGROUND_LIFETIME_MS / 1000)} 秒`);
+      }
+      return startBackgroundProcess(backgroundProcesses, command, effective, seconds * 1000, (event) => {
+        // 自然退出入队；上限截断最旧的，避免长期运行会话队列无界增长。
+        if (backgroundEvents.length >= MAX_BACKGROUND_EVENTS) backgroundEvents.shift();
+        backgroundEvents.push(event);
+      });
+    },
+    processOutput(pid: number, since?: number) {
+      return backgroundProcessOutput(backgroundProcesses, pid, Math.max(0, Math.floor(since || 0)));
+    },
+    processStop(pid: number) {
+      return stopBackgroundProcess(backgroundProcesses, pid);
+    },
+    // 在编辑器中打开工作区文件：优先 VS Code（--goto 跳行），未安装回退系统默认编辑器。
+    async openInEditor(input: string, line?: number) {
+      const filePath = this.resolvePath(input);
+      const rel = toPosix(path.relative(cwd, filePath)) || filePath;
+      // 测试环境开关：只验证路径校验与返回文本，不真弹编辑器窗口。
+      if (process.env.CHAT_EDITOR_OPEN_DISABLED === "1") return `已在编辑器打开（测试桩）：${rel}${line ? `（第 ${line} 行）` : ""}`;
+      const editor = await resolveEditorCommand();
+      if (editor) {
+        const target = line ? `${filePath}:${Math.max(1, Math.floor(line))}` : filePath;
+        if (editor.launcher === "cmd") {
+          // 批处理包装（code.cmd）必须经 cmd 启动：/s 配合手工引号让含空格路径原样传达。
+          const shellChild = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${editor.command}" --goto "${target}"`], { cwd, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true });
+          shellChild.on("error", () => {});
+        } else {
+          const child = spawn(editor.command, ["--goto", target], { cwd, stdio: "ignore", windowsHide: true });
+          child.on("error", () => {});
+          child.unref();
+        }
+        return `已在 VS Code 打开：${rel}${line ? `（第 ${line} 行）` : ""}`;
+      }
+      if (process.platform === "win32") {
+        const fallback = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "start", "", filePath], { cwd, stdio: "ignore", windowsHide: true });
+        fallback.on("error", () => {});
+      } else {
+        const opener = spawn("xdg-open", [filePath], { cwd, stdio: "ignore", detached: true, windowsHide: true });
+        opener.on("error", () => {});
+        opener.unref();
+      }
+      return `已用系统默认编辑器打开：${rel}`;
+    },
+    async captureTurnPatch() {
+      if (!cwd) throw new Error(DISABLED_HINT);
+      const status = await runGitCapture(["-c", "core.quotepath=false", "status", "--porcelain"], cwd);
+      // 非 git 仓库或命令失败：无从回滚，按脏基线处理（回合结束不出撤销按钮）。
+      if (status.exitCode !== 0) return { clean: false };
+      // clean 表示工作区完全干净（回合开始的启用判定用）；有改动时同时返回补丁（回合结束采集用，
+      // 调用方在回合开始 clean=true 的前提下才使用补丁，补丁即本回合全部改动）。
+      const dirty = Boolean(status.stdout.trim());
+      // git diff HEAD 不含未跟踪文件：先给它们加 intent-to-add 标记让新文件进补丁，
+      // diff 完立即 reset 清掉标记（不动工作树内容），采集本身不留状态。
+      const hasUntracked = status.stdout.split("\n").some((line) => line.startsWith("?? "));
+      if (dirty && hasUntracked) await runGitCapture(["add", "-N", "."], cwd);
+      const diff = await runGitCapture(["-c", "core.quotepath=false", "diff", "HEAD", "--binary"], cwd);
+      if (dirty && hasUntracked) await runGitCapture(["reset", "-q", "HEAD", "--"], cwd);
+      if (diff.exitCode !== 0) return { clean: false };
+      const sliced = sliceTurnPatch(diff.stdout);
+      return { clean: !dirty, ...(sliced.patch ? { patch: sliced.patch, newFiles: sliced.newFiles } : {}) };
+    },
+    async rollbackTurnPatch(patch: string, newFiles: string[]) {
+      if (!cwd) throw new Error(DISABLED_HINT);
+      if (!patch.trim() && !newFiles.length) throw new Error("没有可回滚的回合改动");
+      const dir = mkdtempSync(path.join(tmpdir(), "chat-rollback-"));
+      try {
+        const restored: string[] = [];
+        if (patch.trim()) {
+          const file = path.join(dir, "patch.diff");
+          writeFileSync(file, patch, "utf8");
+          const applied = await runGitCapture(["apply", "-R", "--whitespace=nowarn", file], cwd);
+          if (applied.exitCode !== 0) throw new Error(`补丁回滚失败：${applied.stderr.trim() || applied.stdout.trim() || "git apply 非零退出"}`);
+          restored.push("已反向应用本回合补丁");
+        }
+        for (const rel of newFiles) {
+          const target = this.resolvePath(rel);
+          await fs.rm(target, { force: true });
+          restored.push(`已删除新建文件 ${rel}`);
+        }
+        // 回合内模型可能执行过 git add：清掉暂存残留，让工作树回到回合前状态。
+        await runGitCapture(["reset", "-q", "HEAD", "--"], cwd);
+        return { restored };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    drainBackgroundEvents() {
+      if (!backgroundEvents.length) return "";
+      const events = backgroundEvents.splice(0);
+      const lines = [
+        "后台进程退出通知（已自动跟踪，无需再用 process_output 轮询确认退出）：",
+        ...events.map((event) => {
+          const head = `- PID ${event.pid}「${event.command}」已退出，退出码 ${event.exitCode ?? "未知"}${event.note ? `（${event.note}）` : ""}`;
+          return event.tail.trim() ? `${head}。输出末尾：\n  ${event.tail.trim().split("\n").join("\n  ")}` : head;
+        }),
+      ];
+      return lines.join("\n");
+    },
     async gitDiff(base?: string, signal?: AbortSignal) {
       if (!cwd) throw new Error(DISABLED_HINT);
       const extra = (base || "").trim();
@@ -522,6 +909,40 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
       description: "在当前任务工作区执行本机 Git 的任意子命令、参数或别名。command 只填 git 后的内容，例如 status --short、add .、commit -m \"修复问题\"。返回真实退出码，失败不代表成功。提交信息不要添加 AI 署名尾注（Co-Authored-By、Generated with 等），这类行会在执行前被自动剥离。",
       parameters: { command: { type: "string", description: "git 后的完整命令参数", required: true } },
       execute: (args, exec) => guard(() => service.gitCommand(String(args.command || ""), exec.signal)),
+    }),
+    tools.register({
+      name: "run_process_background",
+      description: "在后台启动长驻命令（如 dev server、watcher、本地服务），立即返回 PID 不等待结束。适合先起服务再用 browser_navigate 等内置浏览器工具实际访问验证。与 run_command 的区别：那个等待命令结束（最长 60 秒），这个进程保持运行。完成后记得用 process_stop 收尾。",
+      parameters: {
+        command: { type: "string", description: "要后台运行的命令", required: true },
+        cwd: { type: "string", description: "子目录，默认工作区根目录" },
+        maxLifetimeSeconds: { type: "number", description: "最长存活秒数，默认 1800（30 分钟），到时自动停止" },
+      },
+      execute: (args) => guard(() => Promise.resolve(service.runProcessBackground(String(args.command || args.cmd || ""), String(args.cwd || ""), Number(args.maxLifetimeSeconds || 0)))),
+    }),
+    tools.register({
+      name: "process_output",
+      description: "读取后台进程的增量输出与状态（是否运行中、退出码）。配合 run_process_background 使用。",
+      parameters: {
+        pid: { type: "number", description: "启动时返回的 PID", required: true },
+        since: { type: "number", description: "上次读到的字符偏移，首次省略" },
+      },
+      execute: (args) => guard(() => Promise.resolve(service.processOutput(Number(args.pid || 0), Number(args.since || 0)))),
+    }),
+    tools.register({
+      name: "process_stop",
+      description: "停止后台进程（终止整个进程树）。配合 run_process_background 使用。",
+      parameters: { pid: { type: "number", description: "要停止的 PID", required: true } },
+      execute: (args) => guard(() => Promise.resolve(service.processStop(Number(args.pid || 0)))),
+    }),
+    tools.register({
+      name: "open_in_editor",
+      description: "在工作区打开文件供用户查看：优先用 VS Code 并跳到指定行，未安装时用系统默认编辑器。适用于把重要结果、日志或代码位置展示给用户核对。",
+      parameters: {
+        path: { type: "string", description: "工作区内的相对路径", required: true },
+        line: { type: "number", description: "可选，要跳转到的行号" },
+      },
+      execute: (args) => guard(() => service.openInEditor(String(args.path || ""), Number(args.line) || undefined)),
     }),
   ];
 }

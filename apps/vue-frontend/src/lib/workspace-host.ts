@@ -1,6 +1,8 @@
 export type WorkspaceFile = { path: string; name: string; directory?: boolean };
 export type WorkspaceDiff = { path: string; patch: string };
 export type WorkspaceCommandResult = { id?: string; command: string; output: string; exitCode: number };
+// 回合补丁采集结果：clean 表示工作区完全干净（回合开始判定）；patch/newFiles 是回合结束采集的补丁。
+export type TurnPatchInfo = { clean: boolean; patch?: string; newFiles?: string[] };
 
 export type WorkspaceHost = {
   available: boolean;
@@ -15,6 +17,10 @@ export type WorkspaceHost = {
   gitDiff: (base?: string) => Promise<WorkspaceDiff[] | string>;
   runCommand: (command: string) => Promise<WorkspaceCommandResult>;
   revealPath: (path: string) => Promise<void>;
+  // 回合补丁采集（干净基线判定 + 回合结束抓补丁）；未接入时返回 null（不出现撤销按钮）。
+  captureTurnPatch?: () => Promise<TurnPatchInfo | null>;
+  // 回滚回合改动：反向应用补丁、删除新建文件并清理暂存。
+  rollbackTurn?: (patch: string, newFiles: string[]) => Promise<void>;
 };
 
 const unavailable = "工作区未接入。后续可由宿主注入 window.workspaceHost，或由后端 WORKSPACE_ROOT 提供。";
@@ -84,6 +90,21 @@ function createApiWorkspaceHost(apiBaseUrl: string): WorkspaceHost {
       };
     },
     async revealPath() {},
+    async captureTurnPatch() {
+      try {
+        const data = await readApi(`${apiBaseUrl}/api/workspace/turn-patch`);
+        return { clean: Boolean(data.clean), patch: typeof data.patch === "string" ? data.patch : undefined, newFiles: Array.isArray(data.newFiles) ? data.newFiles as string[] : undefined };
+      } catch {
+        return null;
+      }
+    },
+    async rollbackTurn(patch, newFiles) {
+      await readApi(`${apiBaseUrl}/api/workspace/rollback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patch, newFiles }),
+      });
+    },
   };
   return host;
 }
@@ -97,6 +118,8 @@ const emptyHost: WorkspaceHost = {
   async gitDiff() { throw new Error(unavailable); },
   async runCommand() { throw new Error(unavailable); },
   async revealPath() { throw new Error(unavailable); },
+  async captureTurnPatch() { return null; },
+  async rollbackTurn() { throw new Error(unavailable); },
 };
 
 export function getWorkspaceHost(apiBaseUrl = ""): WorkspaceHost {
@@ -115,6 +138,8 @@ export function getWorkspaceHost(apiBaseUrl = ""): WorkspaceHost {
       runCommand: injected.runCommand?.bind(injected) ?? emptyHost.runCommand,
       revealPath: injected.revealPath?.bind(injected) ?? emptyHost.revealPath,
       setRoot: injected.setRoot?.bind(injected),
+      captureTurnPatch: injected.captureTurnPatch?.bind(injected),
+      rollbackTurn: injected.rollbackTurn?.bind(injected),
     };
   }
   if (typeof window === "undefined") return emptyHost;

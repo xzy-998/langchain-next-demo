@@ -13,6 +13,8 @@ declare global {
       write: (changes: ChatCacheChanges) => Promise<void>;
       ready: () => Promise<void>;
       onFlush: (callback: () => Promise<void>) => () => void;
+      // 其他聊天窗口写入后的变更通知（含删除与会话索引），用于跨窗口刷新。
+      onCacheChanged?: (callback: (payload: { threadIds?: string[]; deletedThreadIds?: string[] }) => void) => () => void;
       chooseDirectory?: () => Promise<string>;
       setDirectory?: (target: string) => Promise<string>;
     };

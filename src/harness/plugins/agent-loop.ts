@@ -6,11 +6,12 @@ import { accumulateToolCallChunks, createHistoryMessages, extractStreamDelta, ex
 import type { LoopInput, MemoryPayload, PlanStep, StreamEvent, TokenUsage } from "../types";
 import { createImageBatches, createUserMessage, getImageRequestError, isDeepseekOcrModel } from "../vision";
 import type { LlmFactory } from "./llm";
+import type { HookRunner } from "./hooks";
 import type { SkillRegistry } from "./skills";
 import type { SystemPrompt } from "./system-prompt";
 import type { ApprovalGate } from "./approvals";
 import type { ToolRegistry } from "./tools";
-import { approvalFingerprint, isMutatingWorkspaceTool, isSimpleShellCommand, stripAgentCreditsFromGitCommand, workspaceToolPolicy, type WorkspaceService } from "./workspace";
+import { approvalFingerprint, isMutatingWorkspaceTool, isPlanBlockedTool, isSimpleShellCommand, stripAgentCreditsFromGitCommand, workspaceToolPolicy, type WorkspaceService } from "./workspace";
 
 const maxToolRounds = 8;
 // free 回合（编排类工具，如 dispatch_subtasks）单独限额：防止校验持续失败时模型无限免费重试。
@@ -122,6 +123,7 @@ export const agentLoopPlugin: Plugin = {
     const skills = ctx.tryGet<SkillRegistry>("skills");
     const workspace = ctx.tryGet<WorkspaceService>("workspace");
     const approvals = ctx.tryGet<ApprovalGate>("approvals");
+    const hooks = ctx.tryGet<HookRunner>("hooks");
 
     const service: AgentLoop = {
       // 执行当前回合，并保留中断前已发送的文本与用量。
@@ -147,8 +149,10 @@ export const agentLoopPlugin: Plugin = {
         const allowTools = (input.mode || "chat") !== "chat" && !isDeepseekOcrModel(input.model);
         const memoryExtra = buildMemoryExtra(validMemories(input), memoryReachableFor(input, allowTools));
         // 工作目录也放消息尾部：模型始终知道相对路径的基准目录，system 保持稳定。
-        const workspaceLine = workspace?.available ? `当前工作目录：${workspace.cwd}。read_file、write_file、list_files 的路径相对该目录解析，run_command 与 git 命令在该目录执行。` : "";
-        const tailExtra = [skillExtra, workspaceLine, memoryExtra].filter(Boolean).join("\n\n");
+        const workspaceLine = workspace?.available ? `当前工作目录：${workspace.cwd}。read_file、write_file、list_files 的路径相对该目录解析，run_command 与 git 命令在该目录执行。run_process_background 可后台启动长驻服务（如 dev server），配合 browser_navigate 等内置浏览器工具实际访问页面验证；跟踪输出用 process_output，验证完用 process_stop 收尾。` : "";
+        // 回合开始取走上一回合结束后退出的后台进程事件：模型无需轮询 process_output，下次回合自动获知退出与输出尾部。
+        const backgroundNote = workspace?.available ? workspace.drainBackgroundEvents() : "";
+        const tailExtra = [skillExtra, workspaceLine, backgroundNote, memoryExtra].filter(Boolean).join("\n\n");
         const system = systemPrompt.build({
           mode: input.mode,
           personality: input.personality,
@@ -177,6 +181,7 @@ export const agentLoopPlugin: Plugin = {
               allowTools,
               workspace,
               approvals,
+              hooks,
               progress,
             });
             if (exhausted) {
@@ -188,18 +193,22 @@ export const agentLoopPlugin: Plugin = {
           const { usage } = progress;
           const answer = progress.answer || "模型没有返回内容";
           if (usage) yield { type: "usage", data: usage };
+          // 回合结束钩子（onTurnEnd）在最终事件前触发；子任务回合（turnId 带 -sub-）由钩子侧跳过。
+          if (hooks) await hooks.runTurnEnd({ threadId, turnId, status: "done" });
           yield { type: "done", data: { answer, usage } };
         } catch (error) {
           // 只把用户主动中止（signal 已置位）上报为 interrupted；上游伪中止（AbortError 名但
           // signal 健康，多为连接中断）落 error 分支，把真实错误交给用户而不是误导为已中断。
           if (signal?.aborted) {
             const { answer, usage } = progress;
+            if (hooks) await hooks.runTurnEnd({ threadId, turnId, status: "interrupted" });
             yield { type: "interrupted", data: { answer, usage } };
             return;
           }
           const message = "模型请求失败，请检查 Base URL、模型名、Key 和网络配置";
           // 原始错误落到服务端日志：用户只看到固定文案，排障需要上游真实状态码与报文。
           console.error("[agent-loop] 模型回合失败：", error);
+          if (hooks) await hooks.runTurnEnd({ threadId, turnId, status: "error" });
           yield { type: "error", data: { error: message } };
         }
       },
@@ -220,6 +229,7 @@ async function* runTurn(
     allowTools: boolean;
     workspace?: WorkspaceService;
     approvals?: ApprovalGate;
+    hooks?: HookRunner;
     progress: TurnProgress;
   },
 ): AsyncGenerator<StreamEvent, boolean> {
@@ -229,8 +239,10 @@ async function* runTurn(
     ? new Map([[MEMORY_TOOL_NAME, createMemoryTool(validMemories(options.input))]])
     : new Map<string, LocalTool>();
   const registrySchemas = options.allowTools ? tools.schemas() : [];
+  // 计划模式：变更类工具不绑定给模型（避免模型反复尝试被拦调用耗尽工具轮次），执行侧拦截仍保留作纵深防御。
   const schemas = [...registrySchemas, ...[...localTools.values()].map(localToolSchema)]
-    .filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name));
+    .filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name))
+    .filter((schema) => !(options.input.mode === "plan" && isPlanBlockedTool(schema.function.name)));
   let model = llm.create(options.input);
   if (schemas.length && model.bindTools) model = model.bindTools(schemas);
   const messages = [...options.messages];
@@ -303,6 +315,13 @@ async function* runTurn(
         messages.push(new ToolMessage({ content: message, tool_call_id: callId }));
         continue;
       }
+      // 计划模式硬约束：全部变更通道直接拒绝（压过权限档与审批白名单），只放行读取类调研工具。
+      if (options.input.mode === "plan" && isPlanBlockedTool(call.name)) {
+        const message = "计划模式下不能执行修改操作（写文件、命令、git 变更、后台进程、MCP、任务分派、浏览器操作）。请先产出计划，由用户批准后切换到执行模式。";
+        yield { type: "tool", data: { id, name: call.name, status: "blocked", detail: { message, args } } };
+        messages.push(new ToolMessage({ content: message, tool_call_id: callId }));
+        continue;
+      }
       const policy = workspaceToolPolicy(call.name, options.input.permission, Boolean(options.workspace?.available));
       if (policy === "unavailable") {
         const message = options.workspace?.hint || "工作区未接入，已跳过执行。";
@@ -345,6 +364,16 @@ async function* runTurn(
         }
       }
       yield { type: "tool", data: { id, name: call.name, status: "running", detail: args } };
+      // 用户钩子拦截：beforeTool 配置的命令非零退出时跳过执行，输出作为拦截理由交回模型。
+      const hookVerdict = options.hooks
+        ? await options.hooks.runBeforeTool({ threadId: options.input.threadId || "thread", turnId: options.turnId, tool: call.name, args })
+        : {};
+      if (hookVerdict.blocked) {
+        const message = hookVerdict.message || "工具调用被用户钩子拦截。";
+        yield { type: "tool", data: { id, name: call.name, status: "blocked", detail: { message, args } } };
+        messages.push(new ToolMessage({ content: message, tool_call_id: callId }));
+        continue;
+      }
       // 提交/合并信息在执行前剥离 AI 署名尾注（Co-Authored-By/Generated with）；设置显式传 false 时关闭。
       if (call.name === "git_command" && options.input.stripAgentCredits !== false) {
         const cleaned = stripAgentCreditsFromGitCommand(String(args.command || ""));
@@ -356,6 +385,12 @@ async function* runTurn(
         : await tools.execute(call.name, args, { signal: options.signal });
       const status = toolStatusFromResult(result);
       yield { type: "tool", data: { id, name: call.name, status, detail: { args, result } } };
+      // afterTool 钩子仅通知不拦截；失败（异常）不影响回合。
+      if (options.hooks) {
+        try {
+          await options.hooks.runAfterTool({ threadId: options.input.threadId || "thread", turnId: options.turnId, tool: call.name, ok: status !== "error" });
+        } catch { /* 钩子异常不影响回合 */ }
+      }
       if (call.name === "update_plan") {
         const parsed = parseJsonObject(result);
         const steps = Array.isArray(parsed.steps) ? parsed.steps as PlanStep[] : [];

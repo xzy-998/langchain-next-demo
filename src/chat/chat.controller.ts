@@ -6,7 +6,7 @@ import { ChatService } from "./chat.service";
 import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceRootDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
-import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto } from "../workspaces/workspace-request.dto";
+import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto, WorkspaceRollbackDto } from "../workspaces/workspace-request.dto";
 
 // SSE 响应泵公共骨架：统一响应头与客户端断开取消，返回取消控制器供上游流使用。
 function openSse(res: Response) {
@@ -222,6 +222,20 @@ export class ChatController {
   @ApiOperation({ summary: "查看工作区 git diff" })
   workspaceDiff(@Query("base") base?: string) {
     return this.chatService.workspaceDiff(base);
+  }
+
+  @Get("workspace/turn-patch")
+  @ApiOperation({ summary: "采集回合补丁：基线干净时抓取 diff HEAD --binary 切片" })
+  // 脏基线只返回 clean=false，由前端警示后决定是否允许撤销。
+  workspaceTurnPatch() {
+    return this.chatService.workspaceTurnPatch();
+  }
+
+  @Post("workspace/rollback") @HttpCode(200)
+  @ApiOperation({ summary: "回滚回合改动：反向应用补丁、删除新建文件并清理暂存" })
+  // 用户在 diff 卡上主动点击才回滚；路径边界由服务校验。
+  workspaceRollback(@Body() body: WorkspaceRollbackDto) {
+    return this.chatService.workspaceRollback(body);
   }
 
   @Post("chat/dispatch")

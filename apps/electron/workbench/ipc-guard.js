@@ -1,4 +1,5 @@
 const path = require('node:path')
+const { BrowserWindow } = require('electron')
 const { resolveTrustedPath } = require('../injected-runtime/vue-userList/electron/desktop-security')
 const trustedWindows = new WeakMap()
 
@@ -33,11 +34,13 @@ function assertAuthorizedProject (project, selectedProjectRoots) {
 const bindWorkbenchWindow = (window, isTrustedUrl) => trustedWindows.set(window, isTrustedUrl)
 
 // 校验 IPC 的窗口、主框架与固定可信地址，拒绝重定向后的远端页面。
+// getWindow 为空时按多窗口模式解析：sender 必须属于任一已注册可信窗口的主框架。
 const assertWorkbenchSender = (event, getWindow) => {
   const window = typeof getWindow === 'function' ? getWindow() : getWindow
-  const isTrustedUrl = trustedWindows.get(window)
-  if (!window || window.isDestroyed() || event?.sender?.id !== window.webContents.id ||
-      event.senderFrame !== window.webContents.mainFrame || !isTrustedUrl?.(event.senderFrame?.url)) {
+  const owner = window || BrowserWindow.fromWebContents(event?.sender)
+  const isTrustedUrl = trustedWindows.get(owner)
+  if (!owner || owner.isDestroyed() || event?.sender?.id !== owner.webContents.id ||
+      event.senderFrame !== owner.webContents.mainFrame || !isTrustedUrl?.(event.senderFrame?.url)) {
     throw new Error('请求来源不是当前工作台窗口的可信主页面')
   }
 }
@@ -58,6 +61,13 @@ function createTrustedIpcHandler (getWindow, listener) {
   }
 }
 
+// 多窗口模式：信任判定按发送方所属窗口解析（任何已注册可信窗口的主框架都放行），
+// 业务代码用 event 参数上的窗口做 per-window 操作。
+const createChatWindowIpcListener = listener => createTrustedIpcListener(null, listener)
+const createChatWindowIpcHandler = listener => createTrustedIpcHandler(null, listener)
+
+
+
 module.exports = {
   assertAuthorizedProject,
   assertPathInside,
@@ -65,6 +75,8 @@ module.exports = {
   assertWorkbenchSender,
   bindWorkbenchWindow,
   comparablePath,
+  createChatWindowIpcHandler,
+  createChatWindowIpcListener,
   createTrustedIpcHandler,
   createTrustedIpcListener
 }
