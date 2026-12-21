@@ -1,34 +1,15 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useChatStore } from "../../stores/chat";
+import { toolActionSummary } from "../../lib/tool-display";
 
 const chat = useChatStore();
-
-// 工具名的中文短语；其余工具直接展示注册名。
-const toolVerbs: Record<string, string> = {
-  write_file: "写入文件",
-  read_file: "读取文件",
-  list_files: "搜索文件",
-  run_command: "执行命令",
-  git_command: "运行 Git",
-  git_diff: "查看变更",
-  update_plan: "更新计划",
-};
-
-function basename(path: string) {
-  const normalized = path.replace(/\\/g, "/");
-  return normalized.split("/").pop() || path;
-}
 
 const runningTool = computed(() => chat.runningTool);
 const toolLabel = computed(() => {
   const tool = runningTool.value;
   if (!tool || !tool.title) return "";
-  const verb = toolVerbs[tool.title] || tool.title;
-  const args = tool.detail?.args && typeof tool.detail.args === "object" ? (tool.detail.args as Record<string, unknown>) : undefined;
-  const target = args ? args.path || args.file || args.file_path || args.query || args.command : undefined;
-  const detailText = typeof target === "string" && target.trim() ? basename(target.trim()).slice(0, 32) : "";
-  return detailText ? `${verb} ${detailText}` : verb;
+  return toolActionSummary(tool) || tool.title;
 });
 
 // 分派模式：显示正在干活的子智能体任务标题。

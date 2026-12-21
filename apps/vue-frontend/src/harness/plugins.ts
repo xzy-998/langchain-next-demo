@@ -46,7 +46,6 @@ export const sessionCommandsPlugin = commandsPlugin([
   { name: "feedback", description: "导出当前会话日志", run: (chat) => chat.openDialog("feedback") },
   { name: "keymap", description: "查看快捷键", run: (chat) => chat.openDialog("keymap") },
   { name: "plugins", description: "打开插件面板", run: () => { window.location.hash = "#/plugins"; } },
-  { name: "sidebar", description: "折叠或展开会话列表", run: (chat) => chat.toggleSidebar() },
 ], "session-tools");
 
 export const modelCommandsPlugin = commandsPlugin([

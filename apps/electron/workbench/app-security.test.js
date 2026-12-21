@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {
+  createContentSecurityPolicy,
   createProtocolResponse,
   getProtocolContentType,
   registerWorkbenchProtocol,
@@ -61,6 +62,22 @@ const main = async () => {
   assert.strictEqual(notFound.status, 404)
   cleanup()
   assert.strictEqual(handlers.workbench, undefined)
+
+  // 默认工作台策略禁止内联脚本；聊天窗口放开 srcdoc 内联脚本，其余约束保持不变。
+  const defaultCsp = createContentSecurityPolicy('http://127.0.0.1:33000/#/chat')
+  assert.match(defaultCsp, /script-src 'self' 'unsafe-eval' http:\/\/127\.0\.0\.1:33000;/)
+  assert.strictEqual(/script-src[^;]*'unsafe-inline'/.test(defaultCsp), false, '默认策略禁止内联脚本')
+  assert.match(defaultCsp, /style-src 'self' 'unsafe-inline'/)
+  assert.strictEqual(defaultCsp.includes('media-src'), false)
+  const chatCsp = createContentSecurityPolicy('http://127.0.0.1:33000/#/chat', { allowSrcdocInlineScripts: true })
+  assert.match(chatCsp, /script-src 'self' 'unsafe-eval' http:\/\/127\.0\.0\.1:33000 'unsafe-inline'/)
+  assert.match(chatCsp, /media-src data: blob:/)
+  assert.match(chatCsp, /default-src 'self'/)
+  assert.match(chatCsp, /frame-ancestors 'none'/)
+  assert.strictEqual(chatCsp.includes('localhost'), false)
+  const prodCsp = createContentSecurityPolicy('', { allowSrcdocInlineScripts: true })
+  assert.match(prodCsp, /script-src 'self' 'unsafe-inline'/)
+
   fs.rmSync(outside, { recursive: true, force: true })
   fs.rmSync(root, { recursive: true, force: true })
 

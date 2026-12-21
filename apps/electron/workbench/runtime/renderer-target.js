@@ -86,6 +86,17 @@ function resolveRendererTarget (options) {
   }
 }
 
+// 判断渲染目标是否为开发态聊天页面（#/chat 路由），用于只对聊天窗口放开 srcdoc 内联脚本与子框架导航限制。
+function isChatRendererTarget (rendererTarget) {
+  if (!rendererTarget || rendererTarget.type !== 'url') return false
+  try {
+    const hash = new URL(rendererTarget.page).hash
+    return hash === '#/chat' || hash.startsWith('#/chat/') || hash.startsWith('#/chat?')
+  } catch {
+    return false
+  }
+}
+
 // 仅允许导航到当前渲染页同源地址或该页面所在目录内的本地文件。
 function isAllowedRendererNavigation (url, rendererTarget) {
   try {
@@ -112,6 +123,7 @@ function isAllowedRendererNavigation (url, rendererTarget) {
 
 module.exports = {
   isAllowedRendererNavigation,
+  isChatRendererTarget,
   normalizeRendererUrl,
   pathToFileURL,
   resolveRendererUrl,

@@ -58,7 +58,44 @@ async function main() {
     const changes = await post("/api/workspaces/changes", a); match(changes.untracked, /only-a.txt/);
     const wrong = await fetch(`${url}/api/workspaces/prepare`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, cwd: b.cwd }) }); equal(wrong.status, 400);
     equal(git(["branch", "--show-current"]), "main");
-    console.log("ok 真实 HTTP：工作区准备、Git 全参数与非零结果、未跟踪变更、请求目录隔离和共享审批/轨迹");
+    // 输入框底部直接切换/基于当前分支新建分支：使用真实聊天工作区接口与临时仓库验证。
+    git(["branch", "feature/switch"]);
+    const chatService = app.get(ChatService);
+    await chatService.setWorkspaceRoot(repository);
+    const switchHead = git(["rev-parse", "feature/switch"]);
+    const listed = await fetch(`${url}/api/workspace/branches`).then(response => response.json()) as any;
+    equal(listed.current, "main");
+    equal(listed.branches.includes("feature/switch"), true);
+    const postRaw = (route: string, body: unknown) => fetch(`${url}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // 已被其他工作区检出的分支明确拒绝，不抢占任务分支。
+    const occupied = await postRaw("/api/workspace/branches/switch", { branch: "feature/a" });
+    equal(occupied.status, 400);
+    match(String(((await occupied.json()) as any).error || ""), /其他工作区/);
+    const switched = await post("/api/workspace/branches/switch", { branch: "feature/switch" });
+    equal(switched.branch, "feature/switch");
+    equal(git(["branch", "--show-current"]), "feature/switch");
+    const createdBranch = await post("/api/workspace/branches/create", { branch: "feature/from-current" });
+    equal(createdBranch.branch, "feature/from-current");
+    equal(createdBranch.from, "feature/switch");
+    equal(git(["branch", "--show-current"]), "feature/from-current");
+    equal(git(["rev-parse", "HEAD"]), switchHead, "新分支必须从当前所在分支创建");
+    const duplicate = await postRaw("/api/workspace/branches/create", { branch: "feature/from-current" });
+    equal(duplicate.status, 400);
+    match(String(((await duplicate.json()) as any).error || ""), /已存在/);
+    // 回合进行中与待确认操作都阻止切换/新建，避免工具上下文与分支不一致。
+    (chatService as any).activeTurns = 1;
+    const busy = await postRaw("/api/workspace/branches/switch", { branch: "main" });
+    equal(busy.status, 400);
+    match(String(((await busy.json()) as any).error || ""), /回复正在进行/);
+    (chatService as any).activeTurns = 0;
+    const gate = (chatService as any).ctx.get("approvals") as ApprovalGate;
+    const pending = gate.wait("workspace-branch-guard");
+    const waiting = await postRaw("/api/workspace/branches/create", { branch: "feature/blocked" });
+    equal(waiting.status, 400);
+    match(String(((await waiting.json()) as any).error || ""), /等待确认/);
+    gate.resolve("workspace-branch-guard", false);
+    await pending.catch(() => {});
+    console.log("ok 真实 HTTP：工作区准备、Git 全参数与非零结果、未跟踪变更、请求目录隔离和共享审批/轨迹、当前工作区分支列表/切换/基于当前分支新建与守卫");
   } finally {
     contexts.reverse().forEach(context => context.dispose());
     await app?.close();

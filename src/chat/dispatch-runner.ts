@@ -120,8 +120,6 @@ export const dispatchToolDefinition = {
     },
   },
   available: () => Boolean(dispatchContext.getStore()?.handler),
-  // 编排类工具：执行回合不占工具轮次预算（分派产出还要再给模型一轮整合），另有独立限额防无限重试。
-  free: true,
   execute: (args: Record<string, unknown>, exec?: { signal?: AbortSignal }) => dispatchToolExecute(args, exec?.signal),
 };
 
@@ -163,7 +161,6 @@ export const readSubtaskToolDefinition = {
   description: "读取已分派子任务的完整产出。分派结果的 subtaskResults 里长产出只保留开头摘录；整合最终答案需要某子任务更多细节时，按 id 调用本工具读取完整内容。",
   parameters: { id: { type: "string", required: true, description: "子任务标识（来自 subtaskResults 的 id 字段）" } },
   available: () => Boolean(dispatchContext.getStore()?.resultsRef),
-  free: true,
   execute: (args: Record<string, unknown>) => readSubtaskOutputExecute(args),
 };
 

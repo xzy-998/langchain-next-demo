@@ -51,7 +51,6 @@ export type ChatHost = {
   addSkill: (skill: SkillRecord) => void;
   removeSkill: (name: string) => void;
   togglePin: (id?: string) => void;
-  toggleSidebar: () => void;
   exportThread: (kind?: "markdown" | "json") => void;
   workspace: WorkspaceHost;
   workspaceStub: (feature: string) => void;

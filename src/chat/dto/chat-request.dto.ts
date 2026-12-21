@@ -191,6 +191,14 @@ export class WorkspaceRootDto {
   path: string;
 }
 
+// 切换或新建分支请求体：branch 为本地分支名，由工作区服务校验合法性。
+export class WorkspaceBranchDto {
+  @ApiProperty({ description: "本地分支名称" })
+  @IsString()
+  @IsNotEmpty()
+  branch: string;
+}
+
 export class WorkspaceCommandDto {
   @ApiProperty({ description: "要在工作区根目录运行的命令" })
   @IsString()

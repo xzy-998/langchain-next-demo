@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { ArrowLeft, EditPen, Operation, Promotion, Search } from "@element-plus/icons-vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, watch } from "vue";
+import { ArrowLeft, EditPen, Promotion, Search } from "@element-plus/icons-vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import InjectedTitleBar from "./injected-title-bar.vue";
 import ActivityRail from "./activity-rail.vue";
@@ -18,12 +18,7 @@ const chat = useChatStore();
 const automations = useAutomationsStore();
 const route = useRoute();
 const router = useRouter();
-const sidebarToggle = ref<HTMLButtonElement>();
-const narrow = ref(window.innerWidth <= 760);
-const mobileSidebarOpen = ref(false);
 
-// 窄屏默认为全宽对话，独立记录抽屉状态，避免覆盖桌面侧栏偏好。
-const sidebarVisible = computed(() => narrow.value ? mobileSidebarOpen.value : !chat.sidebarCollapsed);
 // 会话页显示当前标题，模型配置和其他独立页面显示路由标题。
 const toolbarTitle = computed(() => route.name === "chat" ? chat.thread.title : route.meta.title);
 
@@ -33,40 +28,10 @@ function retryCache() {
   else void retryChatCache();
 }
 
-// 跟随窗口宽度切换侧栏形态，恢复宽屏时关闭移动抽屉。
-function updateViewport() {
-  narrow.value = window.innerWidth <= 760;
-  if (!narrow.value) mobileSidebarOpen.value = false;
-}
-
-// 关闭临时抽屉，取消操作时把键盘焦点还给触发按钮。
-function closeMobileSidebar(restoreFocus = false) {
-  if (!mobileSidebarOpen.value) return;
-  mobileSidebarOpen.value = false;
-  if (restoreFocus) void nextTick(() => sidebarToggle.value?.focus());
-}
-
-// 宽屏收起常驻侧栏，窄屏打开抽屉并将焦点移入侧栏。
-function toggleSidebar() {
-  if (!narrow.value) {
-    chat.toggleSidebar();
-    return;
-  }
-  if (mobileSidebarOpen.value) closeMobileSidebar(true);
-  else {
-    mobileSidebarOpen.value = true;
-    void nextTick(() => document.getElementById("chat-sidebar")?.focus());
-  }
-}
-
 // 会话搜索快捷键改为打开命令面板，面板内含会话列表分组。
 watch(() => chat.focusThreadSearch, () => {
-  if (narrow.value) mobileSidebarOpen.value = true;
-  else chat.togglePalette(true);
+  chat.togglePalette(true);
 });
-
-// 通过快捷键切换页面时同步收起窄屏抽屉。
-watch(() => route.path, () => closeMobileSidebar());
 
 // 处理会话与模型配置快捷键，编辑器已处理的按键交还给编辑器。
 function onKey(event: KeyboardEvent) {
@@ -82,15 +47,7 @@ function onKey(event: KeyboardEvent) {
     if (key === "escape") chat.togglePalette(false);
     return;
   }
-  if (key === "escape" && mobileSidebarOpen.value) {
-    event.preventDefault();
-    closeMobileSidebar(true);
-    return;
-  }
-  if (meta && key === "[") {
-    event.preventDefault();
-    toggleSidebar();
-  } else if (meta && key === ",") {
+  if (meta && key === ",") {
     event.preventDefault();
     void router.push("/model");
   } else if (meta && key === "\\") {
@@ -99,12 +56,10 @@ function onKey(event: KeyboardEvent) {
   } else if (meta && key === "n" && !event.shiftKey) {
     event.preventDefault();
     chat.newThread();
-    closeMobileSidebar();
     void router.push("/chat");
   } else if (meta && key === "l") {
     event.preventDefault();
     chat.focusComposer();
-    closeMobileSidebar();
     void router.push("/chat");
   } else if (!meta && key === "/") {
     const target = event.target as HTMLElement | null;
@@ -112,21 +67,18 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault();
     chat.input = "/";
     chat.focusComposer();
-    closeMobileSidebar();
     void router.push("/chat");
   }
 }
 
-// 注册窗口和键盘事件，并维持原有自动化任务同步。
+// 注册键盘快捷键并维持原有自动化任务同步。
 onMounted(() => {
-  window.addEventListener("resize", updateViewport);
   window.addEventListener("keydown", onKey);
   automations.start();
 });
 
 // 离开宿主时释放监听和自动化轮询。
 onUnmounted(() => {
-  window.removeEventListener("resize", updateViewport);
   window.removeEventListener("keydown", onKey);
   automations.stop();
 });
@@ -142,27 +94,12 @@ onUnmounted(() => {
     </el-alert>
 
     <div v-if="cacheReady" class="app-body">
-      <!-- 左侧图标导航栏，窄屏隐藏改由抽屉承载页面入口。 -->
-      <ActivityRail v-if="!narrow" />
-
-      <!-- 会话侧栏：宽屏常驻，窄屏以抽屉打开。 -->
-      <InboxSidebar
-        v-show="sidebarVisible"
-        :narrow="narrow"
-        @navigate="closeMobileSidebar()"
-        @dismiss="closeMobileSidebar(true)"
-      />
-      <button
-        v-if="narrow && sidebarVisible"
-        type="button"
-        class="sidebar-backdrop"
-        aria-label="关闭会话侧栏"
-        tabindex="-1"
-        @click="closeMobileSidebar(true)"
-      />
+      <!-- 左侧图标导航栏与会话侧栏常驻显示，任何页面和操作都不折叠隐藏。 -->
+      <ActivityRail />
+      <InboxSidebar />
 
       <!-- 悬浮顶栏与主内容。 -->
-      <div class="workspace-main" :inert="narrow && sidebarVisible">
+      <div class="workspace-main">
         <header class="workspace-toolbar">
           <h1 class="workspace-title" :title="String(toolbarTitle)">{{ toolbarTitle }}</h1>
           <template v-if="route.name === 'chat'">
@@ -185,15 +122,6 @@ onUnmounted(() => {
           <RouterLink v-else class="workspace-icon" to="/chat" aria-label="返回聊天" title="返回聊天">
             <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
           </RouterLink>
-          <button
-            ref="sidebarToggle"
-            type="button"
-            class="workspace-icon"
-            aria-controls="chat-sidebar"
-            :aria-label="sidebarVisible ? '收起会话侧栏' : '打开会话侧栏'"
-            :aria-expanded="sidebarVisible"
-            @click="toggleSidebar"
-          ><el-icon aria-hidden="true"><Operation /></el-icon></button>
         </header>
 
         <div class="workspace-content">

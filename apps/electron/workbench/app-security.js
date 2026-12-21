@@ -85,7 +85,8 @@ function isAllowedPermission () {
 }
 
 // 生成工作台页面的内容安全策略，开发模式只额外允许当前开发服务器连接。
-function createContentSecurityPolicy (rendererUrl = '') {
+// 聊天窗口的 srcdoc 交互视图会继承父页面策略，传入 allowSrcdocInlineScripts 时放开内联脚本与 data/blob 媒体。
+function createContentSecurityPolicy (rendererUrl = '', options = {}) {
   const developmentOrigin = rendererUrl ? new URL(rendererUrl).origin : ''
   const scriptSources = ["'self'"]
   const connectSources = ["'self'"]
@@ -93,11 +94,13 @@ function createContentSecurityPolicy (rendererUrl = '') {
     scriptSources.push("'unsafe-eval'", developmentOrigin)
     connectSources.push(developmentOrigin, developmentOrigin.replace(/^http/, 'ws'))
   }
+  if (options.allowSrcdocInlineScripts) scriptSources.push("'unsafe-inline'")
   return [
     "default-src 'self'",
     `script-src ${scriptSources.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
+    ...(options.allowSrcdocInlineScripts ? ["media-src data: blob:"] : []),
     "font-src 'self' data:",
     `connect-src ${connectSources.join(' ')}`,
     "object-src 'none'",
@@ -136,7 +139,7 @@ function registerWorkbenchProtocol (options) {
 
 // 配置默认会话权限和 CSP，并返回对应的清理方法。
 function configureSessionSecurity (targetSession, options = {}) {
-  const csp = createContentSecurityPolicy(options.rendererUrl || '')
+  const csp = createContentSecurityPolicy(options.rendererUrl || '', options)
   targetSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
     return isTrustedWorkbenchUrl(requestingOrigin, options) && isAllowedPermission(permission, requestingOrigin)
   })

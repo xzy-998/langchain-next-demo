@@ -131,6 +131,14 @@ async function createChatWindow ({ primary = false } = {}) {
   // 逐窗口导航安全：只允许加载页与本机服务地址，外链交给系统浏览器。
   window.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault() })
   window.webContents.on('will-redirect', (event, url) => { if (!trusted(url)) event.preventDefault() })
+  // 交互视图沙箱的子框架导航限制：仅放行 about:blank 与 about:srcdoc（内联渲染用 srcdoc 子框架），
+  // 其余子框架导航一律拦截，防止生成脚本通过 location 把子框架带去外部或本机地址；主框架沿用上面的 trusted 逻辑。
+  window.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return
+    const url = String(event.url || '')
+    if (url === 'about:blank' || url.startsWith('about:srcdoc')) return
+    event.preventDefault()
+  })
   window.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }

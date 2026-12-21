@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import type { ModelProfile, ModelProvider, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry, WorkflowReviewContext, WorkflowReviewNote } from "../../../../src/workflows/workflow-types";
 import { useChatStore } from "./chat";
 import { getChatCache } from "../lib/chat-cache";
+import { normalizeProviderBaseUrl } from "../lib/llm-catalog";
 import { readSse } from "../lib/sse";
 import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../lib/workflow-state";
 import { addWorkflowReviewNote, setWorkflowReviewNoteStatus } from "../lib/workflow-review";
@@ -63,6 +64,23 @@ export const useWorkflowStore = defineStore("workflow", () => {
   const providers = ref<ModelProvider[]>(migrateLegacyProviders(saved));
   const models = computed<ModelProfile[]>(() => providers.value.flatMap((provider) => provider.models));
   const apiKeys = computed<Record<string, string>>(() => Object.fromEntries(providers.value.flatMap((provider) => provider.models.map((model) => [model.id, provider.apiKey]))));
+
+  // 按当前聊天的地址、密钥与模型名找到正在使用的模型配置行，优先匹配完整凭据。
+  function currentChatModel(): ModelProfile | undefined {
+    const modelName = chat.model.trim();
+    if (!modelName) return undefined;
+    const base = normalizeProviderBaseUrl(chat.baseUrl);
+    const key = chat.apiKey.trim();
+    const exact = providers.value.find((item) => normalizeProviderBaseUrl(item.baseUrl) === base && item.apiKey.trim() === key);
+    const provider = exact || providers.value.find((item) => normalizeProviderBaseUrl(item.baseUrl) === base && item.models.some((model) => model.model.trim() === modelName));
+    return provider?.models.find((model) => model.model.trim() === modelName);
+  }
+
+  // 把当前激活模型保存的上下文窗口同步给聊天页，启动和供应商编辑保存后都立即生效。
+  function syncActiveContextWindow() {
+    const active = currentChatModel();
+    if (active?.contextWindow) chat.setContextWindow(active.contextWindow);
+  }
   const runningId = ref("");
   const selectedRunId = ref(chat.thread.workflow ? chat.thread.id : chat.threads.find((thread) => thread.workflow)?.id || "");
   const error = ref("");
@@ -132,15 +150,22 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return message;
   }
 
-  // 供应商整组保存：名称与地址必填，Key、模型列表、子代理设置随供应商一起保存。
+  // 供应商整组保存：名称与地址必填，根地址自动补 /v1，Key、模型列表、子代理设置随供应商一起保存。
   function upsertProvider(provider: ModelProvider): string {
     if (!provider.name.trim()) return "请填写供应商名称";
     if (!provider.baseUrl.trim()) return "请填写 API 请求地址";
-    try { if (!["http:", "https:"].includes(new URL(provider.baseUrl.trim()).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
-    const value: ModelProvider = { ...provider, name: provider.name.trim(), baseUrl: provider.baseUrl.trim(), apiKey: provider.apiKey.trim(), website: provider.website.trim(), remark: provider.remark.trim(), models: provider.models.map((model) => ({ ...model })) };
+    const baseUrl = normalizeProviderBaseUrl(provider.baseUrl);
+    try { if (!["http:", "https:"].includes(new URL(baseUrl).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
+    const previous = providers.value.find((item) => item.id === provider.id);
+    const value: ModelProvider = { ...provider, name: provider.name.trim(), baseUrl, apiKey: provider.apiKey.trim(), website: provider.website.trim(), remark: provider.remark.trim(), models: provider.models.map((model) => ({ ...model, baseUrl: normalizeProviderBaseUrl(model.baseUrl || baseUrl) })) };
     providers.value = providers.value.some((item) => item.id === value.id)
       ? providers.value.map((item) => (item.id === value.id ? value : item))
       : [...providers.value, value];
+    // 编辑中的供应商正在聊天里使用时，同步聊天地址与当前模型的上下文窗口，避免补全或修改后当前连接对不上。
+    if (previous && normalizeProviderBaseUrl(previous.baseUrl) === normalizeProviderBaseUrl(chat.baseUrl) && previous.apiKey.trim() === chat.apiKey.trim()) {
+      chat.baseUrl = value.baseUrl;
+    }
+    syncActiveContextWindow();
     return "";
   }
 
@@ -166,6 +191,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
     chat.baseUrl = provider.baseUrl;
     chat.apiKey = provider.apiKey;
     chat.model = model.model;
+    chat.setContextWindow(model.contextWindow || 128000);
     const efforts = ["minimal", "low", "medium", "high", "xhigh"] as const;
     const rowEffort = efforts.find((item) => item === model.effort);
     if (rowEffort) chat.setEffort(rowEffort);
@@ -179,9 +205,9 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return useProvider(provider.id, id);
   }
 
-  // 当前正在使用的供应商：地址与密钥都与聊天设置一致。
+  // 当前正在使用的供应商：地址按补全规则比较、密钥与聊天设置一致。
   const activeProviderId = computed(() => {
-    const provider = providers.value.find((item) => item.baseUrl.trim() === chat.baseUrl.trim() && item.apiKey.trim() && item.apiKey === chat.apiKey);
+    const provider = providers.value.find((item) => normalizeProviderBaseUrl(item.baseUrl) === normalizeProviderBaseUrl(chat.baseUrl) && item.apiKey.trim() && item.apiKey === chat.apiKey);
     return provider?.id || "";
   });
 
@@ -304,6 +330,9 @@ export const useWorkflowStore = defineStore("workflow", () => {
     } catch (failure) { error.value = failure instanceof Error ? failure.message : "审批失败"; }
     finally { approvingIds.value = approvingIds.value.filter((item) => item !== id); }
   }
+
+  // 启动时按当前激活模型修正历史偏好里的上下文窗口，避免沿用旧值。
+  syncActiveContextWindow();
 
   return { models, providers, roles, templates, apiKeys, runs, selectedRun, selectedRunId, runningId, error, approvingIds, pageDrafts, activeProviderId, upsertProvider, deleteProvider, useProvider, useModelInChat, saveRole, deleteRole, saveTemplate, deleteTemplate, start, continueRun, stop, approve, recordGitEntry, addReviewNote, setReviewNoteStatus };
 });

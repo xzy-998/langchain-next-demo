@@ -4,7 +4,8 @@ import { useRouter } from "vue-router";
 import { ArrowDown, Check, Close, Search } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import { cacheDirectory, chooseCacheDirectory, setCacheDirectory, retryChatCache } from "../../lib/chat-cache";
-import type { ChatMode, PermissionMode, Personality, ReasoningEffort } from "../../lib/chat-types";
+import type { ChatMode, Personality, ReasoningEffort } from "../../lib/chat-types";
+import { PERMISSION_LEVELS, confirmFullAccess, permissionLevelOf } from "../../lib/permission-levels";
 
 const chat = useChatStore();
 const router = useRouter();
@@ -33,7 +34,7 @@ const navGroups = computed(() => [
     label: "应用",
     items: [
       { id: "general", label: "常规", rows: ["模型连接", "快捷键", "命令面板"] },
-      { id: "appearance", label: "外观与编辑", rows: ["发送键", "布局密度", "主题", "会话栏", "Vim 编辑"] },
+      { id: "appearance", label: "外观与编辑", rows: ["发送键", "布局密度", "主题", "Vim 编辑"] },
     ],
   },
   {
@@ -75,15 +76,9 @@ const personalityOptions: Array<{ value: Personality; label: string }> = [
   { value: "friendly", label: "友好" },
   { value: "pragmatic", label: "务实" },
 ];
-const permissionOptions: Array<{ value: PermissionMode; label: string; hint: string; tone: "ok" | "warn" | "danger" }> = [
-  { value: "request", label: "询问", hint: "写入文件与执行命令前逐次确认（推荐）", tone: "ok" },
-  { value: "autoEdits", label: "编辑自动", hint: "文件写入自动放行，执行命令与 git 变更前仍逐次确认", tone: "warn" },
-  { value: "automatic", label: "自动", hint: "自动放行已授权的工具调用，不再询问", tone: "warn" },
-  { value: "full", label: "完全访问", hint: "不询问地读写文件并执行命令，风险最高", tone: "danger" },
-];
-function permissionLabel(value: PermissionMode) {
-  return permissionOptions.find((item) => item.value === value)?.label || value;
-}
+// 执行权限与输入区共用三级选项；旧 automatic 档归入完全访问展示。
+const permissionOptions = PERMISSION_LEVELS;
+const currentPermission = computed(() => permissionLevelOf(chat.permission));
 
 // 选择类设置的弹层引用：选中后收起弹层，开关类保持弹层方便连续调整。
 const modePopRef = ref();
@@ -92,7 +87,15 @@ const personalityPopRef = ref();
 function hidePopover(ref: { value: { hide?: () => void } | undefined }) {
   ref.value?.hide?.();
 }
-const appearanceRowLabels = ["发送键", "布局密度", "主题", "会话栏", "Vim 编辑"];
+// 切换执行权限：进入完全访问前二次确认，取消时保持原档位并留在菜单中。
+async function choosePermission(value: (typeof PERMISSION_LEVELS)[number]["value"]) {
+  if (value === "full" && currentPermission.value.value !== "full") {
+    if (!(await confirmFullAccess())) return;
+  }
+  chat.setPermission(value);
+  hidePopover(permissionPopRef);
+}
+const appearanceRowLabels = ["发送键", "布局密度", "主题", "Vim 编辑"];
 const dataRowLabels = ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"];
 
 const featureItems = [
@@ -132,8 +135,9 @@ async function onChangeDirectory() {
   }
 }
 
+// 开关 change 回调不接收返回值，必须在此直接执行设置动作，否则点击开关不会生效。
 function onSwitch(action: () => void) {
-  return () => action();
+  action();
 }
 
 // 关闭设置弹层，回到会话页面。
@@ -302,13 +306,13 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
           <div v-show="hit('执行权限')" class="settings-row is-wrap">
             <div class="settings-row-text">
               <p class="settings-row-title">执行权限</p>
-              <p class="muted">{{ permissionOptions.find((item) => item.value === chat.permission)?.hint }}</p>
+              <p class="muted">{{ currentPermission.hint }}</p>
             </div>
             <el-popover ref="permissionPopRef" placement="bottom-end" :width="292" trigger="click">
               <template #reference>
-                <button type="button" :class="['settings-select-btn', `perm-${chat.permission}`]" aria-label="选择执行权限">
-                  <span class="perm-dot" :data-tone="permissionOptions.find((item) => item.value === chat.permission)?.tone"></span>
-                  <span>{{ permissionLabel(chat.permission) }}</span>
+                <button type="button" :class="['settings-select-btn', `perm-${currentPermission.value}`]" aria-label="选择执行权限">
+                  <span class="perm-dot" :data-tone="currentPermission.tone"></span>
+                  <span>{{ currentPermission.label }}</span>
                   <el-icon aria-hidden="true"><ArrowDown /></el-icon>
                 </button>
               </template>
@@ -318,16 +322,16 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
                   :key="item.value"
                   type="button"
                   role="menuitemradio"
-                  :aria-checked="chat.permission === item.value"
-                  :class="['settings-menu-item', { active: chat.permission === item.value }]"
-                  @click="chat.setPermission(item.value); hidePopover(permissionPopRef)"
+                  :aria-checked="currentPermission.value === item.value"
+                  :class="['settings-menu-item', { active: currentPermission.value === item.value }]"
+                  @click="choosePermission(item.value)"
                 >
                   <span class="perm-dot" :data-tone="item.tone" aria-hidden="true"></span>
                   <span class="settings-menu-text">
                     <strong>{{ item.label }}</strong>
                     <em>{{ item.hint }}</em>
                   </span>
-                  <el-icon v-if="chat.permission === item.value" class="settings-menu-check" aria-hidden="true"><Check /></el-icon>
+                  <el-icon v-if="currentPermission.value === item.value" class="settings-menu-check" aria-hidden="true"><Check /></el-icon>
                 </button>
               </div>
             </el-popover>
@@ -418,13 +422,6 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
               <p class="muted">{{ chat.theme === "dark" ? "深色主题" : "浅色主题" }}</p>
             </div>
             <el-switch :model-value="chat.theme === 'dark'" @change="onSwitch(() => chat.setTheme())" />
-          </div>
-          <div v-show="hit('会话栏')" class="settings-row">
-            <div class="settings-row-text">
-              <p class="settings-row-title">会话栏</p>
-              <p class="muted">{{ chat.sidebarCollapsed ? "会话栏已折叠" : "会话栏展开显示" }}</p>
-            </div>
-            <el-switch :model-value="!chat.sidebarCollapsed" @change="onSwitch(() => chat.toggleSidebar())" />
           </div>
           <div v-show="hit('Vim 编辑')" class="settings-row">
             <div class="settings-row-text">

@@ -69,6 +69,8 @@ export function applyWorkflowEvent(thread: Thread, event: WorkflowEvent) {
     }
     item.text = tool.status;
     item.detail = tool.detail as ChatItem["detail"];
+    if (!tool.status || tool.status === "running" || tool.status === "pending") item.finishedAt = undefined;
+    else if (item.finishedAt === undefined) item.finishedAt = Date.now();
   }
 }
 
@@ -99,7 +101,7 @@ export function interruptWorkflow(thread: Thread, reason: string) {
     if (!item.workflowAttemptId) continue;
     if (item.streamId && item.kind === "message") item.interrupted = true;
     item.streamId = undefined;
-    if (item.kind === "tool" && ["pending", "running"].includes(item.text)) item.text = "interrupted";
+    if (item.kind === "tool" && ["pending", "running"].includes(item.text)) { item.text = "interrupted"; item.finishedAt = item.finishedAt ?? Date.now(); }
   }
   return true;
 }

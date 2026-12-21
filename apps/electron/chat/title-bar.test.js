@@ -78,4 +78,9 @@ assert.match(workbenchMain, /chat-window:pick-directory/, '工作台主进程必
 assert.match(workbenchPreload, /chatProjectPickerEnabled/, '工作台 preload 必须按开关暴露目录选择桥')
 assert.match(workbenchPreload, /process\.argv\.includes\('--chat-project-picker'\)/, '开关必须由 Electron 启动参数传入 preload')
 
+// 主进程限制交互视图沙箱的子框架导航：仅允许 about:blank 与 about:srcdoc，其余导航调用 preventDefault 拦截。
+assert.match(mainSource, /will-frame-navigate/, '主进程必须监听子框架导航事件')
+assert.match(mainSource, /about:srcdoc/, '子框架导航限制必须放行 about:srcdoc')
+assert.match(mainSource, /will-frame-navigate[\s\S]*?preventDefault/, '交互视图子框架导航越界必须被拦截')
+
 console.log('chat title bar integration passed')

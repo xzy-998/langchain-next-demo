@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --no-warnings tests/chat-trash.test.ts && node --experimental-strip-types --no-warnings tests/chat-cache.test.ts && node --experimental-strip-types --no-warnings tests/workflow-state.test.ts && node --experimental-strip-types --no-warnings tests/workspace-review.test.ts && node --experimental-strip-types --no-warnings tests/workflow-review.test.ts"
+    "test": "node --experimental-strip-types --no-warnings tests/chat-trash.test.ts && node --experimental-strip-types --no-warnings tests/chat-cache.test.ts && node --experimental-strip-types --no-warnings tests/workflow-state.test.ts && node --experimental-strip-types --no-warnings tests/workspace-review.test.ts && node --experimental-strip-types --no-warnings tests/workflow-review.test.ts && node --experimental-strip-types --no-warnings tests/visual-html.test.ts"
   },
   "scriptDescriptions": {
     "dev": "启动主 Vue 前端开发服务器",

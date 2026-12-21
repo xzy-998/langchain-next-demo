@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { useChatStore } from "../../stores/chat";
 import { attachmentSummary, TOOL_STATUS_LABELS, SUBTASK_STATUS_LABELS } from "../../lib/chat-types";
 import type { DispatchSubtaskView } from "../../lib/chat-types";
+import { toolActionSummary } from "../../lib/tool-display";
 
 const chat = useChatStore();
 
@@ -86,7 +87,7 @@ function outputTail(text?: string) {
       <h2><el-icon><Tools /></el-icon> 工具与轨迹</h2>
       <ul v-if="chat.latestTools.length" class="tool-list">
         <li v-for="item in chat.latestTools" :key="item.id">
-          <strong>{{ item.title }}</strong>
+          <strong>{{ toolActionSummary(item) }}</strong>
           <span>{{ TOOL_STATUS_LABELS[item.text] || item.text }}</span>
         </li>
       </ul>

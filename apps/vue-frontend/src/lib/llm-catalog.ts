@@ -352,6 +352,19 @@ export function findProvider(id: string) {
   return LLM_PROVIDERS.find((item) => item.id === id);
 }
 
+// 归一化供应商地址：去掉尾部斜杠；只填域名没有路径时默认补 /v1，减少用户漏写路径。
+export function normalizeProviderBaseUrl(value: string) {
+  const trimmed = value.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.pathname.replace(/\/+$/, "")) return `${parsed.origin}/v1${parsed.search}`;
+  } catch {
+    // 非法地址保持原样，交给保存校验提示。
+  }
+  return trimmed;
+}
+
 export function providerLabelOf(id: string) {
   return findProvider(id)?.label || (id === "custom" ? "自定义" : id);
 }

@@ -1,14 +1,25 @@
 export type WorkspaceFile = { path: string; name: string; directory?: boolean };
 export type WorkspaceDiff = { path: string; patch: string };
 export type WorkspaceCommandResult = { id?: string; command: string; output: string; exitCode: number };
+export type WorkspaceBranchList = { current: string; branches: string[] };
 // 回合补丁采集结果：clean 表示工作区完全干净（回合开始判定）；patch/newFiles 是回合结束采集的补丁。
 export type TurnPatchInfo = { clean: boolean; patch?: string; newFiles?: string[] };
 
 export type WorkspaceHost = {
   available: boolean;
   cwd?: string;
+  // 当前工作区所在的 Git 分支；非仓库为空串。
+  branch?: string;
   hint?: string;
   refresh?: () => Promise<void>;
+  // 只刷新当前 Git 分支，不重新枚举工作区文件。
+  refreshBranch?: () => Promise<void>;
+  // 读取本地分支列表，current 为当前分支（分离 HEAD 时为空串）。
+  listBranches?: () => Promise<WorkspaceBranchList>;
+  // 切换当前工作区到指定本地分支，返回切换后的分支名。
+  switchBranch?: (branch: string) => Promise<string>;
+  // 基于当前分支创建并切换到新分支，返回新分支名。
+  createBranch?: (branch: string) => Promise<string>;
   // 宿主支持时切换工作区根目录（桌面端选目录桥接）。
   setRoot?: (path: string) => Promise<void>;
   listFiles: (query: string) => Promise<WorkspaceFile[]>;
@@ -35,18 +46,54 @@ function createApiWorkspaceHost(apiBaseUrl: string): WorkspaceHost {
   const host: WorkspaceHost = {
     available: false,
     cwd: "",
+    branch: "",
     hint: "正在检测工作区…",
     async refresh() {
       try {
         const data = await readApi(`${apiBaseUrl}/api/workspace`);
         this.available = Boolean(data.available);
         this.cwd = typeof data.cwd === "string" ? data.cwd : "";
+        this.branch = typeof data.branch === "string" ? data.branch : "";
         this.hint = typeof data.hint === "string" ? data.hint : "";
       } catch {
         this.available = false;
         this.cwd = "";
+        this.branch = "";
         this.hint = unavailable;
       }
+    },
+    async refreshBranch() {
+      try {
+        const data = await readApi(`${apiBaseUrl}/api/workspace`);
+        this.branch = typeof data.branch === "string" ? data.branch : "";
+      } catch {
+        // 分支读取失败保留上一次结果，不影响聊天。
+      }
+    },
+    async listBranches() {
+      const data = await readApi(`${apiBaseUrl}/api/workspace/branches`);
+      return {
+        current: typeof data.current === "string" ? data.current : "",
+        branches: Array.isArray(data.branches) ? data.branches.filter((item): item is string => typeof item === "string") : [],
+      };
+    },
+    async switchBranch(branch) {
+      const data = await readApi(`${apiBaseUrl}/api/workspace/branches/switch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branch }),
+      });
+      this.branch = typeof data.branch === "string" ? data.branch : branch;
+      return this.branch;
+    },
+    async createBranch(branch) {
+      const data = await readApi(`${apiBaseUrl}/api/workspace/branches/create`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branch }),
+      });
+      this.branch = typeof data.branch === "string" ? data.branch : branch;
+      return this.branch;
     },
     async setRoot(rootPath) {
       await readApi(`${apiBaseUrl}/api/workspace/root`, {
@@ -109,6 +156,7 @@ function createApiWorkspaceHost(apiBaseUrl: string): WorkspaceHost {
 
 const emptyHost: WorkspaceHost = {
   available: false,
+  branch: "",
   hint: unavailable,
   async listFiles() { return []; },
   async readFile() { throw new Error(unavailable); },

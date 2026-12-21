@@ -83,6 +83,7 @@ type Prefs = {
   baseUrl: string;
   apiKey?: string;
   model: string;
+  contextWindow?: number;
   effort: ReasoningEffort;
   personality: Personality;
   permission: PermissionMode;
@@ -93,7 +94,6 @@ type Prefs = {
   inspectorOpen: boolean;
     sendWithEnter: boolean;
   density: UiDensity;
-  sidebarCollapsed: boolean;
   autoCompact: boolean;
   autoMemory: boolean;
   notifyOnDone: boolean;
@@ -105,6 +105,12 @@ type Prefs = {
 
 function createId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// 上下文窗口归一化：只接受正数，旧配置缺省按 128000 计。
+function normalizeContextWindow(value: unknown) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : 128000;
 }
 
 function emptyThread(extra: Partial<Thread> = {}): Thread {
@@ -158,6 +164,36 @@ function readJson<T>(key: string, fallback: T): T {
   return getChatCache().readValue(key, fallback);
 }
 
+// 把已完成回合的助手气泡移到该回合末尾，让最终回答与反馈按钮位于工具、计划和改动卡之后；
+// 中断、出错或仍待确认工具的回合保持原顺序，避免影响继续生成和审批流程。
+function normalizeAssistantOrder(items: ChatItem[]): ChatItem[] {
+  const ordered = [...items];
+  for (let start = 0; start < ordered.length; start += 1) {
+    const item = ordered[start];
+    if (item.kind !== "message" || item.role !== "user") continue;
+    let end = start + 1;
+    while (end < ordered.length) {
+      const next = ordered[end];
+      if (next.kind === "message" && next.role === "user") break;
+      end += 1;
+    }
+    const segment = ordered.slice(start + 1, end);
+    const blocked = segment.some((entry) => entry.kind === "error" || (entry.kind === "tool" && entry.text === "pending"));
+    let assistantIndex = -1;
+    for (let index = segment.length - 1; index >= 0 && !blocked; index -= 1) {
+      const entry = segment[index];
+      if (entry.kind === "message" && entry.role === "assistant" && !entry.interrupted) { assistantIndex = index; break; }
+    }
+    if (assistantIndex >= 0 && assistantIndex < segment.length - 1) {
+      const [assistant] = segment.splice(assistantIndex, 1);
+      segment.push(assistant);
+      ordered.splice(start + 1, segment.length, ...segment);
+    }
+    start = end - 1;
+  }
+  return ordered;
+}
+
 // 运行态归一化（重启读盘与回收站恢复共用）：清除流式标识、把中断的流式输出标记为已中断、
 // 进行中/待确认的工具卡与子任务按中断收尾，避免恢复后残留「进行中/待确认」的可交互状态。
 function normalizeRestoredThread(thread: Thread): Thread {
@@ -165,19 +201,20 @@ function normalizeRestoredThread(thread: Thread): Thread {
     ...thread,
     // 自主推进轮数是运行态，重启后不自动续跑。
     goalRounds: 0,
-    items: thread.items.map((item) => {
+    items: normalizeAssistantOrder(thread.items.map((item) => {
       const normalized = {
         ...item,
         streamId: undefined,
         interrupted: item.streamId && item.kind === "message" && item.role === "assistant" ? true : item.interrupted,
         text: item.kind === "tool" && ["running", "pending"].includes(item.text) ? "interrupted" : item.text,
+        finishedAt: item.kind === "tool" && ["running", "pending"].includes(item.text) ? Date.now() : item.finishedAt,
       };
       // 恢复时没有存活回合，残留的「待处理/进行中」子任务按中断失败收尾。
       if (item.kind === "dispatch" && item.subtasks?.some((sub) => sub.status === "pending" || sub.status === "running")) {
         normalized.subtasks = item.subtasks.map((sub) => sub.status === "pending" || sub.status === "running" ? { ...sub, status: "failed" as const, error: sub.error || "已中断" } : sub);
       }
       return normalized;
-    }),
+    })),
   };
 }
 
@@ -188,8 +225,13 @@ function writeJson(key: string, value: unknown) {
 
 // 恢复重启前的部分回答，清除运行标识并保留可继续执行的中断状态。
 function restoreCachedThreads() {
-  const restored = getChatCache().readThreads().map(normalizeRestoredThread).sort((left, right) => right.updatedAt - left.updatedAt);
-  let interrupted = false;
+  let orderChanged = false;
+  const restored = getChatCache().readThreads().map((thread) => {
+    const normalized = normalizeRestoredThread(thread);
+    if (normalized.items.length !== thread.items.length || normalized.items.some((item, index) => item.id !== thread.items[index].id)) orderChanged = true;
+    return normalized;
+  }).sort((left, right) => right.updatedAt - left.updatedAt);
+  let interrupted = orderChanged;
   for (const thread of restored) interrupted = interruptWorkflow(thread, "应用已重新打开，工作流已中断；请在协作页面重新运行") || interrupted;
   if (interrupted) getChatCache().saveThreads(restored);
   return restored;
@@ -202,6 +244,7 @@ export const useChatStore = defineStore("chat", () => {
     baseUrl: "",
     apiKey: "",
     model: "",
+    contextWindow: 128000,
     effort: "medium",
     personality: "none",
     permission: "request",
@@ -212,25 +255,27 @@ export const useChatStore = defineStore("chat", () => {
     inspectorOpen: false,
         sendWithEnter: true,
     density: "comfortable",
-    sidebarCollapsed: false,
-    autoCompact: false,
+    autoCompact: true,
     autoMemory: true,
     notifyOnDone: true,
     dispatchMode: true,
     agentMode: true,
     features: { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true },
-    prefVersion: 2,
+    prefVersion: 3,
   });
 
-  // 设置改版基线迁移：所有功能默认全开，老配置一次性升级到新基线。
-  if (prefs.prefVersion !== 2) {
-    prefs.autoMemory = true;
-    prefs.dispatchMode = true;
-    prefs.notifyOnDone = true;
+  // 设置基线迁移：旧版本一次性补齐默认功能；自动压缩在 v3 起默认开启并同步给已有配置。
+  const prefVersion = Number(prefs.prefVersion) || 0;
+  if (prefVersion !== 3) {
+    if (prefVersion < 2) {
+      prefs.autoMemory = true;
+      prefs.dispatchMode = true;
+      prefs.notifyOnDone = true;
+      prefs.agentMode = true;
+      prefs.features = { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true };
+    }
     prefs.autoCompact = true;
-    prefs.agentMode = true;
-    prefs.features = { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true };
-    prefs.prefVersion = 2;
+    prefs.prefVersion = 3;
     writeJson(PREF_KEY, prefs);
   }
 
@@ -260,8 +305,7 @@ export const useChatStore = defineStore("chat", () => {
   const inspectorOpen = ref(prefs.inspectorOpen === true);
   const sendWithEnter = ref(prefs.sendWithEnter !== false);
   const density = ref<UiDensity>(prefs.density === "compact" ? "compact" : "comfortable");
-  const sidebarCollapsed = ref(Boolean(prefs.sidebarCollapsed));
-  const autoCompact = ref(Boolean(prefs.autoCompact));
+  const autoCompact = ref(prefs.autoCompact !== false);
   const autoMemory = ref(Boolean(prefs.autoMemory));
   const notifyOnDone = ref(Boolean(prefs.notifyOnDone));
   // 分派模式：用户只下达需求，模型自行拆分子任务并分派多个智能体并行协作。
@@ -364,10 +408,11 @@ export const useChatStore = defineStore("chat", () => {
   const tempThreads = computed(() => threads.value.filter((item) => item.temporary && !item.archived));
   const archivedThreads = computed(() => threads.value.filter((item) => item.archived));
   // 工作流和普通聊天共用会话列表，统计各自真实运行状态。
-  const contextWindow = 128000;
+  const contextWindow = ref(normalizeContextWindow(prefs.contextWindow));
+  const contextUsed = computed(() => (usage.value?.input || 0) + (usage.value?.output || 0));
+  const contextRemaining = computed(() => Math.max(0, contextWindow.value - contextUsed.value));
   const contextPercent = computed(() => {
-    const used = (usage.value?.input || 0) + (usage.value?.output || 0);
-    if (used > 0) return Math.min(100, Math.round(used / contextWindow * 100));
+    if (contextUsed.value > 0) return Math.min(100, Math.round(contextUsed.value / contextWindow.value * 100));
     const turns = thread.value.items.filter((item) => item.kind === "message").length;
     return Math.min(100, Math.round(turns / 40 * 100));
   });
@@ -450,6 +495,14 @@ export const useChatStore = defineStore("chat", () => {
     getChatCache().saveThreads(threads.value.filter((item) => !item.temporary), changedId);
   }
 
+  // 切换当前模型上下文窗口并持久化，占用百分比与剩余统计随模型配置更新。
+  function setContextWindow(value: number) {
+    const next = normalizeContextWindow(value);
+    if (next === contextWindow.value) return;
+    contextWindow.value = next;
+    persistPrefs();
+  }
+
   // 保存当前模型及密钥，明确清空模型时不在下次启动恢复旧选择。
   function persistPrefs() {
     if (model.value.trim()) lastModel.value = model.value.trim();
@@ -458,6 +511,7 @@ export const useChatStore = defineStore("chat", () => {
       baseUrl: baseUrl.value,
       apiKey: apiKey.value.trim(),
       model: model.value.trim(),
+      contextWindow: contextWindow.value,
       effort: effort.value,
       personality: personality.value,
       permission: permission.value,
@@ -468,14 +522,13 @@ export const useChatStore = defineStore("chat", () => {
       inspectorOpen: inspectorOpen.value,
             sendWithEnter: sendWithEnter.value,
       density: density.value,
-      sidebarCollapsed: sidebarCollapsed.value,
       autoCompact: autoCompact.value,
       autoMemory: autoMemory.value,
       notifyOnDone: notifyOnDone.value,
       dispatchMode: dispatchMode.value,
       agentMode: agentMode.value,
       features: featureToggles.value,
-      prefVersion: 2,
+      prefVersion: 3,
     });
     document.documentElement.dataset.theme = theme.value;
     document.documentElement.dataset.density = density.value;
@@ -544,6 +597,15 @@ export const useChatStore = defineStore("chat", () => {
     const detail = payload.detail;
     if (detail && typeof detail === "object" && !Array.isArray(detail)) return detail as Record<string, unknown>;
     return Object.fromEntries(Object.entries(payload).filter(([key]) => !["id", "name", "status"].includes(key)));
+  }
+
+  // 工具进入终态时记录完成时间供汇总行计算耗时，回到运行/待确认时清除。
+  function markToolFinished(item: ChatItem, status: string) {
+    if (!status || status === "running" || status === "pending") {
+      item.finishedAt = undefined;
+      return;
+    }
+    if (item.finishedAt === undefined) item.finishedAt = Date.now();
   }
 
   async function refreshWorkspace() {
@@ -732,6 +794,19 @@ export const useChatStore = defineStore("chat", () => {
       turnPreDirty: baselineClean ? undefined : true,
     }));
     touch(target);
+  }
+
+  // 成功回合收尾把本轮助手气泡移到时间线末尾，最终回答与会话反馈按钮位于工具、计划和改动卡之后。
+  function moveLatestAssistantToEnd(target: Thread) {
+    for (let index = target.items.length - 1; index >= 0; index -= 1) {
+      const item = target.items[index];
+      if (item.kind !== "message" || item.role !== "assistant") continue;
+      if (index === target.items.length - 1) return;
+      target.items.splice(index, 1);
+      target.items.push(item);
+      touch(target);
+      return;
+    }
   }
 
   // 从补丁文本解析变更文件清单：按 diff --git 头取 b/ 侧路径，供卡片列表与撤销后的对比展示。
@@ -1052,6 +1127,7 @@ export const useChatStore = defineStore("chat", () => {
             }
             item.text = String(payload.status || item.text);
             item.detail = toolDetail(payload);
+            markToolFinished(item, item.text);
           }
           if (event === "plan") {
             const steps = (payload.steps || []) as PlanStep[];
@@ -1094,7 +1170,7 @@ export const useChatStore = defineStore("chat", () => {
         if (!target.items.includes(assistant)) target.items.push(assistant);
         assistant.interrupted = true;
         for (const item of target.items) {
-          if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) item.text = "interrupted";
+          if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) { item.text = "interrupted"; item.finishedAt = item.finishedAt ?? Date.now(); }
         }
         // 记录已完成批次的图片数到用户消息：续写时据此只重发未回答的图片。
         const answeredImages = batches.slice(0, answers.length).reduce((sum, batch) => sum + batch.length, 0);
@@ -1114,7 +1190,7 @@ export const useChatStore = defineStore("chat", () => {
       if (!target.items.includes(assistant)) target.items.push(assistant);
       assistant.interrupted = true;
       for (const item of target.items) {
-        if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) item.text = "interrupted";
+        if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) { item.text = "interrupted"; item.finishedAt = item.finishedAt ?? Date.now(); }
       }
       // 用户取消时只保留可恢复状态，其他异常追加错误原因；错误卡始终写入出错会话，
       // 全局错误条只在当前会话显示，避免后台会话的失败在其他会话上出现「重试」误撤完好回合。
@@ -1171,7 +1247,7 @@ export const useChatStore = defineStore("chat", () => {
     // 终态收尾：中止或失败时工具卡片与子任务卡片不能永久停在「进行中/待确认」。
     const finalizeCards = () => {
       for (const item of target.items) {
-        if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) item.text = "interrupted";
+        if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) { item.text = "interrupted"; item.finishedAt = item.finishedAt ?? Date.now(); }
       }
       if (dispatchItem?.subtasks) {
         for (const sub of dispatchItem.subtasks) {
@@ -1313,6 +1389,7 @@ export const useChatStore = defineStore("chat", () => {
             }
             item.text = String(innerData.status || item.text);
             item.detail = toolDetail(innerData);
+            markToolFinished(item, item.text);
           }
           const now = Date.now();
           if (now - lastPersistAt > 1000) {
@@ -1407,6 +1484,8 @@ export const useChatStore = defineStore("chat", () => {
         const baselineClean = Boolean(diffBaseline && !diffBaseline.text.trim());
         completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
         await insertTurnDiffCard(target, diffBaseline, baselineClean);
+        // 只有成功完成才移动气泡；中断/失败回合保留原顺序，供继续生成时按位置截断重发。
+        if (completed) moveLatestAssistantToEnd(target);
         const flags = runFlags.get(target.id);
         if (!completed && flags && !flags.guided) flags.continueQueue = false;
         turnOptions = undefined;
@@ -1418,6 +1497,8 @@ export const useChatStore = defineStore("chat", () => {
       if (flags) flags.guided = null;
       if (leftover) touch(target);
       clearLoading(target.id);
+      // 回合结束后刷新当前 Git 分支，模型执行过切换分支等命令时底部展示及时更新。
+      void workspace.value.refreshBranch?.();
       if (leftover) await executeDraft(target, leftover);
       else if (completed && shouldContinueGoal(target)) {
         // 自主目标推进：队列跑完后目标仍未完成，自动续推一轮；模型报告完成或到达轮数上限时停止。
@@ -1533,6 +1614,7 @@ export const useChatStore = defineStore("chat", () => {
     const pendingApprovals = target.items.filter((item) => item.kind === "tool" && item.text === "pending");
     for (const item of pendingApprovals) {
       item.text = "blocked";
+      item.finishedAt = item.finishedAt ?? Date.now();
       void approveTool(item.id, false);
     }
     if (pendingApprovals.length) notify(`已跳过 ${pendingApprovals.length} 个待确认操作`);
@@ -2340,11 +2422,6 @@ export const useChatStore = defineStore("chat", () => {
     notify(item.pinned ? "已置顶" : "已取消置顶");
   }
 
-  function toggleSidebar() {
-    sidebarCollapsed.value = !sidebarCollapsed.value;
-    persistPrefs();
-  }
-
   function setDensity(value?: UiDensity) {
     density.value = value || (density.value === "compact" ? "comfortable" : "compact");
     persistPrefs();
@@ -2502,7 +2579,6 @@ export const useChatStore = defineStore("chat", () => {
     addSkill,
     removeSkill,
     togglePin,
-    toggleSidebar,
     exportThread,
     workspace: workspace.value,
     workspaceStub,
@@ -2583,7 +2659,6 @@ export const useChatStore = defineStore("chat", () => {
     inspectorOpen,
     sendWithEnter,
     density,
-    sidebarCollapsed,
     autoCompact,
     notifyOnDone,
     paletteOpen,
@@ -2609,7 +2684,10 @@ export const useChatStore = defineStore("chat", () => {
     visibleThreads,
     archivedThreads,
     contextWindow,
+    contextUsed,
+    contextRemaining,
     contextPercent,
+    setContextWindow,
     canFetchModels,
     credentialsReady,
     dashboardGroups,
@@ -2700,7 +2778,6 @@ export const useChatStore = defineStore("chat", () => {
     addSkill,
     removeSkill,
     togglePin,
-    toggleSidebar,
     setDensity,
     setSendWithEnter,
     setAutoCompact,

@@ -4,9 +4,11 @@ import { useRouter } from "vue-router";
 import { ArrowDown, Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import { useWorkflowStore } from "../../stores/workflow";
-import type { ChatMode, ImageAttachment, PermissionMode, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
+import type { ChatMode, ImageAttachment, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
 import { attachmentSummary, formatAttachmentSize, isImageAttachment, isTextAttachment } from "../../lib/chat-types";
+import { PERMISSION_LEVELS, confirmFullAccess, permissionLevelIndex, permissionLevelOf, type PermissionLevelValue } from "../../lib/permission-levels";
 import { BUILTIN_SKILLS } from "../../lib/workbench-helpers";
+import BranchPicker from "./branch-picker.vue";
 
 const chat = useChatStore();
 const workflow = useWorkflowStore();
@@ -24,7 +26,59 @@ const modes: ChatMode[] = ["agent", "chat", "plan"];
 const efforts: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh"];
 // ChatGPT 同款底部操作区：模式 / 推理 / 权限均以中文标签展示。
 const modeLabels: Record<ChatMode, string> = { agent: "智能体", chat: "聊天", plan: "计划" };
+// 模式悬浮提示：说明三种模式各自的工具权限与适用场景。
+const modeHints: Record<ChatMode, string> = {
+  agent: "智能体：可调用工具读写文件、执行命令、操作 Git / 浏览器并分派子任务",
+  chat: "聊天：纯对话，不调用工具、不改动工作区",
+  plan: "计划：只读调研并生成步骤计划，批准后再切到智能体执行",
+};
 const effortLabels: Record<ReasoningEffort, string> = { minimal: "极简", low: "低", medium: "中", high: "高", xhigh: "极高" };
+// 思考强度进度条：当前档位序号与填充百分比，供滑块轨道绘制进度。
+const effortIndex = computed(() => Math.max(0, efforts.indexOf(chat.effort)));
+const effortPercent = computed(() => (effortIndex.value / (efforts.length - 1)) * 100);
+// 拖动进度条时按档位取整并切换思考强度。
+function onEffortSlide(event: Event) {
+  const next = efforts[Number((event.target as HTMLInputElement).value)];
+  if (next && next !== chat.effort) chat.setEffort(next);
+}
+// 执行权限：三级滑块当前定位、拖动预览档位与填充百分比，交互与思考强度一致。
+const permissionSliderIndex = ref(permissionLevelIndex(chat.permission));
+const currentPermission = computed(() => permissionLevelOf(chat.permission));
+const previewPermission = computed(() => PERMISSION_LEVELS[permissionSliderIndex.value] || currentPermission.value);
+const permissionPercent = computed(() => (permissionSliderIndex.value / (PERMISSION_LEVELS.length - 1)) * 100);
+const permissionTitle = computed(() => `执行权限：${currentPermission.value.label}（${currentPermission.value.hint}）`);
+watch(() => chat.permission, (mode) => {
+  permissionSliderIndex.value = permissionLevelIndex(mode);
+});
+// 拖动权限滑块时先预览目标档位，松手后再确认并生效。
+function onPermissionSlide(event: Event) {
+  permissionSliderIndex.value = Number((event.target as HTMLInputElement).value);
+}
+// 切换执行权限：进入完全访问前先二次确认，取消则保持原档位并还原滑块。
+async function choosePermission(value: PermissionLevelValue) {
+  const index = PERMISSION_LEVELS.findIndex((item) => item.value === value);
+  if (index < 0) return false;
+  permissionSliderIndex.value = index;
+  if (value === currentPermission.value.value) return true;
+  if (value === "full" && !(await confirmFullAccess())) {
+    permissionSliderIndex.value = permissionLevelIndex(chat.permission);
+    return false;
+  }
+  chat.setPermission(value);
+  return true;
+}
+// 滑块松手时应用所选档位；被二次确认取消时把滑块退回原档位。
+async function onPermissionCommit(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const level = PERMISSION_LEVELS[Number(input.value)];
+  if (!level) {
+    permissionSliderIndex.value = permissionLevelIndex(chat.permission);
+    input.value = String(permissionLevelIndex(chat.permission));
+    return;
+  }
+  const applied = await choosePermission(level.value);
+  if (!applied) input.value = String(permissionLevelIndex(chat.permission));
+}
 const slashItems = computed(() => chat.commands.filter(chat.slashQuery));
 const mentionItems = computed(() => chat.workspaceFiles
   .filter((item) => !chat.mentionQuery || item.path.toLowerCase().includes(chat.mentionQuery.toLowerCase()) || item.name.toLowerCase().includes(chat.mentionQuery.toLowerCase()))
@@ -47,6 +101,17 @@ const activeModelRow = computed(() => workflow.models.find((item) => item.baseUr
 const activeModelLabel = computed(() => activeModelRow.value?.name || chat.model || "选择模型");
 // 上下文的占用百分比只做一个小环，放量信息收进悬停提示。
 const contextRingStyle = computed(() => ({ "--pct": `${Math.max(0, Math.min(100, chat.contextPercent))}%` }));
+// 把 token 数格式化为易读文本：百万级显示 1M，其余显示千分位整数与配置选项一致。
+function formatContextTokens(value: number) {
+  const rounded = Math.max(0, Math.round(value));
+  if (rounded >= 1000000) return `${(rounded / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+  return rounded.toLocaleString("en-US");
+}
+// 当前剩余上下文统计：按所选模型上下文窗口减去本会话最近一次用量。
+const contextRemainingText = computed(() => `${formatContextTokens(chat.contextRemaining)} / ${formatContextTokens(chat.contextWindow)}`);
+const contextRemainingTitle = computed(() => `剩余上下文 ${chat.contextRemaining} tokens · 已用 ${chat.contextUsed} / 窗口 ${chat.contextWindow}`);
+// 当前工作区所在的 Git 分支；非 Git 仓库时为空不显示。
+const gitBranch = computed(() => chat.workspace.branch || "");
 
 // 可切换的模型行：模型 ID 已填的才有意义，手动加的空行不进下拉。
 const usableModels = computed(() => workflow.models.filter((item) => item.model.trim()));
@@ -468,10 +533,64 @@ function handleKeydown(event: KeyboardEvent) {
               type="button"
               class="mode-chip"
               :class="{ on: chat.thread.mode === mode }"
+              :title="modeHints[mode]"
               :aria-pressed="chat.thread.mode === mode"
               @click="chat.setMode(mode)"
             >{{ modeLabels[mode] }}</button>
           </div>
+
+          <!-- 执行权限紧挨对话模式；三级滑块弹出选择，完全访问需二次确认。 -->
+          <el-popover placement="top-start" :width="288" trigger="click" popper-class="permission-popover">
+            <template #reference>
+              <button
+                class="cbar-chip permission-chip"
+                :data-tone="currentPermission.tone"
+                type="button"
+                :title="permissionTitle"
+                aria-label="选择执行权限"
+              >
+                <span class="perm-dot" :data-tone="currentPermission.tone" aria-hidden="true"></span>
+                <span class="cbar-chip-label">{{ currentPermission.label }}</span>
+                <el-icon class="chip-caret" aria-hidden="true"><ArrowDown /></el-icon>
+              </button>
+            </template>
+            <!-- 权限弹层：头部显示当前档位与风险等级，下方滑块沿用思考强度的三段刻度。 -->
+            <div class="permission-pop" :data-tone="previewPermission.tone" :style="{ '--pct': `${permissionPercent}%` }">
+              <div class="permission-pop-head">
+                <span class="permission-pop-title">
+                  <span class="perm-dot" :data-tone="previewPermission.tone" aria-hidden="true"></span>
+                  <strong>{{ previewPermission.label }}</strong>
+                </span>
+                <span class="permission-pop-badge">{{ previewPermission.badge }}</span>
+              </div>
+              <p class="permission-pop-hint">{{ previewPermission.hint }}</p>
+              <div class="permission-bar">
+                <input
+                  class="permission-range"
+                  type="range"
+                  min="0"
+                  :max="PERMISSION_LEVELS.length - 1"
+                  step="1"
+                  :value="permissionSliderIndex"
+                  aria-label="执行权限"
+                  :aria-valuetext="previewPermission.label"
+                  @input="onPermissionSlide"
+                  @change="onPermissionCommit"
+                />
+                <div class="permission-ticks" role="group" aria-label="执行权限档位">
+                  <button
+                    v-for="(level, index) in PERMISSION_LEVELS"
+                    :key="level.value"
+                    type="button"
+                    :class="['permission-tick', { current: index === permissionSliderIndex }]"
+                    :aria-pressed="index === permissionSliderIndex"
+                    :title="level.hint"
+                    @click="choosePermission(level.value)"
+                  >{{ level.label }}</button>
+                </div>
+              </div>
+            </div>
+          </el-popover>
 
           <div class="composer-trailing">
             <el-dropdown trigger="click" @command="changeModel">
@@ -500,26 +619,35 @@ function handleKeydown(event: KeyboardEvent) {
                   <span class="cbar-chip-label">{{ effortLabels[chat.effort] }}</span>
                 </button>
               </template>
-              <!-- ChatGPT 式思考强度滑杆：圆点档位，点击即切换。 -->
+              <!-- 思考强度进度条：拖动滑块或点击下方档位切换。 -->
               <div class="effort-pop">
                 <div class="effort-pop-head">
                   <strong>{{ effortLabels[chat.effort] }}</strong>
                   <span class="effort-pop-model" :title="chat.model">{{ chat.model || "未选择模型" }}</span>
                 </div>
-                <div class="effort-slider" role="slider" aria-label="对话强度" :aria-valuetext="effortLabels[chat.effort]">
-                  <button
-                    v-for="(item, index) in efforts"
-                    :key="item"
-                    type="button"
-                    :class="['effort-dot', { current: item === chat.effort }]"
-                    :title="effortLabels[item]"
-                    :aria-label="effortLabels[item]"
-                    @click="chat.setEffort(item)"
-                  ></button>
-                </div>
-                <div class="effort-scale">
-                  <span>极简</span>
-                  <span>极高</span>
+                <div class="effort-bar" :style="{ '--pct': `${effortPercent}%` }">
+                  <input
+                    class="effort-range"
+                    type="range"
+                    min="0"
+                    :max="efforts.length - 1"
+                    step="1"
+                    :value="effortIndex"
+                    aria-label="对话强度"
+                    :aria-valuetext="effortLabels[chat.effort]"
+                    @input="onEffortSlide"
+                  />
+                  <div class="effort-ticks" role="group" aria-label="对话强度档位">
+                    <button
+                      v-for="item in efforts"
+                      :key="item"
+                      type="button"
+                      :class="['effort-tick', { current: item === chat.effort }]"
+                      :aria-pressed="item === chat.effort"
+                      :title="effortLabels[item]"
+                      @click="chat.setEffort(item)"
+                    >{{ effortLabels[item] }}</button>
+                  </div>
                 </div>
               </div>
             </el-popover>
@@ -547,7 +675,12 @@ function handleKeydown(event: KeyboardEvent) {
           </div>
         </div>
       </form>
-      <p class="composer-foot">内容由 AI 生成，请注意核查</p>
+      <!-- 输入框下方：剩余上下文统计、当前 Git 分支与内容提示。 -->
+      <p class="composer-foot">
+        <span class="composer-meta-item" :title="contextRemainingTitle">剩余上下文 {{ contextRemainingText }}</span>
+        <BranchPicker v-if="gitBranch" />
+        <span class="composer-meta-item">内容由 AI 生成，请注意核查</span>
+      </p>
     </div>
   </div>
 </template>

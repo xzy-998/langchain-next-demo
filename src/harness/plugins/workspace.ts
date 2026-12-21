@@ -43,6 +43,8 @@ const DISABLED_HINT = "工作区未接入。设置 WORKSPACE_ROOT 为有效目�
 const DEFAULT_HINT = "工作区已接入。request 权限下写入和命令需要确认。";
 
 export type WorkspaceFile = { path: string; name: string; directory?: boolean };
+// 本地分支列表结果：current 为当前分支，空串表示分离 HEAD。
+export type WorkspaceBranchList = { current: string; branches: string[] };
 
 export type WorkspaceService = {
   available: boolean;
@@ -68,6 +70,14 @@ export type WorkspaceService = {
   rollbackTurnPatch: (patch: string, newFiles: string[]) => Promise<{ restored: string[] }>;
   gitDiff: (base?: string, signal?: AbortSignal) => Promise<string>;
   gitCommand: (command: string, signal?: AbortSignal) => Promise<{ command: string; output: string; exitCode: number }>;
+  // 当前 Git 分支：非仓库返回空串，分离 HEAD 时返回短提交号。
+  gitBranch: () => Promise<string>;
+  // 当前工作区的本地分支列表；current 为当前分支（分离 HEAD 时为空串）。
+  listBranches: () => Promise<WorkspaceBranchList>;
+  // 切换到指定本地分支，不自动丢弃或暂存工作区改动。
+  switchBranch: (branch: string) => Promise<{ branch: string }>;
+  // 以当前所在分支为基线创建并立即切换到新分支。
+  createBranch: (branch: string) => Promise<{ branch: string; from: string }>;
 };
 
 export function isWorkspaceTool(name: string) {
@@ -619,12 +629,40 @@ function isManagedBranchWorkspace(root: string) {
   }
 }
 
+// 校验分支名后再交给参数数组形式的 Git 命令，拒绝会破坏引用格式或解析成选项的输入。
+async function normalizeBranchName(cwd: string, input: string) {
+  const name = String(input || "").trim();
+  if (!name) throw new Error("请填写分支名称");
+  if (name.startsWith("-")) throw new Error("分支名不能以 - 开头");
+  if (/[\s\x00-\x1f\x7f]/.test(name)) throw new Error("分支名不能包含空白或控制字符");
+  if (name.toUpperCase() === "HEAD") throw new Error("分支名不合法：HEAD");
+  const valid = await runGitCapture(["check-ref-format", `refs/heads/${name}`], cwd);
+  if (valid.exitCode !== 0) throw new Error(`分支名不合法：${name}`);
+  return name;
+}
+
+// 把 Git 原生英文报错转成界面可直接展示的中文原因，保留未覆盖错误的简要原文。
+function formatBranchGitError(output: string, fallback: string) {
+  const text = output.replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean).join(" ");
+  if (/would be overwritten|local changes/i.test(text)) return "当前工作区有未提交修改，与目标分支冲突，请先提交或暂存后再切换";
+  if (/already (?:used by worktree|checked out)/i.test(text)) return "目标分支已在其他工作区检出，无法在当前工作区切换";
+  if (/already exists/i.test(text)) return "同名分支已存在，请换一个名称";
+  if (/not a valid branch name|invalid reference/i.test(text)) return "分支名不合法";
+  return text ? `${fallback}：${text.slice(0, 160)}` : fallback;
+}
+
 export function createWorkspaceService(root: string): WorkspaceService {
   // 初始根同样做真实路径归一化，与 setRoot 保持一致的拼写（展开 8.3 短名、解析链接）。
   let cwd = root ? canonicalPath(root) : "";
   // 后台进程退出事件按 service 实例隔离：并发会话（分派/分叉）各自 drain 自己启动的进程，不互相串数据。
   const backgroundEvents: BackgroundExitEvent[] = [];
   const backgroundProcesses = new Map<number, BackgroundEntry>();
+  // 分支操作前确认当前目录仍在同一个 Git 工作树内。
+  async function assertGitWorktree() {
+    if (!cwd) throw new Error(DISABLED_HINT);
+    const inside = await runGitCapture(["rev-parse", "--is-inside-work-tree"], cwd);
+    if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") throw new Error("当前工作区不是 Git 仓库");
+  }
   return {
     get available() { return Boolean(cwd); },
     get cwd() { return cwd; },
@@ -857,6 +895,67 @@ export function createWorkspaceService(root: string): WorkspaceService {
       const argumentsText = command.trim();
       if (!argumentsText) throw new Error("请填写 Git 命令参数");
       return this.runCommand(`git ${argumentsText}`, signal);
+    },
+    // 当前 Git 分支：非仓库返回空串，分离 HEAD 时回退到短提交号。
+    async gitBranch() {
+      if (!cwd) return "";
+      try {
+        const branch = await runGitCapture(["branch", "--show-current"], cwd);
+        if (branch.exitCode !== 0) return "";
+        const name = branch.stdout.trim();
+        if (name) return name;
+        const head = await runGitCapture(["rev-parse", "--short", "HEAD"], cwd);
+        return head.exitCode === 0 && head.stdout.trim() ? `HEAD ${head.stdout.trim()}` : "";
+      } catch {
+        return "";
+      }
+    },
+    // 读取当前工作区的本地分支列表：当前分支与 refs/heads 并行获取，空仓库仍列出未出生分支。
+    async listBranches() {
+      await assertGitWorktree();
+      const [currentResult, refsResult] = await Promise.all([
+        runGitCapture(["branch", "--show-current"], cwd),
+        runGitCapture(["for-each-ref", "--format=%(refname:short)", "refs/heads/"], cwd),
+      ]);
+      if (currentResult.exitCode !== 0) throw new Error(formatBranchGitError(currentResult.stderr || currentResult.stdout, "读取当前分支失败"));
+      if (refsResult.exitCode !== 0) throw new Error(formatBranchGitError(refsResult.stderr || refsResult.stdout, "读取本地分支失败"));
+      const current = currentResult.stdout.trim();
+      const branches = refsResult.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      // 空仓库尚无提交时 refs/heads 为空，仍把当前未出生分支列入列表便于界面显示。
+      if (current && !branches.includes(current)) branches.unshift(current);
+      return { current, branches };
+    },
+    // 切换本地分支：同分支直接返回，失败时将 Git 报错转为中文原因且不改动工作区文件。
+    async switchBranch(input: string) {
+      await assertGitWorktree();
+      const name = await normalizeBranchName(cwd, input);
+      const currentResult = await runGitCapture(["branch", "--show-current"], cwd);
+      const current = currentResult.exitCode === 0 ? currentResult.stdout.trim() : "";
+      const target = await runGitCapture(["show-ref", "--verify", "--quiet", `refs/heads/${name}`], cwd);
+      if (target.exitCode !== 0) throw new Error(`本地分支不存在：${name}`);
+      if (current === name) return { branch: name };
+      const switched = await runGitCapture(["switch", "--", name], cwd);
+      if (switched.exitCode !== 0) throw new Error(formatBranchGitError(`${switched.stderr}\n${switched.stdout}`, "切换分支失败"));
+      const after = await runGitCapture(["branch", "--show-current"], cwd);
+      return { branch: after.exitCode === 0 && after.stdout.trim() ? after.stdout.trim() : name };
+    },
+    // 以当前分支为基线创建并切换到新分支；分离 HEAD、同名分支与非法名称直接拒绝。
+    async createBranch(input: string) {
+      await assertGitWorktree();
+      const name = await normalizeBranchName(cwd, input);
+      const currentResult = await runGitCapture(["branch", "--show-current"], cwd);
+      if (currentResult.exitCode !== 0) throw new Error(formatBranchGitError(currentResult.stderr || currentResult.stdout, "读取当前分支失败"));
+      const from = currentResult.stdout.trim();
+      if (!from) throw new Error("当前处于分离 HEAD 状态，无法基于当前分支创建新分支，请先切换到已有分支");
+      const exists = await runGitCapture(["show-ref", "--verify", "--quiet", `refs/heads/${name}`], cwd);
+      if (exists.exitCode === 0) throw new Error(`同名分支已存在：${name}`);
+      // 显式以当前分支为基线创建，保留工作区未提交改动；空仓库尚无 HEAD 时退化为直接建新分支。
+      const head = await runGitCapture(["rev-parse", "--verify", "--quiet", "HEAD"], cwd);
+      const created = head.exitCode === 0
+        ? await runGitCapture(["switch", "-c", name, "--", from], cwd)
+        : await runGitCapture(["switch", "-c", name], cwd);
+      if (created.exitCode !== 0) throw new Error(formatBranchGitError(`${created.stderr}\n${created.stdout}`, "创建分支失败"));
+      return { branch: name, from };
     },
   };
 }

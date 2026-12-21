@@ -109,8 +109,16 @@ export function wrapModel(base: GraphModel): GraphModel {
   return wrapped;
 }
 
+// 归一化 Base URL：去掉尾部斜杠；只填域名没有路径时默认补 /v1，兼容漏写路径的 OpenAI 兼容网关。
 export function normalizeBaseUrl(value: string) {
-  return value.trim().replace(/\/+$/, "");
+  const trimmed = value.trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.pathname.replace(/\/+$/, "")) return `${parsed.origin}/v1${parsed.search}`;
+  } catch {
+    // 非法地址保持原样，由后续请求或校验报错。
+  }
+  return trimmed;
 }
 
 export function createChatGraph(model: { invoke(messages: BaseMessage[]): Promise<BaseMessage> }) {

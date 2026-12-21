@@ -3,7 +3,7 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { writeSse } from "../harness/stream";
 import { ChatService } from "./chat.service";
-import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceCommandDto, WorkspaceRootDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
+import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceBranchDto, WorkspaceCommandDto, WorkspaceRootDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
 import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto, WorkspaceRollbackDto } from "../workspaces/workspace-request.dto";
@@ -169,7 +169,7 @@ export class ChatController {
     return this.chatService.compact(body);
   }
 
-  @Post("models")
+  @Post("models") @HttpCode(200)
   @ApiOperation({ summary: "获取模型列表" })
   async getModels(@Body() body: ModelsRequestDto) {
     return this.chatService.getModels(body);
@@ -192,6 +192,25 @@ export class ChatController {
   // 目录由用户在宿主界面主动选择；写入边界、命令与 git 都随新根目录生效。
   setWorkspaceRoot(@Body() body: WorkspaceRootDto) {
     return this.chatService.setWorkspaceRoot(body.path);
+  }
+
+  @Get("workspace/branches")
+  @ApiOperation({ summary: "读取当前工作区的本地分支列表" })
+  workspaceBranches() {
+    return this.chatService.workspaceBranches();
+  }
+
+  @Post("workspace/branches/switch") @HttpCode(200)
+  @ApiOperation({ summary: "切换当前工作区到指定本地分支" })
+  // 回合进行中或存在待确认操作时由服务明确拒绝，不抢占正在使用的分支。
+  switchWorkspaceBranch(@Body() body: WorkspaceBranchDto) {
+    return this.chatService.switchWorkspaceBranch(body.branch);
+  }
+
+  @Post("workspace/branches/create") @HttpCode(200)
+  @ApiOperation({ summary: "基于当前分支在当前工作区创建并切换新分支" })
+  createWorkspaceBranch(@Body() body: WorkspaceBranchDto) {
+    return this.chatService.createWorkspaceBranch(body.branch);
   }
 
   @Get("workspace/files")

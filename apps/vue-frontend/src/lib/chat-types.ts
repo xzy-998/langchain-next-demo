@@ -90,6 +90,8 @@ export type ChatItem = {
   title?: string;
   // 工具注册名（工具卡片用）：批准卡按它判断能否提供「本项目总是允许」。
   toolName?: string;
+  // 工具结束时间：用于汇总行显示单步与整组耗时。
+  finishedAt?: number;
   // 回合级 diff 卡：本回合新增变更的文件路径列表。
   diffFiles?: string[];
   // 回合补丁：回合开始基线干净时采集，撤销按钮据此回滚；基线脏时只标 turnPreDirty 警示。

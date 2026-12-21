@@ -290,16 +290,41 @@ export class ChatService {
     }
   }
 
-  workspace() {
+  async workspace() {
     const service = this.ctx.get<WorkspaceService>("workspace");
-    return { available: service.available, cwd: service.cwd, hint: service.hint };
+    return { available: service.available, cwd: service.cwd, hint: service.hint, branch: await service.gitBranch() };
+  }
+
+  // 回合进行中或存在待确认操作时拒绝改变工作区状态，避免模型上下文与执行目录/分支不一致。
+  private ensureWorkspaceIdle(action: string) {
+    if (this.activeTurns > 0) throw new BadRequestException(`有回复正在进行，请等当前回合结束后再${action}`);
+    if (this.ctx.get<ApprovalGate>("approvals").pendingCount() > 0) throw new BadRequestException(`有等待确认的操作，请先批准或跳过后再${action}`);
+  }
+
+  // 当前工作区的本地分支列表，供输入框底部切换/新建分支弹层使用。
+  async workspaceBranches() {
+    try { return await this.requireWorkspace().listBranches(); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "读取本地分支失败"); }
+  }
+
+  // 切换当前工作区的 Git 分支；回合结束且无待确认操作时才允许。
+  async switchWorkspaceBranch(branch: string) {
+    this.ensureWorkspaceIdle("切换分支");
+    try { return await this.requireWorkspace().switchBranch(branch); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "切换分支失败"); }
+  }
+
+  // 以当前所在分支为基线创建并切换到新分支；守卫与切换分支一致。
+  async createWorkspaceBranch(branch: string) {
+    this.ensureWorkspaceIdle("创建分支");
+    try { return await this.requireWorkspace().createBranch(branch); }
+    catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "创建分支失败"); }
   }
 
   // 用户在宿主界面选择目录后切换工作区根；后续工具读写与命令都以新目录为根。
   setWorkspaceRoot(input: string) {
     // 回合进行中或存在待确认操作时拒绝切换：工具的执行目录必须与模型上下文中的工作目录一致。
-    if (this.activeTurns > 0) throw new BadRequestException("有回复正在进行，请等当前回合结束后再切换工作区");
-    if (this.ctx.get<ApprovalGate>("approvals").pendingCount() > 0) throw new BadRequestException("有等待确认的操作，请先批准或跳过后再切换工作区");
+    this.ensureWorkspaceIdle("切换工作区");
     const service = this.ctx.get<WorkspaceService>("workspace");
     try {
       service.setRoot(input);
@@ -383,25 +408,39 @@ export class ChatService {
     return { ok: true };
   }
 
+  // 获取模型列表：根地址自动补 /v1；其它自定义路径失败时再试补 /v1，并回传生效地址。
   async getModels(body: ModelsRequestDto) {
-    try {
-      const baseUrl = normalizeBaseUrl(body.baseUrl);
-      const response = await fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${body.apiKey.trim()}` },
-      });
-      const data = (await response.json()) as { data?: Array<{ id?: string }> };
-      if (!response.ok) throw new Error("模型列表接口返回失败");
-      const models = (data.data || []).map((item) => item.id).filter((id): id is string => Boolean(id));
-      return { models };
-    } catch (error) {
-      console.error("模型列表请求失败:", error);
-      throw new BadGatewayException("模型列表请求失败，请检查网络、Base URL 和 API Key");
+    const rawBaseUrl = body.baseUrl.trim().replace(/\/+$/, "");
+    const baseUrl = normalizeBaseUrl(body.baseUrl);
+    const apiKey = body.apiKey.trim();
+    // 模型列表接口按 API Key 鉴权并限时 30 秒，避免上游无响应时一直挂起。
+    const fetchModels = async (url: string): Promise<string[] | null> => {
+      try {
+        const response = await fetch(url, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!response.ok) return null;
+        const data = (await response.json()) as { data?: Array<{ id?: string }> };
+        return (data.data || []).map((item) => item.id).filter((id): id is string => Boolean(id));
+      } catch {
+        return null;
+      }
+    };
+    const direct = await fetchModels(`${baseUrl}/models`);
+    if (direct) return baseUrl === rawBaseUrl ? { models: direct } : { models: direct, baseUrl };
+    const v1Base = baseUrl.endsWith("/v1") ? "" : `${baseUrl}/v1`;
+    if (v1Base) {
+      const fallback = await fetchModels(`${v1Base}/models`);
+      if (fallback) return { models: fallback, baseUrl: v1Base };
     }
+    console.error("模型列表请求失败:", baseUrl);
+    throw new BadGatewayException("模型列表请求失败，请检查网络、Base URL 和 API Key");
   }
 
   // 连接测试用与聊天完全相同的请求路径（baseURL + /chat/completions），
-  // 把上游真实错误透传给界面；根路径失败而 /v1 正常时提示用户补全地址。
+  // 把上游真实错误透传给界面；自定义路径失败而补 /v1 正常时回传生效地址供界面自动回填。
   async testModelConnection(body: ModelTestRequestDto) {
     const baseUrl = normalizeBaseUrl(body.baseUrl);
     const model = body.model.trim();
@@ -432,10 +471,14 @@ export class ChatService {
       if (first.status === 401 || first.status === 403) {
         return { ok: false, status: first.status, latencyMs: Date.now() - started, error: toError(first.text, `HTTP ${first.status}`) };
       }
-      const second = await call(`${baseUrl}/v1/chat/completions`, timeoutMs);
+      if (baseUrl.endsWith("/v1")) {
+        return { ok: false, status: first.status, latencyMs: Date.now() - started, error: toError(first.text, `HTTP ${first.status}`) };
+      }
+      const v1Base = `${baseUrl}/v1`;
+      const second = await call(`${v1Base}/chat/completions`, timeoutMs);
       if (second.status >= 200 && second.status < 300) {
         const content = this.readReplyContent(second.text);
-        return { ok: true, latencyMs: Date.now() - started, reply: content, hint: `当前地址聊天不通（HTTP ${first.status}），但 ${baseUrl}/v1 可用：请把 Base URL 改为 ${baseUrl}/v1` };
+        return { ok: true, baseUrl: v1Base, latencyMs: Date.now() - started, reply: content, hint: `当前地址聊天不通（HTTP ${first.status}），已自动改用 ${v1Base}` };
       }
       return { ok: false, status: second.status, latencyMs: Date.now() - started, error: toError(second.text, `HTTP ${second.status}`) };
     } catch (error) {

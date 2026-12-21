@@ -5,7 +5,7 @@ const os = require('os')
 const path = require('path')
 const { template } = require('./menuConfig')
 const { registerEventConfig } = require('./eventConfig')
-const { isAllowedRendererNavigation, resolveRendererTarget } = require("./workbench/runtime/renderer-target")
+const { isAllowedRendererNavigation, isChatRendererTarget, resolveRendererTarget } = require("./workbench/runtime/renderer-target")
 const { getProjectName, getProjectRoot } = require("./workbench/project/project-config")
 const { createAppLogger, registerProcessGuards } = require('./workbench/app-logger')
 const { describeError, showNativeError } = require('./workbench/error-feedback')
@@ -308,6 +308,15 @@ const createWindow = () => {
   mainWindow.webContents.on('will-redirect', (event, url) => {
     if (!isAllowedRendererNavigation(url, rendererTarget)) event.preventDefault()
   })
+  // 开发态聊天窗口同样限制子框架导航：交互视图 srcdoc 沙箱只允许 about:blank / about:srcdoc，其余一律拦截。
+  if (isChatRendererTarget(rendererTarget)) {
+    mainWindow.webContents.on('will-frame-navigate', (event) => {
+      if (event.isMainFrame) return
+      const url = String(event.url || '')
+      if (url === 'about:blank' || url.startsWith('about:srcdoc')) return
+      event.preventDefault()
+    })
+  }
   if (rendererTarget.type === 'url') {
     mainWindow.webContents.loadURL(rendererTarget.page)
   } else if (fs.existsSync(rendererTarget.file)) {
@@ -370,7 +379,8 @@ if (!hasSingleInstance) {
       protocolCleanup = registerWorkbenchProtocol({ protocolModule: protocol, rootDirectory: rendererTarget.root })
     }
     sessionSecurityCleanup = configureSessionSecurity(session.defaultSession, {
-      rendererUrl: process.env.ELECTRON_RENDERER_URL || ''
+      rendererUrl: process.env.ELECTRON_RENDERER_URL || '',
+      allowSrcdocInlineScripts: isChatRendererTarget(rendererTarget)
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate(template))
     if (!businessMode) {

@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { resolveRendererUrl } = require('./renderer-target')
+const { isChatRendererTarget, resolveRendererUrl } = require('./renderer-target')
 
 test('传入前端地址时直接使用该地址且不启动前端', async () => {
   assert.equal(typeof resolveRendererUrl, 'function')
@@ -46,4 +46,15 @@ test('手动地址无效时不启动前端并报错', async () => {
   }), /请输入完整的前端 HTTP\(S\) 地址/)
 
   assert.equal(startCount, 0)
+})
+
+test('仅开发态聊天路由目标被识别为聊天窗口', () => {
+  assert.equal(isChatRendererTarget({ type: 'url', page: 'http://127.0.0.1:33000/#/chat' }), true)
+  assert.equal(isChatRendererTarget({ type: 'url', page: 'http://127.0.0.1:33000/#/chat/thread-1' }), true)
+  assert.equal(isChatRendererTarget({ type: 'url', page: 'http://127.0.0.1:33000/#/chat?new=1' }), true)
+  assert.equal(isChatRendererTarget({ type: 'url', page: 'http://127.0.0.1:33000/#/workspace' }), false)
+  assert.equal(isChatRendererTarget({ type: 'url', page: 'http://127.0.0.1:5174/' }), false)
+  assert.equal(isChatRendererTarget({ type: 'url', page: 'not a url' }), false)
+  assert.equal(isChatRendererTarget({ type: 'protocol', page: 'workbench://app/index.html' }), false)
+  assert.equal(isChatRendererTarget(null), false)
 })

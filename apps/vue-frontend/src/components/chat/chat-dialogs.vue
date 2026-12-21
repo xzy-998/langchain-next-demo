@@ -73,7 +73,7 @@ function downloadLogs() {
       <p><kbd>Ctrl+F</kbd> 查找 · <kbd>Enter</kbd> 下一项 · <kbd>Shift+Enter</kbd> 上一项</p>
       <p><kbd>Ctrl+O</kbd> 复制最近回复 · <kbd>↑</kbd> / <kbd>↓</kbd> 翻看历史输入</p>
       <p><kbd>Ctrl+K</kbd> 命令面板 · <kbd>Ctrl+N</kbd> 新会话 · <kbd>Ctrl+L</kbd> 聚焦输入</p>
-      <p><kbd>Ctrl+[</kbd> 折叠会话栏 · <kbd>Ctrl+B</kbd> 任务侧栏 · <kbd>Ctrl+Shift+E</kbd> 导出</p>
+      <p><kbd>Ctrl+B</kbd> 任务侧栏 · <kbd>Ctrl+Shift+E</kbd> 导出</p>
       <p><kbd>/</kbd> 斜杠命令 · <kbd>/pin</kbd> 置顶 · <kbd>/export</kbd> 导出 Markdown</p>
     </div>
 

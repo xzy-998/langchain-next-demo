@@ -18,7 +18,6 @@ import {
   Moon,
   Plus,
   Search,
-  Setting,
   Sunny,
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
@@ -27,9 +26,7 @@ import { TRASH_RETENTION_MS } from "../../lib/chat-cache";
 import type { ChatProject, Thread } from "../../lib/chat-types";
 
 // ChatGPT 桌面版式侧边栏：品牌菜单、新聊天、置顶 / 项目 / 临时 / 最近分组，
-// 每行悬停出现“更多”菜单，支持行内重命名与移入项目。
-const emit = defineEmits<{ navigate: [] }>();
-defineProps<{ narrow: boolean }>();
+// 每行悬停出现“更多”菜单，支持行内重命名与移入项目。侧栏常驻显示，不提供折叠。
 const chat = useChatStore();
 const router = useRouter();
 
@@ -94,22 +91,22 @@ const rows = computed<Row[]>(() => {
   return list;
 });
 
+// 切换并打开选中的会话。
 function openThread(item: Thread) {
   chat.selectThread(item.id);
-  emit("navigate");
   void router.push("/chat");
 }
 
+// 新建会话并回到聊天页。
 function startNewChat() {
   chat.newThread();
-  emit("navigate");
   void router.push("/chat");
 }
 
+// 在指定项目下新建会话。
 function newChatInProject(projectId: string) {
   chat.setProjectContext(projectId);
   chat.newThread(projectId);
-  emit("navigate");
   void router.push("/chat");
 }
 
@@ -171,6 +168,7 @@ function commitNewProject() {
   expandedProjects.value = next;
 }
 
+// 应用菜单命令统一入口，处理主题、终端、浏览器、窗口和临时聊天。
 function runBrandMenu(command: string) {
   if (command === "theme-light") chat.setTheme("light");
   else if (command === "theme-dark") chat.setTheme("dark");
@@ -181,7 +179,6 @@ function runBrandMenu(command: string) {
   else if (command === "new-window") openNewWindow();
   else if (command === "temp") {
     chat.newTemporaryThread();
-    emit("navigate");
     void router.push("/chat");
   }
 }
@@ -207,6 +204,7 @@ async function openBrowser() {
   await desktop.openBrowser().catch(() => ElMessage.warning("内置浏览器打开失败"));
 }
 
+// 会话右键菜单命令，处理置顶、重命名、项目移动、归档删除以及分叉导出。
 async function runThreadMenu(command: string, item: Thread) {
   if (command === "pin") chat.togglePin(item.id);
   else if (command === "rename") startRename("thread", item.id, item.title);
@@ -223,7 +221,6 @@ async function runThreadMenu(command: string, item: Thread) {
     if (wasActive && deleted) void router.push("/chat");
   } else if (command === "fork" || command === "export") {
     chat.selectThread(item.id);
-    emit("navigate");
     void router.push("/chat");
     if (command === "fork") chat.forkThread();
     else chat.exportThread("markdown");
@@ -236,9 +233,9 @@ function runProjectMenu(command: string, project: ChatProject) {
   else if (command === "delete") chat.deleteProject(project.id);
 }
 
+// 恢复归档会话并回到聊天页查看。
 function restoreArchived(id: string) {
   chat.restoreThread(id);
-  emit("navigate");
   void router.push("/chat");
 }
 
@@ -252,9 +249,9 @@ function trashExpireText(deletedAt: number) {
   return `${Math.round((minutes / 60) * 10) / 10} 小时后清除`;
 }
 
+// 恢复最近删除的会话。
 function restoreDeleted(id: string) {
   chat.restoreDeletedThread(id);
-  emit("navigate");
   void router.push("/chat");
 }
 </script>
@@ -480,14 +477,6 @@ function restoreDeleted(id: string) {
         <p class="sb-trash-note">已删会话保留 2 小时，点击行即可恢复；超时自动清除</p>
       </details>
     </nav>
-
-    <!-- 窄屏没有图标导航栏，底部补齐模型配置和设置入口。 -->
-    <footer v-if="narrow" class="sb-foot">
-      <button type="button" class="sb-new" @click="emit('navigate'); $router.push('/model')">
-        <el-icon aria-hidden="true"><Setting /></el-icon>
-        模型配置
-      </button>
-    </footer>
   </aside>
 </template>
 

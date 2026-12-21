@@ -1,5 +1,5 @@
 /* 对话页易用性打磨：在 chat.css / workspace.css 之后加载，只做局部覆盖。
-   1) 设置项迁出输入区后，焦点工具栏只保留：附件 + 对话模式 + 模型 + 强度 + 发送。
+   1) 设置项迁出输入区后，焦点工具栏只保留：附件 + 对话模式 + 执行权限 + 模型 + 强度 + 发送。
    2) 空会话给出可直接点击的起步建议，新用户不必先记斜杠命令。 */
 
 /* ---------- 输入区工具条 ---------- */
@@ -65,7 +65,18 @@ html[data-theme="dark"] .mode-chip.on { background: var(--surface-2); }
 .composer-shell .cbar-chip.model-chip:hover { background: var(--surface-2); }
 .composer-shell .cbar-chip .cbar-chip-label { max-width: 180px; }
 .composer-shell .cbar-chip .chip-caret { opacity: 0.55; }
-/* 权限不再在输入区出现；若旧缓存残留 cbar-chip 权限类，保持中性样式即可。 */
+/* 执行权限 chip：紧挨对话模式，圆点与文字随风险档位变色。 */
+.composer-shell .cbar-chip.permission-chip {
+  margin-left: 2px;
+  padding: 0 8px 0 9px;
+  background: var(--bg-2);
+  font-weight: 550;
+}
+.composer-shell .cbar-chip.permission-chip:hover { background: var(--surface-2); }
+.composer-shell .cbar-chip.permission-chip .perm-dot { width: 7px; height: 7px; flex: 0 0 7px; }
+.permission-chip[data-tone="warn"] { color: var(--warn); }
+.permission-chip[data-tone="danger"] { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--bg-2)); }
+.composer-shell .cbar-chip.permission-chip[data-tone="danger"]:hover { background: color-mix(in srgb, var(--danger) 16%, var(--bg-2)); }
 
 /* 模型下拉：主名 + 小号模型 ID，避免同名配置难分辨。 */
 .model-opt { display: inline-flex; flex-direction: column; gap: 1px; line-height: 1.25; }
@@ -294,8 +305,8 @@ html[data-theme="dark"] .mode-chip.on { background: var(--surface-2); }
 .settings-select-btn:hover { border-color: color-mix(in srgb, var(--ink) 26%, var(--line)); background: var(--bg-2); }
 .settings-select-btn > span { overflow: hidden; text-overflow: ellipsis; }
 .settings-select-btn .el-icon { color: var(--muted); font-size: 12px; }
-.settings-select-btn.perm-full { color: var(--warn); font-weight: 600; }
-.settings-select-btn.perm-automatic { color: var(--ok); }
+.settings-select-btn.perm-full { color: var(--danger); font-weight: 600; }
+.settings-select-btn.perm-autoEdits { color: var(--warn); }
 .perm-dot {
   width: 7px;
   height: 7px;

@@ -23,7 +23,6 @@ const items = computed(() => {
     { id: "nav-memory", group: "页面", label: "打开长期记忆", run: () => chat.openMemoryManager() },
     { id: "nav-new", group: "会话", label: "新会话", run: () => chat.newThread() },
     { id: "nav-inspector", group: "会话", label: "切换任务侧栏", run: () => chat.toggleInspector() },
-    { id: "nav-sidebar", group: "会话", label: chat.sidebarCollapsed ? "展开会话列表" : "折叠会话列表", run: () => chat.toggleSidebar() },
     { id: "nav-export", group: "会话", label: "导出当前会话 Markdown", run: () => chat.exportThread("markdown") },
     { id: "nav-pin", group: "会话", label: chat.thread.pinned ? "取消置顶" : "置顶当前会话", run: () => chat.togglePin() },
   ];

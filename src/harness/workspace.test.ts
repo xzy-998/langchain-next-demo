@@ -311,6 +311,60 @@ async function main() {
     await rm(directory, { recursive: true, force: true });
   });
 
+  await test("分支操作：列出当前仓库分支、以当前分支新建并切换、拒绝非法名与脏冲突", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-branches-"));
+    const git = (...args: string[]) =>
+      spawnSync("git", ["-c", "core.quotepath=false", ...args], { cwd: directory, encoding: "utf8", windowsHide: true });
+    git("init", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    git("config", "core.autocrlf", "false");
+    await writeFile(path.join(directory, "a.txt"), "main");
+    git("add", ".");
+    git("commit", "-m", "init", "--no-gpg-sign");
+    git("branch", "feature/existing");
+    const service = createWorkspaceService(directory);
+    const mainHead = git("rev-parse", "HEAD").stdout.trim();
+    // 列表返回当前分支与全部本地分支。
+    const listed = await service.listBranches();
+    equal(listed.current, "main");
+    equal(listed.branches.includes("main"), true);
+    equal(listed.branches.includes("feature/existing"), true);
+    // 新建分支必须以当前分支为基线并立即切换。
+    const created = await service.createBranch("feature/new");
+    equal(created.branch, "feature/new");
+    equal(created.from, "main");
+    equal(git("branch", "--show-current").stdout.trim(), "feature/new");
+    equal(git("rev-parse", "HEAD").stdout.trim(), mainHead);
+    // 切回 main 并拒绝非法名称、重复名称和不存在的分支。
+    equal((await service.switchBranch("main")).branch, "main");
+    equal(git("branch", "--show-current").stdout.trim(), "main");
+    await rejects(() => service.createBranch("bad name"), /分支名/);
+    await rejects(() => service.createBranch("-bad"), /分支名/);
+    await rejects(() => service.createBranch("feature/existing"), /已存在/);
+    await rejects(() => service.switchBranch("missing-branch"), /不存在/);
+    // 分离 HEAD 时不能基于当前分支创建，但可以切回已有分支。
+    git("checkout", "--detach", "HEAD");
+    equal((await service.listBranches()).current, "");
+    await rejects(() => service.createBranch("feature/detached"), /分离 HEAD/);
+    equal((await service.switchBranch("main")).branch, "main");
+    // 未提交修改会被目标分支覆盖时，Git 报错转换为中文提示且不丢失工作区改动。
+    git("branch", "feature/conflict");
+    git("switch", "feature/conflict");
+    await writeFile(path.join(directory, "a.txt"), "feature");
+    git("commit", "-am", "feature change", "--no-gpg-sign");
+    git("switch", "main");
+    await writeFile(path.join(directory, "a.txt"), "dirty-main");
+    await rejects(() => service.switchBranch("feature/conflict"), /未提交修改/);
+    equal(git("branch", "--show-current").stdout.trim(), "main");
+    equal(await readFile(path.join(directory, "a.txt"), "utf8"), "dirty-main");
+    // 非 Git 目录明确提示，不抛底层 Git 报错。
+    const plain = await mkdtemp(path.join(tmpdir(), "ws-not-git-"));
+    await rejects(() => createWorkspaceService(plain).listBranches(), /不是 Git 仓库/);
+    await rm(plain, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
+  });
+
   await test("白名单简单命令判定：拼接、管道、重定向、替换一律不放行", () => {
     equal(isSimpleShellCommand("npm install"), true);
     equal(isSimpleShellCommand("git status --short"), true);

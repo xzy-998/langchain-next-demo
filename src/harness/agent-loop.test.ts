@@ -2,7 +2,7 @@ import { equal } from "node:assert/strict";
 import { createHarness, type Plugin } from "./kernel";
 import { agentLoopPlugin, type AgentLoop } from "./plugins/agent-loop";
 import { systemPromptPlugin } from "./plugins/system-prompt";
-import { toolsPlugin } from "./plugins/tools";
+import { toolsPlugin, type ToolRegistry } from "./plugins/tools";
 import type { StreamEvent } from "./types";
 
 function test(name: string, fn: () => void | Promise<void>) {
@@ -134,6 +134,56 @@ async function main() {
     equal(parsed.entries[0].content, "用户所有界面偏好深色主题，包括聊天与设置页。");
     equal(parsed.missing[0], "mm9", "不存在的 id 进 missing");
     equal(events.some((event) => event.type === "done"), true);
+  });
+
+  await test("工具轮次不设上限，模型持续调用时继续执行", async () => {
+    let rounds = 0;
+    const scripted: Plugin = {
+      name: "llm",
+      description: "long tool loop llm",
+      kind: "core",
+      required: true,
+      apply(ctx) {
+        ctx.provide("llm", {
+          create() {
+            return {
+              async *stream() {
+                rounds += 1;
+                // 前 25 轮持续调用工具（超过原先 8/16 轮上限），第 26 轮给出最终回答。
+                if (rounds <= 25) yield { content: "", tool_calls: [{ id: `call-${rounds}`, name: "noop_tool", args: { index: rounds } }] };
+                else yield { content: "长任务完成" };
+              },
+              bindTools() {
+                return this;
+              },
+            };
+          },
+        });
+      },
+    };
+    const ctx = createHarness([toolsPlugin, systemPromptPlugin, scripted, agentLoopPlugin]);
+    ctx.get<ToolRegistry>("tools").register({
+      name: "noop_tool",
+      description: "测试用空工具",
+      parameters: {},
+      execute: () => "noop-result",
+    });
+    const loop = ctx.get<AgentLoop>("agentLoop");
+    const events: StreamEvent[] = [];
+    for await (const event of loop.run({
+      message: "帮我检查整个项目",
+      apiKey: "k",
+      baseUrl: "http://localhost",
+      model: "mock",
+      mode: "agent",
+    }, undefined)) events.push(event);
+    ctx.dispose();
+    equal(rounds, 26, "持续执行到模型不再调用工具");
+    const toolEvents = events.filter((event): event is Extract<StreamEvent, { type: "tool" }> => event.type === "tool");
+    equal(toolEvents.filter((event) => event.data.status === "completed").length, 25, "工具调用全部执行");
+    equal(events.some((event) => event.type === "error"), false, "长工具链不产生错误事件");
+    const done = events.find((event) => event.type === "done") as Extract<StreamEvent, { type: "done" }> | undefined;
+    equal(done?.data.answer, "长任务完成");
   });
 }
 

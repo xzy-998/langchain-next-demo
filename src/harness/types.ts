@@ -28,8 +28,6 @@ export type ToolDefinition = {
   execute: (args: Record<string, unknown>, exec: { signal?: AbortSignal }) => Promise<unknown> | unknown;
   // 按回合可用性过滤：返回 false 时工具不出现在本轮 schema（如内联分派工具只对分派主回合可见）。
   available?: () => boolean;
-  // 编排类工具标记：执行该工具的回合不占工具调用轮次预算（分派产出还要再给模型一轮整合）。
-  free?: boolean;
 };
 
 export type StreamEvent =

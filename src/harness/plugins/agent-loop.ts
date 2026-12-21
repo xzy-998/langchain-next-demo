@@ -13,10 +13,6 @@ import type { ApprovalGate } from "./approvals";
 import { toSchema, type ToolRegistry } from "./tools";
 import { approvalFingerprint, isMutatingWorkspaceTool, isPlanBlockedTool, isSimpleShellCommand, stripAgentCreditsFromGitCommand, workspaceToolPolicy, type WorkspaceService } from "./workspace";
 
-const maxToolRounds = 8;
-// free 回合（编排类工具，如 dispatch_subtasks）单独限额：防止校验持续失败时模型无限免费重试。
-const maxFreeRounds = 2;
-
 // 长期记忆按需读取工具：消息尾部只注入记忆索引（id、分类、摘要），完整内容由模型按 id 调用本工具读取。
 export const MEMORY_TOOL_NAME = "read_memory";
 
@@ -159,7 +155,7 @@ export const agentLoopPlugin: Plugin = {
               progress.answer += delta;
               yield { type: "message", data: { delta } };
             }
-            const exhausted = yield* runTurn(llm, tools, {
+            yield* runTurn(llm, tools, {
               input,
               messages: [...system, ...history, createUserMessage(batch, tailExtra)],
               signal,
@@ -170,11 +166,6 @@ export const agentLoopPlugin: Plugin = {
               hooks,
               progress,
             });
-            if (exhausted) {
-              const error = "已达到本回合工具调用上限，请检查当前结果后继续。";
-              yield { type: "error", data: { error } };
-              return;
-            }
           }
           const { usage } = progress;
           const answer = progress.answer || "模型没有返回内容";
@@ -218,23 +209,23 @@ async function* runTurn(
     hooks?: HookRunner;
     progress: TurnProgress;
   },
-): AsyncGenerator<StreamEvent, boolean> {
+): AsyncGenerator<StreamEvent, void> {
   // read_memory 为局部工具：记忆集合按请求传入，全局注册表放不了（并发请求会互相串数据），
   // 因此每回合按需构造，schema 与注册表同形地并入本轮绑定，执行入口在本文件。
   const localTools = memoryReachableFor(options.input, options.allowTools) && validMemories(options.input).length
     ? new Map([[MEMORY_TOOL_NAME, createMemoryTool(validMemories(options.input))]])
     : new Map<string, LocalTool>();
   const registrySchemas = options.allowTools ? tools.schemas() : [];
-  // 计划模式：变更类工具不绑定给模型（避免模型反复尝试被拦调用耗尽工具轮次），执行侧拦截仍保留作纵深防御。
+  // 计划模式：变更类工具不绑定给模型（避免模型反复尝试被拦调用），执行侧拦截仍保留作纵深防御。
   const schemas = [...registrySchemas, ...[...localTools.values()].map(toSchema)]
     .filter((schema) => !options.input.allowedTools || options.input.allowedTools.includes(schema.function.name))
     .filter((schema) => !(options.input.mode === "plan" && isPlanBlockedTool(schema.function.name)));
   let model = llm.create(options.input);
   if (schemas.length && model.bindTools) model = model.bindTools(schemas);
   const messages = [...options.messages];
-  let freeRounds = 0;
 
-  for (let round = 0; round < maxToolRounds; ) {
+  // 工具轮次不设上限：持续执行直到模型不再调用工具或用户中止。
+  for (;;) {
     throwIfAborted(options.signal);
     let usage: TokenUsage | undefined;
     let reasoning = "";
@@ -274,7 +265,7 @@ async function* runTurn(
 
     const calls = pendingCalls.filter((item) => item.name);
     if (!calls.length) {
-      return false;
+      return;
     }
 
     messages.push(new AIMessage({
@@ -384,18 +375,7 @@ async function* runTurn(
       }
       messages.push(new ToolMessage({ content: result, tool_call_id: callId }));
     }
-    // 编排类工具（free）与记忆读取（read_memory）的回合不占预算：分派产出还要再给模型一轮整合，
-    // 否则预算恰好在分派轮耗尽时，子任务产出随工具结果一起被丢弃，最终答案永不生成。
-    // 本轮只要含这类工具就免（模型可能同轮混调 read_memory + dispatch_subtasks），独立限额防滥用。
-    const freeRound = calls.some((call) => call.name === MEMORY_TOOL_NAME || tools.list().some((def) => def.name === call.name && def.free));
-    if (freeRound && freeRounds < maxFreeRounds) {
-      freeRounds += 1;
-    } else {
-      round += 1;
-    }
   }
-
-  return true;
 }
 
 // 解析工具执行结果，转换为前端需要的完成、阻断或错误状态。
