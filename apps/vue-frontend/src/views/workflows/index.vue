@@ -8,7 +8,7 @@ import { useChatStore } from "../../stores/chat";
 import { useAutomationsStore } from "../../stores/automations";
 import { createWorkflowId, roleKindLabels, roleToolOptions, toolLabels, useWorkflowStore, workflowStatusLabels } from "../../stores/workflow";
 import { downloadBlob, safeFileName } from "../../lib/workbench-helpers";
-import { renderMarkdown } from "../../lib/markdown";
+import { renderMarkdown, renderPlainText } from "../../lib/markdown";
 import type { ChatItem, Thread } from "../../lib/chat-types";
 import { getChatCache } from "../../lib/chat-cache";
 import WorkspacePicker from "./components/workspace-picker.vue";
@@ -123,11 +123,12 @@ function selectRun(id: string) { workflow.selectedRunId = id; creatingTask.value
 
 // 流程预览使用保存后的明确角色引用，不为缺失绑定猜测模型。
 const selectedTemplate = computed(() => workflow.templates.find((template) => template.id === templateId.value));
-// 按阶段整理消息引用，流式更新时不复制文档与命令输出。
+// 按阶段整理消息引用；关闭思考过程插件时隐藏推理条目，流式更新时不复制文档与命令输出。
 const itemsByAttempt = computed(() => {
   const result = new Map<string, ChatItem[]>();
   for (const item of workflow.selectedRun?.items || []) {
     if (!item.workflowAttemptId) continue;
+    if (item.kind === "reasoning" && !chat.pluginEnabled("reasoning")) continue;
     const items = result.get(item.workflowAttemptId) || [];
     items.push(item);
     result.set(item.workflowAttemptId, items);
@@ -268,6 +269,11 @@ function exportDocument(attempt: WorkflowAttempt) {
   downloadBlob(`${safeFileName(attempt.roleName)}-文档.md`, text, "text/markdown;charset=utf-8");
 }
 
+// 渲染工作流正文：Markdown 插件关闭时按纯文本保留换行输出。
+function renderWorkflowMarkdown(text: string) {
+  return chat.pluginEnabled("markdown") ? renderMarkdown(text) : renderPlainText(text);
+}
+
 // 展示工具入参与结果，审批前能看到实际将执行的内容。
 function toolDetail(item: ChatItem) { return JSON.stringify(item.detail || {}, null, 2); }
 
@@ -317,7 +323,7 @@ function toolStatusLabel(item: ChatItem) {
             <div class="panel-heading"><div><h2>{{ workflow.selectedRun.title }}</h2><p class="hint">{{ modeLabels[workflow.selectedRun.workflow.mode || 'sequence'] }} · {{ workflowStatusLabels[workflow.selectedRun.workflow.status] }} · 修复 {{ workflow.selectedRun.workflow.repairRound }}/{{ workflow.selectedRun.workflow.maxRepairRounds }}</p></div><button type="button" class="chip" @click="openChat">在会话中查看</button></div>
             <details class="task-goal"><summary>任务目标</summary><p class="run-goal">{{ workflow.selectedRun.goal }}</p></details>
             <!-- 子任务显示实际负责人、依赖和完成产物 -->
-            <section v-if="workflow.selectedRun.workflow.tasks?.length" class="child-tasks"><h3>子任务 <small>{{ taskProgress }}</small></h3><details v-for="task in workflow.selectedRun.workflow.tasks" :key="task.id" class="child-task" :data-status="task.status"><summary><span>{{ childStatusLabels[task.status] }}</span><strong>{{ task.title }}</strong><small>{{ workflow.selectedRun.workflow.roles.find(role => role.id === task.assigneeId)?.name }}</small></summary><p>{{ task.description }}</p><p v-if="task.dependsOn.length" class="hint">依赖：{{ task.dependsOn.map(id => workflow.selectedRun!.workflow!.tasks!.find(item => item.id === id)?.title).filter(Boolean).join('、') }}</p><div v-if="task.result" class="markdown-body" v-html="renderMarkdown(task.result)"></div></details></section>
+            <section v-if="workflow.selectedRun.workflow.tasks?.length" class="child-tasks"><h3>子任务 <small>{{ taskProgress }}</small></h3><details v-for="task in workflow.selectedRun.workflow.tasks" :key="task.id" class="child-task" :data-status="task.status"><summary><span>{{ childStatusLabels[task.status] }}</span><strong>{{ task.title }}</strong><small>{{ workflow.selectedRun.workflow.roles.find(role => role.id === task.assigneeId)?.name }}</small></summary><p>{{ task.description }}</p><p v-if="task.dependsOn.length" class="hint">依赖：{{ task.dependsOn.map(id => workflow.selectedRun!.workflow!.tasks!.find(item => item.id === id)?.title).filter(Boolean).join('、') }}</p><div v-if="task.result" class="markdown-body" v-html="renderWorkflowMarkdown(task.result)"></div></details></section>
             <el-alert v-if="workflow.selectedRun.workflow.error" :title="workflow.selectedRun.workflow.error" :type="['interrupted', 'waiting'].includes(workflow.selectedRun.workflow.status) ? 'warning' : 'error'" :closable="false" show-icon />
             <nav class="detail-tabs" aria-label="任务详情视图"><button type="button" :class="{ active: detailTab === 'activity' }" @click="detailTab = 'activity'">活动与产物</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'changes' }" @click="detailTab = 'changes'">变更</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'compare' }" @click="detailTab = 'compare'">分支对比</button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'feedback' }" @click="detailTab = 'feedback'">审阅反馈 <small>{{ openReviewCount }}</small></button><button v-if="workflow.selectedRun.workflow.workspace" type="button" :class="{ active: detailTab === 'git' }" @click="detailTab = 'git'">Git</button></nav>
             <WorkspaceTools v-if="workflow.selectedRun.workflow.workspace && detailTab !== 'activity' && detailTab !== 'feedback'" :run-id="workflow.selectedRun.id" :workspace="workflow.selectedRun.workflow.workspace" :view="detailTab === 'changes' ? 'changes' : detailTab === 'compare' ? 'compare' : 'git'" :running="workflow.runningId === workflow.selectedRun.id" :entries="workflow.selectedRun.workflow.gitCommands || []" @entry="workflow.recordGitEntry" @review="beginReview" />
@@ -333,7 +339,7 @@ function toolStatusLabel(item: ChatItem) {
               <header class="panel-heading"><div><p v-if="attempt.phase" class="attempt-phase">{{ phaseLabels[attempt.phase] }}<template v-if="attempt.taskId"> · {{ workflow.selectedRun.workflow.tasks?.find(task => task.id === attempt.taskId)?.title }}</template></p><h3>{{ workflow.selectedRun.workflow.mode && workflow.selectedRun.workflow.mode !== 'sequence' ? attempt.roleName : `${attempt.stepIndex + 1}. ${attempt.roleName}` }}</h3><p class="hint">{{ attempt.model }} · {{ workflowStatusLabels[attempt.status] }}<template v-if="attempt.repairRound"> · 第 {{ attempt.repairRound }} 轮修复</template></p></div><button v-if="attempt.kind === 'document' && attempt.status === 'completed'" type="button" class="chip" @click="exportDocument(attempt)">导出文档</button></header>
               <p v-if="!itemsByAttempt.get(attempt.attemptId)?.length && attempt.status === 'running'" class="hint">等待角色响应…</p>
               <template v-for="item in itemsByAttempt.get(attempt.attemptId) || []" :key="item.id">
-                <div v-if="item.kind === 'message' && !(attempt.kind === 'test' && attempt.report)" class="markdown-body" v-html="renderMarkdown(item.text)"></div>
+                <div v-if="item.kind === 'message' && !(attempt.kind === 'test' && attempt.report)" class="markdown-body" v-html="renderWorkflowMarkdown(item.text)"></div>
                 <details v-else-if="item.kind === 'reasoning'" class="tool-detail"><summary>思考过程</summary><pre>{{ item.text }}</pre></details>
                 <div v-else-if="item.kind === 'tool'" class="tool-block"><details class="tool-detail" :open="item.text === 'pending'"><summary>{{ item.title }} · {{ toolStatusLabel(item) }}</summary><pre>{{ toolDetail(item) }}</pre></details><div v-if="item.text === 'pending' && workflow.selectedRun.workflow.status === 'running'" class="actions approval-actions"><button type="button" class="chip on" :disabled="workflow.approvingIds.includes(item.id)" @click="workflow.approve(item.id, true)">批准执行</button><button type="button" class="chip" :disabled="workflow.approvingIds.includes(item.id)" @click="workflow.approve(item.id, false)">跳过操作</button></div></div>
               </template>

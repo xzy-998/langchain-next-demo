@@ -250,10 +250,13 @@ function changeModel(value: string | number | object) {
   if (message) chat.notify(message);
 }
 
-// 根据生成和中断状态提示接下来可以执行的输入操作。
+// 根据生成、队列插件和中断状态提示接下来可以执行的输入操作。
 const placeholder = computed(() => {
   if (chat.vimMode && !chat.vimInsert) return "-- NORMAL --  按 i 插入";
-  if (chat.loading) return chat.sendWithEnter ? "回复中，可输入下一条消息排队" : "回复中，可用 Ctrl+Enter 立即发送";
+  if (chat.loading) {
+    if (!queueEnabled.value) return "回复中，请等待当前回复结束";
+    return chat.sendWithEnter ? "回复中，可输入下一条消息排队" : "回复中，可用 Ctrl+Enter 立即发送";
+  }
   if (chat.canResume) return "回复已中断，可以继续或发送新消息";
   return "随意输入";
 });
@@ -353,7 +356,7 @@ function handleKeydown(event: KeyboardEvent) {
     if (!chat.sendWithEnter) return;
     event.preventDefault();
     historyCursor.value = -1;
-    if (chat.loading && !chat.input.trim() && !chat.attachments.length && chat.thread.queued.length) {
+    if (queueEnabled.value && chat.loading && !chat.input.trim() && !chat.attachments.length && chat.thread.queued.length) {
       void chat.sendNow();
       return;
     }

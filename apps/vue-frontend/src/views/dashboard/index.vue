@@ -15,7 +15,9 @@ const groups: Array<{ key: ThreadActivity; label: string; hint: string }> = [
   { key: "idle", label: "空闲", hint: "有记录、当前没在跑" },
   { key: "empty", label: "未开始", hint: "还没发出第一条" },
 ];
-const stats = computed(() => groups.map((group) => ({
+// 队列插件关闭时仪表盘不展示等待输入分组，避免残留排队功能入口。
+const visibleGroups = computed(() => groups.filter((group) => group.key !== "queued" || chat.pluginEnabled("queue")));
+const stats = computed(() => visibleGroups.value.map((group) => ({
   key: group.key,
   value: chat.dashboardGroups[group.key].length,
   label: group.label,
@@ -53,7 +55,7 @@ function dispatch() {
       </template>
     </DeskHero>
 
-    <section v-for="group in groups" :key="group.key" class="dash-group" :data-state="group.key">
+    <section v-for="group in visibleGroups" :key="group.key" class="dash-group" :data-state="group.key">
       <header class="dash-group-head">
         <span class="activity-dot" :data-state="group.key"></span>
         <div>

@@ -426,10 +426,10 @@ export const useChatStore = defineStore("chat", () => {
     return loadingIds.value.includes(id);
   }
 
-  // 工作流的阶段执行也显示为运行中，关闭应用后状态由恢复逻辑标为中断。
+  // 工作流的阶段执行也显示为运行中，关闭应用后状态由恢复逻辑标为中断；队列插件关闭时忽略残留排队。
   function threadActivity(item: Thread): ThreadActivity {
     if (isThreadLoading(item.id) || item.workflow?.status === "running") return "working";
-    if (item.queued.length) return "queued";
+    if (item.queued.length && pluginEnabled("queue")) return "queued";
     if (!item.items.length) return "empty";
     return "idle";
   }
@@ -1451,6 +1451,8 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   function takeNextDraft(target: Thread) {
+    // 队列插件关闭时暂停自动续发，保留已排队的草稿等待重新启用后手动继续。
+    if (!pluginEnabled("queue")) return undefined;
     const flags = runFlags.get(target.id);
     if (!flags) return undefined;
     if (flags.guided) {
@@ -1474,7 +1476,8 @@ export const useChatStore = defineStore("chat", () => {
       touch(target);
       return;
     }
-    runFlags.set(target.id, { continueQueue: true, guided: null });
+    // 队列插件关闭时本次回合结束后不自动续发残留队列。
+    runFlags.set(target.id, { continueQueue: pluginEnabled("queue"), guided: null });
     markLoading(target.id);
     let draft: QueuedDraft | undefined = first;
     let turnOptions = options;
@@ -1500,7 +1503,14 @@ export const useChatStore = defineStore("chat", () => {
       }
     } finally {
       const flags = runFlags.get(target.id);
-      const leftover = flags?.guided || (flags?.continueQueue ? target.queued.shift() : undefined);
+      const queueEnabled = pluginEnabled("queue");
+      // 队列插件关闭时把已触发立即发送的草稿放回队首，阻止隐藏队列继续发送且不丢失消息。
+      if (flags?.guided && !queueEnabled) {
+        target.queued.unshift(flags.guided);
+        flags.guided = null;
+        touch(target);
+      }
+      const leftover = queueEnabled ? (flags?.guided || (flags?.continueQueue ? target.queued.shift() : undefined)) : undefined;
       if (flags) flags.guided = null;
       if (leftover) touch(target);
       clearLoading(target.id);
@@ -1566,6 +1576,9 @@ export const useChatStore = defineStore("chat", () => {
 
   function enqueueDraft(target: Thread, draft: QueuedDraft) {
     target.queued.push(draft);
+    // 队列启用时新消息入队，恢复当前回合结束后的自动续发。
+    const flags = runFlags.get(target.id);
+    if (flags) flags.continueQueue = true;
     touch(target);
     notify(`已加入队列，当前回复结束后发送（${target.queued.length}）`);
   }
@@ -1721,13 +1734,19 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function sendNow(id?: string) {
-    if (!pluginEnabled("queue") && isThreadLoading(thread.value.id)) {
+    const queueEnabled = pluginEnabled("queue");
+    if (!queueEnabled && isThreadLoading(thread.value.id)) {
       notify("消息队列插件已关闭，请等待当前回复结束后再发送");
+      return;
+    }
+    if (!queueEnabled && id !== undefined) {
+      notify("消息队列插件已关闭，请先启用插件再发送排队消息");
       return;
     }
     const target = thread.value;
     if (!id && (input.value.trim() || attachments.value.length) && missingCredentials()) return;
-    const draft = id ? takeQueuedDraft(id) : (composerDraft() || takeQueuedDraft());
+    // 队列插件关闭时不读取隐藏的排队草稿，只允许正常发送输入框内容。
+    const draft = id ? takeQueuedDraft(id) : (composerDraft() || (queueEnabled ? takeQueuedDraft() : undefined));
     if (!draft) return;
     error.value = "";
     const flags = runFlags.get(target.id);
@@ -2282,6 +2301,8 @@ export const useChatStore = defineStore("chat", () => {
   async function resumeQueue() {
     const target = thread.value;
     if (isThreadLoading(target.id) || !target.queued.length) return;
+    // 队列插件关闭时禁止通过残留队列继续发送。
+    if (!pluginEnabled("queue")) { notify("消息队列插件已关闭，请先启用插件"); return; }
     // 与 executeDraft 同一守卫前移到取出之前：工作流运行中恢复会把草稿移出队列又静默丢弃。
     if (target.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
     error.value = "";
@@ -2542,11 +2563,32 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   function togglePlugin(name: string) {
-    if (disabledPlugins.value.includes(name)) disabledPlugins.value = disabledPlugins.value.filter((item) => item !== name);
-    else {
+    if (disabledPlugins.value.includes(name)) {
+      disabledPlugins.value = disabledPlugins.value.filter((item) => item !== name);
+      // 重新启用队列插件时恢复运行中回合的自动续发；空闲会话仍由用户手动开始发送。
+      if (name === "queue") {
+        for (const id of loadingIds.value) {
+          const flags = runFlags.get(id);
+          if (flags) flags.continueQueue = true;
+        }
+      }
+    } else {
       disabledPlugins.value = [...disabledPlugins.value, name];
       // 关闭查找插件时收起正在显示的查找栏，避免重新启用后意外弹出。
       if (name === "find" && dialog.value === "find") dialog.value = null;
+      // 关闭队列插件时暂停活动回合自动续发，并把已触发的立即发送草稿放回队首避免隐藏发送或丢失。
+      if (name === "queue") {
+        for (const [id, flags] of runFlags) {
+          flags.continueQueue = false;
+          if (!flags.guided) continue;
+          const target = threads.value.find((item) => item.id === id);
+          if (target) {
+            target.queued.unshift(flags.guided);
+            touch(target);
+          }
+          flags.guided = null;
+        }
+      }
     }
     writeJson(PLUGIN_KEY, disabledPlugins.value);
     remountPlugins();

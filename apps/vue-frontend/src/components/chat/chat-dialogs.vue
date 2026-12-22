@@ -64,13 +64,14 @@ function downloadLogs() {
     </div>
 
     <div v-else-if="chat.dialog === 'keymap'" class="keymap-list">
-      <p><kbd>Enter</kbd> 发送；生成中则加入队列</p>
-      <p><kbd>Shift+Enter</kbd> 换行 · <kbd>Ctrl+Enter</kbd> 中断并立即发送</p>
+      <p v-if="chat.pluginEnabled('queue')"><kbd>Enter</kbd> 发送；生成中则加入队列</p>
+      <p v-else><kbd>Enter</kbd> 发送</p>
+      <p><kbd>Shift+Enter</kbd> 换行<template v-if="chat.pluginEnabled('queue')"> · <kbd>Ctrl+Enter</kbd> 中断并立即发送</template></p>
       <p><kbd>Esc</kbd> 中断当前回复（草稿保留）</p>
       <p>中断后点 <strong>继续执行</strong>，或空输入按 <kbd>Enter</kbd> / <kbd>/continue</kbd></p>
-      <p>空输入再按 <kbd>Enter</kbd> 会立即发送队列第一条</p>
+      <p v-if="chat.pluginEnabled('queue')">空输入再按 <kbd>Enter</kbd> 会立即发送队列第一条</p>
       <p><kbd>/</kbd> 斜杠命令 · <kbd>/stop</kbd> 中断<template v-if="chat.isElectron"> · <kbd>@</kbd> 文件</template> · <kbd>$</kbd> 技能</p>
-      <p><kbd>Ctrl+F</kbd> 查找 · <kbd>Enter</kbd> 下一项 · <kbd>Shift+Enter</kbd> 上一项</p>
+      <p v-if="chat.pluginEnabled('find')"><kbd>Ctrl+F</kbd> 查找 · <kbd>Enter</kbd> 下一项 · <kbd>Shift+Enter</kbd> 上一项</p>
       <p><kbd>Ctrl+O</kbd> 复制最近回复 · <kbd>↑</kbd> / <kbd>↓</kbd> 翻看历史输入</p>
       <p><kbd>Ctrl+K</kbd> 命令面板 · <kbd>Ctrl+N</kbd> 新会话 · <kbd>Ctrl+L</kbd> 聚焦输入</p>
       <p><kbd>Ctrl+B</kbd> 任务侧栏 · <kbd>Ctrl+Shift+E</kbd> 导出</p>

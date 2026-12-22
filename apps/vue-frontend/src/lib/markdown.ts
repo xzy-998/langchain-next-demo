@@ -3,6 +3,11 @@ function escapeHtml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// 按纯文本渲染正文，转义 HTML 并保留换行；关闭 Markdown 插件时使用。
+export function renderPlainText(source: string) {
+  return escapeHtml(source).replace(/\n/g, "<br>");
+}
+
 // 提取代码围栏中的语言和原始代码，供代码面板展示。
 export function parseCodeBlocks(text: string) {
   const blocks: Array<{ lang: string; code: string }> = [];

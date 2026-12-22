@@ -30,6 +30,10 @@ const dispatchProgress = computed(() => {
 // 待用户确认的工具调用数量：任务栏和顶栏侧栏按钮上给出红点提醒。
 const pendingCount = computed(() => chat.thread.items.filter((item) => item.kind === "tool" && item.text === "pending").length);
 
+// 队列插件开关：关闭后隐藏残留排队草稿和排队快捷键提示。
+const queueEnabled = computed(() => chat.pluginEnabled("queue"));
+const queuedItems = computed(() => (queueEnabled.value ? chat.thread.queued : []));
+
 function basename(path: string) {
   const normalized = path.replace(/\\/g, "/");
   return normalized.split("/").pop() || path;
@@ -68,17 +72,17 @@ function outputTail(text?: string) {
       <p v-else class="muted">还没有计划。切到 plan 模式或让模型调用 update_plan。</p>
     </section>
 
-    <section v-if="chat.loading || chat.canResume || chat.thread.queued.length" data-tone="rose">
+    <section v-if="chat.loading || chat.canResume || queuedItems.length" data-tone="rose">
       <h2><el-icon><Tools /></el-icon> 回合控制</h2>
-      <p v-if="chat.loading" class="muted">正在生成。Esc 中断，Enter 排队，Ctrl+Enter 立即发送。</p>
+      <p v-if="chat.loading" class="muted">{{ queueEnabled ? "正在生成。Esc 中断，Enter 排队，Ctrl+Enter 立即发送。" : "正在生成。Esc 中断。" }}</p>
       <p v-else-if="chat.canResume" class="muted">回复已中断，可以继续执行这一轮。</p>
-      <ul v-if="chat.thread.queued.length" class="tool-list">
-        <li v-for="item in chat.thread.queued" :key="item.id">
+      <ul v-if="queuedItems.length" class="tool-list">
+        <li v-for="item in queuedItems" :key="item.id">
           <strong>{{ attachmentSummary(item.content, item.images) }}</strong>
           <span>排队中</span>
         </li>
       </ul>
-      <p v-else-if="!chat.loading" class="muted">队列是空的。</p>
+      <p v-else-if="queueEnabled && !chat.loading" class="muted">队列是空的。</p>
       <button v-if="chat.loading" type="button" class="chip" @click="chat.stopGeneration()">中断</button>
       <button v-else-if="chat.canResume" type="button" class="chip on" @click="chat.resumeGeneration()">继续执行</button>
     </section>
