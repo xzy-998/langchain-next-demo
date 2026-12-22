@@ -18,7 +18,7 @@ function onKey(event: KeyboardEvent) {
   if (chat.paletteOpen || event.defaultPrevented || event.isComposing) return;
   const meta = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
-  if (meta && key === "f") {
+  if (meta && key === "f" && chat.pluginEnabled("find")) {
     event.preventDefault();
     chat.openDialog("find");
   } else if (key === "escape" && chat.dialog === "find") {

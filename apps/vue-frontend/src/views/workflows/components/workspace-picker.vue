@@ -28,6 +28,12 @@ function changeRepository(value: string) {
   repositoryPath.value = value; branch.value = ""; createFrom.value = ""; branches.value = []; prepared.value = undefined; error.value = ""; updateTarget();
 }
 
+// 切换创建新分支时清空已选分支，避免把已有目标分支名当作新分支名提交。
+function toggleCreateBranch() {
+  branch.value = "";
+  updateTarget();
+}
+
 // 用户点击时才读取分支，避免页面初始化递归扫描本地项目。
 async function readBranches() {
   controller?.abort(); controller = new AbortController(); const current = controller;
@@ -64,7 +70,7 @@ onBeforeUnmount(() => controller?.abort());
     <el-checkbox v-model="enabled" aria-label="指定分支工作区" @change="updateTarget">在指定分支工作</el-checkbox>
     <div v-if="enabled" class="branch-fields">
       <label>仓库目录<el-input :model-value="repositoryPath" aria-label="协作仓库目录" placeholder="选择已有 Git 仓库的本地路径" :disabled="loading" @update:model-value="changeRepository" /></label>
-      <div class="branch-row"><button type="button" class="chip" :disabled="loading || !repositoryPath.trim()" @click="readBranches">{{ loading ? '正在准备…' : '读取分支' }}</button><el-checkbox v-model="createBranch" aria-label="创建目标新分支" :disabled="loading" @change="updateTarget">创建新分支</el-checkbox></div>
+      <div class="branch-row"><button type="button" class="chip" :disabled="loading || !repositoryPath.trim()" @click="readBranches">{{ loading ? '正在准备…' : '读取分支' }}</button><el-checkbox v-model="createBranch" aria-label="创建目标新分支" :disabled="loading" @change="toggleCreateBranch">创建新分支</el-checkbox></div>
       <div class="branch-row">
         <label v-if="createBranch">新分支名称<el-input v-model="branch" aria-label="目标新分支名称" placeholder="feature/你的任务" :disabled="loading" @update:model-value="updateTarget" /></label>
         <label v-else>目标分支<el-select v-model="branch" aria-label="目标分支" filterable :disabled="loading" placeholder="读取分支后选择" @change="updateTarget"><el-option v-for="item in branches" :key="item.name" :value="item.name" :label="item.name"><span>{{ item.name }}</span><small v-if="item.worktreePath" :title="item.worktreePath"> · 已有工作区</small></el-option></el-select></label>

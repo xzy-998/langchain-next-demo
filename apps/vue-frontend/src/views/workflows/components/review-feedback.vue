@@ -59,7 +59,7 @@ function prepareFeedback() { if (canPrepare.value) emit("prepare", props.run.id,
     <!-- 意见清单与显式修复草稿入口 -->
     <header class="feedback-heading"><h3>审阅意见 <small>{{ notes.length }}</small></h3><div class="review-actions"><button type="button" class="chip" :disabled="!feedback" @click="exportFeedback">导出待解决意见</button><button type="button" class="rail-new" :disabled="!canPrepare" @click="prepareFeedback">填入继续任务</button></div></header>
     <p class="review-hint">已保存意见随当前任务保留。修复和测试完成后，由你复核并标记解决。</p>
-    <p v-if="workflow.runningId" class="review-hint">协作运行中可记录意见，结束后再填入继续任务。</p><p v-else-if="run.workflow?.mode === 'sequence'" class="review-hint">顺序模板可保存和导出意见，按原流程执行后续修改。</p>
+    <p v-if="workflow.runningId" class="review-hint">协作运行中可记录意见，结束后再填入继续任务。</p><p v-else-if="!run.workflow?.mode || run.workflow?.mode === 'sequence'" class="review-hint">顺序模板可保存和导出意见，按原流程执行后续修改。</p>
     <p v-if="error" class="review-error" role="alert">{{ error }}</p>
     <div class="feedback-filters"><el-input v-model="query" aria-label="搜索审阅意见" placeholder="搜索文件路径或意见" clearable /><el-select v-model="status" aria-label="审阅意见状态"><el-option value="open" label="待解决" /><el-option value="resolved" label="已解决" /><el-option value="all" label="全部状态" /></el-select></div>
     <p v-if="!notes.length" class="review-hint">还没有审阅意见。到“分支对比”点击文件反馈或新旧行号添加。</p><p v-else-if="!visibleNotes.length" class="review-hint">当前筛选条件下没有意见。</p>

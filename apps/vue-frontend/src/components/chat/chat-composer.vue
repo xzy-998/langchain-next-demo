@@ -112,6 +112,9 @@ const contextRemainingText = computed(() => `${formatContextTokens(chat.contextR
 const contextRemainingTitle = computed(() => `剩余上下文 ${chat.contextRemaining} tokens · 已用 ${chat.contextUsed} / 窗口 ${chat.contextWindow}`);
 // 当前工作区所在的 Git 分支；非 Git 仓库时为空不显示。
 const gitBranch = computed(() => chat.workspace.branch || "");
+// 图片附件与消息队列插件开关：关闭后隐藏入口并停止对应交互。
+const imagesEnabled = computed(() => chat.pluginEnabled("images"));
+const queueEnabled = computed(() => chat.pluginEnabled("queue"));
 
 // 可切换的模型行：模型 ID 已填的才有意义，手动加的空行不进下拉。
 const usableModels = computed(() => workflow.models.filter((item) => item.model.trim()));
@@ -147,10 +150,12 @@ onMounted(() => {
 });
 
 function openImagePicker() {
+  if (!imagesEnabled.value) return;
   fileInput.value?.click();
 }
 
 function handleImageChange(event: Event) {
+  if (!imagesEnabled.value) return;
   const target = event.target as HTMLInputElement;
   void chat.addFiles(Array.from(target.files || []));
   target.value = "";
@@ -159,6 +164,7 @@ function handleImageChange(event: Event) {
 function handlePaste(event: ClipboardEvent) {
   const files = Array.from(event.clipboardData?.files || []);
   if (files.length) {
+    if (!imagesEnabled.value) return;
     event.preventDefault();
     void chat.addFiles(files);
     return;
@@ -180,7 +186,7 @@ function hasDraggedFiles(event: DragEvent) {
 }
 
 function handleDragEnter(event: DragEvent) {
-  if (!hasDraggedFiles(event)) return;
+  if (!imagesEnabled.value || !hasDraggedFiles(event)) return;
   dragDepth.value += 1;
   draggingImage.value = true;
 }
@@ -194,6 +200,7 @@ function handleDragLeave(event: DragEvent) {
 function handleImageDrop(event: DragEvent) {
   dragDepth.value = 0;
   draggingImage.value = false;
+  if (!imagesEnabled.value) return;
   void chat.addFiles(Array.from(event.dataTransfer?.files || []));
 }
 
@@ -373,7 +380,7 @@ function handleKeydown(event: KeyboardEvent) {
 <template>
   <div class="composer-area">
     <!-- 待发送队列与输入辅助。 -->
-    <div v-if="chat.thread.queued.length" class="message-queue" aria-label="等待发送的消息">
+    <div v-if="queueEnabled && chat.thread.queued.length" class="message-queue" aria-label="等待发送的消息">
       <div class="queue-head">
         <strong>排队 {{ chat.thread.queued.length }}</strong>
         <span>{{ chat.loading ? "当前回复结束后依次发送" : "已暂停，不会自动发出" }}</span>
@@ -488,7 +495,7 @@ function handleKeydown(event: KeyboardEvent) {
         @dragleave.prevent="handleDragLeave"
         @drop.prevent="handleImageDrop"
       >
-        <div v-if="draggingImage" class="drop-overlay">
+        <div v-if="imagesEnabled && draggingImage" class="drop-overlay">
           <el-icon><Picture /></el-icon>
           <span>释放图片或文本文件即可添加</span>
         </div>
@@ -522,8 +529,8 @@ function handleKeydown(event: KeyboardEvent) {
           @paste="handlePaste"
         />
         <div class="composer-toolbar">
-          <input ref="fileInput" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.json,.md,text/plain,application/json" multiple @change="handleImageChange" />
-          <button class="composer-icon" type="button" title="添加图片或文本文件" aria-label="添加附件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
+          <input v-if="imagesEnabled" ref="fileInput" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.json,.md,text/plain,application/json" multiple @change="handleImageChange" />
+          <button v-if="imagesEnabled" class="composer-icon" type="button" title="添加图片或文本文件" aria-label="添加附件" @click="openImagePicker"><el-icon><Plus /></el-icon></button>
 
           <!-- 模式是每次对话都会改的，留在手边；语气 / fast / 分派等配置项收进「设置」。 -->
           <div class="composer-modes" role="group" aria-label="对话模式">

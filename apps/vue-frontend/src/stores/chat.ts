@@ -345,6 +345,10 @@ export const useChatStore = defineStore("chat", () => {
   const hostPlugins = ref<Array<{ name: string; description: string; kind: string }>>([]);
   const hostPluginsReady = ref(false);
   const disabledPlugins = ref<string[]>(readJson(PLUGIN_KEY, []));
+  // 界面插件开关状态：关闭后对应交互与流式产物不再生成或展示。
+  function pluginEnabled(name: string) {
+    return !disabledPlugins.value.includes(name);
+  }
   const customSkills = ref<SkillRecord[]>(readJson(SKILL_KEY, []));
   const promptHistory = ref<string[]>(readJson(HISTORY_KEY, []));
   const notice = ref("");
@@ -450,7 +454,7 @@ export const useChatStore = defineStore("chat", () => {
     return groups;
   });
 
-  const latestPlan = computed(() => [...thread.value.items].reverse().find((item) => item.kind === "plan") || null);
+  const latestPlan = computed(() => (pluginEnabled("plan") ? [...thread.value.items].reverse().find((item) => item.kind === "plan") || null : null));
   const latestTools = computed(() => thread.value.items.filter((item) => item.kind === "tool").slice(-6));
   // 输入框上方实时进度：本回合正在执行的工具。
   const runningTool = computed(() => thread.value.items.find((item) => item.kind === "tool" && (item.text === "running" || item.text === "pending")) || null);
@@ -718,8 +722,10 @@ export const useChatStore = defineStore("chat", () => {
   async function takeDiffSnapshot(target: Thread): Promise<{ files: Map<string, number>; text: string } | null> {
     if (!workspace.value.available) return null;
     try {
-      const diff = await workspace.value.gitDiff();
-      const text = typeof diff === "string" ? diff : diff.map((item) => `${item.path}\n${item.patch}`).join("\n\n");
+      const raw = await workspace.value.gitDiff();
+      const rawText = typeof raw === "string" ? raw : raw.map((item) => `${item.path}\n${item.patch}`).join("\n\n");
+      // 后端在无改动时返回占位文案 "(没有改动)"，快照需按空文本处理，否则基线总被误判为已有改动。
+      const text = rawText.trim() === "(没有改动)" ? "" : rawText;
       const files = new Map<string, number>();
       let current = "";
       let hash = 0;
@@ -847,6 +853,7 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   function addTextContent(name: string, text: string, type = "text/plain") {
+    if (!pluginEnabled("images")) return false;
     const normalized = text.replace(/\r\n/g, "\n");
     const size = new Blob([normalized]).size;
     if (size > maxTextAttachmentBytes) {
@@ -866,7 +873,7 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   function tryAttachLargePaste(text: string) {
-    if (!isLargePaste(text)) return false;
+    if (!pluginEnabled("images") || !isLargePaste(text)) return false;
     error.value = "";
     if (addTextContent(pasteFileName(), text)) {
       notify("大段文本已转为 txt 附件，放在输入框上方");
@@ -875,7 +882,7 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function addFiles(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || !pluginEnabled("images")) return;
     const images = files.filter((file) => imageTypes.includes(file.type));
     const texts = files.filter((file) => isTextFile(file) && !imageTypes.includes(file.type));
     const rejected = files.length !== images.length + texts.length;
@@ -892,7 +899,7 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function addImages(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || !pluginEnabled("images")) return;
     error.value = "";
     for (const file of files) {
       if (!imageTypes.includes(file.type)) {
@@ -1098,7 +1105,7 @@ export const useChatStore = defineStore("chat", () => {
         let finished = false;
         await readSse(response, (event, data) => {
           const payload = data as Record<string, unknown>;
-          if (event === "reasoning" && typeof payload.delta === "string") {
+          if (event === "reasoning" && typeof payload.delta === "string" && pluginEnabled("reasoning")) {
             if (!hasReasoning) {
               target.items.push(reasoning);
               hasReasoning = true;
@@ -1129,7 +1136,7 @@ export const useChatStore = defineStore("chat", () => {
             item.detail = toolDetail(payload);
             markToolFinished(item, item.text);
           }
-          if (event === "plan") {
+          if (event === "plan" && pluginEnabled("plan")) {
             const steps = (payload.steps || []) as PlanStep[];
             const existing = target.items.find((entry) => entry.kind === "plan" && entry.streamId === assistant.streamId);
             if (existing) existing.plan = steps;
@@ -1180,7 +1187,7 @@ export const useChatStore = defineStore("chat", () => {
         assistant.text = previousText + answers.join("\n\n");
         if (!options?.existingAssistant && !assistant.text.trim()) assistant.text = "模型没有返回内容";
         const plan = parsePlanSteps(assistant.text);
-        if (plan && !target.items.some((item) => item.kind === "plan" && item.streamId === assistant.streamId)) {
+        if (plan && pluginEnabled("plan") && !target.items.some((item) => item.kind === "plan" && item.streamId === assistant.streamId)) {
           target.items.push(createItem({ role: "assistant", kind: "plan", text: "计划", plan, streamId: assistant.streamId }));
         }
       }
@@ -1364,7 +1371,7 @@ export const useChatStore = defineStore("chat", () => {
               scheduleStreamFlush();
             }
             // 带归属的子任务文本由 subtask 节流事件统一携带，这里不重复累加。
-          } else if (type === "reasoning" && !subId && typeof innerData.delta === "string") {
+          } else if (type === "reasoning" && !subId && typeof innerData.delta === "string" && pluginEnabled("reasoning")) {
             // 分派主回合的思考流：与普通回合同款展示。
             if (!hasReasoning) {
               target.items.push(reasoning);
@@ -1372,7 +1379,7 @@ export const useChatStore = defineStore("chat", () => {
             }
             batchReasoning += innerData.delta;
             scheduleStreamFlush();
-          } else if (type === "plan" && !subId) {
+          } else if (type === "plan" && !subId && pluginEnabled("plan")) {
             const steps = (innerData.steps || []) as PlanStep[];
             const existing = target.items.find((entry) => entry.kind === "plan" && entry.streamId === assistant.streamId);
             if (existing) existing.plan = steps;
@@ -1591,6 +1598,10 @@ export const useChatStore = defineStore("chat", () => {
     }
     if (!content && !attachments.value.length) return;
     if (missingCredentials()) return;
+    if (isThreadLoading(thread.value.id) && !pluginEnabled("queue")) {
+      notify("消息队列插件已关闭，请等待当前回复结束后再发送");
+      return;
+    }
     const target = thread.value;
     const meta = parseComposerMeta(content, customSkills.value);
     const draft: QueuedDraft = {
@@ -1710,6 +1721,10 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function sendNow(id?: string) {
+    if (!pluginEnabled("queue") && isThreadLoading(thread.value.id)) {
+      notify("消息队列插件已关闭，请等待当前回复结束后再发送");
+      return;
+    }
     const target = thread.value;
     if (!id && (input.value.trim() || attachments.value.length) && missingCredentials()) return;
     const draft = id ? takeQueuedDraft(id) : (composerDraft() || takeQueuedDraft());
@@ -2528,7 +2543,11 @@ export const useChatStore = defineStore("chat", () => {
 
   function togglePlugin(name: string) {
     if (disabledPlugins.value.includes(name)) disabledPlugins.value = disabledPlugins.value.filter((item) => item !== name);
-    else disabledPlugins.value = [...disabledPlugins.value, name];
+    else {
+      disabledPlugins.value = [...disabledPlugins.value, name];
+      // 关闭查找插件时收起正在显示的查找栏，避免重新启用后意外弹出。
+      if (name === "find" && dialog.value === "find") dialog.value = null;
+    }
     writeJson(PLUGIN_KEY, disabledPlugins.value);
     remountPlugins();
   }
@@ -2674,6 +2693,7 @@ export const useChatStore = defineStore("chat", () => {
     hostPlugins,
     hostPluginsReady,
     disabledPlugins,
+    pluginEnabled,
     customSkills,
     promptHistory,
     commands,

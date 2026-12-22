@@ -38,6 +38,13 @@ const phaseLabels = { plan: "规划分派", work: "执行子任务", summary: "�
 const automationStatusLabels = { running: "运行中", succeeded: "成功", failed: "失败", interrupted: "已中断" };
 const participantIds = ref(workflow.roles.map(role => role.id));
 const ownerId = ref(workflow.roles[0]?.id || "");
+// 角色增减后同步参与智能体与负责人，新角色默认加入，负责人失效时回退到首个已选角色。
+watch(() => workflow.roles.map(role => role.id), (ids, previousIds) => {
+  const added = ids.filter(id => !previousIds.includes(id));
+  const retained = participantIds.value.filter(id => ids.includes(id));
+  participantIds.value = [...retained, ...added.filter(id => !retained.includes(id))];
+  if (!ownerId.value || !ids.includes(ownerId.value)) ownerId.value = participantIds.value[0] || "";
+});
 const maxTurns = ref(12);
 const repairLimit = ref(2);
 const initialPageDraft = workflow.pageDrafts.get(workflow.selectedRunId);

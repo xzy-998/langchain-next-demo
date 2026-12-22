@@ -35,9 +35,13 @@ const findInput = ref<HTMLInputElement>();
 const follow = ref(true);
 const showJump = ref(false);
 const lightbox = ref<{ src: string; name: string } | null>(null);
-const finding = computed(() => chat.dialog === "find");
+const finding = computed(() => chat.dialog === "find" && chat.pluginEnabled("find"));
 const findNeedle = computed(() => chat.findQuery.trim());
-const items = computed(() => chat.thread.items);
+// 关闭思考过程或计划卡片插件时隐藏对应条目，重新开启后恢复显示。
+const items = computed(() => chat.thread.items.filter((item) => (
+  (item.kind !== "reasoning" || chat.pluginEnabled("reasoning"))
+  && (item.kind !== "plan" || chat.pluginEnabled("plan"))
+)));
 // 工具卡分组：连续的非待确认工具卡合并为一条摘要，待确认卡保持独立显示。
 const toolGroupMap = computed(() => {
   const groups = new Map<string, ChatItem[]>();
@@ -188,8 +192,9 @@ function searchableText(item: ChatItem): string {
     .join("\n");
 }
 
-// 渲染一段 Markdown 正文并叠加查找高亮，供正文分段输出。
+// 渲染一段 Markdown 正文并叠加查找高亮；Markdown 插件关闭时按纯文本保留换行输出。
 function markdownHtml(text: string): string {
+  if (!chat.pluginEnabled("markdown")) return highlightHtml(text).replace(/\n/g, "<br>");
   return highlightInHtml(renderMarkdown(text));
 }
 

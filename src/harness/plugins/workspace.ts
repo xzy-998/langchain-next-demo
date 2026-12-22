@@ -871,7 +871,7 @@ export function createWorkspaceService(root: string): WorkspaceService {
       const extra = (base || "").trim();
       if (extra && !/^[\w./@~-]+$/.test(extra)) throw new Error("git diff 基线不合法");
       // 无基线时对比 HEAD：把回合内已暂存的改动也计入；quotepath 关闭让中文文件名直接输出。
-      const args = extra ? ["-c", "core.quotepath=false", "diff", extra] : ["-c", "quotepath=false", "diff", "HEAD"];
+      const args = extra ? ["-c", "core.quotepath=false", "diff", extra] : ["-c", "core.quotepath=false", "diff", "HEAD"];
       try {
         const result = await runProcess("git", args, cwd, signal);
         let output = result.output || "";

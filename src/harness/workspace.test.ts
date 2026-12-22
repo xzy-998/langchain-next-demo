@@ -311,6 +311,27 @@ async function main() {
     await rm(directory, { recursive: true, force: true });
   });
 
+  await test("工作区 diff：无基线对比 HEAD 输出真实改动，包含未跟踪文件", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "ws-diff-"));
+    const git = (...args: string[]) =>
+      spawnSync("git", ["-c", "core.quotepath=false", ...args], { cwd: directory, encoding: "utf8", windowsHide: true });
+    git("init");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    await writeFile(path.join(directory, "a.txt"), "原始内容");
+    git("add", ".");
+    git("commit", "-m", "init", "--no-gpg-sign");
+    const service = createWorkspaceService(directory);
+    equal(await service.gitDiff(), "(没有改动)");
+    await writeFile(path.join(directory, "a.txt"), "修改后的内容");
+    await writeFile(path.join(directory, "new.txt"), "新文件");
+    const diff = await service.gitDiff();
+    ok(!diff.includes("unable to parse command-line config"), `diff 不应返回 Git 参数错误: ${diff}`);
+    ok(diff.includes("修改后的内容") && diff.includes("a.txt"), `diff 未包含修改内容: ${diff}`);
+    ok(diff.includes("new.txt"), `diff 未包含未跟踪文件: ${diff}`);
+    await rm(directory, { recursive: true, force: true });
+  });
+
   await test("分支操作：列出当前仓库分支、以当前分支新建并切换、拒绝非法名与脏冲突", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "ws-branches-"));
     const git = (...args: string[]) =>

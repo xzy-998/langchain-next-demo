@@ -43,14 +43,13 @@ function matches(plugin: { name: string; description: string; kind: string }, la
 
 const hostItems = computed(() => chat.hostPlugins.filter((plugin) => matches(plugin, "host")).map(presentPlugin));
 const uiItems = computed(() => uiCatalog.filter((plugin) => matches(plugin, "ui")).map(presentPlugin));
+// 搜索无匹配时保留插件栏并展示空结果提示，避免整个结果区空白。
 const showHostLane = computed(() => {
   if (filter.value === "ui" || filter.value === "off") return false;
-  if (query.value.trim()) return hostItems.value.length > 0;
   return true;
 });
 const showUiLane = computed(() => {
   if (filter.value === "host") return false;
-  if (query.value.trim()) return uiItems.value.length > 0;
   return true;
 });
 

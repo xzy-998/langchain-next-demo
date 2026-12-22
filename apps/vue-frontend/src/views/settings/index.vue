@@ -145,9 +145,16 @@ function closeSettings() {
   void router.push("/chat");
 }
 
+// 设置页打开着命令面板、对话框或确认框时，Esc 只关闭最上层弹层。
+function hasOpenOverlay() {
+  return Boolean([...document.querySelectorAll(".el-overlay, .el-message-box, .command-palette")].some((el) => el.getClientRects().length > 0));
+}
+
 // Esc 直接退出设置，与 ChatGPT 桌面版一致。
 function onEscKey(event: KeyboardEvent) {
-  if (event.key === "Escape") closeSettings();
+  if (event.key !== "Escape") return;
+  if (chat.paletteOpen || chat.dialog || hasOpenOverlay()) return;
+  closeSettings();
 }
 onMounted(() => window.addEventListener("keydown", onEscKey));
 onUnmounted(() => window.removeEventListener("keydown", onEscKey));
