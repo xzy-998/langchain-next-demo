@@ -11,10 +11,11 @@ module.exports = {
   asar: true,
   npmRebuild: false,
   electronLanguages: ['zh-CN', 'en-US'],
+  protocols: [{ name: '998_code', schemes: ['code998'] }],
   files: [
     'package.json', 'dist/**/*.js', '!dist/**/*.test.js',
     'apps/vue-frontend/dist/**/*',
-    'apps/electron/chat/main.js', 'apps/electron/chat/backend.js', 'apps/electron/chat/backend-lifecycle.js',
+    'apps/electron/chat/main.js', 'apps/electron/chat/deep-link.js', 'apps/electron/chat/backend.js', 'apps/electron/chat/backend-lifecycle.js',
     'apps/electron/chat/browser-driver.js', 'apps/electron/chat/browser-scripts.js',
     'apps/electron/chat/preload.js', 'apps/electron/chat/loading.html',
     'apps/electron/injected-runtime/vue-userList/electron/chat-cache.js',

@@ -1,3 +1,15 @@
+; 注册自定义协议：安装后点击 code998:// 深度链接可直接唤起应用；卸载时清理当前用户注册项。
+!macro customInstall
+  WriteRegStr HKCU "Software\Classes\code998" "" "URL:998_code Protocol"
+  WriteRegStr HKCU "Software\Classes\code998" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\code998\DefaultIcon" "" "$INSTDIR\998_code.exe,0"
+  WriteRegStr HKCU "Software\Classes\code998\shell\open\command" "" '"$INSTDIR\998_code.exe" "%1"'
+!macroend
+
+!macro customUnInstall
+  DeleteRegKey HKCU "Software\Classes\code998"
+!macroend
+
 ; 卸载及升级只移除应用文件，保留安装目录内独立的会话、配置和密钥目录。
 !macro customRemoveFiles
   Push $R0

@@ -23,6 +23,9 @@ function openSse(res: Response) {
   return { controller, offClose: () => res.off("close", abort) };
 }
 
+// SSE 心跳间隔：长工具调用或模型等待期间持续发送注释行，避免代理断开并让前端识别连接存活。
+const SSE_HEARTBEAT_MS = 15_000;
+
 // 逐事件写出直到流结束或连接关闭；上游异常转一条 error 事件，收尾统一由调用方 done 处理。
 async function pumpSse<T extends { type: string }>(
   res: Response,
@@ -31,6 +34,10 @@ async function pumpSse<T extends { type: string }>(
   write: (event: T) => void,
   fallbackError: string,
 ) {
+  const heartbeat = setInterval(() => {
+    if (!res.destroyed && !res.writableEnded) res.write(": keep-alive\n\n");
+  }, SSE_HEARTBEAT_MS);
+  heartbeat.unref?.();
   try {
     for await (const event of source) {
       if (res.destroyed || res.writableEnded) break;
@@ -39,6 +46,7 @@ async function pumpSse<T extends { type: string }>(
   } catch (error) {
     if (!res.destroyed && !res.writableEnded) writeSse(res, "error", { error: error instanceof Error ? error.message : fallbackError });
   } finally {
+    clearInterval(heartbeat);
     handle.offClose();
     if (!res.destroyed && !res.writableEnded) res.end();
   }

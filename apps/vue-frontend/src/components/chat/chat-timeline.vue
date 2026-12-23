@@ -65,18 +65,35 @@ const toolGroupMap = computed(() => {
   }
   return { groups, anchors, members };
 });
-// 运行中工具耗时每秒刷新，让汇总行显示真实经过时间；停止后清理定时器。
+// 运行中工具耗时与任务累计用时每秒刷新；任务开始或工具执行时启动，结束后清理定时器。
 const nowTick = ref(Date.now());
 let durationTimer: ReturnType<typeof setInterval> | undefined;
-watch(() => items.value.some((item) => item.kind === "tool" && item.text === "running"), (running) => {
-  if (running && !durationTimer) {
-    durationTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
-  } else if (!running && durationTimer) {
+const needsTick = computed(() => chat.loading || items.value.some((item) => item.kind === "tool" && item.text === "running"));
+watch(needsTick, (active) => {
+  if (active) {
+    nowTick.value = Date.now();
+    if (!durationTimer) {
+      durationTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
+    }
+  } else if (durationTimer) {
     clearInterval(durationTimer);
     durationTimer = undefined;
   }
 }, { immediate: true });
 onBeforeUnmount(() => { if (durationTimer) clearInterval(durationTimer); });
+// 任务累计用时：从当前回合实际开始时间起算，运行期间每秒刷新。
+const taskElapsedText = computed(() => {
+  if (!chat.loading) return "";
+  return formatToolDuration(chat.activeTurnStartedAt ? Math.max(0, nowTick.value - chat.activeTurnStartedAt) : 0);
+});
+// 等待回复时展示当前活动：优先运行中的子任务或工具，否则显示正在思考。
+const workingLabel = computed(() => {
+  const sub = chat.activeDispatch?.subtasks?.find((entry) => entry.status === "running");
+  if (sub) return `${sub.role} · ${sub.title}`;
+  const tool = chat.runningTool;
+  if (tool) return toolActionSummary(tool) || tool.title || "正在执行工具";
+  return "正在思考";
+});
 // 当前错误已由时间线中的错误卡展示时，隐藏底部重复错误条，仅保留重试操作。
 const inlineErrorVisible = computed(() => {
   return Boolean(chat.error && items.value.some((item) => item.kind === "error" && item.text === chat.error));
@@ -763,7 +780,11 @@ function toolGroupDuration(item: ChatItem) {
       </template>
       <div v-if="chat.loading && !items.some((item) => item.streamId)" class="item assistant working">
         <div class="item-bubble" role="status">
-          <p class="thinking-line"><i /><i /><i />正在思考</p>
+          <p class="thinking-line">
+            <i /><i /><i />
+            <span>{{ workingLabel }}</span>
+            <span v-if="taskElapsedText" class="thinking-elapsed" aria-hidden="true">任务累计用时 {{ taskElapsedText }}</span>
+          </p>
         </div>
       </div>
       <el-alert v-if="chat.error && !inlineErrorVisible" class="error-alert" :title="chat.error" type="error" :closable="false" show-icon />

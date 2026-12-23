@@ -11,6 +11,13 @@ declare global {
       pickDirectory?: (title: string) => Promise<string>;
       openBrowser?: (url?: string) => Promise<unknown>;
       revealFile?: (filePath: string) => Promise<string>;
+      copyText?: (text: string) => Promise<boolean>;
+    };
+    // 深度链接桥（桌面壳 preload 注入）：scheme 用于生成协议链接，ready 取回启动时排队的链接。
+    chatDeepLink?: {
+      scheme?: string;
+      ready?: () => Promise<string[]>;
+      onLink?: (callback: (url: string) => void) => () => void;
     };
     electronApi?: unknown;
     chatCache?: {

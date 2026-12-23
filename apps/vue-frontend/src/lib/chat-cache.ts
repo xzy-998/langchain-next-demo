@@ -241,20 +241,30 @@ function openBrowserDatabase(): Promise<IDBDatabase> {
   });
 }
 
-// 读取网页端 IndexedDB 的完整快照；无初始化标记时返回 null，视为没有可迁移的数据。
-async function readBrowserSnapshot(): Promise<ChatCacheSnapshot | null> {
-  const database = await openBrowserDatabase();
+// 读取浏览器对象库并整理为快照；跳过无内容的空占位或非对象记录，其余记录继续走完整格式校验。
+function readBrowserDatabase(database: IDBDatabase): Promise<ChatCacheSnapshot | null> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(["threads", "values"], "readonly");
     const threads = transaction.objectStore("threads").getAll();
     const values = transaction.objectStore("values").getAll();
-    transaction.oncomplete = () => resolve(values.result.some((item) => item.key === "__initialized") ? {
-      threads: threads.result,
-      values: Object.fromEntries(values.result.filter((item) => item.key !== "__initialized").map((item) => [item.key, item.value])),
-    } : null);
+    transaction.oncomplete = () => {
+      if (!values.result.some((item) => item.key === "__initialized")) {
+        resolve(null);
+        return;
+      }
+      resolve({
+        threads: threads.result.filter((thread): thread is Thread => Boolean(thread) && typeof thread === "object" && !Array.isArray(thread)),
+        values: Object.fromEntries(values.result.filter((item) => item.key !== "__initialized").map((item) => [item.key, item.value])),
+      });
+    };
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error || new Error("会话数据库读取已中止"));
   });
+}
+
+// 读取网页端 IndexedDB 的完整快照；无初始化标记时返回 null，视为没有可迁移的数据。
+async function readBrowserSnapshot(): Promise<ChatCacheSnapshot | null> {
+  return readBrowserDatabase(await openBrowserDatabase());
 }
 
 // 网页预览使用异步 IndexedDB 保存完整内容，与 Electron 文件缓存保持明确的介质边界。
@@ -263,18 +273,7 @@ function createBrowserBackend(): ChatCacheBackend {
   return {
     // 只有初始化标记存在时才把数据库视为已迁移的数据源。
     async read() {
-      const database = await opened;
-      return new Promise((resolve, reject) => {
-        const transaction = database.transaction(["threads", "values"], "readonly");
-        const threads = transaction.objectStore("threads").getAll();
-        const values = transaction.objectStore("values").getAll();
-        transaction.oncomplete = () => resolve(values.result.some((item) => item.key === "__initialized") ? {
-          threads: threads.result,
-          values: Object.fromEntries(values.result.filter((item) => item.key !== "__initialized").map((item) => [item.key, item.value])),
-        } : null);
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error || new Error("会话数据库读取已中止"));
-      });
+      return readBrowserDatabase(await opened);
     },
     // 将会话、删除索引和偏好放入同一事务，事务失败时保留旧数据。
     async write(changes) {

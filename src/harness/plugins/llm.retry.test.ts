@@ -173,6 +173,83 @@ async function main() {
     equal(opens, 1);
   });
 
+  // stream：上游建立连接或等待分片长期无响应时按超时中止并受总时限约束，不会无限挂起。
+  await test("stream 等待分片超时并受总时限约束", async () => {
+    let opens = 0;
+    const open = async () => {
+      opens += 1;
+      return (async function* () {
+        await new Promise<never>(() => {});
+      })();
+    };
+    const started = Date.now();
+    await rejects(async () => {
+      for await (const chunk of retryableStream(open, { timeoutMs: 25, idleTimeoutMs: 25, totalTimeoutMs: 90, baseDelayMs: 1, maxDelayMs: 2 })) void chunk;
+    }, /超时/);
+    equal(opens >= 2 && opens <= 5, true, "总时限内限制挂起重试次数");
+    equal(Date.now() - started < 1000, true, "超时后快速结束等待");
+  });
+
+  // stream：已经产出内容后分片间隔超时不再重试，直接上抛超时错误。
+  await test("stream 产出后空闲超时不重试", async () => {
+    let opens = 0;
+    const open = async () => {
+      opens += 1;
+      return (async function* () {
+        yield "a";
+        await new Promise<never>(() => {});
+      })();
+    };
+    const chunks: string[] = [];
+    await rejects(async () => {
+      for await (const chunk of retryableStream(open, { timeoutMs: 50, idleTimeoutMs: 25, totalTimeoutMs: 500 })) chunks.push(chunk as string);
+    }, /模型响应超时/);
+    deepEqual(chunks, ["a"]);
+    equal(opens, 1);
+  });
+
+  // invoke：单次调用挂起时也按超时中止并受总时限约束。
+  await test("invoke 挂起调用超时并受总时限约束", async () => {
+    let calls = 0;
+    const started = Date.now();
+    await rejects(
+      () => retryModelCall(async () => {
+        calls += 1;
+        return new Promise<never>(() => {});
+      }, { timeoutMs: 25, totalTimeoutMs: 90, baseDelayMs: 1, maxDelayMs: 2 }),
+      /超时/,
+    );
+    equal(calls >= 2 && calls <= 5, true, "总时限内限制挂起重试次数");
+    equal(Date.now() - started < 1000, true, "超时后快速结束等待");
+  });
+
+  // stream：用户主动中止时把中止信号传给底层模型并立即结束，不等待超时。
+  await test("stream 用户中止立即终止底层请求", async () => {
+    const controller = new AbortController();
+    let received: AbortSignal | undefined;
+    const open = async (signal?: AbortSignal) => {
+      received = signal;
+      return (async function* () {
+        await new Promise<never>((_, reject) => {
+          const abort = () => {
+            const error = new Error("Aborted");
+            error.name = "AbortError";
+            reject(error);
+          };
+          if (signal?.aborted) abort();
+          else signal?.addEventListener("abort", abort, { once: true });
+        });
+      })();
+    };
+    setTimeout(() => controller.abort(), 10);
+    const started = Date.now();
+    await rejects(async () => {
+      for await (const chunk of retryableStream(open, { signal: controller.signal, timeoutMs: 1000, totalTimeoutMs: 2000 })) void chunk;
+    });
+    equal(received?.aborted, true, "底层请求收到中止信号");
+    equal(Date.now() - started < 500, true, "中止后立即结束");
+  });
+
   // wrapModel：bindTools 必须以 base 为 this 调用（裸函数调用会丢 this，
   // langchain 内部读 undefined.supportsStrictToolCalling 直接崩——分派回合曾因此全挂）。
   await test("wrapModel bindTools 保留 this 绑定", () => {

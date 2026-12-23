@@ -17,4 +17,32 @@ const router = createRouter({
   ],
 });
 
+const pendingDeepLinks: string[] = [];
+let deepLinkHandler: ((token: string) => void) | null = null;
+
+// 把路由中捕获的深度链接令牌交给页面处理；页面尚未挂载时先排队等待。
+function dispatchDeepLinkToken(token: string) {
+  if (deepLinkHandler) deepLinkHandler(token);
+  else pendingDeepLinks.push(token);
+}
+
+// 页面挂载后注册深度链接处理器，并补发路由跳转期间暂存的令牌。
+export function registerDeepLinkHandler(handler: (token: string) => void) {
+  deepLinkHandler = handler;
+  for (const token of pendingDeepLinks.splice(0)) handler(token);
+  return () => {
+    if (deepLinkHandler === handler) deepLinkHandler = null;
+  };
+}
+
+// 深度链接直接去掉 dl 查询参数再进入会话页，避免刷新重复导入和路由视图重建。
+router.beforeEach((to) => {
+  const raw = Array.isArray(to.query.dl) ? to.query.dl[0] : to.query.dl;
+  if (typeof raw !== "string" || !raw) return true;
+  dispatchDeepLinkToken(raw);
+  const query = { ...to.query };
+  delete query.dl;
+  return { path: to.path === "/" ? "/chat" : to.path, query, hash: to.hash, replace: true };
+});
+
 export default router;

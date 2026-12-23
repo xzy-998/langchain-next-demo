@@ -14,6 +14,7 @@ import { downloadBlob, expandStoredUser, parseComposerMeta, safeFileName, thread
 import { applyRuntimeDataset, isElectron } from "../lib/runtime";
 import { getChatCache, setRemoteKeepLocalProvider, type TrashedThread } from "../lib/chat-cache";
 import { interruptWorkflow } from "../lib/workflow-state";
+import { DEEP_LINK_MAX_LINK_LENGTH, buildDeepLinkUrl, buildWebDeepLinkUrl, decodeDeepLink, encodeThreadDeepLink, isDeepLinkText } from "../lib/deep-link";
 
 const PREF_KEY = "chat-prefs-v2";
 const HISTORY_KEY = "chat-prompt-history";
@@ -26,6 +27,9 @@ const PROJECTS_KEY = "chat-projects-v1";
 const PROJECT_CONTEXT_KEY = "chat-project-context-v1";
 const MEMORY_KEY = "chat-memories-v1";
 const maxMemories = 200;
+const SIDEBAR_MIN_WIDTH = 180;
+const SIDEBAR_MAX_WIDTH = 420;
+const SIDEBAR_DEFAULT_WIDTH = 220;
 
 // 记忆摘要兜底：取内容首段截断生成一行摘要（索引注入用）。
 function describeMemory(content: string) {
@@ -92,8 +96,10 @@ type Prefs = {
   theme: "light" | "dark";
   vimMode: boolean;
   inspectorOpen: boolean;
-    sendWithEnter: boolean;
+  sendWithEnter: boolean;
   density: UiDensity;
+  sidebarWidth?: number;
+  sidebarCollapsed?: boolean;
   autoCompact: boolean;
   autoMemory: boolean;
   notifyOnDone: boolean;
@@ -107,10 +113,52 @@ function createId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+// 复制文本到剪贴板：优先桌面桥与异步剪贴板，受限环境回退到临时文本域选中复制。
+async function writeClipboardText(text: string): Promise<boolean> {
+  try {
+    if (window.chatDesktop?.copyText) {
+      const copied = await window.chatDesktop.copyText(text);
+      if (copied) return true;
+    }
+  } catch {
+    /* 桌面桥不可用时继续尝试页面剪贴板 */
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* 页面剪贴板被拒绝时回退到 execCommand */
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    document.body.removeChild(area);
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
 // 上下文窗口归一化：只接受正数，旧配置缺省按 128000 计。
 function normalizeContextWindow(value: unknown) {
   const numeric = Number(value);
   return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : 128000;
+}
+
+// 会话栏宽度限制在可读区间内，非法值回退到默认宽度。
+function normalizeSidebarWidth(value: unknown) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return SIDEBAR_DEFAULT_WIDTH;
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(numeric)));
 }
 
 function emptyThread(extra: Partial<Thread> = {}): Thread {
@@ -255,6 +303,8 @@ export const useChatStore = defineStore("chat", () => {
     inspectorOpen: false,
         sendWithEnter: true,
     density: "comfortable",
+    sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+    sidebarCollapsed: false,
     autoCompact: true,
     autoMemory: true,
     notifyOnDone: true,
@@ -286,6 +336,8 @@ export const useChatStore = defineStore("chat", () => {
   const input = ref("");
   const attachments = ref<ImageAttachment[]>([]);
   const loadingIds = ref<string[]>([]);
+  // 每个会话本轮实际开始时间：任务计时按真实运行起点计算，避免恢复旧会话或深度链接导入时把历史闲置时间算入。
+  const turnStartedAtById = ref<Record<string, number>>({});
   const error = ref("");
   const provider = ref<ProviderItem>(prefs.provider);
   const baseUrl = ref(prefs.baseUrl);
@@ -305,6 +357,9 @@ export const useChatStore = defineStore("chat", () => {
   const inspectorOpen = ref(prefs.inspectorOpen === true);
   const sendWithEnter = ref(prefs.sendWithEnter !== false);
   const density = ref<UiDensity>(prefs.density === "compact" ? "compact" : "comfortable");
+  // 左侧会话栏宽度与折叠状态：默认收窄，边界可拖拽调宽，也支持整体折叠。
+  const sidebarWidth = ref(normalizeSidebarWidth(prefs.sidebarWidth));
+  const sidebarCollapsed = ref(prefs.sidebarCollapsed === true);
   const autoCompact = ref(prefs.autoCompact !== false);
   const autoMemory = ref(Boolean(prefs.autoMemory));
   const notifyOnDone = ref(Boolean(prefs.notifyOnDone));
@@ -363,6 +418,7 @@ export const useChatStore = defineStore("chat", () => {
 
   const thread = computed(() => threads.value.find((item) => item.id === activeId.value) || threads.value[0]);
   const loading = computed(() => loadingIds.value.includes(thread.value.id));
+  const activeTurnStartedAt = computed(() => turnStartedAtById.value[thread.value.id] || 0);
   const submitDisabled = computed(() => !input.value.trim() && attachments.value.length === 0);
 
   // 跨窗口同步：本窗口正在运行回合的会话保留本地版本，避免对方窗口的写入覆盖流式进度。
@@ -440,6 +496,7 @@ export const useChatStore = defineStore("chat", () => {
 
   function clearLoading(id: string) {
     loadingIds.value = loadingIds.value.filter((item) => item !== id);
+    if (id in turnStartedAtById.value) delete turnStartedAtById.value[id];
     controllers.delete(id);
     runFlags.delete(id);
   }
@@ -526,6 +583,8 @@ export const useChatStore = defineStore("chat", () => {
       inspectorOpen: inspectorOpen.value,
             sendWithEnter: sendWithEnter.value,
       density: density.value,
+      sidebarWidth: sidebarWidth.value,
+      sidebarCollapsed: sidebarCollapsed.value,
       autoCompact: autoCompact.value,
       autoMemory: autoMemory.value,
       notifyOnDone: notifyOnDone.value,
@@ -1486,6 +1545,8 @@ export const useChatStore = defineStore("chat", () => {
       while (draft) {
         const controller = new AbortController();
         controllers.set(target.id, controller);
+        // 每个草稿回合开始时重置本轮计时起点，续写与恢复任务不沿用旧消息时间。
+        turnStartedAtById.value = { ...turnStartedAtById.value, [target.id]: Date.now() };
         // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
         // 计划回合不走分派：分派子任务硬编码执行模式，会绕过计划档的只读约束。
         const useDispatch = dispatchMode.value && agentMode.value && target.mode !== "plan" && !draft.images.some(isImageAttachment);
@@ -1583,8 +1644,26 @@ export const useChatStore = defineStore("chat", () => {
     notify(`已加入队列，当前回复结束后发送（${target.queued.length}）`);
   }
 
-  // 发送普通消息前保护正在交接的协作会话，保留用户尚未发送的草稿。
+  // 发送消息：深度链接直接打开对应会话，普通消息先保护正在交接的协作会话并保留尚未发送的草稿。
   async function sendMessage(explicit?: string) {
+    const pending = (explicit ?? input.value).trim();
+    // 输入框发送的深度链接直接打开对应会话，不发给模型，便于把链接转发到其他会话继续任务。
+    if (!explicit && !attachments.value.length && isDeepLinkText(pending)) {
+      const previousInput = input.value;
+      input.value = "";
+      captureDraft();
+      let opened = false;
+      try {
+        opened = await openDeepLink(pending);
+      } catch {
+        notify("无法打开深度链接：链接无效或已损坏");
+      }
+      if (!opened) {
+        input.value = previousInput;
+        captureDraft();
+      }
+      return;
+    }
     if (thread.value.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
     // # 开头的输入保存为记忆而不是发送，无论来自回车还是发送按钮。
     if (!explicit && memorySaveOpen.value) {
@@ -2342,6 +2421,87 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  // 生成当前会话的深度链接地址：桌面端使用自定义协议，网页端使用当前地址的哈希路由。
+  function deepLinkUrlForToken(token: string) {
+    const scheme = window.chatDeepLink?.scheme;
+    if (scheme) return buildDeepLinkUrl(token, scheme);
+    return buildWebDeepLinkUrl(token, window.location.origin, window.location.pathname);
+  }
+
+  // 复制指定会话的深度链接；内容过长时自动精简过程记录，仍超限则提示改用导出备份。
+  async function copyThreadDeepLink(id = thread.value.id) {
+    const target = threads.value.find((item) => item.id === id);
+    if (!target) {
+      notify("会话不存在");
+      return;
+    }
+    const encoded = await encodeThreadDeepLink(target);
+    if (!encoded) {
+      notify("会话内容过长，无法生成深度链接；请改用导出会话备份");
+      return;
+    }
+    const url = deepLinkUrlForToken(encoded.token);
+    if (url.length > DEEP_LINK_MAX_LINK_LENGTH) {
+      notify("会话内容过长，无法生成深度链接；请改用导出会话备份");
+      return;
+    }
+    const copied = await writeClipboardText(url);
+    if (!copied) {
+      notify("复制深度链接失败，请检查剪贴板权限");
+      return;
+    }
+    notify(encoded.mode === "compact" ? "已复制深度链接（已精简过程记录以控制长度）" : "已复制深度链接，可在其他窗口或设备打开继续任务");
+  }
+
+  // 打开深度链接：本地已有同 id 会话时直接选中，否则导入快照并切换到新会话准备继续任务。
+  async function openDeepLink(raw: string): Promise<boolean> {
+    const decoded = await decodeDeepLink(raw);
+    if (!decoded) {
+      notify("无法打开深度链接：链接无效或已损坏");
+      return false;
+    }
+    const existing = threads.value.find((item) => item.id === decoded.thread.id);
+    if (existing) {
+      captureDraft();
+      const wasArchived = existing.archived;
+      existing.archived = false;
+      activeId.value = existing.id;
+      error.value = "";
+      projectContextId.value = existing.projectId || "";
+      persistProjects();
+      restoreDraft(existing.id);
+      if (wasArchived) persistThreads(existing.id);
+      focusComposer();
+      notify(decoded.compacted ? "已打开深度链接会话（链接快照已精简）" : "已打开深度链接会话");
+      return true;
+    }
+    const entry = normalizeRestoredThread(decoded.thread);
+    if (threads.value.some((item) => item.id === entry.id)) entry.id = createId();
+    entry.archived = false;
+    entry.pinned = false;
+    entry.temporary = false;
+    entry.deletedAt = undefined;
+    entry.goal = "";
+    entry.goalRounds = 0;
+    entry.queued = [];
+    entry.historyWindow = undefined;
+    // 项目只在本机存在时保留，避免未知项目导致会话在侧栏不可见。
+    entry.projectId = entry.projectId && projects.value.some((project) => project.id === entry.projectId) ? entry.projectId : undefined;
+    entry.updatedAt = Date.now();
+    interruptWorkflow(entry, "深度链接导入的会话已中断遗留运行");
+    captureDraft();
+    threads.value.unshift(entry);
+    activeId.value = entry.id;
+    error.value = "";
+    projectContextId.value = entry.projectId || "";
+    persistProjects();
+    restoreDraft(entry.id);
+    persistThreads(entry.id);
+    focusComposer();
+    notify(decoded.compacted ? "已从深度链接导入精简会话，可继续任务" : "已从深度链接导入会话，可继续任务");
+    return true;
+  }
+
   async function copyLast(kind: "full" | "code" = "full") {
     const last = [...thread.value.items].reverse().find((item) => item.role === "assistant" && item.kind === "message");
     if (!last) return notify("没有可复制的回复");
@@ -2460,6 +2620,24 @@ export const useChatStore = defineStore("chat", () => {
 
   function setDensity(value?: UiDensity) {
     density.value = value || (density.value === "compact" ? "comfortable" : "compact");
+    persistPrefs();
+  }
+
+  // 设置会话栏宽度；拖拽过程暂缓写入偏好，松手后再统一保存。
+  function setSidebarWidth(value: number, persist = true) {
+    sidebarWidth.value = normalizeSidebarWidth(value);
+    if (persist) persistPrefs();
+  }
+
+  // 恢复默认会话栏宽度并保存偏好。
+  function resetSidebarWidth() {
+    sidebarWidth.value = SIDEBAR_DEFAULT_WIDTH;
+    persistPrefs();
+  }
+
+  // 折叠或展开左侧会话栏并保存偏好。
+  function toggleSidebar(value?: boolean) {
+    sidebarCollapsed.value = value ?? !sidebarCollapsed.value;
     persistPrefs();
   }
 
@@ -2720,6 +2898,11 @@ export const useChatStore = defineStore("chat", () => {
     inspectorOpen,
     sendWithEnter,
     density,
+    sidebarWidth,
+    sidebarCollapsed,
+    setSidebarWidth,
+    resetSidebarWidth,
+    toggleSidebar,
     autoCompact,
     notifyOnDone,
     paletteOpen,
@@ -2756,6 +2939,7 @@ export const useChatStore = defineStore("chat", () => {
     latestPlan,
     latestTools,
     runningTool,
+    activeTurnStartedAt,
     changedFiles,
     activeDispatch,
     threadActivity,
@@ -2848,6 +3032,8 @@ export const useChatStore = defineStore("chat", () => {
     exportBackup,
     importBackup,
     importBackupFile,
+    copyThreadDeepLink,
+    openDeepLink,
     focusComposer,
     togglePlugin,
     loadHostPlugins,

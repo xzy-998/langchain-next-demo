@@ -1,5 +1,5 @@
 // Electron 应用主进程，负责应用生命周期和窗口管理。
-const { app, dialog, Menu, BaseWindow, BrowserWindow, shell, protocol, session, ipcMain } = require('electron')
+const { app, clipboard, dialog, Menu, BaseWindow, BrowserWindow, shell, protocol, session, ipcMain } = require('electron')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -36,6 +36,9 @@ let protocolCleanup = null
 let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
 let chatProjectPickerCleanup = null
+let chatDeepLinkCleanup = null
+let pendingChatDeepLinks = []
+let chatDeepLinkWindowReady = false
 let urlHeaderPage = ''
 let urlHeaderController = null
 const packaged = isPackagedApp(app)
@@ -141,6 +144,40 @@ function registerChatProjectPickerHandler () {
   return () => ipcMain.removeHandler('chat-window:pick-directory')
 }
 
+// 开发态聊天窗口的深度链接辅助模块按需加载，避免影响工作台其他模式打包时的依赖范围。
+function chatDeepLinkHelpers () {
+  return require('./chat/deep-link')
+}
+
+// 开发态深度链接投递：页面就绪后经 IPC 推送，未就绪时暂存；不注册系统协议，仅验证应用内链路。
+function deliverDevChatDeepLink (raw) {
+  const link = chatDeepLinkHelpers().normalizeChatDeepLink(raw)
+  if (!link) return
+  const window = getMainWindow()
+  if (window && chatDeepLinkWindowReady) {
+    bringWindowToFront(window)
+    window.webContents.send('chat-deeplink:open', link)
+    return
+  }
+  if (!pendingChatDeepLinks.includes(link)) pendingChatDeepLinks.push(link)
+}
+
+// 仅为聊天开发窗口注册剪贴板写入与深度链接领取 IPC，保持其他工作台模式行为不变。
+function registerChatDeepLinkHandlers () {
+  ipcMain.handle('chat-clipboard:write', createTrustedIpcHandler(getMainWindow, (_event, text) => {
+    clipboard.writeText(String(text || ''))
+    return true
+  }))
+  ipcMain.handle('chat-deeplink:ready', createTrustedIpcHandler(getMainWindow, () => {
+    chatDeepLinkWindowReady = true
+    return pendingChatDeepLinks.splice(0)
+  }))
+  return () => {
+    ipcMain.removeHandler('chat-clipboard:write')
+    ipcMain.removeHandler('chat-deeplink:ready')
+  }
+}
+
 // 将已显示的窗口带到前台，不在首次绘制前强行 show。
 function bringWindowToFront (window) {
   if (!restoreVisibleWindow(window)) return
@@ -213,6 +250,7 @@ function getRendererTarget () {
 
 // 创建并配置主窗口。
 const createWindow = () => {
+  if (chatProjectPickerEnabled) chatDeepLinkWindowReady = false
   const rendererTarget = getRendererTarget()
   const injectHeader = Boolean(rendererTarget.injectHeader && urlHeaderPage)
   const webPreferences = {
@@ -226,9 +264,9 @@ const createWindow = () => {
   // URL 模式由外层窗口容纳标题栏和业务页两个内容视图，各自参与布局。
   const windowConstructor = injectHeader ? BaseWindow : BrowserWindow
   mainWindow = new windowConstructor({
-    // 默认尺寸与 ChatGPT 桌面版一致，开发窗口和安装包保持同一观感。
-    width: 1100,
-    height: 740,
+    // 在基础 1100×740 尺寸上宽高各增加 20%，常规屏幕一屏放下侧栏与会话区。
+    width: 1320,
+    height: 888,
     minWidth: 720,
     minHeight: 540,
     frame: false,
@@ -264,6 +302,13 @@ const createWindow = () => {
     mainWindow = null
     windowPresentation = null
   })
+  // 开发态聊天页重新导航或渲染进程退出后撤销深度链接就绪状态，链接先排队等待页面重新领取。
+  if (chatProjectPickerEnabled) {
+    mainWindow.webContents.on('did-start-navigation', (details) => {
+      if (details?.isMainFrame && !details?.isSameDocument) chatDeepLinkWindowReady = false
+    })
+    mainWindow.webContents.on('render-process-gone', () => { chatDeepLinkWindowReady = false })
+  }
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     console.error('页面加载失败:', errorCode, errorDescription)
     appLogger.error('did-fail-load', { errorCode, errorDescription, url: validatedURL, isMainFrame })
@@ -285,8 +330,12 @@ const createWindow = () => {
     })
   })
 
-  // 禁止页面打开新窗口，外部 HTTPS/HTTP 地址交给系统浏览器处理。
+  // 禁用页面打开新窗口，外部 HTTPS/HTTP 地址交给系统浏览器处理；深度链接回到应用内打开。
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (chatProjectPickerEnabled && chatDeepLinkHelpers().isChatDeepLink(url)) {
+      deliverDevChatDeepLink(url)
+      return { action: 'deny' }
+    }
     openExternalUrl(mainWindow, url).catch((error) => {
       console.error('打开外部链接失败:', error)
       appLogger.error('open-external-failed', { message: error instanceof Error ? error.message : String(error) })
@@ -294,8 +343,13 @@ const createWindow = () => {
     })
     return { action: 'deny' }
   })
-  // 阻止渲染进程跳转到未允许的地址。
+  // 阻止渲染进程跳转到未允许的地址；深度链接转为应用内打开，不离开当前页面。
   mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (chatProjectPickerEnabled && chatDeepLinkHelpers().isChatDeepLink(url)) {
+      event.preventDefault()
+      deliverDevChatDeepLink(url)
+      return
+    }
     if (isAllowedRendererNavigation(url, rendererTarget)) return
     event.preventDefault()
     openExternalUrl(mainWindow, url).catch((error) => {
@@ -384,9 +438,17 @@ if (!hasSingleInstance) {
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate(template))
     if (!businessMode) {
-      if (chatProjectPickerEnabled) chatProjectPickerCleanup = registerChatProjectPickerHandler()
+      if (chatProjectPickerEnabled) {
+        chatProjectPickerCleanup = registerChatProjectPickerHandler()
+        chatDeepLinkCleanup = registerChatDeepLinkHandlers()
+      }
     }
     showMainWindow()
+    if (chatProjectPickerEnabled) {
+      // 开发态不注册系统协议，支持通过环境变量或命令行参数注入链接验证唤起链路。
+      chatDeepLinkWindowReady = false
+      for (const value of [process.env.ELECTRON_CHAT_DEEP_LINK || '', ...process.argv]) deliverDevChatDeepLink(value)
+    }
     if (!businessMode) {
       // 窗口创建后再加载构建服务，减少首屏前的同步模块解析。
       const { registerNsisHandlers } = require('./nsis-builder')
@@ -414,12 +476,14 @@ if (!hasSingleInstance) {
       if (typeof workbenchCleanup === 'function') workbenchCleanup()
       if (typeof nsisCleanup === 'function') nsisCleanup()
       if (typeof chatProjectPickerCleanup === 'function') chatProjectPickerCleanup()
+      if (typeof chatDeepLinkCleanup === 'function') chatDeepLinkCleanup()
       if (typeof processGuardCleanup === 'function') processGuardCleanup()
       if (typeof sessionSecurityCleanup === 'function') sessionSecurityCleanup()
       if (typeof protocolCleanup === 'function') protocolCleanup()
       if (typeof currentAutoUpdateModule?.disposeAutoUpdate === 'function') currentAutoUpdateModule.disposeAutoUpdate()
       currentAutoUpdateModule = null
       chatProjectPickerCleanup = null
+      chatDeepLinkCleanup = null
       urlHeaderPage = ''
       urlHeaderController = null
       if (businessMode && developmentUserDataPath) removeDirectorySync(developmentUserDataPath)

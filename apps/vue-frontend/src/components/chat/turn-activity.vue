@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useChatStore } from "../../stores/chat";
-import { toolActionSummary } from "../../lib/tool-display";
+import { toolActionSummary, formatToolDuration } from "../../lib/tool-display";
 
 const chat = useChatStore();
 
@@ -21,19 +21,22 @@ const runningSubtask = computed(() => {
 
 const activityText = computed(() => runningSubtask.value || toolLabel.value || "正在思考");
 
-// 回合计时：加载期间每秒刷新，结束即停。
-const elapsed = ref(0);
+// 任务运行期间每秒刷新当前时间，累计用时持续增长；结束后停止计时。
+const nowTick = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 watch(() => chat.loading, (loading) => {
   if (loading) {
-    elapsed.value = 0;
-    timer = setInterval(() => { elapsed.value += 1; }, 1000);
+    nowTick.value = Date.now();
+    if (!timer) timer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   } else if (timer) {
     clearInterval(timer);
     timer = undefined;
   }
 }, { immediate: true });
 onUnmounted(() => { if (timer) clearInterval(timer); });
+
+// 任务累计用时按分钟秒格式展示，起点取当前回合实际开始时间，长任务更易读。
+const elapsedText = computed(() => formatToolDuration(chat.activeTurnStartedAt ? Math.max(0, nowTick.value - chat.activeTurnStartedAt) : 0));
 
 const tokenText = computed(() => {
   const output = chat.usage?.output || 0;
@@ -47,7 +50,7 @@ const tokenText = computed(() => {
   <div v-if="chat.loading" class="turn-activity">
     <span class="ta-spin" aria-hidden="true"></span>
     <span class="ta-text">{{ activityText }}</span>
-    <span class="ta-meta">{{ elapsed }}s<template v-if="tokenText"> · {{ tokenText }}</template></span>
+    <span class="ta-meta">任务累计用时 {{ elapsedText }}<template v-if="tokenText"> · {{ tokenText }}</template></span>
     <button type="button" class="ta-open" @click="chat.toggleInspector()">任务</button>
   </div>
 </template>

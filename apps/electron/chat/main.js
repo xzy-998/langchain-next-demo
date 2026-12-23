@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell, Tray, utilityProcess } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell, Tray, utilityProcess } = require('electron')
 const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -7,6 +7,7 @@ const { bindWorkbenchWindow, createChatWindowIpcHandler, createChatWindowIpcList
 const { handleBrowserCommand, showBrowser } = require('./browser-driver')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 const { stopChatBackend } = require('./backend-lifecycle')
+const { DEEP_LINK_SCHEME, extractDeepLinkFromArgv, isChatDeepLink, normalizeChatDeepLink } = require('./deep-link')
 
 // 双模式数据目录：安装目录可写时放程序旁 chat-data（绿色模式），只读位置退回系统用户数据目录；
 // 设置里更换过目录时以记录文件为准。开发版始终用项目内 .chat-data，vue + electron + nestJS 开发链路不变。
@@ -29,6 +30,8 @@ let quitting = false
 let backendStopped = false
 // 多窗口聊天：primaryWindow 承载托盘与关闭策略；副窗口独立会话视图，共享同一后端与缓存。
 const chatWindows = new Set()
+const deepLinkReadyWindows = new Set()
+const pendingDeepLinks = []
 const terminalOwners = new Map()
 let terminalSession = null
 let chatCache = null
@@ -41,6 +44,44 @@ function getWindow () { return mainWindow && !mainWindow.isDestroyed() ? mainWin
 function windowOf (event) {
   const window = BrowserWindow.fromWebContents(event?.sender)
   return window && !window.isDestroyed() ? window : null
+}
+
+// 选择接收深度链接的聊天窗口：优先当前聚焦且已就绪的窗口，其次主窗口和首个已就绪窗口。
+function selectChatDeepLinkWindow () {
+  const alive = [...chatWindows].filter(window => !window.isDestroyed())
+  if (!alive.length) return null
+  const focused = BrowserWindow.getFocusedWindow()
+  const ready = alive.filter(window => deepLinkReadyWindows.has(window.webContents.id))
+  if (focused && ready.includes(focused)) return focused
+  if (ready.length) return ready[0]
+  if (focused && alive.includes(focused)) return focused
+  return getWindow() || alive[0]
+}
+
+// 把窗口带到前台并恢复最小化状态，供二次唤醒或深度链接打开时使用。
+function focusChatWindow (window) {
+  if (!window || window.isDestroyed()) return
+  if (window.isMinimized()) window.restore()
+  if (!window.isVisible()) window.show()
+  window.focus()
+}
+
+// 将深度链接投递给已就绪窗口；窗口尚未就绪时排队，等渲染层调用 ready 后统一取走。
+function deliverChatDeepLink (raw) {
+  const link = normalizeChatDeepLink(raw)
+  if (!link) return
+  const target = selectChatDeepLinkWindow()
+  if (target && deepLinkReadyWindows.has(target.webContents.id)) {
+    focusChatWindow(target)
+    target.webContents.send('chat-deeplink:open', link)
+    return
+  }
+  if (!pendingDeepLinks.includes(link)) pendingDeepLinks.push(link)
+  if (target) {
+    focusChatWindow(target)
+  } else if (app.isReady()) {
+    void createChatWindow({}).catch(() => {})
+  }
 }
 
 // 最小化到托盘时创建常驻托盘：点击恢复窗口，右键提供退出。
@@ -105,22 +146,29 @@ async function createChatWindow ({ primary = false } = {}) {
   const loadingUrl = `data:text/html;charset=utf-8;base64,${loadingHtml.toString('base64')}`
   let loading = true
   const window = new BrowserWindow({
-    // 默认尺寸与 ChatGPT 桌面版一致，常规屏幕一屏放下侧栏与会话区。
-    width: 1100, height: 740, minWidth: 720, minHeight: 540,
+    // 在基础 1100×740 尺寸上宽高各增加 20%，常规屏幕一屏放下侧栏与会话区。
+    width: 1320, height: 888, minWidth: 720, minHeight: 540,
     title: '998_code', frame: false, show: false, backgroundColor: '#fafaf9',
     icon: path.join(__dirname, '../icon/icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   if (primary) mainWindow = window
   chatWindows.add(window)
+  const contentsId = window.webContents.id
   window.on('closed', () => {
     chatWindows.delete(window)
+    deepLinkReadyWindows.delete(contentsId)
     if (mainWindow === window) mainWindow = null
     // 结束该窗口名下的终端会话。
     for (const [sessionId, ownerId] of [...terminalOwners]) {
       if (ownerId === window.webContents.id) { terminalOwners.delete(sessionId); void terminalSession.kill(sessionId) }
     }
   })
+  // 主框架重新导航或渲染进程退出后撤销就绪标记，期间到达的链接先排队等新页面重新领取。
+  window.webContents.on('did-start-navigation', (details) => {
+    if (details?.isMainFrame && !details?.isSameDocument) deepLinkReadyWindows.delete(contentsId)
+  })
+  window.webContents.on('render-process-gone', () => { deepLinkReadyWindows.delete(contentsId) })
   // 记录真正开始的关闭，切页被关窗取消时不提示启动故障。
   window.on('close', event => { if (!event.defaultPrevented && primary) windowClosing = true })
   const trusted = url => {
@@ -129,7 +177,10 @@ async function createChatWindow ({ primary = false } = {}) {
   }
   bindWorkbenchWindow(window, trusted)
   // 逐窗口导航安全：只允许加载页与本机服务地址，外链交给系统浏览器。
-  window.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault() })
+  window.webContents.on('will-navigate', (event, url) => {
+    if (isChatDeepLink(url)) { event.preventDefault(); deliverChatDeepLink(url); return }
+    if (!trusted(url)) event.preventDefault()
+  })
   window.webContents.on('will-redirect', (event, url) => { if (!trusted(url)) event.preventDefault() })
   // 交互视图沙箱的子框架导航限制：仅放行 about:blank 与 about:srcdoc（内联渲染用 srcdoc 子框架），
   // 其余子框架导航一律拦截，防止生成脚本通过 location 把子框架带去外部或本机地址；主框架沿用上面的 trusted 逻辑。
@@ -140,6 +191,7 @@ async function createChatWindow ({ primary = false } = {}) {
     event.preventDefault()
   })
   window.setWindowOpenHandler(({ url }) => {
+    if (isChatDeepLink(url)) { deliverChatDeepLink(url); return { action: 'deny' } }
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
@@ -182,6 +234,18 @@ function startChatIpc () {
     if (chatWindows.size >= 6) return ''
     await createChatWindow({})
     return ''
+  }))
+  // 深度链接：渲染层挂载后领取启动排队的链接，并标记该窗口可接收后续协议唤醒。
+  ipcMain.handle('chat-deeplink:ready', createChatWindowIpcHandler((event) => {
+    const requester = windowOf(event)
+    if (!requester) return []
+    deepLinkReadyWindows.add(requester.webContents.id)
+    return pendingDeepLinks.splice(0)
+  }))
+  // 系统剪贴板写入：复制深度链接时不受页面剪贴板权限限制。
+  ipcMain.handle('chat-clipboard:write', createChatWindowIpcHandler((_event, text) => {
+    clipboard.writeText(String(text || ''))
+    return true
   }))
   // 系统目录选择框：新建项目关联文件夹等场景复用；取消时返回空字符串。
   ipcMain.handle('chat-window:pick-directory', createChatWindowIpcHandler(async (event, title) => {
@@ -248,10 +312,34 @@ async function startDesktop () {
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  // 再次打开同一安装版时激活已有窗口，不启动第二份后端。
-  app.on('second-instance', () => { if (getWindow()) { mainWindow.restore(); mainWindow.show(); mainWindow.focus() } })
+  // 启动参数中的深度链接在窗口就绪前排队，避免导航到加载页时丢失。
+  const initialDeepLink = extractDeepLinkFromArgv(process.argv)
+  if (initialDeepLink) pendingDeepLinks.push(initialDeepLink)
+  // macOS 通过 open-url 传递协议地址，必须在 ready 前监听并阻止默认行为。
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    deliverChatDeepLink(url)
+  })
+  // 再次打开同一安装版时激活已有窗口并转交新链接，不启动第二份后端。
+  app.on('second-instance', (_event, argv) => {
+    const link = extractDeepLinkFromArgv(argv)
+    if (link) {
+      const target = selectChatDeepLinkWindow()
+      if (target) focusChatWindow(target)
+      deliverChatDeepLink(link)
+      return
+    }
+    if (getWindow()) focusChatWindow(mainWindow)
+    else if (app.isReady()) void createChatWindow({}).catch(() => {})
+  })
   // 初始化失败直接显示安装数据目录中的诊断位置。
-  app.whenReady().then(startDesktop).catch(error => {
+  app.whenReady().then(async () => {
+    // 安装版启动时注册自定义协议，Windows 写入当前用户协议处理程序；开发版不注册避免占用系统协议。
+    if (app.isPackaged) {
+      try { app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME) } catch { /* 协议注册失败不阻断启动 */ }
+    }
+    await startDesktop()
+  }).catch(error => {
     if (windowClosing || quitting) return
     dialog.showErrorBox('启动失败', `${error.message}\n数据与日志目录：${dataDirectory}`)
     app.quit()

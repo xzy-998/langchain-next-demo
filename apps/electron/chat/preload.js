@@ -46,7 +46,32 @@ contextBridge.exposeInMainWorld('chatDesktop', {
   // 打开内置浏览器窗口；缺省回到 AI 上次浏览的页面。
   openBrowser: url => ipcRenderer.invoke('chat-browser:open', String(url || '')),
   // 在系统文件管理器中显示工作区文件（工具卡路径点击）；返回空字符串表示成功，否则为错误提示。
-  revealFile: filePath => ipcRenderer.invoke('chat-window:reveal-file', String(filePath || ''))
+  revealFile: filePath => ipcRenderer.invoke('chat-window:reveal-file', String(filePath || '')),
+  // 写入系统剪贴板：复制深度链接时使用，避免页面剪贴板权限被拒绝。
+  copyText: text => ipcRenderer.invoke('chat-clipboard:write', String(text || ''))
+})
+
+// 深度链接协议地址与启动排队链接：监听器在预加载阶段就注册并缓冲，避免页面挂载前丢失。
+const pendingDeepLinkMessages = []
+let deepLinkSubscriber = null
+ipcRenderer.on('chat-deeplink:open', (_event, url) => {
+  const value = String(url || '')
+  if (!value) return
+  if (deepLinkSubscriber) deepLinkSubscriber(value)
+  else pendingDeepLinkMessages.push(value)
+})
+
+contextBridge.exposeInMainWorld('chatDeepLink', {
+  scheme: 'code998',
+  // 渲染层就绪后领取启动期间排队的协议链接，同时允许主进程投递后续链接。
+  ready: () => ipcRenderer.invoke('chat-deeplink:ready'),
+  onLink: callback => {
+    deepLinkSubscriber = callback
+    while (pendingDeepLinkMessages.length) callback(pendingDeepLinkMessages.shift())
+    return () => {
+      if (deepLinkSubscriber === callback) deepLinkSubscriber = null
+    }
+  }
 })
 
 // 内置终端：真实 PTY 会话，页面只持 sessionId；事件流回传输出。

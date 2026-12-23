@@ -5,7 +5,7 @@ import type { Plugin } from "../kernel";
 import { accumulateToolCallChunks, createHistoryMessages, extractStreamDelta, extractUsage, parseJsonObject } from "../stream";
 import type { LoopInput, MemoryPayload, PlanStep, StreamEvent, TokenUsage } from "../types";
 import { createImageBatches, createUserMessage, getImageRequestError, isDeepseekOcrModel } from "../vision";
-import type { LlmFactory } from "./llm";
+import { ModelTimeoutError, type LlmFactory } from "./llm";
 import type { HookRunner } from "./hooks";
 import type { SkillRegistry } from "./skills";
 import type { SystemPrompt } from "./system-prompt";
@@ -182,7 +182,9 @@ export const agentLoopPlugin: Plugin = {
             yield { type: "interrupted", data: { answer, usage } };
             return;
           }
-          const message = "模型请求失败，请检查 Base URL、模型名、Key 和网络配置";
+          const message = error instanceof ModelTimeoutError
+            ? "模型响应超时，请检查网络、Base URL 和模型配置后重试"
+            : "模型请求失败，请检查 Base URL、模型名、Key 和网络配置";
           // 原始错误落到服务端日志：用户只看到固定文案，排障需要上游真实状态码与报文。
           console.error("[agent-loop] 模型回合失败：", error);
           if (hooks) await hooks.runTurnEnd({ threadId, turnId, status: "error" });

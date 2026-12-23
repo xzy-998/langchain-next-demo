@@ -35,14 +35,40 @@
 
 /* ---------- 侧边栏 ---------- */
 .chat-sidebar {
+  position: relative;
   display: flex;
-  width: 260px;
-  flex: 0 0 260px;
+  width: 220px;
+  flex: 0 0 220px;
   flex-direction: column;
   min-height: 0;
   background: var(--bg-2);
   border-right: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
+/* 侧栏右侧边界拖拽条：加宽热区并显示细线指示，双击恢复默认宽度。 */
+.sb-resizer {
+  position: absolute;
+  z-index: 12;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sb-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 3px;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.sb-resizer:hover::after,
+body.resizing-sidebar .sb-resizer::after { background: color-mix(in srgb, var(--accent-2) 75%, transparent); }
+body.resizing-sidebar { cursor: col-resize; user-select: none; }
+body.resizing-sidebar * { cursor: col-resize !important; user-select: none !important; }
 .sb-head {
   display: flex;
   height: 48px;
@@ -907,6 +933,14 @@ html.runtime-header-injected[data-runtime="electron"] .title-bar { display: none
 }
 .thinking-line i:nth-child(2) { animation-delay: 0.15s; }
 .thinking-line i:nth-child(3) { animation-delay: 0.3s; }
+.thinking-elapsed {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 @keyframes thinking {
   0%, 80%, 100% { opacity: 0.28; transform: translateY(0); }
   40% { opacity: 1; transform: translateY(-2px); }
@@ -2400,13 +2434,11 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
 
 /* 紧凑密度 */
 .app-shell[data-density="compact"] .item { margin-top: 12px; font-size: 14px; }
-.app-shell[data-density="compact"] .chat-sidebar { width: 232px; flex: 0 0 232px; }
 .app-shell[data-density="compact"] .composer-input { min-height: 40px; }
 .app-shell[data-density="compact"] .sb-row-main { height: 30px; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1100px) {
-  .chat-sidebar { width: 240px; flex: 0 0 240px; }
   .task-inspector { width: 276px; flex: 0 0 276px; }
 }
 @media (max-width: 860px) {
@@ -2418,7 +2450,6 @@ html[data-theme="light"] .task-inspector section[data-tone="sky"] { --tile: #028
   .composer { border-radius: 20px; }
   .item.user .item-actions.user-actions { opacity: 1; }
   .empty-state h2 { font-size: 22px; }
-  .app-shell[data-density="compact"] .chat-sidebar { width: 240px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .thinking-line i, .sb-dot, .effort-range::-webkit-slider-thumb, .permission-range::-webkit-slider-thumb, .effort-tick, .permission-tick, .branch-spin, .tool-group-dot.running { animation: none; transition: none; }

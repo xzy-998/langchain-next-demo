@@ -82,10 +82,31 @@ contextBridge.exposeInMainWorld('electronApi', {
   requestUpdateDownload: () => send('notifyUpdate')
 })
 
-// 仅在聊天开发命令显式开启时，为页面提供系统项目目录选择能力。
+// 仅在聊天开发命令显式开启时，为页面提供系统目录选择与深度链接能力。
 if (chatProjectPickerEnabled) {
   contextBridge.exposeInMainWorld('chatDesktop', {
-    pickDirectory: (title) => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录'))
+    pickDirectory: (title) => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录')),
+    copyText: (text) => ipcRenderer.invoke('chat-clipboard:write', String(text || ''))
+  })
+  // 预加载阶段先监听协议事件并缓冲，避免页面挂载前主进程推送的链接丢失。
+  const pendingDeepLinkMessages = []
+  let deepLinkSubscriber = null
+  ipcRenderer.on('chat-deeplink:open', (_event, url) => {
+    const value = String(url || '')
+    if (!value) return
+    if (deepLinkSubscriber) deepLinkSubscriber(value)
+    else pendingDeepLinkMessages.push(value)
+  })
+  contextBridge.exposeInMainWorld('chatDeepLink', {
+    scheme: 'code998',
+    ready: () => ipcRenderer.invoke('chat-deeplink:ready'),
+    onLink: (callback) => {
+      deepLinkSubscriber = callback
+      while (pendingDeepLinkMessages.length) callback(pendingDeepLinkMessages.shift())
+      return () => {
+        if (deepLinkSubscriber === callback) deepLinkSubscriber = null
+      }
+    }
   })
 }
 

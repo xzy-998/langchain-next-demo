@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
   ArrowDown,
@@ -26,7 +26,7 @@ import { TRASH_RETENTION_MS } from "../../lib/chat-cache";
 import type { ChatProject, Thread } from "../../lib/chat-types";
 
 // ChatGPT 桌面版式侧边栏：品牌菜单、新聊天、置顶 / 项目 / 临时 / 最近分组，
-// 每行悬停出现“更多”菜单，支持行内重命名与移入项目。侧栏常驻显示，不提供折叠。
+// 每行悬停出现“更多”菜单，支持行内重命名与移入项目；右侧边界可拖拽调宽，顶栏按钮可折叠。
 const chat = useChatStore();
 const router = useRouter();
 
@@ -44,6 +44,43 @@ watch(renaming, async (value) => {
 });
 
 const searching = computed(() => chat.threadQuery.trim().length > 0);
+
+// 会话栏边界拖拽状态：记录按下时的指针位置与初始宽度。
+let resizing = false;
+let resizeStartX = 0;
+let resizeStartWidth = 0;
+
+function onResizeMove(event: PointerEvent) {
+  if (!resizing) return;
+  chat.setSidebarWidth(resizeStartWidth + event.clientX - resizeStartX, false);
+}
+
+// 结束拖拽并保存最终宽度，同时清理全局拖拽样式与监听。
+function endResize() {
+  if (!resizing) return;
+  resizing = false;
+  document.body.classList.remove("resizing-sidebar");
+  window.removeEventListener("pointermove", onResizeMove);
+  window.removeEventListener("pointerup", endResize);
+  window.removeEventListener("pointercancel", endResize);
+  chat.persistPrefs();
+}
+
+// 按下会话栏右侧边界开始左右拖动调宽。
+function startResize(event: PointerEvent) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  resizing = true;
+  resizeStartX = event.clientX;
+  resizeStartWidth = chat.sidebarWidth;
+  document.body.classList.add("resizing-sidebar");
+  window.addEventListener("pointermove", onResizeMove);
+  window.addEventListener("pointerup", endResize);
+  window.addEventListener("pointercancel", endResize);
+}
+
+// 侧栏卸载时移除拖拽监听，避免残留全局事件和光标样式。
+onUnmounted(endResize);
 
 function projectThreads(projectId: string) {
   return chat.visibleThreads.filter((item) => item.projectId === projectId);
@@ -219,6 +256,8 @@ async function runThreadMenu(command: string, item: Thread) {
     const wasActive = item.id === chat.activeId;
     const deleted = await chat.deleteThread(item.id);
     if (wasActive && deleted) void router.push("/chat");
+  } else if (command === "deeplink") {
+    await chat.copyThreadDeepLink(item.id);
   } else if (command === "fork" || command === "export") {
     chat.selectThread(item.id);
     void router.push("/chat");
@@ -257,7 +296,12 @@ function restoreDeleted(id: string) {
 </script>
 
 <template>
-  <aside id="chat-sidebar" class="chat-sidebar" aria-label="会话侧栏">
+  <aside
+    id="chat-sidebar"
+    class="chat-sidebar"
+    aria-label="会话侧栏"
+    :style="{ width: `${chat.sidebarWidth}px`, flexBasis: `${chat.sidebarWidth}px` }"
+  >
     <!-- 品牌菜单与顶栏操作。 -->
     <header class="sb-head">
       <el-dropdown trigger="click" @command="runBrandMenu">
@@ -428,6 +472,7 @@ function restoreDeleted(id: string) {
                   <el-dropdown-item command="pin">{{ row.item.pinned ? "取消置顶" : "置顶" }}</el-dropdown-item>
                   <el-dropdown-item command="rename">重命名</el-dropdown-item>
                   <el-dropdown-item command="fork">分叉会话</el-dropdown-item>
+                  <el-dropdown-item command="deeplink">复制深度链接</el-dropdown-item>
                   <el-dropdown-item command="export">导出会话</el-dropdown-item>
                   <el-dropdown-item command="archive">归档会话</el-dropdown-item>
                   <el-dropdown-item command="delete">删除会话</el-dropdown-item>
@@ -477,6 +522,18 @@ function restoreDeleted(id: string) {
         <p class="sb-trash-note">已删会话保留 2 小时，点击行即可恢复；超时自动清除</p>
       </details>
     </nav>
+
+    <!-- 右侧边界拖拽条：左右拖动调整会话栏宽度，双击恢复默认宽度。 -->
+    <div
+      class="sb-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整会话栏宽度"
+      :aria-valuenow="chat.sidebarWidth"
+      title="左右拖动调整会话栏宽度，双击恢复默认"
+      @pointerdown="startResize"
+      @dblclick="chat.resetSidebarWidth()"
+    ></div>
   </aside>
 </template>
 

@@ -1,0 +1,31 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { DEEP_LINK_SCHEME, normalizeChatDeepLink, isChatDeepLink, extractDeepLinkFromArgv } = require('./deep-link')
+const config = require('./electron-builder.cjs')
+
+const token = `z.${'a'.repeat(64)}`
+const url = `code998://chat?dl=${token}`
+assert.equal(DEEP_LINK_SCHEME, 'code998')
+assert.equal(normalizeChatDeepLink(url), url)
+assert.equal(normalizeChatDeepLink(`  "${url}"  `), url)
+assert.equal(normalizeChatDeepLink(`CODE998://chat?dl=${token}`), url)
+assert.equal(normalizeChatDeepLink(`code998://chat?extra=1&dl=${token}`), url)
+assert.equal(normalizeChatDeepLink(`code998://other?dl=${token}`), '')
+assert.equal(normalizeChatDeepLink(`code998://chat:123?dl=${token}`), '')
+assert.equal(normalizeChatDeepLink(`998code://chat?dl=${token}`), '')
+assert.equal(normalizeChatDeepLink(`code998://chat?dl=z.short`), '')
+assert.equal(normalizeChatDeepLink(`code998://chat?dl=${token}`.padEnd(28001, 'a')), '')
+assert.equal(isChatDeepLink(url), true)
+assert.equal(isChatDeepLink('https://example.test/#/chat?dl=' + token), false)
+assert.equal(extractDeepLinkFromArgv(['998_code.exe', '--foo', url]), url)
+assert.equal(extractDeepLinkFromArgv(['electron.exe', '.']), '')
+assert.equal(extractDeepLinkFromArgv(null), '')
+
+// 打包配置与安装器需要携带协议助手文件、协议声明和协议注册宏。
+assert.equal(config.protocols?.[0]?.schemes?.includes(DEEP_LINK_SCHEME), true, 'electron-builder must declare deep-link protocol')
+assert.equal(config.files.includes('apps/electron/chat/deep-link.js'), true, 'electron-builder must package deep-link helper')
+const installer = fs.readFileSync(path.join(__dirname, 'installer.nsh'), 'utf8')
+assert.match(installer, /!macro customInstall[\s\S]*Software\\Classes\\code998[\s\S]*shell\\open\\command[\s\S]*!macroend/, 'installer must register code998 protocol')
+assert.match(installer, /!macro customUnInstall[\s\S]*DeleteRegKey HKCU "Software\\Classes\\code998"[\s\S]*!macroend/, 'installer must clean code998 protocol')
+console.log('ok 深度链接协议解析、打包文件与安装器注册检查通过')
