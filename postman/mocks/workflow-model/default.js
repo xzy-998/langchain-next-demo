@@ -10,7 +10,8 @@ http.createServer(async (req, res) => {
     res.end(JSON.stringify(requests));
     return;
   }
-  if (req.method !== "POST" || req.url !== "/chat/completions") { res.writeHead(501); res.end("Endpoint not modeled"); return; }
+  const pathname = String(req.url || "").split("?")[0];
+  if (req.method !== "POST" || (pathname !== "/chat/completions" && pathname !== "/v1/chat/completions")) { res.writeHead(501); res.end("Endpoint not modeled"); return; }
   let body = "";
   for await (const chunk of req) body += chunk;
   const input = JSON.parse(body);

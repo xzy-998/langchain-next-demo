@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
-import { ArrowDown, Close, Delete, Document, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
+import { ArrowDown, Close, Delete, Document, EditPen, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
 import { useWorkflowStore } from "../../stores/workflow";
 import type { ChatMode, ImageAttachment, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
@@ -181,6 +181,64 @@ function queuePreview(queued: QueuedDraft) {
   return attachmentSummary(queued.content, queued.images);
 }
 
+// 排队消息行内编辑：保存当前编辑项与输入内容，同一时间只编辑一条。
+const editingQueuedId = ref("");
+const editingQueuedContent = ref("");
+
+// 进入排队消息编辑并聚焦编辑框，光标停在末尾便于继续修改；模板 ref 位于 v-for 内只能通过查询获取真实元素。
+async function startEditQueued(queued: QueuedDraft) {
+  editingQueuedId.value = queued.id;
+  editingQueuedContent.value = queued.content;
+  await nextTick();
+  const editor = document.querySelector(".queue-edit-input") as HTMLTextAreaElement | null;
+  if (editor) {
+    editor.focus();
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+}
+
+// 退出排队消息编辑并清空临时内容。
+function cancelEditQueued() {
+  editingQueuedId.value = "";
+  editingQueuedContent.value = "";
+}
+
+// 保存排队消息正文；仅空白且无附件时拒绝保存，其余保留原附件并刷新引用信息。
+function commitEditQueued(id: string) {
+  if (!chat.thread.queued.some((item) => item.id === id)) {
+    cancelEditQueued();
+    return;
+  }
+  if (!chat.updateQueuedMessage(id, editingQueuedContent.value)) {
+    chat.notify("排队消息内容不能为空");
+    return;
+  }
+  cancelEditQueued();
+}
+
+// 排队编辑框快捷键：Enter 保存、Shift+Enter 换行、Esc 取消。
+function onQueueEditKeydown(event: KeyboardEvent, id: string) {
+  if (event.isComposing) return;
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    commitEditQueued(id);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    cancelEditQueued();
+  }
+}
+
+// 排队项被发送、删除、清空、插件关闭或切换会话时退出编辑，避免残留失效状态。
+watch(() => chat.thread.id, cancelEditQueued);
+watch(() => chat.thread.queued.some((item) => item.id === editingQueuedId.value), (exists) => {
+  if (editingQueuedId.value && !exists) cancelEditQueued();
+});
+watch(queueEnabled, (enabled) => {
+  if (!enabled) cancelEditQueued();
+});
+
 function hasDraggedFiles(event: DragEvent) {
   return Array.from(event.dataTransfer?.types || []).includes("Files");
 }
@@ -204,11 +262,22 @@ function handleImageDrop(event: DragEvent) {
   void chat.addFiles(Array.from(event.dataTransfer?.files || []));
 }
 
+// 补全插入后把焦点与光标交还输入框，保证鼠标点选后仍能继续输入。
+function focusInputAtEnd() {
+  void nextTick(() => {
+    const input = inputRef.value;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+}
+
 function applySlash(name: string) {
   const command = chat.commands.find(name);
   historyCursor.value = -1;
   if (command?.args) {
     chat.input = `/${name} `;
+    focusInputAtEnd();
     return;
   }
   chat.input = "";
@@ -217,10 +286,12 @@ function applySlash(name: string) {
 
 function applyMention(path: string) {
   chat.input = chat.input.replace(/(^|\s)@[^\s@]*$/, `$1@${path} `);
+  focusInputAtEnd();
 }
 
 function applySkill(name: string) {
   chat.input = chat.input.replace(/\$[a-z0-9-]*$/i, `$${name} `);
+  focusInputAtEnd();
 }
 
 // # 快捷保存记忆：去掉 # 后写入长期记忆并清空输入框。
@@ -346,6 +417,13 @@ function handleKeydown(event: KeyboardEvent) {
     else if (chat.input === "") chat.undoLastTurn();
     return;
   }
+  // 下一步建议快捷填充：输入框为空或内容正是建议文案时，Tab 填入并轮换，Shift+Tab 反向轮换。
+  if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (chat.applyNextStepSuggestion(event.shiftKey ? -1 : 1)) {
+      event.preventDefault();
+      return;
+    }
+  }
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
     event.preventDefault();
     historyCursor.value = -1;
@@ -390,16 +468,32 @@ function handleKeydown(event: KeyboardEvent) {
         <button v-if="!chat.loading" class="queue-guide" type="button" @click="chat.sendNow()">开始发送</button>
         <button class="queue-clear" type="button" @click="chat.clearQueuedMessages()">清空</button>
       </div>
-      <div v-for="queued in chat.thread.queued" :key="queued.id" class="queue-item">
+      <div v-for="queued in chat.thread.queued" :key="queued.id" class="queue-item" :class="{ editing: editingQueuedId === queued.id }">
         <img v-if="firstImage(queued.images)" class="queue-image" :src="firstImage(queued.images)?.dataUrl" :alt="firstImage(queued.images)?.name" />
-        <span class="queue-content">{{ queuePreview(queued) }}</span>
-        <button class="queue-guide" type="button" title="中断当前回复并立即发送" @click="chat.sendNow(queued.id)">
-          <el-icon><Guide /></el-icon>
-          <span>立即发送</span>
-        </button>
-        <button class="queue-delete" type="button" title="删除等待消息" @click="chat.removeQueuedMessage(queued.id)">
-          <el-icon><Delete /></el-icon>
-        </button>
+        <template v-if="editingQueuedId === queued.id">
+          <textarea
+            v-model="editingQueuedContent"
+            class="queue-edit-input"
+            rows="2"
+            aria-label="编辑排队消息"
+            @keydown="onQueueEditKeydown($event, queued.id)"
+          />
+          <button class="queue-save" type="button" @click="commitEditQueued(queued.id)">保存</button>
+          <button class="queue-cancel" type="button" @click="cancelEditQueued">取消</button>
+        </template>
+        <template v-else>
+          <span class="queue-content" :title="queuePreview(queued)">{{ queuePreview(queued) }}</span>
+          <button class="queue-edit" type="button" title="编辑等待消息" aria-label="编辑等待消息" @click="startEditQueued(queued)">
+            <el-icon><EditPen /></el-icon>
+          </button>
+          <button class="queue-guide" type="button" title="中断当前回复并立即发送" @click="chat.sendNow(queued.id)">
+            <el-icon><Guide /></el-icon>
+            <span>立即发送</span>
+          </button>
+          <button class="queue-delete" type="button" title="删除等待消息" aria-label="删除等待消息" @click="chat.removeQueuedMessage(queued.id)">
+            <el-icon><Delete /></el-icon>
+          </button>
+        </template>
       </div>
     </div>
 
@@ -502,7 +596,7 @@ function handleKeydown(event: KeyboardEvent) {
           <el-icon><Picture /></el-icon>
           <span>释放图片或文本文件即可添加</span>
         </div>
-        <div v-if="chat.attachments.length" class="attachment-list">
+        <div v-if="imagesEnabled && chat.attachments.length" class="attachment-list">
           <div
             v-for="file in chat.attachments"
             :key="file.id"

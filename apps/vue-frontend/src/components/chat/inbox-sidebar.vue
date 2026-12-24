@@ -17,6 +17,7 @@ import {
   Monitor,
   Moon,
   Plus,
+  RefreshLeft,
   Search,
   Sunny,
 } from "@element-plus/icons-vue";
@@ -30,17 +31,18 @@ import type { ChatProject, Thread } from "../../lib/chat-types";
 const chat = useChatStore();
 const router = useRouter();
 
-const renameInput = ref<HTMLInputElement>();
 const renaming = ref<null | { kind: "thread" | "project"; id: string; value: string }>(null);
 const newProjectOpen = ref(false);
 const newProjectName = ref("");
 const expandedProjects = ref<Set<string>>(new Set());
 
+// 进入行内重命名后聚焦输入框并全选原名称，便于直接覆盖；模板 ref 位于 v-for 内只能通过查询获取真实元素。
 watch(renaming, async (value) => {
   if (!value) return;
   await nextTick();
-  renameInput.value?.focus();
-  renameInput.value?.select();
+  const input = document.querySelector(".sb-rename input") as HTMLInputElement | null;
+  input?.focus();
+  input?.select();
 });
 
 const searching = computed(() => chat.threadQuery.trim().length > 0);
@@ -283,9 +285,15 @@ function trashExpireText(deletedAt: number) {
   const left = TRASH_RETENTION_MS - (Date.now() - deletedAt);
   if (left <= 0) return "即将清除";
   if (left < 60_000) return "1 分钟内清除";
-  const minutes = Math.round(left / 60_000);
+  const minutes = Math.ceil(left / 60_000);
   if (minutes < 60) return `${minutes} 分钟后清除`;
-  return `${Math.round((minutes / 60) * 10) / 10} 小时后清除`;
+  return `${Math.ceil(minutes / 60)} 小时后清除`;
+}
+
+// 最近删除条目的完整过期时间：悬停时展示精确到分钟，避免只看到整点小时。
+function trashExpireTitle(deletedAt: number, title: string) {
+  const expireAt = new Date(deletedAt + TRASH_RETENTION_MS);
+  return `${title}（${trashExpireText(deletedAt)}，${expireAt.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 自动清除）`;
 }
 
 // 恢复最近删除的会话。
@@ -356,7 +364,7 @@ function restoreDeleted(id: string) {
     <!-- 新聊天。 -->
     <div class="sb-new-row">
       <button type="button" class="sb-new" @click="startNewChat">
-        <el-icon aria-hidden="true"><Collection /></el-icon>
+        <el-icon aria-hidden="true"><Plus /></el-icon>
         新聊天
       </button>
     </div>
@@ -388,7 +396,6 @@ function restoreDeleted(id: string) {
           <template v-if="renaming?.kind === 'project' && renaming.id === row.project.id">
             <span class="sb-rename">
               <input
-                ref="renameInput"
                 v-model="renaming.value"
                 aria-label="重命名项目"
                 @keydown.enter.prevent="commitRename"
@@ -432,7 +439,6 @@ function restoreDeleted(id: string) {
           <template v-if="renaming?.kind === 'thread' && renaming.id === row.item.id">
             <span class="sb-rename">
               <input
-                ref="renameInput"
                 v-model="renaming.value"
                 aria-label="重命名会话"
                 @keydown.enter.prevent="commitRename"
@@ -513,13 +519,25 @@ function restoreDeleted(id: string) {
         </button>
       </details>
 
-      <!-- 最近删除：2 小时内点击行即可恢复，超时自动清除。 -->
+      <!-- 最近删除：24 小时内点击行或撤销按钮即可恢复，超时自动清除。 -->
       <details v-if="chat.deletedThreads.length" class="sb-archive sb-trash">
         <summary>最近删除（{{ chat.deletedThreads.length }}）</summary>
-        <button v-for="item in chat.deletedThreads" :key="item.id" type="button" class="sb-row sb-trash-row" :title="`${item.title}（${trashExpireText(item.deletedAt)}）`" @click="restoreDeleted(item.id)">
-          <span class="sb-row-main"><span class="sb-trash-title">{{ item.title }}</span><span class="sb-trash-expire">{{ trashExpireText(item.deletedAt) }}</span></span>
-        </button>
-        <p class="sb-trash-note">已删会话保留 2 小时，点击行即可恢复；超时自动清除</p>
+        <div v-for="item in chat.deletedThreads" :key="item.id" class="sb-row sb-trash-row" :title="trashExpireTitle(item.deletedAt, item.title)">
+          <button type="button" class="sb-row-main sb-trash-restore" @click="restoreDeleted(item.id)">
+            <span class="sb-trash-title">{{ item.title }}</span>
+            <span class="sb-trash-expire">{{ trashExpireText(item.deletedAt) }}</span>
+          </button>
+          <button
+            type="button"
+            class="sb-row-act sb-trash-undo"
+            title="撤销删除并恢复会话"
+            :aria-label="`撤销删除 ${item.title}`"
+            @click="restoreDeleted(item.id)"
+          >
+            <el-icon aria-hidden="true"><RefreshLeft /></el-icon>
+          </button>
+        </div>
+        <p class="sb-trash-note">已删会话保留 24 小时，点击行或撤销图标即可恢复；超时自动清除</p>
       </details>
     </nav>
 

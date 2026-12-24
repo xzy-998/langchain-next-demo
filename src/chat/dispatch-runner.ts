@@ -98,6 +98,52 @@ export function validateSubtaskList(value: unknown): DispatchSubtask[] {
   return subtasks;
 }
 
+// 从续接请求恢复分派状态：校验通过后保留已完成子任务及其产出，未完成项重置为待执行只补跑剩余部分；
+// 数据无效（旧卡片缺 objective、依赖损坏等）时返回空数组，退回主模型按续接上下文直接继续。
+function normalizeResumeSubtasks(raw: ChatRequestDto["resumeSubtasks"]): DispatchSubtask[] {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 6) return [];
+  const priorById = new Map<string, ChatResumeSubtaskLike>();
+  for (const item of raw) {
+    if (item && typeof item === "object") {
+      const id = (item as ChatResumeSubtaskLike).id;
+      if (typeof id === "string") priorById.set(id, item as ChatResumeSubtaskLike);
+    }
+  }
+  try {
+    const base = validateSubtaskList(raw);
+    return base.map((fresh) => {
+      const prior = priorById.get(fresh.id);
+      const completed = prior?.status === "completed";
+      const status: DispatchSubtask["status"] = completed ? "completed" : "pending";
+      return {
+        ...fresh,
+        status,
+        ...(completed ? { output: typeof prior?.output === "string" ? prior.output : "" } : {}),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+type ChatResumeSubtaskLike = {
+  id?: unknown;
+  status?: unknown;
+  output?: unknown;
+};
+
+// 续跑完成后把最新子任务状态与产出附回续接上下文，供主模型直接整合最终答案。
+function resumeResultText(subtasks: DispatchSubtask[]) {
+  const statusLabel = (status: DispatchSubtask["status"]) => status === "completed" ? "已完成" : status === "failed" ? "失败" : status === "skipped" ? "未执行" : "未完成";
+  const lines = ["续接后子任务最新状态与产出（直接用于整合最终回答，不要重新分派已完成的子任务）："];
+  for (const sub of subtasks) {
+    lines.push(`- ${sub.id}「${sub.title}」：${statusLabel(sub.status)}`);
+    if (sub.output) lines.push(`  产出：${excerptForIntegrator(sub.output, sub.id)}`);
+    if (sub.error) lines.push(`  原因：${sub.error}`);
+  }
+  return lines.join("\n");
+}
+
 // 工具执行入口：注册表按名字调用；不在分派回合（或已在子任务内）时拒绝并提示直接继续。
 export function dispatchToolExecute(args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
   const store = dispatchContext.getStore();
@@ -240,8 +286,17 @@ export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options?: { a
           : { ...delta };
       };
       let answer = "";
-      let subtasks: DispatchSubtask[] = [];
+      let subtasks: DispatchSubtask[] = normalizeResumeSubtasks(body.resumeSubtasks);
+      let resumedContext = typeof body.resumeContext === "string" ? body.resumeContext.trim() : "";
       try {
+        // 续接分派回合：已有分派卡时直接续跑未完成子任务，已完成子任务保留产出不再重跑。
+        if (subtasks.length) {
+          push(snapshot(subtasks));
+          if (subtasks.some((sub) => sub.status === "pending")) {
+            await orchestrateSubtasks({ loop, body, options, signal, push, sumUsage, subtasks });
+          }
+          resumedContext = [resumedContext, resumeResultText(subtasks)].filter(Boolean).join("\n\n");
+        }
         // 分派处理器：模型调用 dispatch_subtasks 时进入这里编排子任务，返回值作为工具结果交回模型整合。
         const handler: DispatchHandler = async (subs, handlerSignal) => {
           // 同一回合只接受一次分派：二次调用会整卡替换丢失第一批留痕、复用子回合轨迹，交回错误提示由模型直接整合收尾。
@@ -271,6 +326,7 @@ export function runDispatch(loop: AgentLoop, body: ChatRequestDto, options?: { a
             history: body.history, images: body.images,
             threadId: body.threadId, turnId: `${body.turnId || "dispatch"}-main`,
             roleInstruction: dispatchProtocolApplies(body) ? MAIN_DISPATCH_PROTOCOL : undefined,
+            resumeContext: resumedContext || undefined,
             message: body.message,
           }, signal, (event) => {
             if (event.type === "message") answer += event.data.delta;
@@ -413,7 +469,7 @@ async function orchestrateSubtasks(context: {
     const task = runSubtask(sub).finally(() => running.delete(task));
     running.add(task);
   };
-  const pending = new Set(subtasks.map((sub) => sub.id));
+  const pending = new Set(subtasks.filter((sub) => sub.status === "pending").map((sub) => sub.id));
   while (pending.size || running.size) {
     throwIfAborted(signal);
     // 每轮重算占用：work 共享同一工作区，同时只能跑一个；research 有并行上限。

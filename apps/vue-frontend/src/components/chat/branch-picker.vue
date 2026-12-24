@@ -44,7 +44,7 @@ const filteredBranches = computed(() => {
 const quickCreateName = computed(() => {
   const name = branchQuery.value.trim();
   if (!name || !hasCurrentBranch.value) return "";
-  if (branches.value.includes(name)) return "";
+  if (branches.value.some((item) => item.toLowerCase() === name.toLowerCase())) return "";
   return name;
 });
 
@@ -59,6 +59,7 @@ async function loadBranches() {
     branchCurrent.value = result.current;
   } catch (error) {
     branches.value = [];
+    branchCurrent.value = "";
     branchError.value = error instanceof Error ? error.message : "读取本地分支失败";
   } finally {
     branchLoading.value = false;
@@ -112,6 +113,11 @@ async function createBranch(rawName: string) {
   if (!name || branchLocked.value) return;
   if (!branchCurrent.value) {
     branchActionError.value = "当前处于分离 HEAD 状态，请先切换到已有分支再新建";
+    return;
+  }
+  const existing = branches.value.find((item) => item.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    branchActionError.value = `分支 ${existing} 已存在，请直接切换`;
     return;
   }
   const from = branchCurrent.value;

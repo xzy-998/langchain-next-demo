@@ -48,6 +48,16 @@ export class AutomationsController {
   @Post("jobs/:id/stop") @HttpCode(200)
   stop(@Param("id") id: string, @Req() request: Request) { assertLocalOrigin(request); return this.service.perform(async () => { await this.service.engine.stop(id); return { ok: true }; }); }
 
+  // 分项清空任务配置、执行记录与通知，保留未选中的其他自动化数据。
+  @Delete("jobs")
+  clearJobs(@Req() request: Request) { assertLocalOrigin(request); return this.service.perform(() => this.service.engine.clearJobs()); }
+
+  @Delete("runs")
+  clearRuns(@Req() request: Request) { assertLocalOrigin(request); return this.service.perform(() => this.service.engine.clearRuns()); }
+
+  @Delete("notices")
+  clearNotices(@Req() request: Request) { assertLocalOrigin(request); return this.service.perform(() => this.service.engine.clearNotices()); }
+
   // 删除保留执行结果与通知，防止丢失已发生的实际操作记录。
   @Delete("jobs/:id")
   remove(@Param("id") id: string, @Req() request: Request) { assertLocalOrigin(request); return this.service.perform(async () => { await this.service.engine.remove(id); return { ok: true }; }); }

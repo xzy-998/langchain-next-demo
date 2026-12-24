@@ -60,6 +60,8 @@ async function main() {
       await assert.rejects(engine.runNow(recurring.id), /运行中/);
       await assert.rejects(engine.update(slow.id, slow), /停止/);
       await assert.rejects(engine.remove(slow.id), /停止/);
+      await assert.rejects(engine.clearJobs(), /正在运行/);
+      await assert.rejects(engine.clearRuns(), /正在运行/);
       await engine.setEnabled(slow.id, false);
       assert.equal(engine.snapshot().runs.at(-1)!.status, "interrupted");
       assert.equal(engine.snapshot().activeJobId, "");
@@ -92,7 +94,18 @@ async function main() {
     engine = new AutomationEngine(directory, () => now); await engine.open();
     assert.equal(engine.snapshot().runs[0].status, "interrupted");
     assert.ok(engine.snapshot().notices.some(item => item.summary.includes("中断")));
+    // 分项清理：通知、执行记录、任务配置各自独立，关闭重开后空结果也必须真实落盘。
+    const beforeClear = engine.snapshot();
+    assert.equal((await engine.clearNotices()).removed, beforeClear.notices.length);
+    assert.equal(engine.snapshot().runs.length, beforeClear.runs.length);
+    assert.equal(engine.snapshot().jobs.length, beforeClear.jobs.length);
+    assert.equal((await engine.clearRuns()).removed, beforeClear.runs.length);
+    assert.equal(engine.snapshot().jobs.length, beforeClear.jobs.length);
+    assert.equal((await engine.clearJobs()).removed, beforeClear.jobs.length);
+    assert.equal(engine.snapshot().jobs.length + engine.snapshot().runs.length + engine.snapshot().notices.length, 0);
     await engine.close(); engine = undefined;
+    const clearedDisk = JSON.parse(await fs.readFile(path.join(directory, "automations.json"), "utf8"));
+    assert.equal(clearedDisk.jobs.length + clearedDisk.runs.length + clearedDisk.notices.length, 0);
     await fs.writeFile(path.join(directory, "automations.json"), "{损坏");
     const broken = new AutomationEngine(directory, () => now);
     await assert.rejects(broken.open(), /读取/); await broken.close();

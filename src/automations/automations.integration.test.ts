@@ -43,12 +43,41 @@ async function main() {
     assert.equal((await request(`/jobs/${id}/enabled`, "POST", { enabled: true })).status, 200);
     assert.equal((await request(`/jobs/${id}/enabled`, "POST", { enabled: false })).status, 200);
     snapshot = (await request("")).body; assert.equal(snapshot.notices[0].read, true); assert.equal(snapshot.jobs[0].nextRunAt, null);
+    // 自动化数据分项清理：每项只删除对应区域，保留其他数据并更新快照版本。
+    assert.equal((await request("/notices", "DELETE", undefined, "https://outside.example")).status, 403);
+    assert.equal((await request("/notices", "DELETE")).status, 200);
+    snapshot = (await request("")).body; assert.equal(snapshot.notices.length, 0); assert.equal(snapshot.runs.length, 1); assert.equal(snapshot.jobs.length, 1);
+    assert.equal((await request("/runs", "DELETE")).status, 200);
+    snapshot = (await request("")).body; assert.equal(snapshot.runs.length, 0); assert.equal(snapshot.jobs.length, 1);
+    assert.equal((await request("/jobs", "DELETE")).status, 200);
+    snapshot = (await request("")).body; assert.equal(snapshot.jobs.length, 0);
+    const entry = (await request("/jobs", "POST", { name: "保持配置", enabled: false, schedule: { kind: "interval", minutes: 1 }, action: { kind: "reminder", message: "保留" } })).body;
+    // 后端运行数据统计与清理：只处理审批白名单和服务日志，拒绝外部来源与不支持的目标。
+    const rootUrl = await app.getUrl();
+    const dataRequest = async (route: string, method = "GET", body?: unknown, origin?: string) => {
+      const response = await fetch(`${rootUrl}/api/data/${route}`, { method, headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+      return { status: response.status, body: await response.json() as any };
+    };
+    assert.equal((await dataRequest("storage", "GET", undefined, "https://outside.example")).status, 403);
+    await fs.writeFile(path.join(directory, "approval-allowlist.json"), JSON.stringify({ [path.join(directory, "workspace")]: ["fingerprint-a", "fingerprint-b"] }), "utf8");
+    await fs.writeFile(path.join(directory, "service.log"), "backend startup log\n", "utf8");
+    const storage = (await dataRequest("storage")).body;
+    assert.equal(storage.approvalAllowlist.count, 2); assert.equal(storage.approvalAllowlist.workspaces, 1);
+    assert.ok(storage.serviceLog.sizeBytes > 0);
+    assert.equal((await dataRequest("cleanup", "POST", { targets: ["unknown"] })).status, 400);
+    const cleaned = await dataRequest("cleanup", "POST", { targets: ["approvals", "serviceLog"] });
+    assert.equal(cleaned.status, 200);
+    assert.ok(cleaned.body.results.every((item: { ok: boolean }) => item.ok));
+    assert.equal(cleaned.body.storage.approvalAllowlist.count, 0);
+    assert.equal(cleaned.body.storage.serviceLog.sizeBytes, 0);
+    assert.equal(await fs.stat(path.join(directory, "approval-allowlist.json")).then(() => true, () => false), false);
+    assert.equal(await fs.stat(path.join(directory, "service.log")).then((stat) => stat.size, () => 0), 0);
     // 桌面退出与系统信号可能同时触发，真实 Nest 生命周期也必须能重复关闭。
     await Promise.all([app.close(), app.close()]); app = undefined;
     const disk = JSON.parse(await fs.readFile(path.join(directory, "automations.json"), "utf8"));
-    assert.equal(disk.jobs[0].id, id); assert.equal(disk.notices[0].read, true);
+    assert.equal(disk.jobs[0].id, entry.id); assert.equal(disk.runs.length, 0); assert.equal(disk.notices.length, 0);
     assert.equal(await fs.stat(path.join(directory, "automations.lock")).then(() => true, () => false), false);
-    console.log("ok 自动化 HTTP 配置、执行、暂停、已读、跨域拒绝与实际磁盘保存");
+    console.log("ok 自动化 HTTP 配置、执行、分项清理、跨域拒绝、后端数据清理与实际磁盘保存");
   } finally {
     await app?.close();
     if (previousDirectory === undefined) delete process.env.CHAT_DATA_DIRECTORY; else process.env.CHAT_DATA_DIRECTORY = previousDirectory;

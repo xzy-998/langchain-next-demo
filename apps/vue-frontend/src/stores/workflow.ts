@@ -169,14 +169,22 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return "";
   }
 
-  // 删除供应商前先检查角色绑定，避免角色静默失去模型。
+  // 删除供应商前先检查角色绑定，避免角色静默失去模型；删除正在使用的供应商时同步清空聊天连接。
   function deleteProvider(id: string): string {
     const provider = providers.value.find((item) => item.id === id);
     if (!provider) return "";
     const ids = new Set(provider.models.map((model) => model.id));
     const bound = roles.value.find((role) => role.modelId && ids.has(role.modelId));
     if (bound) return `请先解除角色「${bound.name}」对该供应商模型的绑定`;
+    const active = normalizeProviderBaseUrl(provider.baseUrl) === normalizeProviderBaseUrl(chat.baseUrl) && provider.apiKey.trim() === chat.apiKey.trim();
     providers.value = providers.value.filter((item) => item.id !== id);
+    if (active) {
+      chat.provider = "custom";
+      chat.baseUrl = "";
+      chat.apiKey = "";
+      chat.model = "";
+      chat.setContextWindow(128000);
+    }
     return "";
   }
 

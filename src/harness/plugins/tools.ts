@@ -34,13 +34,26 @@ export const toolsPlugin: Plugin = {
   required: true,
   apply(ctx) {
     const tools = new Map<string, ToolDefinition>();
+    // 工具定义对象在运行期不变，schema 只转换一次；同一 ToolDefinition 复用同一份结构。
+    const schemaCache = new WeakMap<ToolDefinition, ReturnType<typeof toSchema>>();
     const service: ToolRegistry = {
       register(tool) {
         tools.set(tool.name, tool);
         return () => tools.delete(tool.name);
       },
       list: () => [...tools.values()],
-      schemas: () => [...tools.values()].filter((tool) => !tool.available || tool.available()).map(toSchema),
+      // 按工具名稳定排序：插件加载顺序变化不再改变请求体中的工具前缀，供应商前缀缓存可持续命中。
+      schemas: () => [...tools.values()]
+        .filter((tool) => !tool.available || tool.available())
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        .map((tool) => {
+          let schema = schemaCache.get(tool);
+          if (!schema) {
+            schema = toSchema(tool);
+            schemaCache.set(tool, schema);
+          }
+          return schema;
+        }),
       async execute(name, rawArgs, exec) {
         const tool = tools.get(name);
         if (!tool) return JSON.stringify({ error: `未注册工具：${name}` });

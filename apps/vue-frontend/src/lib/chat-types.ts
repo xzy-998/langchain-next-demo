@@ -75,6 +75,8 @@ export type DispatchSubtaskView = {
   id: string;
   title: string;
   role: string;
+  // 子任务具体要求：随分派快照落盘，中断续接时用于只重跑未完成子任务。
+  objective?: string;
   kind: "research" | "work";
   dependsOn: string[];
   status: "pending" | "running" | "completed" | "failed" | "skipped";
@@ -102,6 +104,9 @@ export type ChatItem = {
   images?: ImageAttachment[];
   // 多批次图片回合中断时已回答的图片数：续写只重发未回答的图片，避免整段答案重复。
   answeredImages?: number;
+  // 回合开始时捕获的执行轨迹与模式：中断续接沿用原路由，避免中途切换开关或模式改变约束。
+  turnDispatch?: boolean;
+  turnMode?: ChatMode;
   mentions?: FileMention[];
   skill?: SkillRef;
   plan?: PlanStep[];
@@ -143,8 +148,10 @@ export type Thread = {
   workflow?: WorkflowRunState;
   projectId?: string;
   temporary?: boolean;
-  // 软删除标记：带此字段的会话位于缓存回收站，2 小时后自动清除，期间可恢复。
+  // 软删除标记：带此字段的会话位于缓存回收站，24 小时后自动清除，期间可恢复。
   deletedAt?: number;
+  // 当前会话累计实际执行用时（毫秒）：只累计运行中的回合，不包含闲置时间。
+  activeMs?: number;
 };
 
 export type ChatProject = {

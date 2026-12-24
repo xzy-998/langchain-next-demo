@@ -1,17 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, h, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { ArrowDown, Check, Close, Search } from "@element-plus/icons-vue";
+import { useAutomationsStore } from "../../stores/automations";
 import { useChatStore } from "../../stores/chat";
 import { cacheDirectory, chooseCacheDirectory, setCacheDirectory, retryChatCache } from "../../lib/chat-cache";
+import { cleanupBackendData, estimateJsonBytes, fetchBackendDataStorage, formatStorageBytes, isOrdinaryConversation, type BackendCleanupTarget, type BackendDataStorage } from "../../lib/data-cleanup";
 import type { ChatMode, Personality, ReasoningEffort } from "../../lib/chat-types";
 import { PERMISSION_LEVELS, confirmFullAccess, permissionLevelOf } from "../../lib/permission-levels";
+import { downloadBlob } from "../../lib/workbench-helpers";
+import { USAGE_STATS_RETENTION_DAYS, compareUsageDays, formatPercent, formatUsageDuration, localDateKey, previousLocalDateKey, recentUsageDays, summarizeUsageDay, type UsageDaySummary, type UsageMetricDelta } from "../../lib/usage-stats";
 
 const chat = useChatStore();
+const automations = useAutomationsStore();
 const router = useRouter();
 const backupInput = ref<HTMLInputElement>();
 const directoryError = ref("");
 const activeCategory = ref("ai");
+const usageNow = ref(Date.now());
 const searchQuery = ref("");
 const apiBaseUrl = import.meta.env.DEV ? "Vite 代理 -> http://localhost:32000" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:32000");
 
@@ -20,12 +27,18 @@ const modeDescriptions: Record<ChatMode, string> = {
   chat: "只进行对话，不调用工具、不改动文件",
   plan: "先梳理执行步骤并给出计划，确认后再动手",
 };
+const usageRowLabels = ["用量统计", "今日缓存命中率", "平均回合耗时", "输出速度", "导出用量统计"];
+const cleanupRowLabels = [
+  "数据清理", "普通会话记录", "工作流运行记录", "最近删除（回收站）", "回收站", "会话草稿", "输入历史", "用量统计",
+  "长期记忆", "自定义技能", "项目分组", "自动化任务配置", "自动化执行记录", "自动化通知", "审批白名单", "服务日志",
+  "会话与记录", "个人数据", "运行数据",
+];
 // ChatGPT 式分组导航：每组含若干分类，分类下列出该区的设置项名称供搜索过滤。
 const navGroups = computed(() => [
   {
     label: "智能",
     items: [
-      { id: "ai", label: "AI 能力", rows: ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知"] },
+      { id: "ai", label: "AI 能力", rows: ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知", "下一步提示"] },
       { id: "agent", label: "工作区与权限", rows: ["执行权限", "剥离 AI 署名", "工作区目录"] },
       { id: "features", label: "功能开关", rows: ["技能"] },
     ],
@@ -39,7 +52,11 @@ const navGroups = computed(() => [
   },
   {
     label: "数据",
-    items: [{ id: "data", label: "数据与隐私", rows: ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"] }],
+    items: [
+      { id: "data", label: "数据与隐私", rows: ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"] },
+      { id: "usage", label: "用量统计", rows: usageRowLabels },
+      { id: "cleanup", label: "数据清理", rows: cleanupRowLabels },
+    ],
   },
 ]);
 
@@ -47,13 +64,30 @@ const visibleGroups = computed(() => {
   const query = searchQuery.value.trim().toLowerCase();
   if (!query) return navGroups.value;
   return navGroups.value
-    .map((group) => ({ ...group, items: group.items.filter((item) => item.rows.some((row) => row.toLowerCase().includes(query)) || item.label.toLowerCase().includes(query)) }))
+    .map((group) => (group.label.toLowerCase().includes(query)
+      ? group
+      : { ...group, items: group.items.filter((item) => item.rows.some((row) => row.toLowerCase().includes(query)) || item.label.toLowerCase().includes(query)) }))
     .filter((group) => group.items.length);
+});
+
+// 搜索命中所属分类或分组名称时，整组设置项一并展示，避免导航可见但内容区为空。
+const rowScopeHints = computed(() => {
+  const map = new Map<string, string[]>();
+  for (const group of navGroups.value) {
+    for (const item of group.items) {
+      // 清理项有独立的关键词过滤（标签、说明、分组），不参与设置行所属分类映射，避免同名项串组。
+      if (item.id === "cleanup") continue;
+      for (const row of item.rows) map.set(row, [item.label, group.label]);
+    }
+  }
+  return map;
 });
 
 function hit(label: string) {
   const query = searchQuery.value.trim().toLowerCase();
-  return !query || label.toLowerCase().includes(query);
+  if (!query) return true;
+  if (label.toLowerCase().includes(query)) return true;
+  return (rowScopeHints.value.get(label) || []).some((scope) => scope.toLowerCase().includes(query));
 }
 
 // 区块级过滤：任一设置项命中即显示整块容器。
@@ -61,7 +95,7 @@ function hitAny(labels: string[]) {
   return labels.some((label) => hit(label));
 }
 
-const aiRowLabels = ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知"];
+const aiRowLabels = ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知", "下一步提示"];
 const agentRowLabels = ["执行权限", "剥离 AI 署名", "工作区目录"];
 const generalRowLabels = ["模型连接", "快捷键", "命令面板"];
 
@@ -112,6 +146,8 @@ const effortOptions: Array<{ value: ReasoningEffort; label: string }> = [
 
 function onCategory(id: string) {
   activeCategory.value = id;
+  if (id === "usage") usageNow.value = Date.now();
+  if (id === "cleanup") void refreshCleanupInventory();
   document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -145,18 +181,394 @@ function closeSettings() {
   void router.push("/chat");
 }
 
-// 设置页打开着命令面板、对话框或确认框时，Esc 只关闭最上层弹层。
-function hasOpenOverlay() {
-  return Boolean([...document.querySelectorAll(".el-overlay, .el-message-box, .command-palette")].some((el) => el.getClientRects().length > 0));
+// 数据清理项分组与统计类型：每项只对应一个可独立清理的数据区域。
+type CleanupGroupLabel = "会话与记录" | "个人数据" | "自动化" | "运行数据";
+type CleanupItem = {
+  id: string;
+  group: CleanupGroupLabel;
+  label: string;
+  description: string;
+  summary: string;
+  count: number;
+  disabled: boolean;
+  disabledReason: string;
+};
+type LocalCleanupStats = {
+  threads: { count: number; bytes: number };
+  workflowThreads: { count: number; bytes: number };
+  trash: { count: number; bytes: number };
+  drafts: { count: number; bytes: number };
+  history: { count: number; bytes: number };
+  usageStats: { count: number; bytes: number };
+  memories: { count: number; bytes: number };
+  skills: { count: number; bytes: number };
+  projects: { count: number; assigned: number; bytes: number };
+};
+const cleanupGroupsOrder: CleanupGroupLabel[] = ["会话与记录", "个人数据", "自动化", "运行数据"];
+const localStats = ref<LocalCleanupStats>({
+  threads: { count: 0, bytes: 0 },
+  workflowThreads: { count: 0, bytes: 0 },
+  trash: { count: 0, bytes: 0 },
+  drafts: { count: 0, bytes: 0 },
+  history: { count: 0, bytes: 0 },
+  usageStats: { count: 0, bytes: 0 },
+  memories: { count: 0, bytes: 0 },
+  skills: { count: 0, bytes: 0 },
+  projects: { count: 0, assigned: 0, bytes: 0 },
+});
+const backendStorage = ref<BackendDataStorage | null>(null);
+const backendStorageError = ref("");
+const cleanupLoading = ref(false);
+const cleanupBusy = ref(false);
+const selectedCleanupIds = ref<string[]>([]);
+const cleanupResult = ref<{ succeeded: string[]; failed: Array<{ label: string; message: string }> } | null>(null);
+
+// 统计本地生成数据数量与估算大小；仅在打开设置、刷新或清理完成后执行，避免流式期间反复序列化会话。
+function captureLocalStats() {
+  const ordinary = chat.threads.filter(isOrdinaryConversation);
+  const workflowThreads = chat.threads.filter((item) => Boolean(item.workflow));
+  const draftList = Object.values(chat.drafts).filter((draft) => Boolean(draft.text) || draft.attachments.length > 0);
+  const queuedList = chat.threads.flatMap((item) => item.queued);
+  localStats.value = {
+    threads: { count: ordinary.length, bytes: estimateJsonBytes(ordinary) },
+    workflowThreads: { count: workflowThreads.length, bytes: estimateJsonBytes(workflowThreads) },
+    trash: { count: chat.deletedThreads.length, bytes: estimateJsonBytes(chat.deletedThreads) },
+    drafts: { count: draftList.length + queuedList.length, bytes: estimateJsonBytes({ drafts: chat.drafts, queued: queuedList }) },
+    history: { count: chat.promptHistory.length, bytes: estimateJsonBytes(chat.promptHistory) },
+    usageStats: { count: Object.keys(chat.usageStats).length, bytes: estimateJsonBytes(chat.usageStats) },
+    memories: { count: chat.memories.length, bytes: estimateJsonBytes(chat.memories) },
+    skills: { count: chat.customSkills.length, bytes: estimateJsonBytes(chat.customSkills) },
+    projects: {
+      count: chat.projects.length,
+      assigned: chat.threads.filter((item) => Boolean(item.projectId)).length,
+      bytes: estimateJsonBytes({ projects: chat.projects, context: chat.projectContextId }),
+    },
+  };
 }
 
-// Esc 直接退出设置，与 ChatGPT 桌面版一致。
+// 每日用量统计展示：本地日期键在打开设置或回合完成后刷新，避免跨天仍显示旧日期。
+type FormattedDelta = { text: string; tone: "good" | "bad" | "flat" | "empty" };
+
+// 把今日与昨日的指标差格式化为文案与颜色语义；耗时降低为变快，其余指标升高为变好。
+function formatMetricDelta(metric: UsageMetricDelta, kind: "points" | "duration" | "rate" | "count", positiveIsGood: boolean): FormattedDelta {
+  if (metric.delta === null) return { text: "暂无昨日对比", tone: "empty" };
+  const delta = metric.delta;
+  if (Math.abs(delta) < 0.05) return { text: "持平", tone: "flat" };
+  const sign = delta > 0 ? "+" : "-";
+  let text = "";
+  if (kind === "points") text = `${sign}${Math.abs(delta).toFixed(1)} 个百分点`;
+  else if (kind === "duration") text = `${delta > 0 ? "慢" : "快"} ${formatUsageDuration(Math.abs(delta))}`;
+  else if (kind === "rate") text = `${sign}${Math.abs(delta).toFixed(1)} tokens/s`;
+  else text = `${sign}${Math.round(Math.abs(delta))} 回合`;
+  if (kind !== "count" && metric.deltaPercent !== null && Number.isFinite(metric.deltaPercent)) {
+    text += `（${metric.deltaPercent > 0 ? "+" : ""}${metric.deltaPercent.toFixed(1)}%）`;
+  }
+  const good = positiveIsGood ? delta > 0 : delta < 0;
+  return { text, tone: good ? "good" : "bad" };
+}
+
+function formatTokensPerSecond(value: number | null | undefined) {
+  return value === null || value === undefined ? "--" : `${value.toFixed(1)} tokens/s`;
+}
+
+const usageTodayKey = computed(() => localDateKey(usageNow.value));
+const usageYesterdayKey = computed(() => previousLocalDateKey(usageNow.value));
+const usageToday = computed(() => summarizeUsageDay(chat.usageStats[usageTodayKey.value]));
+const usageYesterday = computed(() => summarizeUsageDay(chat.usageStats[usageYesterdayKey.value]));
+const usageComparison = computed(() => compareUsageDays(usageToday.value, usageYesterday.value));
+const usageRows = computed(() => recentUsageDays(chat.usageStats, 7)
+  .map((day) => summarizeUsageDay(day))
+  .filter((day): day is UsageDaySummary => Boolean(day)));
+const usageCacheDelta = computed(() => formatMetricDelta(usageComparison.value.cacheHitRate, "points", true));
+const usageDurationDelta = computed(() => formatMetricDelta(usageComparison.value.avgTurnMs, "duration", false));
+const usageSpeedDelta = computed(() => formatMetricDelta(usageComparison.value.outputPerSecond, "rate", true));
+const usageTurnsDelta = computed(() => formatMetricDelta(usageComparison.value.turns, "count", true));
+
+// 导出按日统计与今日/昨日对比快照，便于离线留存或与基准结果对照。
+function exportUsageStats() {
+  downloadBlob(`usage-stats-${usageTodayKey.value}.json`, JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    retentionDays: USAGE_STATS_RETENTION_DAYS,
+    days: chat.usageStats,
+    today: usageToday.value,
+    yesterday: usageYesterday.value,
+  }, null, 2), "application/json");
+  ElMessage.success("已导出用量统计");
+}
+
+// 运行中保护说明：普通会话或工作流正在执行时禁止清理对应类别。
+const ordinaryBlockReason = computed(() => chat.threads.some((item) => isOrdinaryConversation(item) && chat.isThreadLoading(item.id)) ? "有会话正在生成，请先停止后再清理普通会话记录" : "");
+const workflowBlockReason = computed(() => chat.threads.some((item) => item.workflow && (item.workflow.status === "running" || chat.isThreadLoading(item.id))) ? "有工作流正在运行，请先停止后再清理工作流运行记录" : "");
+const automationBaseReason = computed(() => {
+  if (automations.storageError) return `自动化调度异常：${automations.storageError}`;
+  if (automations.error) return `自动化后端不可用：${automations.error}`;
+  if (!automations.snapshot) return automations.loading ? "正在读取自动化数据…" : "尚未读取自动化数据";
+  return "";
+});
+const automationActiveReason = computed(() => automationBaseReason.value || (automations.activeJobId ? "有自动化任务正在运行，请先停止后再清理" : ""));
+const backendStorageReason = computed(() => backendStorageError.value ? `后端数据统计不可用：${backendStorageError.value}` : !backendStorage.value ? (cleanupLoading.value ? "正在读取后端数据统计…" : "尚未读取后端数据统计") : "");
+
+// 生成单个清理项，并统一把运行中/后端不可用/空数据转换为禁用原因。
+function cleanupItem(id: string, group: CleanupGroupLabel, label: string, description: string, summary: string, count: number, blockReason = "", emptyText = "没有可清理的数据"): CleanupItem {
+  const disabledReason = blockReason || (count > 0 ? "" : emptyText);
+  return { id, group, label, description, summary, count, disabled: Boolean(disabledReason), disabledReason };
+}
+
+// 所有清理项的清单：来自本地统计、自动化快照和后端运行数据统计，互不合并删除范围。
+const cleanupItems = computed<CleanupItem[]>(() => {
+  const stats = localStats.value;
+  const jobs = automations.jobs;
+  const runs = automations.runs;
+  const notices = automations.notices;
+  const backend = backendStorage.value;
+  const jobSummary = automations.snapshot ? (jobs.length ? `${jobs.length} 个配置（${jobs.filter((item) => item.enabled).length} 个已启用） · 约 ${formatStorageBytes(estimateJsonBytes(jobs))}` : "暂无任务配置") : "等待后端读取";
+  const runSummary = automations.snapshot ? (runs.length ? `${runs.length} 条执行记录 · 约 ${formatStorageBytes(estimateJsonBytes(runs))}` : "暂无执行记录") : "等待后端读取";
+  const noticeSummary = automations.snapshot ? (notices.length ? `${notices.length} 条通知（${automations.unreadCount} 条未读） · 约 ${formatStorageBytes(estimateJsonBytes(notices))}` : "暂无通知") : "等待后端读取";
+  return [
+    cleanupItem("threads", "会话与记录", "普通会话记录",
+      "删除普通会话的消息、工具输出、附件、回合改动基线与反馈记录；归档会话一并清除，不含工作流、最近删除和临时聊天。",
+      stats.threads.count ? `${stats.threads.count} 个会话 · 约 ${formatStorageBytes(stats.threads.bytes)}` : "暂无普通会话",
+      stats.threads.count, ordinaryBlockReason.value, "暂无普通会话"),
+    cleanupItem("workflowThreads", "会话与记录", "工作流运行记录",
+      "删除所有工作流运行记录、阶段产物、审阅意见与关联会话；保留工作流供应商、角色和流程模板配置。",
+      stats.workflowThreads.count ? `${stats.workflowThreads.count} 条运行记录 · 约 ${formatStorageBytes(stats.workflowThreads.bytes)}` : "暂无工作流运行记录",
+      stats.workflowThreads.count, workflowBlockReason.value, "暂无工作流运行记录"),
+    cleanupItem("trash", "会话与记录", "最近删除（回收站）",
+      "清空「最近删除」中保留的会话，清理后无法再恢复；不影响当前会话和其他记录。",
+      stats.trash.count ? `${stats.trash.count} 个已删会话 · 约 ${formatStorageBytes(stats.trash.bytes)}` : "回收站为空",
+      stats.trash.count, "", "回收站为空"),
+    cleanupItem("drafts", "会话与记录", "会话草稿",
+      "清空各会话未发送的文字、附件草稿与待发送队列，包括当前输入框内容；已发送消息和会话记录不受影响。",
+      stats.drafts.count ? `${stats.drafts.count} 条草稿或排队消息 · 约 ${formatStorageBytes(stats.drafts.bytes)}` : "暂无会话草稿",
+      stats.drafts.count, "", "暂无会话草稿"),
+    cleanupItem("history", "会话与记录", "输入历史",
+      "清空发送过的提示词历史（输入框上下键回看），不影响会话内容或草稿。",
+      stats.history.count ? `${stats.history.count} 条历史记录 · 约 ${formatStorageBytes(stats.history.bytes)}` : "暂无输入历史",
+      stats.history.count, "", "暂无输入历史"),
+    cleanupItem("usageStats", "会话与记录", "用量统计",
+      "删除按本地日期保存的缓存命中率、token 与回合耗时统计；不影响会话记录、模型设置和其他数据。",
+      stats.usageStats.count ? `${stats.usageStats.count} 天统计 · 约 ${formatStorageBytes(stats.usageStats.bytes)}` : "暂无用量统计",
+      stats.usageStats.count, "", "暂无用量统计"),
+    cleanupItem("memories", "个人数据", "长期记忆",
+      "删除所有长期记忆条目，后续对话不再引用；长期记忆开关保持原设置。",
+      stats.memories.count ? `${stats.memories.count} 条记忆 · 约 ${formatStorageBytes(stats.memories.bytes)}` : "暂无长期记忆",
+      stats.memories.count, "", "暂无长期记忆"),
+    cleanupItem("skills", "个人数据", "自定义技能",
+      "删除用户创建的自定义技能；内置技能无法删除，仍可继续使用。",
+      stats.skills.count ? `${stats.skills.count} 个自定义技能 · 约 ${formatStorageBytes(stats.skills.bytes)}` : "暂无自定义技能",
+      stats.skills.count, "", "暂无自定义技能"),
+    cleanupItem("projects", "个人数据", "项目分组",
+      "删除项目分组与当前项目上下文，项目内会话回到最近列表，会话内容保持不变。",
+      stats.projects.count ? `${stats.projects.count} 个项目 · ${stats.projects.assigned} 个会话归属 · 约 ${formatStorageBytes(stats.projects.bytes)}` : "暂无项目分组",
+      stats.projects.count, "", "暂无项目分组"),
+    cleanupItem("automationJobs", "自动化", "自动化任务配置",
+      "删除所有自动化任务配置与启用计划；执行记录和通知保留，运行中的任务需先停止。",
+      jobSummary, jobs.length, automationActiveReason.value, "暂无任务配置"),
+    cleanupItem("automationRuns", "自动化", "自动化执行记录",
+      "删除所有自动化执行记录（输出与退出码）；任务配置和通知保留，运行中的任务需先停止。",
+      runSummary, runs.length, automationActiveReason.value, "暂无执行记录"),
+    cleanupItem("automationNotices", "自动化", "自动化通知",
+      "删除自动化收件箱通知；任务配置和执行记录保留，运行中的任务产生的新通知仍会继续记录。",
+      noticeSummary, notices.length, automationBaseReason.value, "暂无通知"),
+    cleanupItem("approvals", "运行数据", "审批白名单",
+      "清除各工作区「本项目总是允许」的操作指纹，之后遇到写文件或命令操作会重新询问；已执行操作不受影响。",
+      !backend ? "等待后端统计" : backend.approvalAllowlist.count ? `已记住 ${backend.approvalAllowlist.count} 条操作（${backend.approvalAllowlist.workspaces} 个工作区）` : "暂无白名单记录",
+      backend?.approvalAllowlist.count || 0, backendStorageReason.value, "暂无白名单记录"),
+    cleanupItem("serviceLog", "运行数据", "服务日志",
+      "清空后端服务输出日志（service.log）释放日志占用；正在运行的服务会继续写入新日志。",
+      !backend ? "等待后端统计" : backend.serviceLog.exists && backend.serviceLog.sizeBytes > 0 ? `${formatStorageBytes(backend.serviceLog.sizeBytes)} · service.log` : "暂无服务日志",
+      backend?.serviceLog.sizeBytes || 0, backendStorageReason.value, "暂无服务日志"),
+  ];
+});
+
+// 按分组渲染，搜索无匹配项的组整体隐藏。
+const cleanupGroups = computed(() => cleanupGroupsOrder.map((label) => ({ label, items: cleanupItems.value.filter((item) => item.group === label) })));
+
+// 搜索过滤：输入关键词只显示匹配的清理项，搜索「数据清理」时显示全部。
+function hitCleanupItem(item: CleanupItem) {
+  const raw = searchQuery.value.trim();
+  const query = raw.toLowerCase();
+  if (!query || "数据清理".includes(query)) return true;
+  return [item.label, item.description, item.group].some((text) => text.toLowerCase().includes(query));
+}
+
+const visibleCleanupItems = computed(() => cleanupItems.value.filter(hitCleanupItem));
+const selectableVisibleItems = computed(() => visibleCleanupItems.value.filter((item) => !item.disabled && item.count > 0));
+const selectedCleanupItems = computed(() => cleanupItems.value.filter((item) => !item.disabled && item.count > 0 && selectedCleanupIds.value.includes(item.id)));
+const allVisibleSelected = computed(() => selectableVisibleItems.value.length > 0 && selectableVisibleItems.value.every((item) => selectedCleanupIds.value.includes(item.id)));
+
+// 清理项状态变化（开始/停止运行、统计刷新）后移除已不可选的选择。
+watch(cleanupItems, (items) => {
+  const allowed = new Set(items.filter((item) => !item.disabled && item.count > 0).map((item) => item.id));
+  selectedCleanupIds.value = selectedCleanupIds.value.filter((id) => allowed.has(id));
+}, { flush: "sync" });
+
+function isCleanupSelected(item: CleanupItem) {
+  return !item.disabled && item.count > 0 && selectedCleanupIds.value.includes(item.id);
+}
+
+// 单项勾选：禁用或运行中的项目保持不可选，清理期间锁定选择。
+function toggleCleanupItem(item: CleanupItem) {
+  if (item.disabled || item.count <= 0 || cleanupBusy.value) return;
+  selectedCleanupIds.value = selectedCleanupIds.value.includes(item.id)
+    ? selectedCleanupIds.value.filter((id) => id !== item.id)
+    : [...selectedCleanupIds.value, item.id];
+}
+
+// 全选/取消全选仅作用于当前搜索可见且可清理的项目。
+function toggleAllCleanup() {
+  if (cleanupBusy.value) return;
+  const visibleIds = selectableVisibleItems.value.map((item) => item.id);
+  if (!visibleIds.length) return;
+  if (allVisibleSelected.value) {
+    const hidden = new Set(visibleIds);
+    selectedCleanupIds.value = selectedCleanupIds.value.filter((id) => !hidden.has(id));
+  } else {
+    selectedCleanupIds.value = [...new Set([...selectedCleanupIds.value, ...visibleIds])];
+  }
+}
+
+function clearCleanupSelection() {
+  if (cleanupBusy.value) return;
+  selectedCleanupIds.value = [];
+}
+
+// 读取后端统计；失败时保留错误提示并禁用对应后端清理项。
+async function refreshBackendStorage() {
+  try {
+    backendStorage.value = await fetchBackendDataStorage();
+    backendStorageError.value = "";
+  } catch (failure) {
+    backendStorageError.value = failure instanceof Error ? failure.message : "读取后端数据统计失败";
+  }
+}
+
+// 刷新本地统计、自动化快照与后端运行数据统计，供用户手动刷新和首次进入设置页使用。
+async function refreshCleanupInventory() {
+  if (cleanupLoading.value) return;
+  cleanupLoading.value = true;
+  captureLocalStats();
+  await Promise.all([automations.refresh(), refreshBackendStorage()]);
+  cleanupLoading.value = false;
+}
+
+// 分项执行清理：每项独立调用对应 store 或后端接口，失败不影响其他已选项目继续处理。
+async function runCleanupItem(id: string) {
+  switch (id) {
+    case "threads": await chat.clearOrdinaryThreads(); return;
+    case "workflowThreads": await chat.clearWorkflowThreads(); return;
+    case "trash": await chat.clearTrashData(); return;
+    case "drafts": await chat.clearDraftData(); return;
+    case "history": await chat.clearPromptHistoryData(); return;
+    case "usageStats": await chat.clearUsageStatsData(); return;
+    case "memories": await chat.clearMemoryData(); return;
+    case "skills": await chat.clearCustomSkillData(); return;
+    case "projects": await chat.clearProjectData(); return;
+    case "automationJobs":
+      if (!(await automations.clearJobs())) throw new Error(automations.operationError || "清空自动化任务配置失败");
+      return;
+    case "automationRuns":
+      if (!(await automations.clearRuns())) throw new Error(automations.operationError || "清空自动化执行记录失败");
+      return;
+    case "automationNotices":
+      if (!(await automations.clearNotices())) throw new Error(automations.operationError || "清空自动化通知失败");
+      return;
+    case "approvals":
+    case "serviceLog": {
+      const targets: BackendCleanupTarget[] = [id];
+      const response = await cleanupBackendData(targets);
+      backendStorage.value = response.storage;
+      const result = response.results[0];
+      if (!result?.ok) throw new Error(result?.message || "后端数据清理失败");
+      return;
+    }
+    default:
+      throw new Error("不支持的数据清理项");
+  }
+}
+
+// 批量清理确认：列出选中项目与影响范围，确认后按清单顺序逐项删除并汇总结果。
+async function confirmCleanup() {
+  const items = selectedCleanupItems.value.slice();
+  if (!items.length || cleanupBusy.value) return;
+  try {
+    await ElMessageBox.confirm(
+      h("div", { class: "cleanup-confirm" }, [
+        h("p", `将永久删除以下 ${items.length} 项生成数据：`),
+        h("ul", items.map((item) => h("li", `${item.label}（${item.summary}）`))),
+        h("p", { class: "cleanup-confirm-note" }, "此操作不可恢复。设置、模型连接与 API Key、工作区文件、MCP/钩子配置及未选中的项目不会被清理。"),
+      ]),
+      "确认清理生成数据",
+      { confirmButtonText: "永久删除", cancelButtonText: "取消", type: "warning", confirmButtonClass: "el-button--danger" },
+    );
+  } catch {
+    return;
+  }
+  cleanupBusy.value = true;
+  cleanupResult.value = null;
+  const succeeded: string[] = [];
+  const failed: Array<{ label: string; message: string }> = [];
+  for (const item of items) {
+    try {
+      await runCleanupItem(item.id);
+      succeeded.push(item.label);
+    } catch (failure) {
+      failed.push({ label: item.label, message: failure instanceof Error ? failure.message : "清理失败" });
+    }
+  }
+  cleanupBusy.value = false;
+  cleanupResult.value = { succeeded, failed };
+  selectedCleanupIds.value = [];
+  captureLocalStats();
+  await Promise.allSettled([automations.refresh(), refreshBackendStorage()]);
+  if (succeeded.length) ElMessage.success(`已清理 ${succeeded.length} 项生成数据`);
+  if (failed.length) ElMessage.error(`${failed.length} 项清理失败，请查看结果详情`);
+}
+
+// 设置页内的弹层层级：下拉/弹层优先于模态框，Esc 每次只关闭最上层。
+const POPPER_SELECTOR = ".el-popper.el-popover, .el-popper.el-select__popper, .el-popper.el-dropdown__popper, .el-popper.el-picker__popper, .el-popper.el-cascader__dropdown";
+
+function isVisibleElement(el: Element) {
+  if (!el.getClientRects().length) return false;
+  // 正在执行离开动画的弹层视为已关闭，避免动画期间 Esc 被重复拦截。
+  if ([...el.classList].some((name) => name.endsWith("-leave-active"))) return false;
+  const style = getComputedStyle(el);
+  return style.visibility !== "hidden" && style.display !== "none";
+}
+
+// 可见的任意弹层（含模态框与交互下拉）。
+function hasOpenOverlay() {
+  return Boolean([...document.querySelectorAll(`.el-overlay, .el-message-box, .command-palette, ${POPPER_SELECTOR}`)].some(isVisibleElement));
+}
+
+// 关闭最上层交互下拉：通过对应触发器的 aria 关联点击收起，避免 Esc 直接退出整个设置页。
+function closeTopmostPopover() {
+  const poppers = [...document.querySelectorAll(POPPER_SELECTOR)].filter(isVisibleElement);
+  const popper = poppers[poppers.length - 1] as HTMLElement | undefined;
+  if (!popper?.id) return false;
+  const trigger = document.querySelector(`[aria-controls="${CSS.escape(popper.id)}"], [aria-describedby="${CSS.escape(popper.id)}"]`) as HTMLElement | null;
+  if (!trigger) return false;
+  trigger.click();
+  return true;
+}
+
+// Esc 先关闭最上层下拉或弹层，没有弹层时退出设置，与 ChatGPT 桌面版一致。
 function onEscKey(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
-  if (chat.paletteOpen || chat.dialog || hasOpenOverlay()) return;
+  if (chat.paletteOpen || chat.dialog) return;
+  if (closeTopmostPopover()) return;
+  if (hasOpenOverlay()) return;
   closeSettings();
 }
-onMounted(() => window.addEventListener("keydown", onEscKey));
+onMounted(() => {
+  usageNow.value = Date.now();
+  window.addEventListener("keydown", onEscKey);
+  void refreshCleanupInventory();
+});
+// 回合结束写入新统计时刷新本地日期，保证跨天后今日/昨日对比仍指向正确日期。
+watch(() => chat.usageStats, () => {
+  usageNow.value = Date.now();
+});
 onUnmounted(() => window.removeEventListener("keydown", onEscKey));
 </script>
 
@@ -305,6 +717,13 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
             </div>
             <el-switch :model-value="chat.notifyOnDone" @change="onSwitch(() => chat.setNotifyOnDone())" />
           </div>
+          <div v-show="hit('下一步提示')" class="settings-row">
+            <div class="settings-row-text">
+              <p class="settings-row-title">下一步提示</p>
+              <p class="muted">任务完成后在回复下方给出下一步建议；按 Tab 可快捷填入输入框，也可单条关闭。</p>
+            </div>
+            <el-switch :model-value="chat.nextSteps" @change="onSwitch(() => chat.setNextSteps())" />
+          </div>
         </section>
 
         <section id="settings-agent" v-show="hitAny(agentRowLabels)" class="settings-cat">
@@ -359,7 +778,7 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
               v-if="chat.isElectron && chat.workspace.available"
               type="button"
               class="settings-more"
-              :disabled="chat.loading"
+              :disabled="chat.threads.some((item) => chat.isThreadLoading(item.id))"
               @click="chat.pickWorkspaceDirectory()"
             >更换目录</button>
           </div>
@@ -461,6 +880,120 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
             </div>
           </div>
           <p v-if="directoryError" class="muted">{{ directoryError }}</p>
+        </section>
+
+        <section id="settings-usage" v-show="hit('用量统计') || hitAny(usageRowLabels)" class="settings-cat">
+          <div class="usage-head">
+            <div>
+              <h2>用量统计</h2>
+              <p class="cat-intro">按本地自然日聚合每回合的 token 与耗时，最多保留 {{ USAGE_STATS_RETENTION_DAYS }} 天；只保存在本机缓存，不包含对话内容。</p>
+            </div>
+            <button type="button" class="settings-more" :disabled="!usageRows.length" @click="exportUsageStats">导出 JSON</button>
+          </div>
+          <div class="usage-compare">
+            <div class="usage-card">
+              <span class="usage-card-label">今日缓存命中率</span>
+              <strong>{{ formatPercent(usageToday?.cacheHitRate ?? null) }}</strong>
+              <span :class="['usage-delta', usageCacheDelta.tone]">{{ usageCacheDelta.text }}</span>
+              <em>昨日 {{ formatPercent(usageYesterday?.cacheHitRate ?? null) }}</em>
+            </div>
+            <div class="usage-card">
+              <span class="usage-card-label">平均回合耗时</span>
+              <strong>{{ formatUsageDuration(usageToday?.avgTurnMs ?? null) }}</strong>
+              <span :class="['usage-delta', usageDurationDelta.tone]">{{ usageDurationDelta.text }}</span>
+              <em>昨日 {{ formatUsageDuration(usageYesterday?.avgTurnMs ?? null) }}</em>
+            </div>
+            <div class="usage-card">
+              <span class="usage-card-label">输出速度</span>
+              <strong>{{ formatTokensPerSecond(usageToday?.outputPerSecond) }}</strong>
+              <span :class="['usage-delta', usageSpeedDelta.tone]">{{ usageSpeedDelta.text }}</span>
+              <em>昨日 {{ formatTokensPerSecond(usageYesterday?.outputPerSecond) }}</em>
+            </div>
+            <div class="usage-card">
+              <span class="usage-card-label">今日回合数</span>
+              <strong>{{ usageToday?.turns ?? 0 }}</strong>
+              <span :class="['usage-delta', usageTurnsDelta.tone]">{{ usageTurnsDelta.text }}</span>
+              <em>完成 {{ usageToday?.completedTurns ?? 0 }} · 昨日 {{ usageYesterday?.turns ?? 0 }}</em>
+            </div>
+          </div>
+          <p v-if="!usageToday && !usageYesterday" class="muted usage-empty">完成回合后，这里会按日期记录缓存命中率、回合耗时与输出速度。</p>
+          <table v-if="usageRows.length" class="usage-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>回合</th>
+                <th>缓存命中率</th>
+                <th>平均耗时</th>
+                <th>输出速度</th>
+                <th>输出 token</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="day in usageRows" :key="day.date">
+                <td>{{ day.date }}</td>
+                <td>{{ day.turns }}</td>
+                <td>{{ formatPercent(day.cacheHitRate) }}</td>
+                <td>{{ formatUsageDuration(day.avgTurnMs) }}</td>
+                <td>{{ formatTokensPerSecond(day.outputPerSecond) }}</td>
+                <td>{{ day.outputTokens.toLocaleString("zh-CN") }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="cleanup-footnote">口径：缓存命中率 = 缓存输入 token / 输入 token；平均耗时 = 回合端到端耗时 / 回合数（含工具执行与等待）；输出速度 = 输出 token / 回合耗时。失败或中断的回合也计入耗时与回合数。</p>
+        </section>
+
+        <section id="settings-cleanup" v-show="!searchQuery.trim() || hit('数据清理') || visibleCleanupItems.length > 0" class="settings-cat">
+          <div class="cleanup-head">
+            <div>
+              <h2>数据清理</h2>
+              <p class="cat-intro">分项列出本工具生成并保存在本机的数据。每次只清理选中的区域，支持多选批量删除；设置、模型连接与 API Key、工作区文件及其他配置不会被清理。</p>
+            </div>
+            <button type="button" class="settings-more" :disabled="cleanupLoading || cleanupBusy" @click="refreshCleanupInventory">{{ cleanupLoading ? "刷新中…" : "刷新统计" }}</button>
+          </div>
+          <div class="cleanup-toolbar">
+            <span class="cleanup-selected">已选 {{ selectedCleanupItems.length }} 项</span>
+            <div class="cleanup-toolbar-actions">
+              <button type="button" class="settings-more" :disabled="cleanupBusy || !selectableVisibleItems.length" @click="toggleAllCleanup">{{ allVisibleSelected ? "取消全选" : "全选可清理项" }}</button>
+              <button type="button" class="settings-more" :disabled="cleanupBusy || !selectedCleanupItems.length" @click="clearCleanupSelection">清空选择</button>
+              <button type="button" class="cleanup-delete" :disabled="cleanupBusy || !selectedCleanupItems.length" @click="confirmCleanup">{{ cleanupBusy ? "正在清理…" : `删除所选（${selectedCleanupItems.length}）` }}</button>
+            </div>
+          </div>
+          <p v-if="backendStorageError || automations.error || automations.storageError" class="cleanup-error" role="alert">后端数据读取异常：{{ backendStorageError || automations.storageError || automations.error }}</p>
+          <div v-if="cleanupResult" class="cleanup-result" role="status">
+            <p v-if="cleanupResult.succeeded.length" class="cleanup-result-ok">已清理：{{ cleanupResult.succeeded.join("、") }}</p>
+            <div v-if="cleanupResult.failed.length" class="cleanup-result-fail">
+              <p>以下项目未清理：</p>
+              <ul>
+                <li v-for="failure in cleanupResult.failed" :key="failure.label">{{ failure.label }}：{{ failure.message }}</li>
+              </ul>
+            </div>
+          </div>
+          <div v-for="group in cleanupGroups" :key="group.label" v-show="group.items.some(hitCleanupItem)" class="cleanup-group">
+            <p class="cleanup-group-title">{{ group.label }}</p>
+            <label
+              v-for="item in group.items"
+              :key="item.id"
+              v-show="hitCleanupItem(item)"
+              :class="['cleanup-item', { disabled: item.disabled, selected: isCleanupSelected(item) }]"
+            >
+              <input
+                type="checkbox"
+                class="cleanup-check"
+                :checked="isCleanupSelected(item)"
+                :disabled="item.disabled || cleanupBusy"
+                @change="toggleCleanupItem(item)"
+              />
+              <span class="cleanup-item-main">
+                <span class="cleanup-item-head">
+                  <strong>{{ item.label }}</strong>
+                  <span class="cleanup-item-summary">{{ item.summary }}</span>
+                </span>
+                <span class="cleanup-item-desc">{{ item.description }}</span>
+                <span v-if="item.disabledReason && item.disabledReason !== item.summary" class="cleanup-item-block">{{ item.disabledReason }}</span>
+              </span>
+            </label>
+          </div>
+          <p class="cleanup-footnote">未列入清理范围：对话与模型设置（含 API Key）、工作流供应商与角色配置、MCP 与钩子配置、工作区目标与用户工作区文件、临时聊天。</p>
         </section>
 
         <el-descriptions v-show="!searchQuery.trim()" class="settings-list" :column="1" border>

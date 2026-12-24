@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, watch } from "vue";
-import { ArrowLeft, EditPen, Expand, Fold, Promotion, Search } from "@element-plus/icons-vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { ArrowLeft, Clock, EditPen, Expand, Fold, Promotion, Search } from "@element-plus/icons-vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import InjectedTitleBar from "./injected-title-bar.vue";
 import ActivityRail from "./activity-rail.vue";
@@ -8,6 +8,7 @@ import InboxSidebar from "../components/chat/inbox-sidebar.vue";
 import { useChatStore } from "../stores/chat";
 import { useAutomationsStore } from "../stores/automations";
 import { cacheReady, cacheError, retryChatCache } from "../lib/chat-cache";
+import { formatSessionDuration } from "../lib/tool-display";
 import { registerDeepLinkHandler } from "../router";
 
 const TaskInspector = defineAsyncComponent(() => import("../components/chat/task-inspector.vue"));
@@ -23,6 +24,42 @@ const router = useRouter();
 // 会话页显示当前标题，模型配置和其他独立页面显示路由标题。
 const toolbarTitle = computed(() => route.name === "chat" ? chat.thread.title : route.meta.title);
 
+// 会话用时实时时钟：仅在本回合运行中每秒刷新，空闲时直接读取已累计时长。
+const sessionClock = ref(Date.now());
+let sessionTimer: ReturnType<typeof setInterval> | undefined;
+
+function stopSessionTimer() {
+  if (sessionTimer) clearInterval(sessionTimer);
+  sessionTimer = undefined;
+}
+
+// 顶栏会话累计用时 = 已完成回合累计 + 当前运行回合实时增量，不包含闲置时间。
+const sessionElapsedMs = computed(() => {
+  const base = chat.sessionActiveMs;
+  if (!chat.loading) return base;
+  const live = chat.activeTurnStartedAt ? Math.max(0, sessionClock.value - chat.activeTurnStartedAt) : 0;
+  return base + live;
+});
+
+// 旧会话没有累计记录时显示占位符，新回合开始后自动进入计时。
+const sessionElapsedText = computed(() => chat.sessionActiveMs > 0 || chat.loading ? formatSessionDuration(sessionElapsedMs.value) : "—");
+
+const showSessionElapsed = computed(() => route.name === "chat" && (chat.thread.items.length > 0 || chat.loading));
+
+const sessionElapsedTitle = computed(() => chat.sessionActiveMs > 0 || chat.loading
+  ? "当前会话累计实际执行用时（不含闲置时间）"
+  : "当前会话尚未记录用时，发送消息后开始统计");
+
+// 切换会话或回合结束后同步计时器启停：只有正在运行时才需要每秒刷新。
+watch(() => chat.loading, (loading) => {
+  stopSessionTimer();
+  if (!loading) return;
+  sessionClock.value = Date.now();
+  sessionTimer = setInterval(() => {
+    sessionClock.value = Date.now();
+  }, 1000);
+}, { immediate: true });
+
 // 读取失败时重新加载原始缓存；保存失败时保留当前页面并重试待保存内容。
 function retryCache() {
   if (!cacheReady.value) window.location.reload();
@@ -32,6 +69,11 @@ function retryCache() {
 // 会话搜索快捷键改为打开命令面板，面板内含会话列表分组。
 watch(() => chat.focusThreadSearch, () => {
   chat.togglePalette(true);
+});
+
+// 离开会话页时清理查找状态，避免隐藏的 find 对话框阻塞其他页面的 Esc 与快捷键。
+watch(() => route.name, (name) => {
+  if (name !== "chat" && chat.dialog === "find") chat.openDialog(null);
 });
 
 // 处理会话与模型配置快捷键，编辑器已处理的按键交还给编辑器。
@@ -128,9 +170,10 @@ onMounted(() => {
   requestDesktopDeepLinks();
 });
 
-// 离开宿主时释放监听、深度链接订阅和自动化轮询。
+// 离开宿主时释放监听、深度链接订阅、计时器和自动化轮询。
 onUnmounted(() => {
   window.removeEventListener("keydown", onKey);
+  stopSessionTimer();
   automations.stop();
   deepLinkClosed = true;
   disposeRouteDeepLink?.();
@@ -168,9 +211,13 @@ onUnmounted(() => {
             <el-icon aria-hidden="true"><Expand v-if="chat.sidebarCollapsed" /><Fold v-else /></el-icon>
           </button>
           <h1 class="workspace-title" :title="String(toolbarTitle)">{{ toolbarTitle }}</h1>
+          <span v-if="showSessionElapsed" class="workspace-session-time" :title="sessionElapsedTitle">
+            <el-icon aria-hidden="true"><Clock /></el-icon>
+            <span>会话用时 {{ sessionElapsedText }}</span>
+          </span>
           <template v-if="route.name === 'chat'">
             <!-- 常用动作直接放图标；置顶/归档/删除等在侧栏行内与右键菜单里。 -->
-            <button type="button" class="workspace-icon" aria-label="查找消息" title="查找消息" @click="chat.openDialog('find')">
+            <button v-if="chat.pluginEnabled('find')" type="button" class="workspace-icon" aria-label="查找消息" title="查找消息" @click="chat.openDialog('find')">
               <el-icon aria-hidden="true"><Search /></el-icon>
             </button>
             <button type="button" class="workspace-icon" aria-label="重命名会话" title="重命名会话" @click="chat.renameThread()">

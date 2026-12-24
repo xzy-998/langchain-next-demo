@@ -32,6 +32,7 @@ const modelsLoading = ref(false);
 // 连接测试：编辑页内即时验证当前草稿的地址、密钥与首个模型，结果直接显示在表单里。
 const testLoading = ref(false);
 const testResult = ref<null | { ok: boolean; text: string; hint?: string }>(null);
+let testSequence = 0;
 
 // 模型下拉选项：合并服务返回列表与当前行已有模型，既可选已拉取模型也可输入自定义 ID。
 const modelOptions = computed(() => {
@@ -55,13 +56,13 @@ function blankProvider(): ModelProvider {
   return { id: createWorkflowId(), name: "", remark: "", website: "", apiKey: "", baseUrl: "", presetId: "custom", models: [], subModelId: "", subEffort: "" };
 }
 
-// 预设厂商 chips：点选即填请求地址并自动补全缺省 /v1，同时清空上一个服务的模型选项。
+// 预设厂商 chips：点选即填请求地址并自动补全缺省 /v1，同时清空上一个服务的模型选项；无预设地址时清空旧地址。
 function pickProvider(id: string) {
   if (!editing.value) return;
   editing.value.presetId = id;
   availableModels.value = [];
   const provider = findProvider(id);
-  if (provider?.baseUrl) editing.value.baseUrl = normalizeProviderBaseUrl(provider.baseUrl);
+  editing.value.baseUrl = provider?.baseUrl ? normalizeProviderBaseUrl(provider.baseUrl) : "";
 }
 
 // 同步更新供应商地址与模型行地址；地址实际变化时清空旧的服务模型选项。
@@ -88,6 +89,9 @@ function normalizeDraftBaseUrl() {
 // 打开编辑表单并清空上一次拉取的服务模型选项，避免跨供应商串用；旧模型没有上下文窗口时默认按 128000 显示。
 function openEdit(provider?: ModelProvider) {
   availableModels.value = [];
+  testSequence += 1;
+  testResult.value = null;
+  testLoading.value = false;
   if (!provider) {
     editing.value = blankProvider();
     return;
@@ -100,6 +104,9 @@ function openEdit(provider?: ModelProvider) {
 }
 
 function cancelEdit() {
+  testSequence += 1;
+  testResult.value = null;
+  testLoading.value = false;
   editing.value = null;
 }
 
@@ -212,6 +219,7 @@ async function testConnection() {
     return;
   }
   if (endpoint !== typedEndpoint) applyDraftBaseUrl(endpoint);
+  const sequence = ++testSequence;
   testLoading.value = true;
   testResult.value = null;
   try {
@@ -221,6 +229,7 @@ async function testConnection() {
       body: JSON.stringify({ apiKey: key, baseUrl: endpoint, model }),
     });
     const data = (await response.json()) as { ok?: boolean; latencyMs?: number; reply?: string; error?: string; hint?: string; baseUrl?: string };
+    if (sequence !== testSequence || !editing.value) return;
     if (data.baseUrl && data.baseUrl !== endpoint) {
       applyDraftBaseUrl(data.baseUrl);
       endpoint = data.baseUrl;
@@ -233,15 +242,16 @@ async function testConnection() {
       testResult.value = { ok: false, text: `连接失败${seconds ? `（${seconds}）` : ""}：${(data.error || "未知错误").slice(0, 160)}`, hint: data.hint };
     }
   } catch {
-    testResult.value = { ok: false, text: "连接失败：无法联系本机服务，请确认应用后端已启动" };
+    if (sequence === testSequence && editing.value) testResult.value = { ok: false, text: "连接失败：无法联系本机服务，请确认应用后端已启动" };
   } finally {
-    testLoading.value = false;
+    if (sequence === testSequence) testLoading.value = false;
   }
 }
 
 function removeModel(id: string) {
   if (!editing.value) return;
   editing.value.models = editing.value.models.filter((item) => item.id !== id);
+  if (editing.value.subModelId === id) editing.value.subModelId = "";
 }
 
 // 首次使用迁移：只用过旧单连接时，把当前聊天连接转成第一个供应商并自动补全 /v1。

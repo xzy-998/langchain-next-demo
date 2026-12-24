@@ -1,12 +1,26 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Res } from "@nestjs/common";
+import { Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Put, Query, Req, Res } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { writeSse } from "../harness/stream";
 import { ChatService } from "./chat.service";
 import { ApproveToolDto, ChatRequestDto, CompactRequestDto, WorkspaceBranchDto, WorkspaceCommandDto, WorkspaceRootDto, WorkspaceWriteDto } from "./dto/chat-request.dto";
 import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { WorkflowRequestDto } from "../workflows/workflow-request.dto";
 import { BranchWorkspaceDto, WorkspaceComparisonDto, WorkspaceComparisonFileDto, WorkspaceFileDto, WorkspaceGitDto, WorkspaceIndexDto, WorkspaceRollbackDto } from "../workspaces/workspace-request.dto";
+
+// 数据清理会删除本地运行数据，拒绝外部页面借跨域或非本机主机名调用。
+function assertLocalDataOrigin(request: Request) {
+  const origin = request.headers.origin;
+  const localNames = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  let target: URL;
+  try { target = new URL(`${request.protocol}://${request.get("host")}`); }
+  catch { throw new ForbiddenException("数据清理仅允许本机应用页面访问"); }
+  if (!localNames.has(target.hostname)) throw new ForbiddenException("数据清理拒绝非本机主机名");
+  if (!origin) return;
+  let source: URL;
+  try { source = new URL(origin); } catch { throw new ForbiddenException("数据清理拒绝无效来源"); }
+  if (!localNames.has(source.hostname) || !["http:", "https:"].includes(source.protocol)) throw new ForbiddenException("数据清理拒绝外部页面跨域访问");
+}
 
 // SSE 响应泵公共骨架：统一响应头与客户端断开取消，返回取消控制器供上游流使用。
 function openSse(res: Response) {
@@ -155,6 +169,22 @@ export class ChatController {
   @ApiOperation({ summary: "列出当前挂载的宿主插件" })
   listPlugins() {
     return this.chatService.listPlugins();
+  }
+
+  @Get("data/storage")
+  @ApiOperation({ summary: "读取后端运行数据占用的轻量统计" })
+  // 设置页数据清理使用，只读取审批白名单与服务日志，不扫描工作区文件。
+  dataStorage(@Req() request: Request) {
+    assertLocalDataOrigin(request);
+    return this.chatService.dataStorage();
+  }
+
+  @Post("data/cleanup") @HttpCode(200)
+  @ApiOperation({ summary: "分项清理后端运行数据" })
+  // 仅接受审批白名单与服务日志，逐项返回结果，其他配置与用户文件不受影响。
+  cleanupData(@Body() body: { targets?: unknown }, @Req() request: Request) {
+    assertLocalDataOrigin(request);
+    return this.chatService.cleanupData(body);
   }
 
   @Post("chat")

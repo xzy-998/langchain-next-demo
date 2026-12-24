@@ -5,6 +5,7 @@ import { useChatStore } from "../../stores/chat";
 import { attachmentSummary, TOOL_STATUS_LABELS, SUBTASK_STATUS_LABELS } from "../../lib/chat-types";
 import type { DispatchSubtaskView } from "../../lib/chat-types";
 import { toolActionSummary } from "../../lib/tool-display";
+import { formatPercent, formatUsageDuration, localDateKey, previousLocalDateKey, summarizeUsageDay } from "../../lib/usage-stats";
 
 const chat = useChatStore();
 
@@ -19,6 +20,25 @@ const permissionHint = computed(() => ({
   automatic: "自动放行已授权的操作",
   full: "全部操作不再询问",
 }[chat.permission] || `权限 ${chat.permission}`));
+
+// 任务侧栏展示与聊天区一致的实时进度文案与进度条。
+const progressView = computed(() => chat.turnProgressView);
+
+// 提示词缓存命中率：已缓存输入占总输入百分比，没有输入用量时不显示。
+const cacheRate = computed(() => {
+  const usage = chat.usage;
+  if (!usage?.input) return null;
+  return Math.min(100, Math.round(((usage.cached || 0) / usage.input) * 100));
+});
+
+// 今日用量速览：读取按本地日期持久化的统计，回合结束写入后自动刷新。
+const dailyUsage = computed(() => {
+  const now = Date.now();
+  return {
+    today: summarizeUsageDay(chat.usageStats[localDateKey(now)]),
+    yesterday: summarizeUsageDay(chat.usageStats[previousLocalDateKey(now)]),
+  };
+});
 
 // 分派进度：已到终态（完成/失败/跳过）的子任务数。
 const dispatchProgress = computed(() => {
@@ -60,6 +80,24 @@ function outputTail(text?: string) {
       <span v-if="pendingCount" class="ti-pending">{{ pendingCount }} 项待确认</span>
       <button type="button" class="ghost" @click="chat.toggleInspector()">收起</button>
     </header>
+
+    <section v-if="chat.loading" data-tone="amber">
+      <h2><el-icon><Odometer /></el-icon> 当前进度</h2>
+      <p class="ti-progress-title">{{ progressView.title }}</p>
+      <p class="ti-progress-detail">{{ progressView.detail }}</p>
+      <p v-if="progressView.counters.length" class="ti-progress-counters">{{ progressView.counters.join(" · ") }}</p>
+      <div
+        v-if="progressView.percent !== null"
+        class="ti-progress"
+        role="progressbar"
+        :aria-valuenow="progressView.percent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-label="`当前进度 ${progressView.percent}%`"
+      >
+        <span :style="{ width: `${progressView.percent}%` }"></span>
+      </div>
+    </section>
 
     <section data-tone="cyan">
       <h2><el-icon><Flag /></el-icon> 计划</h2>
@@ -148,7 +186,13 @@ function outputTail(text?: string) {
           <strong>{{ formatCount(chat.usage.output) }}</strong>
         </div>
       </div>
+      <p v-if="cacheRate !== null" class="usage-cache-rate" :title="`已缓存 ${formatCount(chat.usage?.cached || 0)} / 输入 ${formatCount(chat.usage?.input || 0)}`">
+        缓存命中率 <strong>{{ cacheRate }}%</strong>
+      </p>
       <p v-else class="muted">发送一轮后显示 token。</p>
+      <p v-if="dailyUsage.today" class="usage-daily-line" :title="dailyUsage.yesterday ? `昨日 ${dailyUsage.yesterday.turns} 回合` : '暂无昨日数据'">
+        今日 {{ dailyUsage.today.turns }} 回合 · 缓存 {{ formatPercent(dailyUsage.today.cacheHitRate) }} · 平均 {{ formatUsageDuration(dailyUsage.today.avgTurnMs) }}
+      </p>
       <div class="context-meter">
         <div class="context-meter-head">
           <span>上下文</span>

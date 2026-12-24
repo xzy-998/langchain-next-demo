@@ -113,6 +113,10 @@ export const useAutomationsStore = defineStore("automations", () => {
   function remove(id: string) { return change(`/jobs/${encodeURIComponent(id)}`, "DELETE", id); }
   // 单条与全部已读沿用同一接口，不因查看页面自动标记通知。
   function markRead(id: string) { return change(`/notices/${encodeURIComponent(id)}/read`, "POST", `notice:${id}`); }
+  // 分项清空任务配置、执行记录与通知，成功后刷新快照以反映实际剩余数据。
+  function clearJobs() { return change("/jobs", "DELETE", "clear:jobs"); }
+  function clearRuns() { return change("/runs", "DELETE", "clear:runs"); }
+  function clearNotices() { return change("/notices", "DELETE", "clear:notices"); }
 
-  return { snapshot, jobs, runs, notices, unreadCount, activeJobId, directory, storageError, loading, error, operationError, pendingIds, refresh, start, stop, save, setEnabled, run, stopJob, remove, markRead };
+  return { snapshot, jobs, runs, notices, unreadCount, activeJobId, directory, storageError, loading, error, operationError, pendingIds, refresh, start, stop, save, setEnabled, run, stopJob, remove, markRead, clearJobs, clearRuns, clearNotices };
 });

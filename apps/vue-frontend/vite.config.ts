@@ -49,9 +49,29 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 33000,
     strictPort: true,
-    // 将前端 API 请求代理到 NestJS 后端。
+    // 将前端 API 请求代理到 NestJS 后端；上游热重启或异常断开时立即收尾客户端响应。
     proxy: {
-      "/api": "http://localhost:32000",
+      "/api": {
+        target: "http://localhost:32000",
+        configure(proxy) {
+          proxy.on("proxyRes", (proxyRes, _req, res) => {
+            // 上游响应尚未完整结束就断开（如 Nest 开发服务热重启），http-proxy 不会结束已发送响应头的
+            // 浏览器连接，前端会一直挂到 90 秒空闲超时。这里主动结束响应，让前端立刻进入可继续的中断态。
+            const closeIfDropped = () => {
+              if (proxyRes.complete || res.writableEnded || res.destroyed) return;
+              res.end();
+            };
+            proxyRes.once("aborted", closeIfDropped);
+            proxyRes.once("error", closeIfDropped);
+            proxyRes.once("close", closeIfDropped);
+          });
+          // 流式响应开始后代理请求出错时，Vite 默认只写日志不关闭客户端连接，这里补上收尾。
+          proxy.on("error", (_error, _req, res) => {
+            if (!res || !("headersSent" in res)) return;
+            if (res.headersSent && !res.writableEnded && !res.destroyed) res.end();
+          });
+        },
+      },
     },
   },
   preview: {

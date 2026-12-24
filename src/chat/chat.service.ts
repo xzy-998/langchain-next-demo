@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException, Injectable } from "@nestjs/common";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { backendProfile } from "../harness/profile";
@@ -40,6 +40,19 @@ export class ChatService {
     this.restoreApprovalAllowlist();
   }
 
+  // 运行数据目录与 Electron 主进程保持一致，清理接口只触碰明确文件。
+  private dataDirectory() {
+    return path.resolve(process.env.CHAT_DATA_DIRECTORY || ".chat-data");
+  }
+
+  private approvalAllowlistFile() {
+    return path.join(this.dataDirectory(), "approval-allowlist.json");
+  }
+
+  private serviceLogFile() {
+    return path.join(this.dataDirectory(), "service.log");
+  }
+
   // 「本项目总是允许」白名单持久化在 .chat-data/approval-allowlist.json，按工作区目录分组；
   // 启动时只把当前工作区分组恢复进审批门，切换工作区（setRoot）时重载。
   private restoreApprovalAllowlist() {
@@ -51,8 +64,7 @@ export class ChatService {
   // 读指定工作区的白名单分组；文件缺失或损坏时返回空数组。
   private readApprovalAllowlist(cwd: string) {
     try {
-      const file = path.join(process.env.CHAT_DATA_DIRECTORY || ".chat-data", "approval-allowlist.json");
-      const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+      const raw = JSON.parse(readFileSync(this.approvalAllowlistFile(), "utf8")) as Record<string, unknown>;
       const items = raw[cwd];
       return Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [];
     } catch {
@@ -64,9 +76,9 @@ export class ChatService {
   // 损坏时按当前分组重建而非整份覆盖，避免抹掉其他工作区的白名单。
   private persistApprovalAlways(cwd: string, fingerprint: string) {
     try {
-      const dir = path.resolve(process.env.CHAT_DATA_DIRECTORY || ".chat-data");
+      const dir = this.dataDirectory();
       mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, "approval-allowlist.json");
+      const file = this.approvalAllowlistFile();
       const all = (() => {
         try {
           return JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
@@ -84,6 +96,86 @@ export class ChatService {
     } catch {
       // 持久化失败仅影响重启后的记忆，本次会话白名单仍生效。
     }
+  }
+
+  // 统计持久化审批白名单的有效条目数与涉及工作区数，损坏文件按空统计处理。
+  private approvalAllowlistSummary() {
+    try {
+      const raw = JSON.parse(readFileSync(this.approvalAllowlistFile(), "utf8")) as unknown;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { count: 0, workspaces: 0 };
+      let count = 0;
+      let workspaces = 0;
+      for (const items of Object.values(raw as Record<string, unknown>)) {
+        if (!Array.isArray(items)) continue;
+        const valid = items.filter((item): item is string => typeof item === "string" && item.length > 0);
+        if (valid.length) {
+          count += valid.length;
+          workspaces += 1;
+        }
+      }
+      return { count, workspaces };
+    } catch {
+      return { count: 0, workspaces: 0 };
+    }
+  }
+
+  // 返回设置页数据清理所需的轻量统计，不扫描工作区或暴露用户文件内容。
+  dataStorage() {
+    const allowlist = this.approvalAllowlistSummary();
+    let log = { exists: false, sizeBytes: 0 };
+    try {
+      const stat = statSync(this.serviceLogFile());
+      if (stat.isFile()) log = { exists: true, sizeBytes: stat.size };
+    } catch {
+      // 日志文件在未启动桌面服务时可能不存在，按空日志处理。
+    }
+    return { approvalAllowlist: allowlist, serviceLog: log };
+  }
+
+  // 分项清理后端运行数据：仅接受明确白名单项，逐项返回清理结果和最新统计。
+  cleanupData(input: { targets?: unknown }) {
+    const requested = input?.targets;
+    if (!Array.isArray(requested) || !requested.length) throw new BadRequestException("请选择要清理的数据项");
+    if (requested.some((target) => typeof target !== "string")) throw new BadRequestException("数据清理项格式无效");
+    const allowed = new Set(["approvals", "serviceLog"]);
+    const targets = [...new Set(requested as string[])];
+    if (targets.some((target) => !allowed.has(target))) throw new BadRequestException("包含不支持的数据清理项");
+    const results: Array<{ target: string; ok: boolean; removed: number; message: string }> = [];
+    for (const target of targets) {
+      if (target === "approvals") {
+        try {
+          const summary = this.approvalAllowlistSummary();
+          // 用 unlinkSync 而非 rmSync：Windows + 非 ASCII 数据目录下 Node 的 rmSync 会静默不删除文件。
+          try {
+            unlinkSync(this.approvalAllowlistFile());
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
+          this.ctx.get<ApprovalGate>("approvals").resetAlwaysAllowed();
+          results.push({ target, ok: true, removed: summary.count, message: summary.count ? `已清除 ${summary.workspaces} 个工作区的 ${summary.count} 条白名单` : "审批白名单已为空" });
+        } catch (error) {
+          results.push({ target, ok: false, removed: 0, message: error instanceof Error ? error.message : "清理审批白名单失败" });
+        }
+        continue;
+      }
+      try {
+        let removed = 0;
+        const file = this.serviceLogFile();
+        try {
+          const stat = statSync(file);
+          if (stat.isFile()) {
+            removed = stat.size;
+            if (removed > 0) truncateSync(file, 0);
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        results.push({ target, ok: true, removed, message: removed ? `已清空服务日志（释放 ${removed} 字节）` : "服务日志不存在或已为空" });
+      } catch (error) {
+        results.push({ target, ok: false, removed: 0, message: error instanceof Error ? error.message : "清理服务日志失败" });
+      }
+    }
+    return { results, storage: this.dataStorage() };
   }
 
   // 切换工作区后重载审批白名单：清掉旧目录的指纹，注入新目录的分组。

@@ -145,7 +145,13 @@ export class McpManager {
   }
 
   // 幂等启动：加载配置并对启用中的服务器自动连接；失败只记录状态，不阻塞启动。
+  // dispose 后再次 start 时复位关闭标记并重新读取配置，保证同进程重启 Nest 容器仍可连接。
   start(): Promise<void> {
+    if (this.disposed) {
+      this.disposed = false;
+      this.startPromise = undefined;
+      this.entries.clear();
+    }
     if (!this.startPromise) this.startPromise = this.doStart();
     return this.startPromise;
   }
@@ -276,7 +282,15 @@ export class McpManager {
     const entry = this.requireEntry(id);
     await this.teardown(entry);
     this.entries.delete(id);
-    await this.persist();
+    try {
+      await this.persist();
+    } catch (error) {
+      // 写盘失败时恢复内存条目并按原启用状态重连，避免界面已删而磁盘残留导致重启后复现。
+      this.entries.set(id, entry);
+      if (entry.config.enabled) void this.connect(id).catch(() => undefined);
+      this.notify();
+      throw new Error(`删除 MCP 配置失败：${errorMessage(error)}`);
+    }
     this.notify();
   }
 

@@ -14,10 +14,28 @@ const router = useRouter();
 const showContextBanner = computed(() => chat.contextPercent >= 80 && chat.thread.items.length > 0);
 
 // 会话页保留查找、复制、任务详情与导出的快捷键。
+function isInteractiveTabTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest("input, textarea, select, button, a[href], summary, [contenteditable='true'], [role='button'], [role='menuitem'], [role='tab'], [role='option'], [role='switch'], [role='checkbox']"));
+}
+
+// 弹层打开时不抢占 Tab，交还给弹层自身的键盘焦点管理。
+function hasVisibleOverlay() {
+  return Boolean([...document.querySelectorAll(".el-overlay, .el-message-box, .palette-overlay, .memory-dialog, .settings-overlay")].some((el) => el.getClientRects().length > 0));
+}
+
+// 会话页保留查找、复制、任务详情、导出与下一步建议 Tab 填充快捷键。
 function onKey(event: KeyboardEvent) {
   if (chat.paletteOpen || event.defaultPrevented || event.isComposing) return;
   const meta = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
+  // 焦点不在输入控件/按钮且无弹层时，Tab 直接把下一步建议填入输入框；自定义草稿保持原生 Tab 行为。
+  if (event.key === "Tab" && !meta && !event.altKey) {
+    if (chat.dialog || hasVisibleOverlay() || isInteractiveTabTarget(event.target)) return;
+    if (chat.applyNextStepSuggestion(event.shiftKey ? -1 : 1)) event.preventDefault();
+    return;
+  }
   if (meta && key === "f" && chat.pluginEnabled("find")) {
     event.preventDefault();
     chat.openDialog("find");

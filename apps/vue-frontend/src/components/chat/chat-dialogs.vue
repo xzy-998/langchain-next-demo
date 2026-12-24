@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useChatStore } from "../../stores/chat";
 import { BUILTIN_SKILLS } from "../../lib/workbench-helpers";
 
@@ -23,11 +23,20 @@ const title = computed(() => {
   } as Record<string, string>)[key] || "对话框";
 });
 
+// 技能名只允许小写字母、数字与短横线，确保 $名称 能被输入框解析并展开。
 function saveSkill() {
-  if (!skillName.value.trim() || !skillPrompt.value.trim()) return;
+  const name = skillName.value.trim().replace(/^\$/, "").toLowerCase();
+  if (!name || !skillPrompt.value.trim()) {
+    chat.notify("请填写技能名称和技能提示词");
+    return;
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    chat.notify("技能名只能包含小写字母、数字和短横线，且以字母或数字开头");
+    return;
+  }
   chat.addSkill({
-    name: skillName.value.trim().replace(/^\$/, ""),
-    description: skillDescription.value.trim() || skillName.value,
+    name,
+    description: skillDescription.value.trim() || name,
     prompt: skillPrompt.value.trim(),
     enabled: true,
   });
@@ -35,6 +44,16 @@ function saveSkill() {
   skillPrompt.value = "";
   skillDescription.value = "";
 }
+
+// 每次打开重命名或技能对话框时初始化输入，避免残留上次未提交内容。
+watch(() => chat.dialog, (name) => {
+  if (name === "rename") renameTitle.value = chat.thread.title;
+  if (name === "skills") {
+    skillName.value = "";
+    skillDescription.value = "";
+    skillPrompt.value = "";
+  }
+});
 
 function downloadLogs() {
   const blob = new Blob([JSON.stringify({ thread: chat.thread, plugins: chat.uiPlugins() }, null, 2)], { type: "application/json" });
@@ -64,9 +83,11 @@ function downloadLogs() {
     </div>
 
     <div v-else-if="chat.dialog === 'keymap'" class="keymap-list">
-      <p v-if="chat.pluginEnabled('queue')"><kbd>Enter</kbd> 发送；生成中则加入队列</p>
-      <p v-else><kbd>Enter</kbd> 发送</p>
-      <p><kbd>Shift+Enter</kbd> 换行<template v-if="chat.pluginEnabled('queue')"> · <kbd>Ctrl+Enter</kbd> 中断并立即发送</template></p>
+      <p v-if="chat.sendWithEnter && chat.pluginEnabled('queue')"><kbd>Enter</kbd> 发送；生成中则加入队列</p>
+      <p v-else-if="chat.sendWithEnter"><kbd>Enter</kbd> 发送</p>
+      <p v-else-if="chat.pluginEnabled('queue')"><kbd>Ctrl+Enter</kbd> 发送；生成中则中断并立即发送</p>
+      <p v-else><kbd>Ctrl+Enter</kbd> 发送</p>
+      <p><kbd>Shift+Enter</kbd> 换行<template v-if="chat.sendWithEnter && chat.pluginEnabled('queue')"> · <kbd>Ctrl+Enter</kbd> 中断并立即发送</template></p>
       <p><kbd>Esc</kbd> 中断当前回复（草稿保留）</p>
       <p>中断后点 <strong>继续执行</strong>，或空输入按 <kbd>Enter</kbd> / <kbd>/continue</kbd></p>
       <p v-if="chat.pluginEnabled('queue')">空输入再按 <kbd>Enter</kbd> 会立即发送队列第一条</p>
@@ -75,7 +96,7 @@ function downloadLogs() {
       <p><kbd>Ctrl+O</kbd> 复制最近回复 · <kbd>↑</kbd> / <kbd>↓</kbd> 翻看历史输入</p>
       <p><kbd>Ctrl+K</kbd> 命令面板 · <kbd>Ctrl+N</kbd> 新会话 · <kbd>Ctrl+L</kbd> 聚焦输入</p>
       <p><kbd>Ctrl+B</kbd> 任务侧栏 · <kbd>Ctrl+Shift+E</kbd> 导出</p>
-      <p><kbd>/</kbd> 斜杠命令 · <kbd>/pin</kbd> 置顶 · <kbd>/export</kbd> 导出 Markdown</p>
+      <p><kbd>/pin</kbd> 置顶 · <kbd>/export</kbd> 导出 Markdown</p>
     </div>
 
     <div v-else-if="chat.dialog === 'feedback'">

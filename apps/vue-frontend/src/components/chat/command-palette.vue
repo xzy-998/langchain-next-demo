@@ -17,12 +17,12 @@ const items = computed(() => {
     { id: "nav-model", group: "页面", label: "打开模型配置", run: () => router.push("/model") },
     { id: "nav-dashboard", group: "页面", label: "打开仪表盘", run: () => router.push("/dashboard") },
     { id: "nav-plugins", group: "页面", label: "打开插件", run: () => router.push("/plugins") },
-    { id: "nav-skills", group: "页面", label: "打开技能", run: () => router.push("/skills") },
+    ...(chat.featureToggles.skills ? [{ id: "nav-skills", group: "页面", label: "打开技能", run: () => router.push("/skills") }] : []),
     ...(chat.isElectron ? [{ id: "nav-automations", group: "页面", label: "打开自动化", run: () => router.push("/automations") }] : []),
     { id: "nav-settings", group: "页面", label: "打开设置", run: () => router.push("/settings") },
     { id: "nav-memory", group: "页面", label: "打开长期记忆", run: () => chat.openMemoryManager() },
-    { id: "nav-new", group: "会话", label: "新会话", run: () => chat.newThread() },
-    { id: "nav-inspector", group: "会话", label: "切换任务侧栏", run: () => chat.toggleInspector() },
+    { id: "nav-new", group: "会话", label: "新会话", run: () => { chat.newThread(); void router.push("/chat"); } },
+    { id: "nav-inspector", group: "会话", label: "切换任务侧栏", run: () => { chat.toggleInspector(); void router.push("/chat"); } },
     { id: "nav-export", group: "会话", label: "导出当前会话 Markdown", run: () => chat.exportThread("markdown") },
     { id: "nav-pin", group: "会话", label: chat.thread.pinned ? "取消置顶" : "置顶当前会话", run: () => chat.togglePin() },
   ];
@@ -30,7 +30,10 @@ const items = computed(() => {
     id: `/${item.name}`,
     group: "命令",
     label: `/${item.name}  ${item.description}`,
-    run: () => item.run(""),
+    run: () => {
+      void item.run("");
+      if (item.name === "new" || item.name === "clear") void router.push("/chat");
+    },
   }));
   const threads: PaletteItem[] = chat.visibleThreads.slice(0, 12).map((item) => ({
     id: `thread-${item.id}`,

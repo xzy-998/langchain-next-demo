@@ -1,4 +1,4 @@
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { createCommandRegistry, type ChatHost } from "../harness/chat-host";
@@ -14,7 +14,12 @@ import { downloadBlob, expandStoredUser, parseComposerMeta, safeFileName, thread
 import { applyRuntimeDataset, isElectron } from "../lib/runtime";
 import { getChatCache, setRemoteKeepLocalProvider, type TrashedThread } from "../lib/chat-cache";
 import { interruptWorkflow } from "../lib/workflow-state";
+import { buildTurnProgressView, parseTurnProgressEvent, type TurnProgressState, type TurnProgressView } from "../lib/turn-progress";
+import { suggestNextSteps, type NextStepSuggestion } from "../lib/next-steps";
+import { RESUME_CONTINUE_PROMPT, buildResumeContext, resumeSubtasksFromItems, type ResumeSubtaskSeed } from "../lib/resume-context";
 import { DEEP_LINK_MAX_LINK_LENGTH, buildDeepLinkUrl, buildWebDeepLinkUrl, decodeDeepLink, encodeThreadDeepLink, isDeepLinkText } from "../lib/deep-link";
+import { isOrdinaryConversation } from "../lib/data-cleanup";
+import { USAGE_STATS_KEY, normalizeUsageStats, pruneUsageStats, recordTurnUsage, type UsageStatsMap } from "../lib/usage-stats";
 
 const PREF_KEY = "chat-prefs-v2";
 const HISTORY_KEY = "chat-prompt-history";
@@ -78,8 +83,47 @@ type ThreadRun = {
   guided: QueuedDraft | null;
 };
 
+// 单轮执行选项：中断续接时复用原用户消息与助手气泡，并附带已有进度上下文供后端接续。
+type TurnOptions = {
+  existingUser?: ChatItem;
+  existingAssistant?: ChatItem;
+  resumeContext?: string;
+  resumeSubtasks?: ResumeSubtaskSeed[];
+  // 续接原回合未走分派（如原回合含图片且图片已全部回答）时强制保持单智能体路径。
+  forceSingle?: boolean;
+  // 续接原分派回合时强制保持分派路径，不受中途切换开关影响。
+  forceDispatch?: boolean;
+  // 续接回合固定的模式：保留原回合模式，同时服从当前计划只读与智能体总开关约束。
+  modeOverride?: ChatMode;
+};
+
 function isAbortError(error: unknown) {
   return Boolean(error && typeof error === "object" && "name" in error && (error as { name?: string }).name === "AbortError");
+}
+
+type TurnRunResult = { completed: boolean; usage: TokenUsage | null };
+
+// 把 SSE 返回的用量负载归一化为 TokenUsage，异常字段按 0 处理。
+function normalizeTokenUsage(value: unknown): TokenUsage | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const pick = (key: string) => {
+    const numeric = Number(record[key]);
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+  };
+  return { input: pick("input"), cached: pick("cached"), output: pick("output"), reasoning: pick("reasoning") };
+}
+
+// 累加多批次请求的用量（图片批次各自返回累计值，回合级统计需要相加）。
+function addTokenUsage(total: TokenUsage | null, delta: TokenUsage | null): TokenUsage | null {
+  if (!delta) return total;
+  if (!total) return { ...delta };
+  return {
+    input: total.input + delta.input,
+    cached: total.cached + delta.cached,
+    output: total.output + delta.output,
+    reasoning: total.reasoning + delta.reasoning,
+  };
 }
 
 type Prefs = {
@@ -103,6 +147,7 @@ type Prefs = {
   autoCompact: boolean;
   autoMemory: boolean;
   notifyOnDone: boolean;
+  nextSteps?: boolean;
   dispatchMode: boolean;
   agentMode: boolean;
   features: Record<string, boolean>;
@@ -308,6 +353,7 @@ export const useChatStore = defineStore("chat", () => {
     autoCompact: true,
     autoMemory: true,
     notifyOnDone: true,
+    nextSteps: true,
     dispatchMode: true,
     agentMode: true,
     features: { dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true },
@@ -338,6 +384,8 @@ export const useChatStore = defineStore("chat", () => {
   const loadingIds = ref<string[]>([]);
   // 每个会话本轮实际开始时间：任务计时按真实运行起点计算，避免恢复旧会话或深度链接导入时把历史闲置时间算入。
   const turnStartedAtById = ref<Record<string, number>>({});
+  // 每个运行中会话的最新阶段进度：由后端进度事件与分派子任务事件写入，仅保存在运行态。
+  const turnProgressByThread = ref<Record<string, TurnProgressState>>({});
   const error = ref("");
   const provider = ref<ProviderItem>(prefs.provider);
   const baseUrl = ref(prefs.baseUrl);
@@ -363,6 +411,8 @@ export const useChatStore = defineStore("chat", () => {
   const autoCompact = ref(prefs.autoCompact !== false);
   const autoMemory = ref(Boolean(prefs.autoMemory));
   const notifyOnDone = ref(Boolean(prefs.notifyOnDone));
+  // 任务完成后的下一步提示：默认开启，可在设置中关闭；按 Tab 可快捷填入输入框。
+  const nextSteps = ref(prefs.nextSteps !== false);
   // 分派模式：用户只下达需求，模型自行拆分子任务并分派多个智能体并行协作。
   const dispatchMode = ref(Boolean(prefs.dispatchMode));
   // 智能体总开关：关闭后回合按纯聊天执行，不调用工具、不自动分派。
@@ -396,6 +446,8 @@ export const useChatStore = defineStore("chat", () => {
   let restoringDraft = false;
   // 用量按会话记录：SSE 事件来自任意线程，全局单例会让切换后显示上一个会话的 token 数。
   const usageByThread = ref<Record<string, TokenUsage>>({});
+  // 按本地自然日持久化的用量与耗时统计，重启后可用于对比今日与昨日的缓存命中率与回合速度。
+  const usageStats = ref<UsageStatsMap>(pruneUsageStats(normalizeUsageStats(readJson<unknown>(USAGE_STATS_KEY, {}))));
   const usage = computed<TokenUsage | null>(() => usageByThread.value[thread.value.id] || null);
   const hostPlugins = ref<Array<{ name: string; description: string; kind: string }>>([]);
   const hostPluginsReady = ref(false);
@@ -419,6 +471,8 @@ export const useChatStore = defineStore("chat", () => {
   const thread = computed(() => threads.value.find((item) => item.id === activeId.value) || threads.value[0]);
   const loading = computed(() => loadingIds.value.includes(thread.value.id));
   const activeTurnStartedAt = computed(() => turnStartedAtById.value[thread.value.id] || 0);
+  // 当前会话已累计的实际执行用时：旧会话尚未记录时视为 0，界面显示占位说明。
+  const sessionActiveMs = computed(() => Math.max(0, thread.value.activeMs || 0));
   const submitDisabled = computed(() => !input.value.trim() && attachments.value.length === 0);
 
   // 跨窗口同步：本窗口正在运行回合的会话保留本地版本，避免对方窗口的写入覆盖流式进度。
@@ -461,6 +515,15 @@ export const useChatStore = defineStore("chat", () => {
 
   const pausedTurn = computed(() => pausedTurnOf(thread.value));
   const canResume = computed(() => !loading.value && pausedTurn.value !== null);
+  // 下一步建议：仅在本回合正常完成、未处于错误或可续写状态时生成，与时间线展示和 Tab 快捷填入共用。
+  const nextStepSuggestions = computed<NextStepSuggestion[]>(() => {
+    if (!nextSteps.value || loading.value || error.value || canResume.value || thread.value.workflow) return [];
+    return suggestNextSteps({
+      items: thread.value.items,
+      mode: thread.value.mode,
+      workspaceAvailable: workspace.value.available,
+    });
+  });
   const visibleThreads = computed(() => {
     const query = threadQuery.value.trim().toLowerCase();
     return threads.value.filter((item) => !item.archived && !item.temporary && (!query || item.title.toLowerCase().includes(query) || item.items.some((entry) => entry.text.toLowerCase().includes(query))));
@@ -492,11 +555,24 @@ export const useChatStore = defineStore("chat", () => {
 
   function markLoading(id: string) {
     if (!loadingIds.value.includes(id)) loadingIds.value = [...loadingIds.value, id];
+    if (!turnProgressByThread.value[id]) {
+      turnProgressByThread.value = { ...turnProgressByThread.value, [id]: { phase: "starting" } };
+    }
+  }
+
+  function setTurnProgress(id: string, progress: TurnProgressState) {
+    if (!loadingIds.value.includes(id)) return;
+    turnProgressByThread.value = { ...turnProgressByThread.value, [id]: progress };
   }
 
   function clearLoading(id: string) {
     loadingIds.value = loadingIds.value.filter((item) => item !== id);
     if (id in turnStartedAtById.value) delete turnStartedAtById.value[id];
+    if (id in turnProgressByThread.value) {
+      const next = { ...turnProgressByThread.value };
+      delete next[id];
+      turnProgressByThread.value = next;
+    }
     controllers.delete(id);
     runFlags.delete(id);
   }
@@ -513,8 +589,29 @@ export const useChatStore = defineStore("chat", () => {
 
   const latestPlan = computed(() => (pluginEnabled("plan") ? [...thread.value.items].reverse().find((item) => item.kind === "plan") || null : null));
   const latestTools = computed(() => thread.value.items.filter((item) => item.kind === "tool").slice(-6));
-  // 输入框上方实时进度：本回合正在执行的工具。
-  const runningTool = computed(() => thread.value.items.find((item) => item.kind === "tool" && (item.text === "running" || item.text === "pending")) || null);
+  // 当前回合条目：从最后一条用户消息之后开始，避免上一回合残留工具或分派卡片干扰进度。
+  function currentTurnItems(target: Thread) {
+    for (let index = target.items.length - 1; index >= 0; index -= 1) {
+      const item = target.items[index];
+      if (item.kind === "message" && item.role === "user") return target.items.slice(index + 1);
+    }
+    return target.items;
+  }
+  const currentTurnList = computed(() => currentTurnItems(thread.value));
+  const runningTools = computed(() => currentTurnList.value.filter((item) => item.kind === "tool" && (item.text === "running" || item.text === "pending")));
+  // 输入框上方实时进度：本回合正在执行的工具优先取运行中，其次取待确认。
+  const runningTool = computed(() => [...runningTools.value].reverse().find((item) => item.text === "running") || runningTools.value[0] || null);
+  const currentTurnPlan = computed(() => (pluginEnabled("plan") ? [...currentTurnList.value].reverse().find((item) => item.kind === "plan") || null : null));
+  const turnProgress = computed(() => turnProgressByThread.value[thread.value.id] || null);
+  // 统一进度视图：时间线等待气泡、输入框上方进度条与任务侧栏共用同一份文案与百分比。
+  const turnProgressView = computed<TurnProgressView>(() => buildTurnProgressView({
+    progress: turnProgress.value,
+    runningTools: runningTools.value,
+    dispatch: activeDispatch.value,
+    plan: currentTurnPlan.value,
+    toolCount: currentTurnList.value.filter((item) => item.kind === "tool").length,
+    reasoningEnabled: pluginEnabled("reasoning"),
+  }));
   // 改动文件清单：来自写文件/命令类工具事件的路径参数，读取类工具不计入。
   const changedFiles = computed(() => {
     const entries = new Map<string, { path: string; tool: string; status: string }>();
@@ -528,8 +625,8 @@ export const useChatStore = defineStore("chat", () => {
     }
     return [...entries.values()].reverse();
   });
-  // 子智能体任务进度：最近一张分派卡片上的子任务列表。
-  const activeDispatch = computed(() => [...thread.value.items].reverse().find((item) => item.kind === "dispatch" && item.subtasks?.length) || null);
+  // 子智能体任务进度：当前回合最近一张分派卡片上的子任务列表。
+  const activeDispatch = computed(() => [...currentTurnList.value].reverse().find((item) => item.kind === "dispatch" && item.subtasks?.length) || null);
   const slashQuery = computed(() => {
     const match = input.value.match(/^\/([^\s]*)$/);
     return match ? match[1] : "";
@@ -588,6 +685,7 @@ export const useChatStore = defineStore("chat", () => {
       autoCompact: autoCompact.value,
       autoMemory: autoMemory.value,
       notifyOnDone: notifyOnDone.value,
+      nextSteps: nextSteps.value,
       dispatchMode: dispatchMode.value,
       agentMode: agentMode.value,
       features: featureToggles.value,
@@ -892,12 +990,18 @@ export const useChatStore = defineStore("chat", () => {
     const patch = item.turnPatch || "";
     const newFiles = item.turnNewFiles || [];
     if (!patch && !newFiles.length) return;
+    const rollback = workspace.value.rollbackTurn;
+    if (!rollback) {
+      notify("当前宿主不支持撤销回合改动");
+      return;
+    }
     const warning = "将撤销本回合 AI 的全部文件改动（反向应用补丁、删除本回合新建文件）。工作区中其他未提交改动不受影响，确认继续吗？";
     const confirmed = await ElMessageBox.confirm(warning, "撤销本回合改动", { confirmButtonText: "撤销", cancelButtonText: "取消", type: "warning" }).catch(() => false);
     if (!confirmed) return;
     try {
-      await workspace.value.rollbackTurn?.(patch, newFiles);
+      await rollback.call(workspace.value, patch, newFiles);
       item.turnRolledBack = true;
+      persistThreads(target.id);
       notify("已撤销本回合改动");
       await refreshWorkspace();
     } catch (error) {
@@ -1037,9 +1141,12 @@ export const useChatStore = defineStore("chat", () => {
   // 供应商前缀缓存可以跨回合持续命中，而不是像 .slice(-40) 那样每回合整体失效。
   const HISTORY_MAX_MESSAGES = 120;
   const HISTORY_KEEP_MESSAGES = 80;
-  function historyPayload(target: Thread, excludeId?: string) {
+  // beforeId 用于续接：截取该消息之前的稳定历史，避免把中断回合的部分回答当作已完成上下文。
+  function historyPayload(target: Thread, excludeId?: string, beforeId?: string) {
     const compactIndex = target.compactedSummary ? target.items.map((item) => item.kind).lastIndexOf("compact") : -1;
-    const messages = target.items.slice(compactIndex + 1)
+    const cutoff = beforeId ? target.items.findIndex((item) => item.id === beforeId) : target.items.length;
+    const end = cutoff < 0 ? target.items.length : cutoff;
+    const messages = target.items.slice(compactIndex + 1, end)
       .filter((item) => item.kind === "message" && (item.role === "user" || item.role === "assistant") && item.id !== excludeId);
     if (!target.historyWindow || target.historyWindow.compactAt !== compactIndex || target.historyWindow.start > messages.length) {
       target.historyWindow = { compactAt: compactIndex, start: 0 };
@@ -1070,7 +1177,7 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // 执行一轮对话；流异常或中断时保留部分回答，并向队列报告未完成。
-  async function runOneTurn(target: Thread, draft: QueuedDraft, controller: AbortController, options?: { existingUser?: ChatItem; existingAssistant?: ChatItem }) {
+  async function runOneTurn(target: Thread, draft: QueuedDraft, controller: AbortController, options?: TurnOptions): Promise<TurnRunResult> {
     const parsed = parseComposerMeta(draft.content, customSkills.value);
     const userItem = options?.existingUser || createItem({
       role: "user",
@@ -1081,6 +1188,9 @@ export const useChatStore = defineStore("chat", () => {
       skill: draft.skill || parsed.skill,
     });
     if (!options?.existingUser) {
+      // 记录本回合实际路由与模式，中断续接时按原约束执行，不因中途切换设置而改变。
+      userItem.turnDispatch = false;
+      userItem.turnMode = agentMode.value ? target.mode : "chat";
       target.items.push(userItem);
       if (target.title === "新会话") {
         const titleSource = draft.content.trim() || draft.images.find(isTextAttachment)?.name || "";
@@ -1088,12 +1198,17 @@ export const useChatStore = defineStore("chat", () => {
       }
       touch(target);
     }
-    const history = historyPayload(target, options?.existingAssistant ? undefined : userItem.id);
+    const history = historyPayload(target, options?.existingUser || options?.existingAssistant ? undefined : userItem.id);
     const assistant = ref(options?.existingAssistant || createItem({ role: "assistant", kind: "message", text: "", streamId: createId() })).value;
     const previousText = assistant.text;
     assistant.interrupted = false;
     assistant.streamId = assistant.streamId || createId();
     if (options?.existingAssistant && !target.items.includes(assistant)) target.items.push(assistant);
+    // 续接回合沿用中断前最新计划卡，后续计划事件按新流标识原地更新而不是再叠一张。
+    if (options?.existingAssistant) {
+      const latestPlan = [...target.items].reverse().find((entry) => entry.kind === "plan");
+      if (latestPlan) latestPlan.streamId = assistant.streamId;
+    }
     const reasoning = ref(createItem({ role: "assistant", kind: "reasoning", text: "", streamId: assistant.streamId })).value;
     let hasReasoning = false;
     let interrupted = false;
@@ -1116,6 +1231,9 @@ export const useChatStore = defineStore("chat", () => {
       if (flushTimer) return;
       flushTimer = setTimeout(flushStreamBuffers, 40);
     };
+    // 图片分批请求各自返回累计用量：批次内取最新值，全部批次结束后汇总为回合用量。
+    let batchUsage: TokenUsage | null = null;
+    let totalUsage: TokenUsage | null = null;
     try {
       const isDeepseekOcr = model.value.toLowerCase().includes("deepseek-ocr");
       const batches = createImageRequestBatches(draft.images.filter(isImageAttachment), model.value);
@@ -1145,7 +1263,7 @@ export const useChatStore = defineStore("chat", () => {
             model: model.value.trim(),
             history,
             effort: effort.value,
-            mode: agentMode.value ? target.mode : "chat",
+            mode: options?.modeOverride || options?.existingUser?.turnMode || (agentMode.value ? target.mode : "chat"),
             personality: personality.value,
             goal: target.goal,
             compactedSummary: target.compactedSummary,
@@ -1153,6 +1271,7 @@ export const useChatStore = defineStore("chat", () => {
             fast: fast.value,
             permission: permission.value,
             stripAgentCredits: stripAgentCredits.value,
+            ...(options?.resumeContext ? { resumeContext: options.resumeContext } : {}),
             threadId: target.id,
             turnId: assistant.id,
           }),
@@ -1183,6 +1302,10 @@ export const useChatStore = defineStore("chat", () => {
               persistThreads(target.id);
             }
           }
+          if (event === "progress") {
+            const next = parseTurnProgressEvent(payload);
+            if (next) setTurnProgress(target.id, next);
+          }
           if (event === "tool") {
             const id = String(payload.id || createId());
             let item = target.items.find((entry) => entry.id === id);
@@ -1202,24 +1325,35 @@ export const useChatStore = defineStore("chat", () => {
             else target.items.push(createItem({ role: "assistant", kind: "plan", text: String(payload.explanation || "计划"), plan: steps, streamId: assistant.streamId }));
             persistThreads(target.id);
           }
-          if (event === "usage") usageByThread.value[target.id] = payload as unknown as TokenUsage;
+          if (event === "usage") {
+            usageByThread.value[target.id] = payload as unknown as TokenUsage;
+            batchUsage = normalizeTokenUsage(payload);
+          }
           if (event === "done") {
             finished = true;
             batchAnswer = String(payload.answer || batchAnswer);
             flushStreamBuffers();
             persistThreads(target.id);
-            if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
+            if (payload.usage) {
+              usageByThread.value[target.id] = payload.usage as TokenUsage;
+              batchUsage = normalizeTokenUsage(payload.usage);
+            }
           }
           if (event === "interrupted") {
             interrupted = true;
             batchAnswer = String(payload.answer || batchAnswer);
             flushStreamBuffers();
             persistThreads(target.id);
-            if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
+            if (payload.usage) {
+              usageByThread.value[target.id] = payload.usage as TokenUsage;
+              batchUsage = normalizeTokenUsage(payload.usage);
+            }
           }
           if (event === "error") throw new Error(String(payload.error || "流式请求失败"));
         });
         if (!finished && !interrupted && !controller.signal.aborted) throw new Error("回复连接意外结束，请继续或重试当前回合");
+        totalUsage = addTokenUsage(totalUsage, batchUsage);
+        batchUsage = null;
         flushStreamBuffers();
         const label = isDeepseekOcr ? `图片 ${index + 1}` : `图片批次 ${index + 1}`;
         answers.push(batches.length > 1 ? `${label}：\n${batchAnswer}` : batchAnswer);
@@ -1273,14 +1407,20 @@ export const useChatStore = defineStore("chat", () => {
       touch(target);
       persistThreads(target.id);
     }
-    return !interrupted;
+    // 多图片批次结束后把会话用量更新为回合总和，避免界面只显示最后一批 token。
+    if (totalUsage) usageByThread.value[target.id] = totalUsage;
+    return { completed: !interrupted, usage: totalUsage };
   }
 
   // 自动分派回合：拆分卡片、子任务实时产出与工具卡片并行推进，最终答案写入通用助手消息。
-  async function runDispatchTurn(target: Thread, draft: QueuedDraft, controller: AbortController, options?: { existingUser?: ChatItem; existingAssistant?: ChatItem }) {
+  async function runDispatchTurn(target: Thread, draft: QueuedDraft, controller: AbortController, options?: TurnOptions): Promise<TurnRunResult> {
     const parsed = parseComposerMeta(draft.content, customSkills.value);
+    const isResume = Boolean(options?.resumeContext);
     const userItem = options?.existingUser || createItem({ role: "user", kind: "message", text: draft.content, images: draft.images, mentions: draft.mentions || parsed.mentions, skill: draft.skill || parsed.skill });
     if (!options?.existingUser) {
+      // 记录本回合实际路由为分派，续接时按原路径恢复子任务而不切换到单智能体。
+      userItem.turnDispatch = true;
+      userItem.turnMode = agentMode.value ? target.mode : "chat";
       target.items.push(userItem);
       if (target.title === "新会话") {
         const titleSource = draft.content.trim() || "";
@@ -1293,8 +1433,22 @@ export const useChatStore = defineStore("chat", () => {
     assistant.interrupted = false;
     assistant.streamId = assistant.streamId || createId();
     if (options?.existingAssistant && !target.items.includes(assistant)) target.items.push(assistant);
+    // 续接回合沿用中断前最新计划卡与分派卡，后续事件原地更新而不重复新增卡片。
+    if (options?.existingAssistant) {
+      const latestPlan = [...target.items].reverse().find((entry) => entry.kind === "plan");
+      if (latestPlan) latestPlan.streamId = assistant.streamId;
+    }
     const reasoning = createItem({ role: "assistant", kind: "reasoning", text: "" });
     let dispatchItem: ChatItem | undefined;
+    if (isResume) {
+      const userIndex = target.items.indexOf(userItem);
+      for (let index = target.items.length - 1; index > userIndex; index -= 1) {
+        if (target.items[index].kind === "dispatch" && target.items[index].subtasks?.length) {
+          dispatchItem = target.items[index];
+          break;
+        }
+      }
+    }
     let finished = false;
     let interrupted = false;
     let batchAnswer = "";
@@ -1328,6 +1482,7 @@ export const useChatStore = defineStore("chat", () => {
       if (flushTimer) return;
       flushTimer = setTimeout(flushStreamBuffers, 40);
     };
+    let finalUsage: TokenUsage | null = null;
     try {
       const expanded = draft.skill ? expandStoredUser({ text: draft.content, skill: draft.skill }, customSkills.value) : draft.content;
       const mentions = draft.mentions?.length ? draft.mentions : parsed.mentions;
@@ -1365,9 +1520,9 @@ export const useChatStore = defineStore("chat", () => {
           apiKey: apiKey.value.trim(),
           baseUrl: baseUrl.value.trim(),
           model: model.value.trim(),
-          history: historyPayload(target, userItem.id),
+          history: historyPayload(target, userItem.id, isResume ? userItem.id : undefined),
           effort: effort.value,
-          mode: agentMode.value ? target.mode : "chat",
+          mode: options?.modeOverride || options?.existingUser?.turnMode || (agentMode.value ? target.mode : "chat"),
           personality: personality.value,
           goal: target.goal,
           compactedSummary: target.compactedSummary,
@@ -1375,6 +1530,8 @@ export const useChatStore = defineStore("chat", () => {
           fast: fast.value,
           permission: permission.value,
           stripAgentCredits: stripAgentCredits.value,
+          ...(options?.resumeContext ? { resumeContext: options.resumeContext } : {}),
+          ...(options?.resumeSubtasks?.length ? { resumeSubtasks: options.resumeSubtasks } : {}),
           ...subPayload,
           threadId: target.id,
           turnId: assistant.id,
@@ -1399,6 +1556,7 @@ export const useChatStore = defineStore("chat", () => {
           // 分派启动即展开任务侧栏，让用户看到各子智能体的任务与进度。
           if (!inspectorOpen.value) inspectorOpen.value = true;
         } else {
+          // 续接回合复用原分派卡，保持已完成子任务产出与卡片位置，不叠加新旧两张卡。
           dispatchItem.subtasks = subtasks;
         }
         touch(target);
@@ -1416,13 +1574,25 @@ export const useChatStore = defineStore("chat", () => {
             if (typeof payload.output === "string") sub.output = payload.output;
             if (payload.error) sub.error = String(payload.error);
             touch(target);
+            // 子任务开始运行时若当前没有子任务级进度，立即切到子智能体阶段，避免界面停在上一层模型等待。
+            const current = turnProgressByThread.value[target.id];
+            const activeSub = current?.subtaskId ? dispatchItem?.subtasks?.find((item) => item.id === current.subtaskId) : undefined;
+            if (sub.status === "running" && (!current?.subtaskId || activeSub?.status !== "running")) {
+              setTurnProgress(target.id, { phase: "subtask", subtaskId: sub.id, agent: sub.role, subtaskTitle: sub.title });
+            }
           }
         } else if (event === "event") {
           const inner = (payload.event || {}) as Record<string, unknown>;
           const type = String(inner.type || "");
           const innerData = (inner.data || {}) as Record<string, unknown>;
           const subId = typeof payload.subtaskId === "string" ? payload.subtaskId : "";
-          if (type === "message") {
+          if (type === "progress") {
+            const sub = subId ? dispatchItem?.subtasks?.find((item) => item.id === subId) : undefined;
+            const next = parseTurnProgressEvent(innerData, subId
+              ? { subtaskId: subId, agent: sub?.role || roleBySub.get(subId), subtaskTitle: sub?.title }
+              : undefined);
+            if (next) setTurnProgress(target.id, next);
+          } else if (type === "message") {
             if (!subId) {
               // 无归属的文本是直连模式或整合者的最终答案，走通用流式消息。
               if (!target.items.includes(assistant)) target.items.push(assistant);
@@ -1464,17 +1634,24 @@ export const useChatStore = defineStore("chat", () => {
           }
         } else if (event === "usage") {
           usageByThread.value[target.id] = payload as unknown as TokenUsage;
+          finalUsage = normalizeTokenUsage(payload);
         } else if (event === "done") {
           finished = true;
           batchAnswer = String(payload.answer || batchAnswer);
-          if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
+          if (payload.usage) {
+            usageByThread.value[target.id] = payload.usage as TokenUsage;
+            finalUsage = normalizeTokenUsage(payload.usage);
+          }
           if (!target.items.includes(assistant)) target.items.push(assistant);
           flushStreamBuffers();
           persistThreads(target.id);
         } else if (event === "interrupted") {
           interrupted = true;
           batchAnswer = String(payload.answer || batchAnswer);
-          if (payload.usage) usageByThread.value[target.id] = payload.usage as TokenUsage;
+          if (payload.usage) {
+            usageByThread.value[target.id] = payload.usage as TokenUsage;
+            finalUsage = normalizeTokenUsage(payload.usage);
+          }
           if (!target.items.includes(assistant)) target.items.push(assistant);
           // 后端主动推中断（客户端连接还活着）时同样标记气泡，提供「继续」入口而不是把截断答案当完整回答。
           assistant.interrupted = true;
@@ -1506,7 +1683,7 @@ export const useChatStore = defineStore("chat", () => {
       touch(target);
       persistThreads(target.id);
     }
-    return !interrupted;
+    return { completed: !interrupted, usage: finalUsage };
   }
 
   function takeNextDraft(target: Thread) {
@@ -1525,8 +1702,15 @@ export const useChatStore = defineStore("chat", () => {
     return next;
   }
 
+  // 回合结束后把当日用量与耗时写入缓存；失败或中断回合也计入耗时，便于观察真实等待时间。
+  function recordUsageStats(at: number, usage: TokenUsage | null, durationMs: number, completed: boolean) {
+    const next = pruneUsageStats(recordTurnUsage(usageStats.value, { at, usage, durationMs, completed }));
+    usageStats.value = next;
+    writeJson(USAGE_STATS_KEY, next);
+  }
+
   // 顺序发送草稿；失败时保留未发送队列，只有用户主动引导的消息立即继续。
-  async function executeDraft(target: Thread, first: QueuedDraft, options?: { existingUser?: ChatItem; existingAssistant?: ChatItem }) {
+  async function executeDraft(target: Thread, first: QueuedDraft, options?: TurnOptions) {
     if (target.workflow?.status === "running") { error.value = "请先在 AI 协作页面停止工作流"; return; }
     // 队列、自主目标、手动恢复任何续跑路径启动时，作废待执行的定时重试，防止到点重发已完成的回合。
     cancelScheduledRetry();
@@ -1543,24 +1727,46 @@ export const useChatStore = defineStore("chat", () => {
     let completed = false;
     try {
       while (draft) {
+        const turnStart = Date.now();
+        completed = false;
+        let turnCompleted = false;
+        let turnUsage: TokenUsage | null = null;
         const controller = new AbortController();
         controllers.set(target.id, controller);
-        // 每个草稿回合开始时重置本轮计时起点，续写与恢复任务不沿用旧消息时间。
-        turnStartedAtById.value = { ...turnStartedAtById.value, [target.id]: Date.now() };
-        // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
-        // 计划回合不走分派：分派子任务硬编码执行模式，会绕过计划档的只读约束。
-        const useDispatch = dispatchMode.value && agentMode.value && target.mode !== "plan" && !draft.images.some(isImageAttachment);
-        // 回合级 diff：开始采一次快照并判定基线是否干净；结束按基线状态选路——干净走补丁路径（正文与撤销同源），脏走哈希对比。
-        const diffBaseline = await takeDiffSnapshot(target);
-        const baselineClean = Boolean(diffBaseline && !diffBaseline.text.trim());
-        completed = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
-        await insertTurnDiffCard(target, diffBaseline, baselineClean);
-        // 只有成功完成才移动气泡；中断/失败回合保留原顺序，供继续生成时按位置截断重发。
-        if (completed) moveLatestAssistantToEnd(target);
-        const flags = runFlags.get(target.id);
-        if (!completed && flags && !flags.guided) flags.continueQueue = false;
-        turnOptions = undefined;
-        draft = takeNextDraft(target);
+        // 每个草稿回合开始时重置本轮计时起点与进度阶段，续写与恢复任务不沿用旧状态。
+        turnStartedAtById.value = { ...turnStartedAtById.value, [target.id]: turnStart };
+        setTurnProgress(target.id, { phase: "starting" });
+        try {
+          // 分派模式且智能体功能开启、没有图片附件时走自动分派编排；图片或纯聊天回合仍用单智能体流式。
+          // 计划回合不走分派：分派子任务硬编码执行模式，会绕过计划档的只读约束。
+          const useDispatch = turnOptions?.forceDispatch
+            ? true
+            : turnOptions?.forceSingle
+              ? false
+              : dispatchMode.value && agentMode.value && target.mode === "agent" && !draft.images.some(isImageAttachment);
+          // 回合级 diff：开始采一次快照并判定基线是否干净；结束按基线状态选路——干净走补丁路径（正文与撤销同源），脏走哈希对比。
+          const diffBaseline = await takeDiffSnapshot(target);
+          const baselineClean = Boolean(diffBaseline && !diffBaseline.text.trim());
+          const result = useDispatch ? await runDispatchTurn(target, draft, controller, turnOptions) : await runOneTurn(target, draft, controller, turnOptions);
+          completed = result.completed;
+          turnCompleted = result.completed;
+          turnUsage = result.usage;
+          await insertTurnDiffCard(target, diffBaseline, baselineClean);
+          // 只有成功完成才移动气泡；中断/失败回合保留原顺序，供继续生成时按位置截断重发。
+          if (completed) moveLatestAssistantToEnd(target);
+          const flags = runFlags.get(target.id);
+          if (!completed && flags && !flags.guided) flags.continueQueue = false;
+          turnOptions = undefined;
+          draft = takeNextDraft(target);
+        } finally {
+          // 回合无论完成、中断还是失败，都按实际执行时长计入会话累计用时并落盘。
+          const turnEnd = Date.now();
+          const turnDuration = Math.max(0, turnEnd - turnStart);
+          target.activeMs = Math.max(0, (target.activeMs || 0) + turnDuration);
+          recordUsageStats(turnEnd, turnUsage, turnDuration, turnCompleted);
+          touch(target);
+          persistThreads(target.id);
+        }
       }
     } finally {
       const flags = runFlags.get(target.id);
@@ -1699,7 +1905,7 @@ export const useChatStore = defineStore("chat", () => {
     const draft: QueuedDraft = {
       id: createId(),
       content,
-      images: attachments.value.slice(),
+      images: pluginEnabled("images") ? attachments.value.slice() : [],
       mentions: meta.mentions,
       skill: meta.skill,
     };
@@ -1759,6 +1965,20 @@ export const useChatStore = defineStore("chat", () => {
     touch();
   }
 
+  // 编辑排队消息：保留附件，更新正文与正文中解析出的引用和技能；空正文且无附件时不保存。
+  function updateQueuedMessage(id: string, content: string): boolean {
+    const draft = thread.value.queued.find((item) => item.id === id);
+    if (!draft) return false;
+    const next = content.trim();
+    if (!next && !draft.images.length) return false;
+    draft.content = next;
+    const meta = next ? parseComposerMeta(next, customSkills.value) : null;
+    draft.mentions = meta ? meta.mentions : [];
+    draft.skill = meta?.skill;
+    touch();
+    return true;
+  }
+
   function clearQueuedMessages() {
     thread.value.queued = [];
     touch();
@@ -1785,7 +2005,7 @@ export const useChatStore = defineStore("chat", () => {
     const draft: QueuedDraft = {
       id: createId(),
       content,
-      images: attachments.value.slice(),
+      images: pluginEnabled("images") ? attachments.value.slice() : [],
       mentions: meta.mentions,
       skill: meta.skill,
     };
@@ -1800,7 +2020,7 @@ export const useChatStore = defineStore("chat", () => {
     const key = apiKey.value.trim();
     const endpoint = baseUrl.value.trim();
     const modelName = model.value.trim();
-    if (attachments.value.some(isImageAttachment) && isOfficialDeepseekApi(endpoint)) {
+    if (pluginEnabled("images") && attachments.value.some(isImageAttachment) && isOfficialDeepseekApi(endpoint)) {
       error.value = "DeepSeek 官方 API 暂不支持图片，请改用 DeepSeek OCR（自部署）或其他视觉模型";
       return true;
     }
@@ -1848,55 +2068,78 @@ export const useChatStore = defineStore("chat", () => {
   async function resumeGeneration() {
     if (loading.value) return;
     if (missingCredentials()) return;
-    const paused = pausedTurnOf(thread.value);
-    if (!paused) return;
     const target = thread.value;
+    const paused = pausedTurnOf(target);
+    if (!paused) return;
     const userIndex = target.items.findIndex((item) => item.id === paused.user.id);
     if (userIndex < 0) return;
-    const partial = paused.assistant?.text.trim() || "";
-    if (partial && paused.assistant) {
-      const assistantIndex = target.items.findIndex((item) => item.id === paused.assistant!.id);
-      if (assistantIndex >= 0) target.items.splice(assistantIndex + 1);
-      paused.assistant.interrupted = false;
-      error.value = "";
-      // 分派回合的「继续」重发原始需求：续写指令对规划者毫无意义，整轮重新分派才可执行。
-      // 带图回合回落普通回合续写（分派子任务无法消费图片），同样走下方续写分支。
-      if (dispatchMode.value && !paused.user.images?.length) {
-        // 整轮重新分派：清掉旧分派卡与残段气泡从零重建——旧残段不再拼进新答案，
-        // 也不会出现新旧两张分派卡并排、history 里重复提问。
-        target.items.splice(userIndex + 1);
-        await executeDraft(target, {
-          id: createId(),
-          content: paused.user.text,
-          images: paused.user.images?.slice() || [],
-          mentions: paused.user.mentions,
-          skill: paused.user.skill,
-        }, { existingUser: paused.user });
-        return;
+    const lastError = [...target.items.slice(userIndex + 1)].reverse().find((item) => item.kind === "error")?.text.trim() || "";
+    // 清理上一轮错误卡但保留计划、工具与分派进度，让续接上下文能读取真实执行记录。
+    for (let index = target.items.length - 1; index > userIndex; index -= 1) {
+      if (target.items[index].kind === "error") target.items.splice(index, 1);
+    }
+    for (const item of target.items.slice(userIndex + 1)) {
+      if (item.streamId && item.id !== paused.assistant?.id) item.streamId = undefined;
+      if (item.kind === "tool" && (item.text === "running" || item.text === "pending")) {
+        item.text = "interrupted";
+        item.finishedAt = item.finishedAt ?? Date.now();
       }
+      if (item.kind === "dispatch" && item.subtasks) {
+        for (const sub of item.subtasks) {
+          if (sub.status === "running" || sub.status === "pending") {
+            sub.status = "failed";
+            sub.error = sub.error || "已中断";
+          }
+        }
+      }
+    }
+    // 没有助手气泡（极早失败）时由本轮执行函数按现有气泡续写，保持历史中仍有原始用户消息。
+    const assistant = paused.assistant || createItem({ role: "assistant", kind: "message", text: "", interrupted: false });
+    error.value = "";
+    const hasImageAttachments = Boolean(paused.user.images?.some(isImageAttachment));
+    const remainingImages = [
+      ...(paused.user.images || []).filter((item) => !isImageAttachment(item)),
+      ...(paused.user.images || []).filter(isImageAttachment).slice(paused.user.answeredImages || 0),
+    ];
+    // 优先沿用中断时记录的路由；当前计划档或智能体总开关关闭时服从更严格约束，旧数据按当前设置推断。
+    const effectiveMode: ChatMode = !agentMode.value ? "chat" : target.mode === "plan" ? "plan" : (paused.user.turnMode || target.mode);
+    const storedDispatch = paused.user.turnDispatch;
+    const currentDispatch = dispatchMode.value && agentMode.value && target.mode === "agent" && !hasImageAttachments;
+    const willDispatch = agentMode.value && effectiveMode === "agent" && (storedDispatch === true ? true : storedDispatch === false ? false : currentDispatch);
+    const hasProgress = target.items.slice(userIndex + 1).some((item) => item.kind === "plan" || item.kind === "tool" || item.kind === "dispatch");
+    const resumeContext = willDispatch || hasProgress ? buildResumeContext(target.items, userIndex, lastError) : "";
+    if (willDispatch) {
+      // 分派回合重发原始需求并附续接上下文；后端复用已完成子任务，只补跑未完成部分。
       await executeDraft(target, {
         id: createId(),
-        content: "请从上次中断的地方继续输出，不要重复已经写过的内容。",
-        // 图片不进 history，续写必须携带未回答的图片重发；已完成批次的图片剔除，
-        // 否则多批次回合里已回答的批次会被模型重新生成，正文出现整段重复。
-        images: [
-          ...(paused.user.images || []).filter((item) => !isImageAttachment(item)),
-          ...(paused.user.images || []).filter(isImageAttachment).slice(paused.user.answeredImages || 0),
-        ],
+        content: paused.user.text,
+        images: [],
         mentions: paused.user.mentions,
         skill: paused.user.skill,
-      }, { existingUser: paused.user, existingAssistant: paused.assistant });
+      }, {
+        existingUser: paused.user,
+        existingAssistant: assistant,
+        resumeContext,
+        resumeSubtasks: resumeSubtasksFromItems(target.items, userIndex),
+        forceDispatch: true,
+        modeOverride: effectiveMode,
+      });
       return;
     }
-    target.items.splice(userIndex + 1);
-    error.value = "";
     await executeDraft(target, {
       id: createId(),
-      content: paused.user.text,
-      images: paused.user.images?.slice() || [],
+      content: hasProgress ? RESUME_CONTINUE_PROMPT : "请从上次中断的地方继续输出，不要重复已经写过的内容。",
+      // 图片不进 history，续写必须携带未回答的图片重发；已完成批次的图片剔除，避免重复生成。
+      images: remainingImages,
       mentions: paused.user.mentions,
       skill: paused.user.skill,
-    }, { existingUser: paused.user });
+    }, {
+      existingUser: paused.user,
+      existingAssistant: assistant,
+      forceSingle: true,
+      modeOverride: effectiveMode,
+      ...(resumeContext ? { resumeContext } : {}),
+    });
   }
 
   function newThread(projectId = projectContextId.value || undefined) {
@@ -2159,6 +2402,8 @@ export const useChatStore = defineStore("chat", () => {
     // 活动工作流另由 interruptWorkflow 关停；队列是未发送意图，不随副本继承。
     const normalized = normalizeRestoredThread(copy);
     normalized.queued = [];
+    // 分叉出的新会话重新统计自身执行用时。
+    normalized.activeMs = 0;
     Object.assign(copy, normalized);
     interruptWorkflow(copy, "从运行记录分叉，仅保留已有产物");
     copy.title = `${thread.value.title} 副本`;
@@ -2216,7 +2461,7 @@ export const useChatStore = defineStore("chat", () => {
   refreshDeletedThreads();
   setInterval(refreshDeletedThreads, 60_000);
 
-  // 删除会话：二次确认（Enter 快捷确认）后软删除——会话进回收站保留 2 小时可恢复，
+  // 删除会话：二次确认（Enter 快捷确认）后软删除——会话进回收站保留 24 小时可恢复，
   // 活动列表立即移除并恢复新选中会话的输入；临时会话不进回收站，删除即不可恢复。
   async function deleteThread(id = thread.value.id): Promise<boolean> {
     const target = threads.value.find((item) => item.id === id);
@@ -2225,7 +2470,7 @@ export const useChatStore = defineStore("chat", () => {
       await ElMessageBox.confirm(
         target.temporary
           ? `确定删除临时会话「${target.title}」吗？临时会话不进入「最近删除」，删除后无法恢复。`
-          : `确定删除会话「${target.title}」吗？删除后 2 小时内可在侧栏「最近删除」中恢复，超时将自动清除。`,
+          : `确定删除会话「${target.title}」吗？删除后 24 小时内可在侧栏「最近删除」中恢复，超时将自动清除。`,
         "删除会话",
         { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning", confirmButtonClass: "el-button--danger" },
       );
@@ -2244,7 +2489,7 @@ export const useChatStore = defineStore("chat", () => {
     activeId.value = threads.value.find((item) => !item.archived && !item.temporary)?.id || threads.value[0].id;
     restoreDraft(activeId.value);
     persistThreads();
-    if (!target.temporary) notify("已删除，2 小时内可在侧栏「最近删除」中恢复");
+    if (!target.temporary) notify("已删除，24 小时内可在侧栏「最近删除」中恢复");
     return true;
   }
 
@@ -2314,7 +2559,7 @@ export const useChatStore = defineStore("chat", () => {
 
   function undoLastTurn() {
     if (isThreadLoading(thread.value.id)) {
-      stopGeneration();
+      notify("当前回复仍在生成，请先停止或等待结束后再编辑上一轮");
       return;
     }
     const items = thread.value.items;
@@ -2344,6 +2589,10 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   async function retryLast() {
+    if (isThreadLoading(thread.value.id)) {
+      notify("当前回复仍在生成，请稍后再重试");
+      return;
+    }
     cancelScheduledRetry();
     undoLastTurn();
     await sendMessage();
@@ -2597,6 +2846,13 @@ export const useChatStore = defineStore("chat", () => {
       openModelSettings();
       return;
     }
+    if (name === "find") {
+      if (!pluginEnabled("find")) {
+        notify("查找插件已关闭，请在插件页启用后再使用查找");
+        return;
+      }
+      if (window.location.hash !== "#/chat") window.location.hash = "#/chat";
+    }
     dialog.value = name;
   }
 
@@ -2650,6 +2906,33 @@ export const useChatStore = defineStore("chat", () => {
     autoCompact.value = value ?? !autoCompact.value;
     persistPrefs();
     notify(autoCompact.value ? "上下文接近满时会自动压缩" : "已关闭自动压缩");
+  }
+
+  // 开关任务完成后的下一步提示；关闭后时间线不再渲染建议，也不再响应 Tab 快捷填入。
+  function setNextSteps(value?: boolean) {
+    nextSteps.value = value ?? !nextSteps.value;
+    persistPrefs();
+    notify(nextSteps.value ? "已开启下一步提示，按 Tab 可快捷填入输入框" : "已关闭下一步提示");
+  }
+
+  // Tab 快捷填入/轮换下一步建议：仅当输入框为空或当前内容正是某条建议时接管，保留自定义草稿。
+  function applyNextStepSuggestion(direction: 1 | -1 = 1): boolean {
+    const suggestions = nextStepSuggestions.value;
+    if (!suggestions.length) return false;
+    const current = input.value.trim();
+    let index = suggestions.findIndex((item) => item.prompt.trim() === current);
+    if (current && index < 0) return false;
+    if (index < 0) index = direction > 0 ? 0 : suggestions.length - 1;
+    else index = (index + direction + suggestions.length) % suggestions.length;
+    const prompt = suggestions[index].prompt;
+    input.value = prompt;
+    focusComposer();
+    void nextTick(() => {
+      const el = document.querySelector<HTMLTextAreaElement>(".composer-input");
+      el?.focus();
+      el?.setSelectionRange(prompt.length, prompt.length);
+    });
+    return true;
   }
 
   async function setNotifyOnDone(value?: boolean) {
@@ -2738,6 +3021,137 @@ export const useChatStore = defineStore("chat", () => {
     } catch {
       notify("无法读取备份文件");
     }
+  }
+
+  // ---------- 生成数据清理 ----------
+  // 清理动作完成后显式落盘，让设置页在显示成功前拿到真实写入结果。
+  async function flushCleanupCache() {
+    await getChatCache().flush();
+  }
+
+  // 清理普通会话或工作流运行记录：删除对应会话及草稿/用量，保留另一类会话与临时聊天。
+  async function clearThreadsByKind(kind: "threads" | "workflowThreads") {
+    captureDraft();
+    const isTarget = (item: Thread) => kind === "workflowThreads" ? Boolean(item.workflow) : isOrdinaryConversation(item);
+    const targets = threads.value.filter(isTarget);
+    if (!targets.length) return 0;
+    const blocked = targets.some((item) => isThreadLoading(item.id) || item.workflow?.status === "running");
+    if (blocked) {
+      throw new Error(kind === "workflowThreads" ? "有工作流正在运行，请先停止后再清理工作流运行记录" : "有会话正在生成，请先停止后再清理普通会话记录");
+    }
+    const removedIds = new Set(targets.map((item) => item.id));
+    const activeRemoved = removedIds.has(activeId.value);
+    threads.value = threads.value.filter((item) => !isTarget(item));
+    const nextDrafts = { ...drafts.value };
+    const nextUsage = { ...usageByThread.value };
+    const nextStarted = { ...turnStartedAtById.value };
+    const nextProgress = { ...turnProgressByThread.value };
+    for (const id of removedIds) {
+      delete nextDrafts[id];
+      delete nextUsage[id];
+      delete nextStarted[id];
+      delete nextProgress[id];
+    }
+    drafts.value = nextDrafts;
+    usageByThread.value = nextUsage;
+    turnStartedAtById.value = nextStarted;
+    turnProgressByThread.value = nextProgress;
+    if (!threads.value.length) threads.value = [emptyThread()];
+    if (activeRemoved) {
+      activeId.value = threads.value.find((item) => !item.archived && !item.temporary)?.id || threads.value[0].id;
+      error.value = "";
+      restoreDraft(activeId.value);
+    }
+    persistDrafts();
+    persistThreads();
+    await flushCleanupCache();
+    return removedIds.size;
+  }
+
+  // 清空最近删除（回收站）记录并立即刷新界面镜像。
+  async function clearTrashData() {
+    const removed = getChatCache().clearTrash();
+    refreshDeletedThreads();
+    await flushCleanupCache();
+    return removed;
+  }
+
+  // 清空所有会话草稿，包括当前输入框文字、待发送附件和隐藏的待发送队列；恢复过程屏蔽草稿监听避免立刻写回。
+  async function clearDraftData() {
+    const count = Object.keys(drafts.value).length;
+    let queuedCount = 0;
+    const queuedChanged: string[] = [];
+    for (const target of threads.value) {
+      if (!target.queued.length) continue;
+      queuedCount += target.queued.length;
+      target.queued = [];
+      queuedChanged.push(target.id);
+    }
+    restoringDraft = true;
+    input.value = "";
+    attachments.value = [];
+    restoringDraft = false;
+    drafts.value = {};
+    persistDrafts();
+    for (const id of queuedChanged) persistThreads(id);
+    await flushCleanupCache();
+    return count + queuedCount;
+  }
+
+  // 清空发送历史，不影响会话本身。
+  async function clearPromptHistoryData() {
+    const count = promptHistory.value.length;
+    promptHistory.value = [];
+    writeJson(HISTORY_KEY, promptHistory.value);
+    await flushCleanupCache();
+    return count;
+  }
+
+  // 中止进行中的自动记忆提取并清空长期记忆条目。
+  async function clearMemoryData() {
+    memoryAbort?.abort();
+    const count = memories.value.length;
+    memories.value = [];
+    persistMemories();
+    await flushCleanupCache();
+    return count;
+  }
+
+  // 只清空用户创建的自定义技能，内置技能由代码提供不受影响。
+  async function clearCustomSkillData() {
+    const count = customSkills.value.length;
+    customSkills.value = [];
+    writeJson(SKILL_KEY, customSkills.value);
+    await flushCleanupCache();
+    return count;
+  }
+
+  // 清空项目分组与上下文，解除会话归属但不删除任何会话内容。
+  async function clearProjectData() {
+    captureDraft();
+    const count = projects.value.length;
+    let threadsChanged = false;
+    for (const item of threads.value) {
+      if (item.projectId !== undefined) {
+        item.projectId = undefined;
+        threadsChanged = true;
+      }
+    }
+    projects.value = [];
+    projectContextId.value = "";
+    persistProjects();
+    if (threadsChanged) persistThreads();
+    await flushCleanupCache();
+    return count;
+  }
+
+  // 清空按日用量与速度统计，不影响会话记录、最终设置或其他生成数据。
+  async function clearUsageStatsData() {
+    const count = Object.keys(usageStats.value).length;
+    usageStats.value = {};
+    writeJson(USAGE_STATS_KEY, {});
+    await flushCleanupCache();
+    return count;
   }
 
   function togglePlugin(name: string) {
@@ -2915,6 +3329,7 @@ export const useChatStore = defineStore("chat", () => {
     composerFocus,
     drafts,
     usage,
+    usageStats,
     hostPlugins,
     hostPluginsReady,
     disabledPlugins,
@@ -2940,6 +3355,8 @@ export const useChatStore = defineStore("chat", () => {
     latestTools,
     runningTool,
     activeTurnStartedAt,
+    sessionActiveMs,
+    turnProgressView,
     changedFiles,
     activeDispatch,
     threadActivity,
@@ -2956,6 +3373,7 @@ export const useChatStore = defineStore("chat", () => {
     isThreadLoading,
     wasStoppedRecently,
     removeQueuedMessage,
+    updateQueuedMessage,
     clearQueuedMessages,
     sendNow,
     resumeGeneration,
@@ -2995,6 +3413,15 @@ export const useChatStore = defineStore("chat", () => {
     restoreDeletedThread,
     deletedThreads,
     refreshDeletedThreads,
+    clearOrdinaryThreads: () => clearThreadsByKind("threads"),
+    clearWorkflowThreads: () => clearThreadsByKind("workflowThreads"),
+    clearTrashData,
+    clearDraftData,
+    clearPromptHistoryData,
+    clearMemoryData,
+    clearCustomSkillData,
+    clearProjectData,
+    clearUsageStatsData,
     undoLastTurn,
     retryLast,
     undoToast,
@@ -3027,7 +3454,11 @@ export const useChatStore = defineStore("chat", () => {
     setDensity,
     setSendWithEnter,
     setAutoCompact,
+    setNextSteps,
     setNotifyOnDone,
+    nextSteps,
+    nextStepSuggestions,
+    applyNextStepSuggestion,
     exportThread,
     exportBackup,
     importBackup,

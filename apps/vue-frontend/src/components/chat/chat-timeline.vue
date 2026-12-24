@@ -37,10 +37,12 @@ const showJump = ref(false);
 const lightbox = ref<{ src: string; name: string } | null>(null);
 const finding = computed(() => chat.dialog === "find" && chat.pluginEnabled("find"));
 const findNeedle = computed(() => chat.findQuery.trim());
-// 关闭思考过程或计划卡片插件时隐藏对应条目，重新开启后恢复显示。
+const imagesEnabled = computed(() => chat.pluginEnabled("images"));
+// 关闭思考过程或计划卡片插件时隐藏对应条目（含 update_plan 工具卡），重新开启后恢复显示。
 const items = computed(() => chat.thread.items.filter((item) => (
   (item.kind !== "reasoning" || chat.pluginEnabled("reasoning"))
   && (item.kind !== "plan" || chat.pluginEnabled("plan"))
+  && (chat.pluginEnabled("plan") || item.kind !== "tool" || (item.toolName !== "update_plan" && item.title !== "更新计划"))
 )));
 // 工具卡分组：连续的非待确认工具卡合并为一条摘要，待确认卡保持独立显示。
 const toolGroupMap = computed(() => {
@@ -86,14 +88,10 @@ const taskElapsedText = computed(() => {
   if (!chat.loading) return "";
   return formatToolDuration(chat.activeTurnStartedAt ? Math.max(0, nowTick.value - chat.activeTurnStartedAt) : 0);
 });
-// 等待回复时展示当前活动：优先运行中的子任务或工具，否则显示正在思考。
-const workingLabel = computed(() => {
-  const sub = chat.activeDispatch?.subtasks?.find((entry) => entry.status === "running");
-  if (sub) return `${sub.role} · ${sub.title}`;
-  const tool = chat.runningTool;
-  if (tool) return toolActionSummary(tool) || tool.title || "正在执行工具";
-  return "正在思考";
-});
+// 等待回复时展示当前进度：轮次、阶段、工具/子智能体活动与确定性进度条。
+const progressView = computed(() => chat.turnProgressView);
+// 仅在模型真正处于回答输出阶段时显示闪烁光标；工具执行、等待确认与思考阶段不闪烁。
+const answeringStream = computed(() => chat.loading && progressView.value.phase === "answering");
 // 当前错误已由时间线中的错误卡展示时，隐藏底部重复错误条，仅保留重试操作。
 const inlineErrorVisible = computed(() => {
   return Boolean(chat.error && items.value.some((item) => item.kind === "error" && item.text === chat.error));
@@ -133,13 +131,49 @@ const starters = [
   { label: "排查报错", prompt: "我遇到了一个报错，帮我定位原因并给出修复方案：\n", icon: "Bug" },
   { label: "制定计划", prompt: "帮我把这个目标拆成可执行的步骤计划：\n", icon: "Plan" },
 ] as const;
-function useStarter(prompt: string) {
+// 下一步建议：点击建议或按 Tab 只填入输入框，不覆盖已有自定义草稿，也不自动发送。
+const dismissedNextSteps = ref<string[]>([]);
+const nextSteps = computed(() => chat.nextStepSuggestions);
+
+function showNextSteps(item: ChatItem) {
+  return Boolean(
+    chat.nextSteps
+    && nextSteps.value.length
+    && item.id === lastAssistantId.value
+    && !item.workflowAttemptId
+    && !dismissedNextSteps.value.includes(item.id),
+  );
+}
+
+// 关闭当前消息的下一步提示，仅影响本次会话中的这一条回复；可在设置中重新开启全局提示。
+function dismissNextSteps(id: string) {
+  if (dismissedNextSteps.value.includes(id)) return;
+  dismissedNextSteps.value = [...dismissedNextSteps.value, id].slice(-100);
+}
+
+// 把建议文案填入输入框并聚焦，光标停在末尾；输入框已有自定义草稿时保留并提示，避免覆盖。
+function fillComposer(prompt: string) {
+  const current = chat.input.trim();
+  const suggestionTexts = [...starters, ...nextSteps.value].map((item) => item.prompt.trim());
+  if (current && !suggestionTexts.includes(current)) {
+    chat.notify("输入框已有内容，已保留当前草稿");
+    return;
+  }
   chat.input = prompt;
   chat.focusComposer();
   void nextTick(() => {
     const el = document.querySelector<HTMLTextAreaElement>(".composer-input");
+    el?.focus();
     el?.setSelectionRange(prompt.length, prompt.length);
   });
+}
+
+function useStarter(prompt: string) {
+  fillComposer(prompt);
+}
+
+function useNextStep(prompt: string) {
+  fillComposer(prompt);
 }
 
 function jumpFind(delta: number) {
@@ -690,7 +724,7 @@ function toolGroupDuration(item: ChatItem) {
           v-else
           :id="`chat-item-${item.id}`"
           class="item"
-          :class="[item.role, { streaming: item.streamId, interrupted: item.interrupted, 'is-find': matchIds[chat.findIndex] === item.id }]"
+          :class="[item.role, { streaming: item.streamId, 'is-answering': item.streamId && answeringStream && !item.interrupted, interrupted: item.interrupted, 'is-find': matchIds[chat.findIndex] === item.id }]"
         >
           <div class="item-bubble">
             <span v-if="item.agentName || item.skill?.name || item.interrupted" class="item-role">
@@ -698,7 +732,7 @@ function toolGroupDuration(item: ChatItem) {
               <em v-if="item.skill?.name" class="kind" data-kind="skill">${{ item.skill.name }}</em>
               <em v-if="item.interrupted" class="kind" data-kind="interrupted">已中断</em>
             </span>
-            <div v-if="item.images?.length" class="message-images">
+            <div v-if="imagesEnabled && item.images?.length" class="message-images">
               <template v-for="file in item.images" :key="file.id">
                 <a
                   v-if="isTextAttachment(file)"
@@ -745,7 +779,7 @@ function toolGroupDuration(item: ChatItem) {
                 继续执行
               </button>
               <button type="button" title="复制" aria-label="复制回复" @click="copyItem(item, $event.currentTarget as HTMLElement)"><el-icon><CopyDocument /></el-icon></button>
-              <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
+              <button v-if="!item.workflowAttemptId" type="button" title="重试上一轮" :disabled="chat.loading" @click="chat.retryLast()"><el-icon><RefreshRight /></el-icon></button>
               <button
                 type="button"
                 title="有帮助"
@@ -769,9 +803,29 @@ function toolGroupDuration(item: ChatItem) {
                 </svg>
               </button>
             </div>
+            <div v-if="item.role === 'assistant' && showNextSteps(item)" class="next-steps" role="group" aria-label="下一步建议">
+              <div class="next-steps-head">
+                <span class="next-steps-title">下一步</span>
+                <span class="next-steps-hint">按 <kbd>Tab</kbd> 填入输入框</span>
+                <button type="button" class="next-steps-close" title="关闭本次提示" aria-label="关闭下一步提示" @click="dismissNextSteps(item.id)">
+                  <el-icon><Close /></el-icon>
+                </button>
+              </div>
+              <div class="next-steps-list">
+                <button
+                  v-for="suggestion in nextSteps"
+                  :key="suggestion.id"
+                  type="button"
+                  class="next-step-chip"
+                  :class="{ primary: suggestion.primary }"
+                  :title="suggestion.prompt"
+                  @click="useNextStep(suggestion.prompt)"
+                >{{ suggestion.label }}</button>
+              </div>
+            </div>
           </div>
           <div v-if="item.id === lastUserId && !item.streamId" class="item-actions user-actions">
-            <button type="button" title="编辑并重发" @click="chat.undoLastTurn()">
+            <button type="button" title="编辑并重发" :disabled="chat.loading" @click="chat.undoLastTurn()">
               <el-icon><EditPen /></el-icon>
             </button>
             <button type="button" title="复制" aria-label="复制消息" @click="copyItem(item, $event.currentTarget as HTMLElement)"><el-icon><CopyDocument /></el-icon></button>
@@ -779,12 +833,25 @@ function toolGroupDuration(item: ChatItem) {
         </div>
       </template>
       <div v-if="chat.loading && !items.some((item) => item.streamId)" class="item assistant working">
-        <div class="item-bubble" role="status">
+        <div class="item-bubble" role="status" aria-live="polite">
           <p class="thinking-line">
-            <i /><i /><i />
-            <span>{{ workingLabel }}</span>
+            <span class="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
+            <span class="thinking-title">{{ progressView.title }}</span>
             <span v-if="taskElapsedText" class="thinking-elapsed" aria-hidden="true">任务累计用时 {{ taskElapsedText }}</span>
           </p>
+          <p class="thinking-detail">{{ progressView.detail }}</p>
+          <p v-if="progressView.counters.length" class="thinking-counters">{{ progressView.counters.join(" · ") }}</p>
+          <div
+            v-if="progressView.percent !== null"
+            class="thinking-progress"
+            role="progressbar"
+            :aria-valuenow="progressView.percent"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-label="`当前进度 ${progressView.percent}%`"
+          >
+            <span :style="{ width: `${progressView.percent}%` }"></span>
+          </div>
         </div>
       </div>
       <el-alert v-if="chat.error && !inlineErrorVisible" class="error-alert" :title="chat.error" type="error" :closable="false" show-icon />

@@ -1,5 +1,5 @@
 import { equal, match, ok, rejects } from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -329,6 +329,8 @@ async function main() {
     ok(!diff.includes("unable to parse command-line config"), `diff 不应返回 Git 参数错误: ${diff}`);
     ok(diff.includes("修改后的内容") && diff.includes("a.txt"), `diff 未包含修改内容: ${diff}`);
     ok(diff.includes("new.txt"), `diff 未包含未跟踪文件: ${diff}`);
+    await rejects(() => service.gitDiff("--output=evil.txt"), /基线不合法/);
+    await rejects(() => service.gitDiff("HEAD..main"), /基线不合法/);
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -525,6 +527,44 @@ async function main() {
       } finally {
         if (previous === undefined) delete process.env.CHAT_DATA_DIRECTORY;
         else process.env.CHAT_DATA_DIRECTORY = previous;
+      }
+    });
+
+    await test("数据目录下的默认工作区允许写入，数据目录根仍受保护", async () => {
+      const dataDir = await mkdtemp(path.join(tmpdir(), "ws-nested-data-"));
+      const defaultWorkspace = path.join(dataDir, "workspace");
+      await mkdir(defaultWorkspace, { recursive: true });
+      const previous = process.env.CHAT_DATA_DIRECTORY;
+      process.env.CHAT_DATA_DIRECTORY = dataDir;
+      try {
+        const workspace = createWorkspaceService(defaultWorkspace);
+        await workspace.writeFile("hello.txt", "nested-ok");
+        equal(await readFile(path.join(defaultWorkspace, "hello.txt"), "utf8"), "nested-ok");
+        const rootWorkspace = createWorkspaceService(dataDir);
+        await rejects(() => rootWorkspace.writeFile("workspace/evil.txt", "no"), /数据目录/);
+      } finally {
+        if (previous === undefined) delete process.env.CHAT_DATA_DIRECTORY;
+        else process.env.CHAT_DATA_DIRECTORY = previous;
+        await rm(dataDir, { recursive: true, force: true });
+      }
+    });
+
+    await test("后台进程工作目录限制在工作区内并拒绝不存在的目录", async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), "ws-bg-cwd-"));
+      try {
+        await mkdir(path.join(directory, "sub"));
+        const service = createWorkspaceService(directory);
+        const started = service.runProcessBackground("echo cwd-ok", "sub", 60);
+        ok(started.pid > 0);
+        service.processStop(started.pid);
+        let rejected = false;
+        try { service.runProcessBackground("echo bad", "../outside", 60); } catch (error) { rejected = /超出工作区/.test((error as Error).message); }
+        equal(rejected, true);
+        rejected = false;
+        try { service.runProcessBackground("echo bad", "missing-dir", 60); } catch (error) { rejected = /工作目录/.test((error as Error).message); }
+        equal(rejected, true);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
       }
     });
 

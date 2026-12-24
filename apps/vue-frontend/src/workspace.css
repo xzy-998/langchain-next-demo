@@ -60,6 +60,23 @@
   text-decoration: none;
 }
 .workspace-shell .workspace-icon:hover { background: var(--surface-2); color: var(--ink); }
+/* 顶栏会话累计用时：轻量胶囊样式，不抢占标题与操作按钮空间。 */
+.workspace-shell .workspace-session-time {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.workspace-shell .workspace-session-time .el-icon { margin-right: 4px; font-size: 13px; }
 .workspace-shell .workspace-content {
   display: flex;
   flex: 1;
@@ -89,6 +106,8 @@
   .workspace-shell .workspace-toolbar { padding-right: 8px; padding-left: 8px; }
   .workspace-shell .workspace-content { padding-top: 50px; }
   .workspace-shell .workspace-icon { width: 40px; height: 40px; flex-basis: 40px; }
+  .workspace-shell .workspace-session-time { height: 26px; padding: 0 7px; font-size: 11px; }
+  .workspace-shell .workspace-session-time .el-icon { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

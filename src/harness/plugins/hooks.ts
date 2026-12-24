@@ -13,6 +13,8 @@ export type HookRunner = {
   runBeforeTool: (payload: { threadId: string; turnId: string; tool: string; args: Record<string, unknown> }) => Promise<{ blocked?: boolean; message?: string }>;
   runAfterTool: (payload: { threadId: string; turnId: string; tool: string; ok: boolean }) => Promise<void>;
   runTurnEnd: (payload: { threadId: string; turnId: string; status: "done" | "interrupted" | "error" }) => Promise<void>;
+  // 是否存在工具级钩子：有钩子时同轮工具保持串行，让拦截与通知顺序稳定。
+  hasToolHooks: () => boolean;
 };
 
 type HookEntry = { command: string; timeoutMs?: number };
@@ -69,6 +71,13 @@ export function createHooksPlugin(): Plugin {
       const workspace = ctx.tryGet<WorkspaceService>("workspace");
       const dataDir = process.env.CHAT_DATA_DIRECTORY || ".chat-data";
       let budgetUsed = 0;
+      let budgetTurnId = "";
+      // 预算按回合重置：turnId 变化时清零，同一回合内 beforeTool/afterTool/onTurnEnd 共享 60 秒总预算。
+      function resetBudget(turnId: string) {
+        if (turnId === budgetTurnId) return;
+        budgetTurnId = turnId;
+        budgetUsed = 0;
+      }
       // spawn 直连执行钩子命令（不经 runShell 的脚本包装），stdin 写 JSON payload；
       // 钩子不读 stdin 时写入会 EPIPE，吞掉 error 事件即可。超时或崩溃按未拦截处理。
       function runHook(entry: HookEntry, payload: unknown): Promise<{ code: number; output: string }> {
@@ -96,6 +105,7 @@ export function createHooksPlugin(): Plugin {
       }
       const runner: HookRunner = {
         async runBeforeTool(payload) {
+          resetBudget(payload.turnId);
           const hooks = loadHooks(dataDir);
           if (!hooks.beforeTool.length) return {};
           for (const entry of hooks.beforeTool) {
@@ -108,6 +118,7 @@ export function createHooksPlugin(): Plugin {
           return {};
         },
         async runAfterTool(payload) {
+          resetBudget(payload.turnId);
           const hooks = loadHooks(dataDir);
           for (const entry of hooks.afterTool) {
             if (budgetUsed >= HOOK_BUDGET_MS) return;
@@ -119,6 +130,7 @@ export function createHooksPlugin(): Plugin {
         async runTurnEnd(payload) {
           // 子任务回合（turnId 带 -sub-）不触发回合钩子：钩子面向用户对话回合。
           if (/-sub-/.test(payload.turnId)) return;
+          resetBudget(payload.turnId);
           const hooks = loadHooks(dataDir);
           for (const entry of hooks.onTurnEnd) {
             if (budgetUsed >= HOOK_BUDGET_MS) return;
@@ -126,6 +138,10 @@ export function createHooksPlugin(): Plugin {
             await runHook(entry, { event: "onTurnEnd", ...payload });
             budgetUsed += Date.now() - started;
           }
+        },
+        hasToolHooks() {
+          const hooks = loadHooks(dataDir);
+          return hooks.beforeTool.length > 0 || hooks.afterTool.length > 0;
         },
       };
       ctx.provide("hooks", runner);

@@ -1,6 +1,7 @@
 import type { Plugin } from "./kernel";
 import type { ChatHost, CommandRegistry } from "./chat-host";
 import type { ChatMode, PermissionMode, Personality } from "../lib/chat-types";
+import { confirmFullAccess } from "../lib/permission-levels";
 
 function commandsPlugin(entries: Array<Omit<import("../lib/chat-types").SlashCommand, "run" | "plugin"> & { run: (chat: ChatHost, args: string) => void | Promise<void> }>, pluginName: string): Plugin {
   return {
@@ -64,9 +65,13 @@ export const modelCommandsPlugin = commandsPlugin([
     if (args) await chat.sendPrompt(args);
   } },
   { name: "goal", description: "设置持续目标", args: "目标", run: (chat, args) => chat.setGoal(args) },
-  { name: "permissions", description: "设置权限：request / autoEdits / automatic / full", args: "模式", run: (chat, args) => {
-    const value = (["request", "autoEdits", "automatic", "full"].includes(args) ? args : "request") as PermissionMode;
-    chat.setPermission(value);
+  { name: "permissions", description: "设置权限：request / autoEdits / automatic / full", args: "模式", run: async (chat, args) => {
+    if (!["request", "autoEdits", "automatic", "full"].includes(args)) {
+      chat.notify("用法：/permissions request|autoEdits|automatic|full");
+      return;
+    }
+    if (args === "full" && !(await confirmFullAccess())) return;
+    chat.setPermission(args as PermissionMode);
   } },
   { name: "theme", description: "切换浅色/深色，默认浅色白天", run: (chat) => chat.setTheme() },
   { name: "vim", description: "开关 Vim 编辑模式", run: (chat) => chat.setVim() },

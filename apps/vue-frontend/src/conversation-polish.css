@@ -251,15 +251,14 @@ html[data-theme="dark"] .mode-chip.on { background: var(--surface-2); }
 }
 
 /* ---------- 侧边栏 ---------- */
-/* 会话行操作（归档/删除/更多）统一悬停或聚焦时才出现，当前行常驻，列表更安静。 */
-.sb-row-acts { opacity: 0; transition: opacity 0.12s ease; }
+/* 会话行操作统一悬停或聚焦时浮现，避免遮挡当前会话标题；操作区悬浮在右侧，不挤压标题。 */
+.sb-row-acts { opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
 .sb-row:hover .sb-row-acts,
-.sb-row:focus-within .sb-row-acts,
-.sb-row.active .sb-row-acts { opacity: 1; }
-@media (hover: none) { .sb-row-acts { opacity: 1; } }
-.chat-sidebar .sb-row-main { height: 38px; border-radius: 10px; }
+.sb-row:focus-within .sb-row-acts { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .sb-row-acts { opacity: 1; pointer-events: auto; } }
+.chat-sidebar .sb-row-main { height: 36px; border-radius: 10px; }
 .chat-sidebar .sb-new { border-radius: 999px; }
-.chat-sidebar .sb-section { margin-top: 16px; letter-spacing: 0.02em; }
+.chat-sidebar .sb-section { margin-top: 18px; letter-spacing: 0.04em; }
 
 /* ---------- 对话检索响应 ---------- */
 /* 查找条定位到匹配消息时，给当前命中一条淡色底，更容易扫到。 */

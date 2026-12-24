@@ -211,6 +211,39 @@ export class AutomationEngine {
     });
   }
 
+  // 清空全部任务配置，保留执行记录与通知；运行中拒绝避免配置与活动执行状态不一致。
+  async clearJobs() {
+    return this.serialize(async () => {
+      this.assertReady(); if (this.active) throw new Error("有自动化任务正在运行，请先停止后再清空任务配置");
+      const next = structuredClone(this.state); const removed = next.jobs.length;
+      next.jobs = [];
+      if (removed) await this.save(next);
+      return { removed };
+    });
+  }
+
+  // 清空执行记录，保留任务配置与通知；运行中记录会在结束时写回，必须先停止。
+  async clearRuns() {
+    return this.serialize(async () => {
+      this.assertReady(); if (this.active) throw new Error("有自动化任务正在运行，请先停止后再清空执行记录");
+      const next = structuredClone(this.state); const removed = next.runs.length;
+      next.runs = [];
+      if (removed) await this.save(next);
+      return { removed };
+    });
+  }
+
+  // 清空通知，保留任务配置与执行记录；可在任务运行期间单独清理已产生的通知。
+  async clearNotices() {
+    return this.serialize(async () => {
+      this.assertReady();
+      const next = structuredClone(this.state); const removed = next.notices.length;
+      next.notices = [];
+      if (removed) await this.save(next);
+      return { removed };
+    });
+  }
+
   // 到期选择最早计划，调度器单次只领取一个任务，长任务不会重入。
   async tick() {
     if (!this.opened || this.closing || this.storageError || this.active) return;

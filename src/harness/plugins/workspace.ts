@@ -614,6 +614,13 @@ function isInsideDir(base: string, target: string) {
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 }
 
+// 工作区根严格位于应用数据目录的子目录时（桌面端默认 data/workspace），工作区内写入应当放行；
+// 根等于数据目录本身或位于其外时仍按数据目录保护规则拒绝。
+function isWorkspaceInsideDataDir(root: string) {
+  const relative = path.relative(canonicalExisting(chatDataDir()), canonicalExisting(root));
+  return relative !== "" && !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
+}
+
 // 托管分支工作树位于应用数据目录下，但其中的任务文件必须可写。
 // 仅放行由工作区管理器创建的 worktrees/<24 位摘要> 目录，并要求存在 Git worktree 元数据文件。
 function isManagedBranchWorkspace(root: string) {
@@ -718,8 +725,8 @@ export function createWorkspaceService(root: string): WorkspaceService {
     },
     async writeFile(input: string, content: string) {
       const filePath = this.resolvePath(input);
-      // 数据目录保存会话记录与工作区持久化状态，禁止模型写入；工作区管理器创建的任务 worktree 是唯一例外。
-      if (isInsideDir(chatDataDir(), filePath) && !isManagedBranchWorkspace(cwd)) throw new Error("该路径在应用数据目录内，不允许写入");
+      // 数据目录保存会话记录与工作区持久化状态，禁止模型写入；托管任务 worktree 与数据目录下的默认工作区是例外。
+      if (isInsideDir(chatDataDir(), filePath) && !isManagedBranchWorkspace(cwd) && !isWorkspaceInsideDataDir(cwd)) throw new Error("该路径在应用数据目录内，不允许写入");
       await fs.mkdir(path.dirname(filePath), { recursive: true });
       await fs.writeFile(filePath, content, "utf8");
     },
@@ -764,7 +771,12 @@ export function createWorkspaceService(root: string): WorkspaceService {
     runProcessBackground(command: string, cwdArg?: string, lifetimeSeconds?: number) {
       if (!cwd) throw new Error(DISABLED_HINT);
       const requested = (cwdArg || "").trim();
-      const effective = requested ? assertInsideWorkspace(cwd, requested) : cwd;
+      // 相对目录先按工作区根解析并展开真实路径，防止用子目录拼写或符号链接逃出工作区。
+      const effective = requested ? assertInsideWorkspace(cwd, canonicalExisting(path.resolve(cwd, requested))) : cwd;
+      if (requested) {
+        const stat = statSync(effective, { throwIfNoEntry: false });
+        if (!stat?.isDirectory()) throw new Error(`后台进程工作目录不存在或不是目录：${requested}`);
+      }
       const seconds = lifetimeSeconds ?? DEFAULT_BACKGROUND_LIFETIME_MS / 1000;
       if (!Number.isFinite(seconds) || seconds < 60 || seconds > MAX_BACKGROUND_LIFETIME_MS / 1000) {
         throw new Error(`存活时长须为 60～${Math.round(MAX_BACKGROUND_LIFETIME_MS / 1000)} 秒`);
@@ -869,7 +881,7 @@ export function createWorkspaceService(root: string): WorkspaceService {
     async gitDiff(base?: string, signal?: AbortSignal) {
       if (!cwd) throw new Error(DISABLED_HINT);
       const extra = (base || "").trim();
-      if (extra && !/^[\w./@~-]+$/.test(extra)) throw new Error("git diff 基线不合法");
+      if (extra && (extra.startsWith("-") || extra.includes("..") || !/^[\w./@~-]+$/.test(extra))) throw new Error("git diff 基线不合法");
       // 无基线时对比 HEAD：把回合内已暂存的改动也计入；quotepath 关闭让中文文件名直接输出。
       const args = extra ? ["-c", "core.quotepath=false", "diff", extra] : ["-c", "core.quotepath=false", "diff", "HEAD"];
       try {

@@ -16,6 +16,24 @@ import { approvalFingerprint, isMutatingWorkspaceTool, isPlanBlockedTool, isSimp
 // 长期记忆按需读取工具：消息尾部只注入记忆索引（id、分类、摘要），完整内容由模型按 id 调用本工具读取。
 export const MEMORY_TOOL_NAME = "read_memory";
 
+// 同轮可安全并行的只读工具：没有文件写入、进程消费或外部交互副作用。
+const CONCURRENT_SAFE_TOOLS = new Set(["read_file", "list_files", "git_diff", MEMORY_TOOL_NAME, "read_subtask_output"]);
+
+// 判断同一模型回复里的多个工具调用能否并行：全部为允许档只读工具，且没有工具级钩子参与顺序语义。
+function canRunToolsConcurrently(
+  calls: Array<{ name: string; args: Record<string, unknown> }>,
+  options: { input: LoopInput; workspace?: WorkspaceService; hooks?: HookRunner },
+) {
+  if (calls.length < 2) return false;
+  if (options.hooks?.hasToolHooks?.()) return false;
+  return calls.every((call) => {
+    if (!CONCURRENT_SAFE_TOOLS.has(call.name)) return false;
+    if (options.input.allowedTools && !options.input.allowedTools.includes(call.name)) return false;
+    if (options.input.mode === "plan" && isPlanBlockedTool(call.name)) return false;
+    return workspaceToolPolicy(call.name, options.input.permission, Boolean(options.workspace?.available)) === "allow";
+  });
+}
+
 type LocalTool = {
   name: string;
   description: string;
@@ -47,6 +65,22 @@ function buildMemoryExtra(items: MemoryPayload[], indexOnly: boolean) {
   return [
     "以下是跨会话保留的长期记忆（用户明确要求或确认过的偏好、约定与背景）。回答时主动运用，不要复述本段内容：",
     ...items.map((item) => `- ${item.type ? `${item.type}: ` : ""}${item.content}`),
+  ].join("\n");
+}
+
+// 中断续接提示：把前端整理的真实进度附加到当前用户消息尾部，要求模型复用已完成结果并从中断点继续。
+function buildResumeExtra(context: string) {
+  const trimmed = context.trim().slice(0, 30000);
+  if (!trimmed) return "";
+  return [
+    "【中断续接上下文】",
+    "上一回合因连接中断或用户暂停尚未完成。以下是中断前已经真实发生的工作进度与执行结果，请在此基础上继续完成原始任务：",
+    trimmed,
+    "续接要求：",
+    "1. 先对照进度判断当前停在哪一步，直接从该步骤继续，不要从头重做整个任务。",
+    "2. 已完成且有结果的工具调用直接复用结果，不要重复执行相同操作（尤其是写入、编辑、命令、删除等有副作用的操作）；对状态为已中断或未完成的步骤，先确认现场状态再继续。",
+    "3. 已输出给用户的文字不要重复，只补写剩余内容；如果当前应继续执行步骤而不是输出文字，请直接调用所需工具。",
+    "4. 不要复述本段续接上下文。",
   ].join("\n");
 }
 
@@ -134,7 +168,8 @@ export const agentLoopPlugin: Plugin = {
         const workspaceLine = workspace?.available ? `当前工作目录：${workspace.cwd}。read_file、write_file、list_files 的路径相对该目录解析，run_command 与 git 命令在该目录执行。run_process_background 可后台启动长驻服务（如 dev server），配合 browser_navigate 等内置浏览器工具实际访问页面验证；跟踪输出用 process_output，验证完用 process_stop 收尾。` : "";
         // 回合开始取走上一回合结束后退出的后台进程事件：模型无需轮询 process_output，下次回合自动获知退出与输出尾部。
         const backgroundNote = workspace?.available ? workspace.drainBackgroundEvents() : "";
-        const tailExtra = [skillExtra, workspaceLine, backgroundNote, memoryExtra].filter(Boolean).join("\n\n");
+        const resumeExtra = input.resumeContext ? buildResumeExtra(input.resumeContext) : "";
+        const tailExtra = [skillExtra, workspaceLine, backgroundNote, memoryExtra, resumeExtra].filter(Boolean).join("\n\n");
         const system = systemPrompt.build({
           mode: input.mode,
           personality: input.personality,
@@ -227,11 +262,16 @@ async function* runTurn(
   const messages = [...options.messages];
 
   // 工具轮次不设上限：持续执行直到模型不再调用工具或用户中止。
+  let round = 0;
   for (;;) {
     throwIfAborted(options.signal);
+    round += 1;
+    yield { type: "progress", data: { phase: "model", round } };
     let usage: TokenUsage | undefined;
     let reasoning = "";
     let text = "";
+    let reasoningAnnounced = false;
+    let answerAnnounced = false;
     const pendingCalls: Array<{ id: string; name: string; args: string }> = [];
     const stream = await model.stream(messages, { signal: options.signal });
     for await (const raw of stream) {
@@ -245,10 +285,18 @@ async function* runTurn(
       };
       const delta = extractStreamDelta(chunk);
       if (delta.reasoning) {
+        if (!reasoningAnnounced) {
+          reasoningAnnounced = true;
+          yield { type: "progress", data: { phase: "reasoning", round } };
+        }
         reasoning += delta.reasoning;
         yield { type: "reasoning", data: { delta: delta.reasoning } };
       }
       if (delta.text) {
+        if (!answerAnnounced) {
+          answerAnnounced = true;
+          yield { type: "progress", data: { phase: "answering", round } };
+        }
         text += delta.text;
         options.progress.answer += delta.text;
         yield { type: "message", data: { delta: delta.text } };
@@ -281,9 +329,36 @@ async function* runTurn(
       })),
     }));
 
-    for (const call of calls) {
+    // 同一回复里全部为只读安全工具时并行执行，缩短多文件阅读/检索的总等待；结果按原调用顺序回填。
+    const parsedCalls = calls.map((call) => ({ callId: call.id || `call-${call.name}`, name: call.name, args: parseJsonObject(call.args) }));
+    if (canRunToolsConcurrently(parsedCalls, options)) {
+      const total = parsedCalls.length;
+      yield { type: "progress", data: { phase: "parallel", round, toolTotal: total, tools: parsedCalls.map((call) => call.name), parallel: true } };
+      const prepared = parsedCalls.map((call) => ({ ...call, id: randomUUID() }));
+      for (const call of prepared) {
+        yield { type: "tool", data: { id: call.id, name: call.name, status: "running", detail: call.args } };
+      }
+      const results = await Promise.all(prepared.map((call) => {
+        const localTool = localTools.get(call.name);
+        return localTool
+          ? executeLocalTool(localTool, call.args, options.signal)
+          : tools.execute(call.name, call.args, { signal: options.signal });
+      }));
+      for (let index = 0; index < prepared.length; index += 1) {
+        const call = prepared[index];
+        const result = results[index];
+        const status = toolStatusFromResult(result);
+        yield { type: "tool", data: { id: call.id, name: call.name, status, detail: { args: call.args, result } } };
+        messages.push(new ToolMessage({ content: result, tool_call_id: call.callId }));
+      }
+      continue;
+    }
+
+    for (const [callIndex, call] of calls.entries()) {
       throwIfAborted(options.signal);
       const callId = call.id || `call-${call.name}`;
+      const toolIndex = callIndex + 1;
+      const toolTotal = calls.length;
       // 审批与界面使用独立标识，避免并行回合复用模型调用标识时互相覆盖。
       const id = randomUUID();
       const args = parseJsonObject(call.args);
@@ -325,6 +400,7 @@ async function* runTurn(
         const approval = options.approvals.wait(id, options.signal, approvalFingerprint(call.name, args));
         void approval.catch(() => {});
         yield { type: "tool", data: { id, name: call.name, status: "pending", detail: { message: "等待确认后执行。", args } } };
+        yield { type: "progress", data: { phase: "approval", round, tool: call.name, toolIndex, toolTotal } };
         let allowed = false;
         try {
           allowed = await approval;
@@ -342,6 +418,7 @@ async function* runTurn(
         }
         }
       }
+      yield { type: "progress", data: { phase: "tool", round, tool: call.name, toolIndex, toolTotal } };
       yield { type: "tool", data: { id, name: call.name, status: "running", detail: args } };
       // 用户钩子拦截：beforeTool 配置的命令非零退出时跳过执行，输出作为拦截理由交回模型。
       const hookVerdict = options.hooks

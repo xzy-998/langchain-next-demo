@@ -216,6 +216,15 @@ export function normalizeBaseUrl(value: string) {
   return trimmed;
 }
 
+// 仅官方 OpenAI 接口发送 prompt_cache_key：其他兼容网关未必接受该字段，而 DeepSeek 等本身已自动前缀缓存。
+export function supportsOpenAiPromptCacheKey(baseUrl: string) {
+  try {
+    return new URL(normalizeBaseUrl(baseUrl)).hostname.toLowerCase() === "api.openai.com";
+  } catch {
+    return false;
+  }
+}
+
 export function createChatGraph(model: { invoke(messages: BaseMessage[]): Promise<BaseMessage> }) {
   return new StateGraph(MessagesAnnotation)
     .addNode("callModel", async (state) => ({
@@ -235,9 +244,18 @@ export const llmPlugin: Plugin = {
     const service: LlmFactory = {
       create(config) {
         const settings = getModelSettings(config.model, { effort: config.effort, fast: config.fast });
+        const threadId = config.threadId?.trim();
+        const cacheFields = threadId && supportsOpenAiPromptCacheKey(config.baseUrl)
+          ? { promptCacheKey: `code998:${threadId}`.slice(0, 64) }
+          : {};
+        const formatFields = config.responseFormat === "json_object"
+          ? { modelKwargs: { response_format: { type: "json_object" } } }
+          : {};
         const base = new ChatOpenAI({
           model: config.model.trim(),
           ...settings,
+          ...cacheFields,
+          ...formatFields,
           streaming: true,
           streamUsage: true,
           apiKey: config.apiKey.trim(),

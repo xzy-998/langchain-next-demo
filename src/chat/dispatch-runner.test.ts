@@ -21,7 +21,7 @@ function subTaskTitle(input: LoopInput): string {
   return /# 你负责的子任务\n(.+)\n/.exec(input.message || "")?.[1] || "";
 }
 
-function scriptedLlm(script: { main: FakeRound[]; subs?: Record<string, FakeSubScript>; subDefault?: FakeSubScript; toolResults?: string[] }): Plugin {
+function scriptedLlm(script: { main: FakeRound[]; subs?: Record<string, FakeSubScript>; subDefault?: FakeSubScript; toolResults?: string[]; inputs?: LoopInput[] }): Plugin {
   return {
     name: "llm",
     description: "可编程假模型：按脚本轮流吐工具调用与文本",
@@ -31,6 +31,7 @@ function scriptedLlm(script: { main: FakeRound[]; subs?: Record<string, FakeSubS
       ctx.provide("llm", {
         create(config: unknown) {
           const input = config as LoopInput;
+          script.inputs?.push(input);
           const isSub = Boolean(input.roleInstruction?.includes("当前角色"));
           let round = 0;
           return {
@@ -378,7 +379,43 @@ async function main() {
     match(readSubtaskOutputExecute({ id: "x" }), /没有可读取的子任务产出/, "无分派上下文时拒绝");
   })();
 
-  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示、长产出摘录与按需读取");
+  // 14. 中断续接：已完成子任务保留产出不重跑，未完成子任务只补跑剩余部分，主模型携带续接上下文整合。
+  await (async () => {
+    const inputs: LoopInput[] = [];
+    const script = {
+      main: [{ text: "续接整合完成：调研结果沿用，剩余实现已补齐" }],
+      subs: { "实现": [{ text: "实现续跑产出" }] },
+      inputs,
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), {
+      ...body,
+      message: "调研并实现",
+      resumeContext: "中断前已输出部分回答：准备开始实现\n计划进度：\n1. [进行中] 实现功能",
+      resumeSubtasks: [
+        { id: "r1", title: "调研一", role: "调研员", objective: "调研一 的要求", kind: "research", dependsOn: [], status: "completed", output: "旧调研产出" },
+        { id: "w1", title: "实现", role: "实现者", objective: "实现 的要求", kind: "work", dependsOn: ["r1"], status: "failed", error: "已中断" },
+      ],
+    }, undefined));
+    const snapshots = dispatchEvents(events);
+    const first = snapshots[0].data.subtasks;
+    equal(first.find((sub) => sub.id === "r1")?.status, "completed", "已完成子任务恢复时保持完成状态");
+    equal(first.find((sub) => sub.id === "r1")?.output, "旧调研产出", "已完成子任务产出保留");
+    equal(first.find((sub) => sub.id === "w1")?.status, "pending", "中断未完成子任务重置为待执行");
+    const w1 = subtaskEvent(events, "w1");
+    equal(w1.data.status, "completed", "未完成子任务续跑完成");
+    equal(w1.data.output, "实现续跑产出", "未完成子任务重新产出");
+    const finalSnapshot = snapshots.at(-1)!.data.subtasks;
+    equal(finalSnapshot.find((sub) => sub.id === "r1")?.output, "旧调研产出", "已完成子任务未重跑覆盖产出");
+    equal(inputs.filter((input) => input.roleInstruction?.includes("当前角色")).length, 1, "只执行未完成的实现子任务");
+    const mainInput = inputs.find((input) => input.roleInstruction?.includes("分派协议"));
+    ok(mainInput?.resumeContext?.includes("中断前已输出部分回答"), "主模型收到前端续接上下文");
+    ok(mainInput?.resumeContext?.includes("实现续跑产出"), "主模型收到续跑后的子任务新产出");
+    ok(mainInput?.resumeContext?.includes("旧调研产出"), "主模型收到已完成子任务产出");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "续接整合完成：调研结果沿用，剩余实现已补齐");
+  })();
+
+  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示、长产出摘录与按需读取、中断续接");
 }
 
 main().catch((error) => {

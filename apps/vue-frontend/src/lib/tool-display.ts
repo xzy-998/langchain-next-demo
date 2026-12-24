@@ -95,3 +95,17 @@ export function formatToolDuration(ms: number) {
   const rest = seconds % 60;
   return rest ? `${minutes}分钟${rest}秒` : `${minutes}分钟`;
 }
+
+// 会话累计用时格式化：向下取整到秒，依次展示秒、分秒与小时分钟，适合顶栏持续计时。
+export function formatSessionDuration(ms: number) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}秒`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  if (totalMinutes < 60) {
+    const seconds = totalSeconds % 60;
+    return seconds ? `${totalMinutes}分${seconds}秒` : `${totalMinutes}分钟`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes ? `${hours}小时${String(minutes).padStart(2, "0")}分` : `${hours}小时`;
+}

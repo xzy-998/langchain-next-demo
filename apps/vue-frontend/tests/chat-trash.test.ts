@@ -73,15 +73,27 @@ await test('启动时清理磁盘上已过期的回收站', async () => {
   assert.deepEqual(writes.at(-1)?.values['chat-trash-v1'], []);
 });
 
-// 保留期限默认 2 小时：1 小时后仍在，3 小时后消失。
-await test('默认保留 2 小时', async () => {
+// 保留期限默认 24 小时：23 小时后仍在，25 小时后消失。
+await test('默认保留 24 小时', async () => {
   const { cache, advance } = createHarness(null);
   await cache.initialize(() => ({ threads: [baseThread], values: {} }));
   cache.softDeleteThread(baseThread);
-  advance(60 * 60 * 1000);
-  assert.equal(cache.readTrash().length, 1, '1 小时后仍可恢复');
+  advance(23 * 60 * 60 * 1000);
+  assert.equal(cache.readTrash().length, 1, '23 小时后仍可恢复');
   advance(2 * 60 * 60 * 1000);
-  assert.deepEqual(cache.readTrash(), [], '3 小时后自动清除');
+  assert.deepEqual(cache.readTrash(), [], '25 小时后自动清除');
+});
+
+// 清空回收站：一次移除全部条目并写回空列表。
+await test('清空回收站并持久化', async () => {
+  const { cache, writes } = createHarness(null);
+  await cache.initialize(() => ({ threads: [baseThread], values: {} }));
+  cache.softDeleteThread(baseThread);
+  assert.equal(cache.clearTrash(), 1);
+  assert.deepEqual(cache.readTrash(), []);
+  await cache.flush();
+  assert.deepEqual(writes.at(-1)?.values['chat-trash-v1'], []);
+  assert.equal(cache.clearTrash(), 0, '重复清空返回 0 且不产生额外变更');
 });
 
 // 回收站格式损坏：忽略坏条目，不影响其余缓存读取。

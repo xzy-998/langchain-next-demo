@@ -1,25 +1,12 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useChatStore } from "../../stores/chat";
-import { toolActionSummary, formatToolDuration } from "../../lib/tool-display";
+import { formatToolDuration } from "../../lib/tool-display";
 
 const chat = useChatStore();
 
-const runningTool = computed(() => chat.runningTool);
-const toolLabel = computed(() => {
-  const tool = runningTool.value;
-  if (!tool || !tool.title) return "";
-  return toolActionSummary(tool) || tool.title;
-});
-
-// 分派模式：显示正在干活的子智能体任务标题。
-const runningSubtask = computed(() => {
-  const dispatch = chat.activeDispatch;
-  const sub = dispatch?.subtasks?.find((item) => item.status === "running");
-  return sub ? `${sub.role} · ${sub.title}` : "";
-});
-
-const activityText = computed(() => runningSubtask.value || toolLabel.value || "正在思考");
+// 进度视图与时间线等待气泡、任务侧栏共用，展示当前轮次、阶段、工具/子任务计数与确定性进度。
+const progressView = computed(() => chat.turnProgressView);
 
 // 任务运行期间每秒刷新当前时间，累计用时持续增长；结束后停止计时。
 const nowTick = ref(Date.now());
@@ -43,14 +30,42 @@ const tokenText = computed(() => {
   if (!output) return "";
   return output >= 1000 ? `${(output / 1000).toFixed(1)}k tokens` : `${output} tokens`;
 });
+
+// 提示词缓存命中率：已缓存输入 / 总输入，直观反馈缓存优化效果。
+const usageText = computed(() => {
+  const usage = chat.usage;
+  const parts: string[] = [];
+  if (tokenText.value) parts.push(tokenText.value);
+  if (usage?.input) parts.push(`缓存 ${Math.min(100, Math.round(((usage.cached || 0) / usage.input) * 100))}%`);
+  return parts.join(" · ");
+});
 </script>
 
 <template>
-  <!-- 聊天框上方的实时改动进度：当前工具/子智能体、耗时与 token，点击打开任务侧栏。 -->
-  <div v-if="chat.loading" class="turn-activity">
+  <!-- 聊天框上方的实时进度：当前阶段与活动、累计用时/token、确定进度条，点击打开任务侧栏。 -->
+  <div v-if="chat.loading" class="turn-activity" role="status" aria-live="polite">
     <span class="ta-spin" aria-hidden="true"></span>
-    <span class="ta-text">{{ activityText }}</span>
-    <span class="ta-meta">任务累计用时 {{ elapsedText }}<template v-if="tokenText"> · {{ tokenText }}</template></span>
+    <div class="ta-body">
+      <div class="ta-line">
+        <span class="ta-text">{{ progressView.title }}</span>
+        <span class="ta-meta">任务累计用时 {{ elapsedText }}<template v-if="usageText"> · {{ usageText }}</template></span>
+      </div>
+      <div class="ta-sub">
+        <span class="ta-detail">{{ progressView.detail }}</span>
+        <span v-if="progressView.counters.length" class="ta-counters">{{ progressView.counters.join(" · ") }}</span>
+      </div>
+      <div
+        v-if="progressView.percent !== null"
+        class="ta-progress"
+        role="progressbar"
+        :aria-valuenow="progressView.percent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-label="`当前进度 ${progressView.percent}%`"
+      >
+        <span :style="{ width: `${progressView.percent}%` }"></span>
+      </div>
+    </div>
     <button type="button" class="ta-open" @click="chat.toggleInspector()">任务</button>
   </div>
 </template>
@@ -58,8 +73,7 @@ const tokenText = computed(() => {
 <style scoped>
 .turn-activity {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
   max-width: 720px;
   margin: 0 auto 8px;
   padding: 0 6px;
@@ -70,30 +84,74 @@ const tokenText = computed(() => {
   width: 12px;
   height: 12px;
   flex: 0 0 12px;
+  margin-top: 4px;
   border: 2px solid color-mix(in srgb, var(--ink) 15%, transparent);
   border-top-color: var(--ink);
   border-radius: 50%;
   animation: ta-rotate 0.9s linear infinite;
 }
 @keyframes ta-rotate { to { transform: rotate(360deg); } }
+.ta-body {
+  flex: 1;
+  min-width: 0;
+  margin-left: 10px;
+}
+.ta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
 .ta-text {
   min-width: 0;
   overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ink);
-  background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 50%, var(--muted) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: ta-shimmer 2.4s ease infinite;
 }
-@keyframes ta-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-.ta-meta { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
-.ta-open {
+.ta-meta {
   flex: 0 0 auto;
   margin-left: auto;
+  padding-left: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.ta-sub {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.ta-detail {
+  min-width: 0;
+  color: var(--muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ta-counters {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ta-progress {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.ta-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-2);
+  transition: width 0.25s ease;
+}
+.ta-open {
+  flex: 0 0 auto;
+  margin-left: 10px;
+  margin-top: 1px;
   border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
   border-radius: 999px;
   padding: 2px 10px;

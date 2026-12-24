@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
+import { ElMessageBox } from "element-plus";
 import { Plus } from "@element-plus/icons-vue";
 import CapabilityCard from "../../components/desk/capability-card.vue";
 import DeskHero from "../../components/desk/desk-hero.vue";
@@ -23,22 +24,53 @@ const skills = computed(() => [
 ]);
 
 function save() {
-  if (!name.value.trim() || !prompt.value.trim()) return;
+  const normalized = name.value.trim().replace(/^\$/, "").toLowerCase();
+  if (!normalized || !prompt.value.trim()) {
+    chat.notify("请填写技能名称和技能提示词");
+    return;
+  }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(normalized)) {
+    chat.notify("技能名只能包含小写字母、数字和短横线，且以字母或数字开头");
+    return;
+  }
+  if ([...BUILTIN_SKILLS, ...chat.customSkills].some((skill) => skill.name.toLowerCase() === normalized)) {
+    chat.notify("同名技能已存在，请换一个名称");
+    return;
+  }
   chat.addSkill({
-    name: name.value.trim().replace(/^\$/, ""),
-    description: description.value.trim() || name.value,
+    name: normalized,
+    description: description.value.trim() || normalized,
     prompt: prompt.value.trim(),
     enabled: true,
   });
   name.value = "";
   description.value = "";
   prompt.value = "";
+  chat.notify("技能已保存");
 }
 
+// 插入技能到会话时保留已有草稿，避免覆盖正在输入的内容。
 function useSkill(skillName: string) {
-  chat.input = `$${skillName} `;
+  const current = chat.input;
+  const separator = current && !/\s$/.test(current) ? " " : "";
+  chat.input = `${current}${separator}$${skillName} `;
   chat.focusComposer();
   void router.push("/chat");
+}
+
+// 删除自定义技能前二次确认，避免误触丢失已保存的提示词。
+async function removeSkill(skillName: string) {
+  try {
+    await ElMessageBox.confirm(`删除自定义技能 $${skillName}？删除后无法恢复，已插入的消息不受影响。`, "删除技能", {
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+  } catch {
+    return;
+  }
+  chat.removeSkill(skillName);
+  chat.notify("技能已删除");
 }
 </script>
 
@@ -78,7 +110,7 @@ function useSkill(skillName: string) {
       >
         <template #footer>
           <button type="button" class="chip on" @click="useSkill(skill.name)">插入到会话</button>
-          <button v-if="skill.custom" type="button" class="chip" @click="chat.removeSkill(skill.name)">删除</button>
+          <button v-if="skill.custom" type="button" class="chip" @click="removeSkill(skill.name)">删除</button>
         </template>
       </CapabilityCard>
     </div>

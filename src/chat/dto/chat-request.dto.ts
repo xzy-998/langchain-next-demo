@@ -1,6 +1,6 @@
 import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Matches, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Matches, ValidateNested } from "class-validator";
 
 export class ChatHistoryMessageDto {
   @ApiProperty({ description: "角色", enum: ["user", "assistant", "system"] })
@@ -43,6 +43,52 @@ export class ChatImageDto {
   @IsString({ message: "图片内容必须是字符串" })
   @Matches(/^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/, { message: "图片格式不受支持" })
   dataUrl: string;
+}
+
+export class ChatResumeSubtaskDto {
+  @ApiProperty({ description: "子任务标识" })
+  @IsString()
+  @IsNotEmpty()
+  id: string;
+
+  @ApiProperty({ description: "子任务标题" })
+  @IsString()
+  @IsNotEmpty()
+  title: string;
+
+  @ApiProperty({ description: "子任务角色名" })
+  @IsString()
+  @IsNotEmpty()
+  role: string;
+
+  @ApiProperty({ description: "子任务具体要求" })
+  @IsString()
+  @IsNotEmpty()
+  objective: string;
+
+  @ApiProperty({ description: "子任务类型", enum: ["research", "work"] })
+  @IsIn(["research", "work"])
+  kind: "research" | "work";
+
+  @ApiProperty({ description: "依赖的子任务标识", type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  dependsOn: string[];
+
+  @ApiPropertyOptional({ description: "中断前状态", enum: ["pending", "running", "completed", "failed", "skipped"] })
+  @IsOptional()
+  @IsIn(["pending", "running", "completed", "failed", "skipped"])
+  status?: "pending" | "running" | "completed" | "failed" | "skipped";
+
+  @ApiPropertyOptional({ description: "中断前已有产出" })
+  @IsOptional()
+  @IsString()
+  output?: string;
+
+  @ApiPropertyOptional({ description: "中断前错误信息" })
+  @IsOptional()
+  @IsString()
+  error?: string;
 }
 
 export class ChatRequestDto {
@@ -155,6 +201,19 @@ export class ChatRequestDto {
   @IsOptional()
   @IsString()
   turnId?: string;
+
+  @ApiPropertyOptional({ description: "中断续接上下文：中断前的计划、工具结果、部分回答等真实进度" })
+  @IsOptional()
+  @IsString()
+  resumeContext?: string;
+
+  @ApiPropertyOptional({ description: "中断分派回合已有子任务进度", type: [ChatResumeSubtaskDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ChatResumeSubtaskDto)
+  resumeSubtasks?: ChatResumeSubtaskDto[];
 }
 
 export class ApproveToolDto {

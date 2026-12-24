@@ -53,12 +53,12 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  // 手动连接或重连：连接失败时把原因带在状态里返回，便于配置界面直接展示。
+  // 手动连接或重连：服务器不存在时返回 400；连接失败的原因记录在状态里返回，便于配置界面直接展示。
   async connect(id: string) {
     try {
       await this.manager.connect(id);
     } catch (error) {
-      console.error("MCP 连接失败:", error);
+      throw new BadRequestException(error instanceof Error ? error.message : "连接 MCP 服务器失败");
     }
     return { status: this.manager.statusList().find((item) => item.id === id) };
   }

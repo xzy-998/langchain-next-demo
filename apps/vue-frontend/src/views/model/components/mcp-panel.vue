@@ -187,7 +187,12 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
     }
   }
   if (!response.ok) {
-    const message = data && typeof data === "object" && typeof (data as Record<string, unknown>).message === "string" ? (data as { message: string }).message : `请求失败（${response.status}）`;
+    const record = data && typeof data === "object" ? data as Record<string, unknown> : null;
+    const message = typeof record?.error === "string" && record.error
+      ? record.error
+      : typeof record?.message === "string" && record.message
+        ? record.message
+        : `请求失败（${response.status}）`;
     throw new Error(message);
   }
   return data;
@@ -196,14 +201,15 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
 async function loadAll() {
   loading.value = true;
   try {
-    const [serverPayload, statusPayload, toolsPayload] = await Promise.all([
+    const [serverResult, statusResult, toolsResult] = await Promise.allSettled([
       requestJson("/api/mcp/servers"),
       requestJson("/api/mcp/status"),
       requestJson("/api/mcp/tools"),
     ]);
-    servers.value = normalizeServers(serverPayload);
-    statusMap.value = buildStatusMap(statusPayload);
-    tools.value = normalizeTools(toolsPayload);
+    if (serverResult.status === "rejected") throw serverResult.reason;
+    servers.value = normalizeServers(serverResult.value);
+    statusMap.value = statusResult.status === "fulfilled" ? buildStatusMap(statusResult.value) : new Map();
+    tools.value = toolsResult.status === "fulfilled" ? normalizeTools(toolsResult.value) : [];
     ready.value = true;
     loadError.value = "";
   } catch (loadFailure) {

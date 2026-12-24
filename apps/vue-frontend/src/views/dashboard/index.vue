@@ -4,10 +4,12 @@ import { useRouter } from "vue-router";
 import { Plus } from "@element-plus/icons-vue";
 import DeskHero from "../../components/desk/desk-hero.vue";
 import { useChatStore } from "../../stores/chat";
+import { useWorkflowStore } from "../../stores/workflow";
 import type { Thread, ThreadActivity } from "../../lib/chat-types";
 import { formatRelative } from "../../lib/workbench-helpers";
 
 const chat = useChatStore();
+const workflow = useWorkflowStore();
 const router = useRouter();
 const groups: Array<{ key: ThreadActivity; label: string; hint: string }> = [
   { key: "working", label: "运行中", hint: "正在跑回合的 Agent" },
@@ -31,6 +33,12 @@ function open(item: Thread) {
 function dispatch() {
   chat.newThread();
   void router.push("/chat");
+}
+
+// 运行中会话可能是聊天回合或工作流，按各自通道中断，避免工作流点击中断无响应。
+function stopItem(item: Thread) {
+  if (item.workflow?.status === "running") workflow.stop(item.id);
+  else chat.stopGeneration(item.id);
 }
 </script>
 
@@ -89,7 +97,7 @@ function dispatch() {
           class="chip"
           role="button"
           tabindex="0"
-          @click.stop="chat.stopGeneration(item.id)"
+          @click.stop="stopItem(item)"
         >中断</span>
       </button>
       <p v-if="!chat.dashboardGroups[group.key].length" class="dash-empty">这一组是空的。</p>

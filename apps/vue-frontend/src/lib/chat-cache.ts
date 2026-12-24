@@ -8,8 +8,8 @@ export type ChatCacheBackend = {
   read: () => Promise<ChatCacheSnapshot | null>;
   write: (changes: ChatCacheChanges) => Promise<void>;
 };
-// 已删会话默认保留 2 小时，期间可在「最近删除」里恢复，超时自动清除。
-export const TRASH_RETENTION_MS = 2 * 60 * 60 * 1000;
+// 已删会话默认保留 24 小时，期间可在「最近删除」里恢复，超时自动清除。
+export const TRASH_RETENTION_MS = 24 * 60 * 60 * 1000;
 const TRASH_KEY = "chat-trash-v1";
 const TRASH_MAX_ENTRIES = 100;
 // loading 读取中，saved 已保存，pending 等待合并写入，saving 正在写入，error 读取或写入失败。
@@ -187,6 +187,15 @@ export function createChatCache(
     return thread as Thread;
   }
 
+  // 清空回收站并持久化，返回清理的条目数；供设置页「最近删除」数据清理使用。
+  function clearTrash(): number {
+    if (!initialized) return 0;
+    const count = trash.length;
+    trash = [];
+    if (count) writeValue(TRASH_KEY, trash);
+    return count;
+  }
+
   // 列出未过期的回收站条目，惰性清理过期项并排队写回。
   // 浅克隆隔离顶层引用即可：嵌套内容只读，避免 60 秒轮询对带大附件的回收站做全量 JSON 深拷贝。
   function readTrash(): TrashedThread[] {
@@ -220,7 +229,7 @@ export function createChatCache(
     })();
   }
 
-  return { initialize, readValue, writeValue, saveThreads, softDeleteThread, restoreThread, readTrash, flush, applyRemoteChanges, readThreads: () => [...threads.values()] };
+  return { initialize, readValue, writeValue, saveThreads, softDeleteThread, restoreThread, clearTrash, readTrash, flush, applyRemoteChanges, readThreads: () => [...threads.values()] };
 }
 
 // 打开网页端 IndexedDB；桌面端首次启动迁移与网页端读写共用同一打开逻辑。

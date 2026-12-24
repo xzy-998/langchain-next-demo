@@ -1,6 +1,6 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import { abortError } from "../abort";
-import { MODEL_CALL_MAX_RETRIES, retryModelCall, retryableStream, wrapModel } from "./llm";
+import { MODEL_CALL_MAX_RETRIES, retryModelCall, retryableStream, supportsOpenAiPromptCacheKey, wrapModel } from "./llm";
 
 type BaseLike = Parameters<typeof wrapModel>[0];
 
@@ -272,6 +272,15 @@ async function main() {
     // 绑定产物也应继续包着重试层（invoke/stream 可用）。
     equal(typeof bound.invoke, "function");
     equal(typeof bound.stream, "function");
+  });
+
+  // 只有官方 OpenAI 域名发送 prompt_cache_key：其他兼容网关保持原有请求体，避免不识别字段报错。
+  await test("prompt_cache_key 仅对官方 OpenAI 域名启用", () => {
+    equal(supportsOpenAiPromptCacheKey("https://api.openai.com/v1"), true);
+    equal(supportsOpenAiPromptCacheKey("https://api.openai.com"), true);
+    equal(supportsOpenAiPromptCacheKey("https://api.deepseek.com"), false);
+    equal(supportsOpenAiPromptCacheKey("https://gateway.example.com/v1"), false);
+    equal(supportsOpenAiPromptCacheKey("not-a-url"), false);
   });
 
   console.log("ok llm.retry：429/401 重试、10 次耗尽、Abort 跳过、退避中中止、建流重试、产出后不重试、bindTools this 绑定");
