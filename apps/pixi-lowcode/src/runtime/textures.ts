@@ -1,0 +1,144 @@
+/**
+ * 运行时纹理仓库：把内嵌图片资源与内置 SVG 图标异步加载为 Pixi 纹理并缓存。
+ * 编辑器画布、预览窗口与导出 HTML 共用同一实现，加载完成时通知宿主重绘。
+ */
+
+import { CanvasSource, ImageSource, Texture } from 'pixi.js';
+import { buildIconDataUrl } from '@/shared/icons';
+import type { Asset } from '@/shared/types';
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('图片解码失败'));
+    image.src = src;
+  });
+}
+
+/** 把 SVG 字符串按目标像素尺寸栅格化到画布并包装为纹理 */
+async function rasterizeIcon(name: string, color: string, strokeWidth: number, pixelSize: number): Promise<Texture> {
+  const size = Math.max(32, Math.min(768, Math.round(pixelSize)));
+  const svgDataUrl = buildIconDataUrl(name, color, strokeWidth, 24);
+  const image = await loadHtmlImage(svgDataUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (context) {
+    context.clearRect(0, 0, size, size);
+    context.drawImage(image, 0, 0, size, size);
+  }
+  const source = new CanvasSource({ resource: canvas, resolution: 1 });
+  return new Texture({ source });
+}
+
+export class TextureStore {
+  private assets: Asset[] = [];
+  private textures = new Map<string, Texture>();
+  private pending = new Map<string, Promise<Texture | null>>();
+  private listeners = new Set<() => void>();
+  private disposed = false;
+
+  constructor(assets: Asset[] = []) {
+    this.assets = assets;
+  }
+
+  /** 更新当前项目的资源列表（资源只增不减时保持缓存有效） */
+  setAssets(assets: Asset[]): void {
+    this.assets = assets;
+  }
+
+  /** 订阅纹理加载完成通知，返回取消订阅函数 */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify(): void {
+    if (this.disposed) return;
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // 单个监听器异常不影响其它订阅者
+      }
+    }
+  }
+
+  /** 获取图片资源纹理；尚未加载完成时返回 null 并异步加载 */
+  getAssetTexture(assetId: string): Texture | null {
+    if (!assetId) return null;
+    const key = `asset:${assetId}`;
+    const cached = this.textures.get(key);
+    if (cached) return cached;
+    if (this.pending.has(key)) return null;
+    const asset = this.assets.find((item) => item.id === assetId && item.kind === 'image');
+    if (!asset) return null;
+    const task = loadHtmlImage(asset.dataUrl)
+      .then((image) => {
+        if (this.disposed) return null;
+        const width = image.naturalWidth || image.width || 1;
+        const height = image.naturalHeight || image.height || 1;
+        const source = new ImageSource({ resource: image, resolution: 1 });
+        const texture = new Texture({ source });
+        // 记录原始像素比，供图片节点按比例适配
+        texture.source.label = `${assetId}:${width}x${height}`;
+        this.textures.set(key, texture);
+        return texture;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.pending.delete(key);
+        this.notify();
+      });
+    this.pending.set(key, task);
+    return null;
+  }
+
+  /** 获取内置图标纹理；pixelSize 会按 32 像素向上取整以复用缓存 */
+  getIconTexture(name: string, color: string, strokeWidth: number, pixelSize: number): Texture | null {
+    const bucket = Math.min(512, Math.max(64, Math.ceil(pixelSize / 32) * 32));
+    const key = `icon:${name}:${color}:${strokeWidth}:${bucket}`;
+    const cached = this.textures.get(key);
+    if (cached) return cached;
+    if (this.pending.has(key)) return null;
+    const task = rasterizeIcon(name, color, strokeWidth, bucket)
+      .then((texture) => {
+        if (this.disposed) {
+          texture.destroy(true);
+          return null;
+        }
+        this.textures.set(key, texture);
+        return texture;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.pending.delete(key);
+        this.notify();
+      });
+    this.pending.set(key, task);
+    return null;
+  }
+
+  /** 读取图片资源的原始尺寸信息（用于图片节点占位与比例计算） */
+  getAssetMeta(assetId: string): Asset | undefined {
+    return this.assets.find((item) => item.id === assetId && item.kind === 'image');
+  }
+
+  /** 销毁全部纹理与缓存 */
+  dispose(): void {
+    this.disposed = true;
+    for (const texture of this.textures.values()) {
+      try {
+        texture.destroy(true);
+      } catch {
+        // 纹理可能已被 Pixi 内部清理
+      }
+    }
+    this.textures.clear();
+    this.pending.clear();
+    this.listeners.clear();
+  }
+}

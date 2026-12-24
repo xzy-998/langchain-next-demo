@@ -6,10 +6,11 @@
 - `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
 - `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
 - `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
+- `pixi-lowcode`：基于 PixiJS 的可视化演示低代码工坊，面向教学课件、功能演示与内容汇报，支持导出独立离线 HTML。
 
-三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
+四个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`、`pixi-lowcode`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
 
-本仓库包含 NestJS 后端、Vue 3 网页前端和 Electron 安装包配置工具。
+本仓库包含 NestJS 后端、Vue 3 网页前端、Pixi 演示工坊和 Electron 安装包配置工具。
 
 Electron 子项目是可视化打包工具：第一次请按 [NSIS 可视化打包工具首次使用教程](apps/electron/README.md) 用示例项目 `vue-userList` 打出安装包。接入自己的页面和自动更新时再看 [Electron 使用与功能说明](apps/electron/ELECTRON_GUIDE.md)。
 
@@ -20,6 +21,7 @@ langchain-next-demo/
 ├─ src/                         NestJS 后端
 ├─ apps/
 │  ├─ vue-frontend/             Vue 3 网页前端
+│  ├─ pixi-lowcode/             基于 PixiJS 的演示低代码工坊与独立 HTML 导出
 │  └─ electron/                 Electron 可视化打包工具
 │  │  ├─ vue3-frontend/         安装包配置页面
 │  │  └─ vue-userList/          可替换的示例业务应用
@@ -46,7 +48,7 @@ npm run install:all
 npm run electron:ui
 ```
 
-`npm run install:all` 依次安装根目录、`apps/vue-frontend`、`apps/electron`、`apps/electron/vue3-frontend` 和 `apps/electron/vue-userList` 的依赖，任一步失败即停止。
+`npm run install:all` 依次安装根目录、`apps/vue-frontend`、`apps/pixi-lowcode`、`apps/electron`、`apps/electron/vue3-frontend` 和 `apps/electron/vue-userList` 的依赖，任一步失败即停止。
 
 `npm run electron:ui` 打开 Electron 可视化工作台，缺少依赖时自动安装。项目选择、开发调试、依赖准备和打包操作在工作台内执行。
 
@@ -96,6 +98,20 @@ npm run start:all
 
 退出 Electron 或按 `Ctrl+C` 会结束本次启动的前后端；任一进程退出时也会停止其余进程。
 
+## 可视化演示工坊（pixi-lowcode）
+
+`apps/pixi-lowcode` 是独立的 PixiJS 低代码创作平台，用于制作教学课件、功能演示和内容汇报。编辑器提供页面与图层管理、21 类可交互节点（文字、形状、图片、图标、按钮、图表、表格、进度条、热点、翻转卡片、选择题、标签页、计时器、粒子特效、分组、步骤条、滑块、代码块、填空题、拖拽排序、连线配对）、48 种动画预设、时间线动画编排、13 种基础交互动作及等待/条件分支、查找与替换、数据导入、页面版式与我的模板、12 种页面转场（含圆形、百叶窗、立方体）与演示预览；内置 12 套模板（新增 8 套：山居秋暝、At the Airport、探究凸透镜成像规律、丝绸之路、水循环、项目交付 SOP、Pulse 3.0 产品更新与运营数据大屏、2026 新茶饮消费趋势调研），并支持把项目导出为单个离线 HTML 文件（运行时、数据与内联素材全部打包，无需服务器或网络）。
+
+```powershell
+# 安装该子项目依赖（根目录 npm run install:all 已包含）
+npm --prefix apps/pixi-lowcode install
+
+# 启动编辑器开发服务器：http://127.0.0.1:33090
+npm run dev:pixi-lowcode
+```
+
+详细功能、数据格式、构建与测试说明见 [Pixi 演示工坊说明](apps/pixi-lowcode/README.md)。
+
 ## 常用命令
 
 | 命令 | 作用 |
@@ -105,9 +121,10 @@ npm run start:all
 | `npm run electron:ui` | 一键启动工作台前端和 Electron 窗口 |
 | `npm run electron` | 启动主 Vue 前端，读取实际地址后打开 Electron 窗口 |
 | `npm run electron -- <前端地址>` | 直接使用指定 URL 打开 Electron，不启动前端 |
+| `npm run dev:pixi-lowcode` | 启动 Pixi 演示工坊编辑器（`http://127.0.0.1:33090`） |
 | `npm run push:all` | 所有分支和标签同时推送到 origin（Gitee）与 github，github 上本地 master 映射为 main |
 | `npm run push:master` | 只推送 master：Gitee 推为 master，github 推为 main |
-| `npm run push:<分支名>` | 只推送指定分支到两个远程，支持 `push:ai-chat`、`push:anime-frame-studio`、`push:local-project-manager` |
+| `npm run push:<分支名>` | 只推送指定分支到两个远程，支持 `push:ai-chat`、`push:anime-frame-studio`、`push:local-project-manager`、`push:pixi-lowcode` |
 
 根目录提供以上入口。不带地址时，命令启动主 Vue 前端，等待 Vite 就绪后使用实际监听地址打开 Electron；传入地址时直接连接，不启动或接管前端服务：
 
@@ -143,6 +160,7 @@ node node_modules/typescript/bin/tsc --noEmit
 ## 操作文档
 
 - [Vue 3 网页前端](apps/vue-frontend/README.md)
+- [Pixi 演示工坊（pixi-lowcode）](apps/pixi-lowcode/README.md)
 - [第一次使用可视化打包工具](apps/electron/README.md)（从安装依赖到打出 `.exe`）
 - [Electron 二次接入与功能说明](apps/electron/ELECTRON_GUIDE.md)（标题栏、更新、自己的业务项目）
 

@@ -1,0 +1,993 @@
+<script setup lang="ts">
+/**
+ * 左侧面板：页面列表、图层树与素材库三个标签页。
+ * 页面可切换/重命名/复制/排序/删除；图层可选中/显隐/锁定/调整层级；素材可上传、拖入画布与删除。
+ */
+import { computed, onBeforeUnmount, ref } from 'vue';
+import PageThumbSvg from '@/components/PageThumbSvg.vue';
+import UiIcon from '@/components/UiIcon.vue';
+import PageLayoutPicker from '@/components/editor/PageLayoutPicker.vue';
+import { formatBytes } from '@/shared/format';
+import { createId } from '@/shared/ids';
+import { createNode } from '@/shared/defaults';
+import { pageThumb } from '@/lib/thumb';
+import type { Asset, GroupNode, Page, SceneNode } from '@/shared/types';
+import { useEditorStore, type LeftTab } from '@/stores/editor';
+import { useToastStore } from '@/stores/toast';
+
+const store = useEditorStore();
+const toast = useToastStore();
+
+const tabs: { id: LeftTab; label: string; icon: string }[] = [
+  { id: 'pages', label: '页面', icon: 'pages' },
+  { id: 'layers', label: '图层', icon: 'layers' },
+  { id: 'assets', label: '素材', icon: 'image' },
+];
+
+const imageInput = ref<HTMLInputElement | null>(null);
+const audioInput = ref<HTMLInputElement | null>(null);
+const collapsedGroups = ref<Set<string>>(new Set());
+const uploading = ref(false);
+const playingId = ref<string | null>(null);
+const layoutPickerOpen = ref(false);
+let previewAudio: HTMLAudioElement | null = null;
+
+// ---------------- 页面新建入口 ----------------
+
+/** 打开版式选择弹窗（新建页面或插入版式） */
+function openLayoutPicker(): void {
+  layoutPickerOpen.value = true;
+}
+
+/** 关闭版式选择弹窗 */
+function closeLayoutPicker(): void {
+  layoutPickerOpen.value = false;
+}
+
+// ---------------- 页面缩略图 ----------------
+
+/** 为每页生成缩略图描述，内容变化时自动刷新 */
+const pageThumbs = computed(() => {
+  const project = store.project;
+  if (!project) return [];
+  return project.pages.map((page) => pageThumb(page, project));
+});
+
+/** 页面是否包含入场动画（用于卡片角标提示） */
+function pageHasAnimation(page: Page): boolean {
+  return page.nodes.some((node) => node.animations.some((clip) => clip.trigger === 'enter' && clip.enabled));
+}
+
+function selectPage(index: number): void {
+  store.setPage(index);
+}
+
+function onPageNameChange(index: number, event: Event): void {
+  store.renamePage(index, (event.target as HTMLInputElement).value);
+}
+
+// ---------------- 图层树 ----------------
+
+interface LayerRow {
+  node: SceneNode;
+  depth: number;
+  isTop: boolean;
+  hasChildren: boolean;
+  collapsed: boolean;
+}
+
+/** 图层行图标名称映射 */
+const LAYER_ICONS: Record<SceneNode['type'], string> = {
+  text: 'text',
+  shape: 'shapes',
+  image: 'image',
+  icon: 'target',
+  button: 'cursor',
+  chart: 'chartBar',
+  table: 'grid',
+  progress: 'chartLine',
+  hotspot: 'target',
+  flipCard: 'refresh',
+  quizChoice: 'check',
+  tabs: 'blocks',
+  timer: 'clock',
+  effect: 'sparkles',
+  group: 'group',
+  stepper: 'list',
+  slider: 'settings',
+  codeBlock: 'file',
+  fillBlank: 'edit',
+  sortable: 'drag',
+  matching: 'link',
+};
+
+/** 深度优先展开图层，顶层节点按绘制顺序倒序（顶层在最上） */
+const layerRows = computed<LayerRow[]>(() => {
+  const nodes = store.currentPage?.nodes ?? [];
+  const rows: LayerRow[] = [];
+  const walk = (list: SceneNode[], depth: number): void => {
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      const node = list[index];
+      const isGroup = node.type === 'group';
+      const collapsed = collapsedGroups.value.has(node.id);
+      rows.push({ node, depth, isTop: depth === 0, hasChildren: isGroup && (node as GroupNode).children.length > 0, collapsed });
+      if (isGroup && !collapsed) walk((node as GroupNode).children, depth + 1);
+    }
+  };
+  walk(nodes, 0);
+  return rows;
+});
+
+function toggleGroup(id: string): void {
+  const next = new Set(collapsedGroups.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsedGroups.value = next;
+}
+
+/** 图层行点击：单选或 Shift 追加选择 */
+function onLayerClick(node: SceneNode, event: MouseEvent): void {
+  if (event.shiftKey || event.ctrlKey || event.metaKey) {
+    store.select([node.id], 'add');
+  } else {
+    store.select([node.id], 'replace');
+  }
+}
+
+// ---------------- 素材库 ----------------
+
+/** 素材列表：图片在前、音频在后，按名称排序 */
+const sortedAssets = computed<Asset[]>(() => {
+  const list = store.project?.assets ?? [];
+  return [...list].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'image' ? -1 : 1;
+    return a.name.localeCompare(b.name, 'zh-Hans-CN');
+  });
+});
+
+function pickImageFile(): void {
+  imageInput.value?.click();
+}
+
+function pickAudioFile(): void {
+  audioInput.value?.click();
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('文件读取失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** 读取图片尺寸 */
+function imageSize(dataUrl: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve({ width: image.naturalWidth || 1, height: image.naturalHeight || 1 });
+    image.onerror = () => resolve({ width: 4, height: 3 });
+    image.src = dataUrl;
+  });
+}
+
+/** 上传图片素材到项目资源库 */
+async function onImageUpload(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = '';
+  if (files.length === 0) return;
+  uploading.value = true;
+  try {
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) {
+        toast.warn(`已跳过非图片文件：${file.name}`);
+        continue;
+      }
+      if (file.size > 8 * 1024 * 1024) toast.warn(`「${file.name}」超过 8MB，导出文件会较大`);
+      const dataUrl = await readAsDataUrl(file);
+      const size = await imageSize(dataUrl);
+      store.addAsset({
+        id: createId('as'),
+        name: file.name.replace(/\.[^.]+$/, '') || '图片',
+        kind: 'image',
+        mime: file.type || 'image/png',
+        dataUrl,
+        width: size.width,
+        height: size.height,
+        size: file.size,
+      });
+    }
+    toast.success('图片已上传，可拖到画布或点击「放入画布」');
+  } catch (error) {
+    toast.error(`上传失败：${error instanceof Error ? error.message : '未知错误'}`);
+  } finally {
+    uploading.value = false;
+  }
+}
+
+/** 上传音频素材（旁白或交互音效） */
+async function onAudioUpload(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = '';
+  if (files.length === 0) return;
+  uploading.value = true;
+  try {
+    for (const file of files) {
+      if (!file.type.startsWith('audio/')) {
+        toast.warn(`已跳过非音频文件：${file.name}`);
+        continue;
+      }
+      if (file.size > 6 * 1024 * 1024) toast.warn(`「${file.name}」超过 6MB，建议压缩后使用`);
+      const dataUrl = await readAsDataUrl(file);
+      store.addAsset({
+        id: createId('as'),
+        name: file.name.replace(/\.[^.]+$/, '') || '音频',
+        kind: 'audio',
+        mime: file.type || 'audio/mpeg',
+        dataUrl,
+        size: file.size,
+      });
+    }
+    toast.success('音频已上传，可在旁白或交互动作中选用');
+  } catch (error) {
+    toast.error(`上传失败：${error instanceof Error ? error.message : '未知错误'}`);
+  } finally {
+    uploading.value = false;
+  }
+}
+
+/** 开始拖拽素材到画布 */
+function onAssetDragStart(event: DragEvent, asset: Asset): void {
+  if (asset.kind !== 'image') {
+    event.preventDefault();
+    return;
+  }
+  event.dataTransfer?.setData('application/x-plc-asset', JSON.stringify({ assetId: asset.id }));
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
+}
+
+/** 点击图片素材直接放到画布中央 */
+function placeImage(asset: Asset): void {
+  if (asset.kind !== 'image') return;
+  const width = 480;
+  const ratio = asset.width && asset.height ? asset.height / asset.width : 0.62;
+  const node = createNode('image', {
+    name: asset.name,
+    assetId: asset.id,
+    fit: 'cover',
+    width,
+    height: Math.max(60, Math.round(width * ratio)),
+    radius: 16,
+  });
+  store.addNodeAtViewportCenter(node);
+  toast.success(`已添加图片「${asset.name}」`);
+}
+
+/** 试听音频素材 */
+function previewAudioAsset(asset: Asset): void {
+  if (asset.kind !== 'audio') return;
+  if (previewAudio) {
+    previewAudio.pause();
+    previewAudio = null;
+  }
+  if (playingId.value === asset.id) {
+    playingId.value = null;
+    return;
+  }
+  const audio = new Audio(asset.dataUrl);
+  previewAudio = audio;
+  playingId.value = asset.id;
+  audio.onended = () => {
+    if (previewAudio === audio) previewAudio = null;
+    if (playingId.value === asset.id) playingId.value = null;
+  };
+  audio.play().catch(() => {
+    toast.warn('音频无法播放，请检查文件格式');
+    playingId.value = null;
+  });
+}
+
+/** 删除素材（如被引用会提示先从页面移除） */
+function deleteAsset(asset: Asset): void {
+  if (store.assetIsUsed(asset.id)) {
+    toast.warn('该素材正被页面或节点引用，删除后相关引用会被清理');
+  }
+  store.removeAsset(asset.id);
+  if (playingId.value === asset.id) {
+    previewAudio?.pause();
+    playingId.value = null;
+  }
+}
+
+onBeforeUnmount(() => {
+  previewAudio?.pause();
+  previewAudio = null;
+});
+</script>
+
+<template>
+  <aside class="left-panel" :class="{ 'is-collapsed': store.leftCollapsed }">
+    <template v-if="!store.leftCollapsed">
+      <div class="panel-tabs" role="tablist">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          class="panel-tab"
+          :class="{ 'is-active': store.leftTab === tab.id }"
+          role="tab"
+          :aria-selected="store.leftTab === tab.id"
+          @click="store.leftTab = tab.id"
+        >
+          <UiIcon :name="tab.icon" :size="15" />
+          <span>{{ tab.label }}</span>
+          <em v-if="tab.id === 'pages'">{{ store.pages.length }}</em>
+          <em v-else-if="tab.id === 'layers'">{{ store.currentPage?.nodes.length ?? 0 }}</em>
+          <em v-else>{{ sortedAssets.length }}</em>
+        </button>
+        <button type="button" class="collapse-btn" title="收起面板" aria-label="收起面板" @click="store.leftCollapsed = true">
+          <UiIcon name="chevronLeft" :size="15" />
+        </button>
+      </div>
+
+      <!-- 页面列表 -->
+      <div v-if="store.leftTab === 'pages'" class="panel-body">
+        <div class="panel-actions page-actions">
+          <button type="button" class="btn btn-sm btn-dark page-new-btn" @click="openLayoutPicker">
+            <UiIcon name="plus" :size="14" />
+            <span>新建页面</span>
+          </button>
+          <button type="button" class="btn btn-sm page-layout-btn" title="从版式模板新建或插入版式" @click="openLayoutPicker">
+            <UiIcon name="blocks" :size="14" />
+            <span>版式</span>
+          </button>
+        </div>
+        <div class="page-list">
+          <div
+            v-for="(page, index) in store.pages"
+            :key="page.id"
+            class="page-card"
+            :class="{ 'is-active': index === store.pageIndex }"
+            @click="selectPage(index)"
+          >
+            <div class="page-thumb-box">
+              <PageThumbSvg :thumb="pageThumbs[index].marks ? pageThumbs[index] : { background: '#edf2ee', background2: '#edf2ee', gradient: false, marks: [] }" />
+              <span class="page-number">{{ String(index + 1).padStart(2, '0') }}</span>
+              <span v-if="pageHasAnimation(page)" class="page-anim-dot" title="包含入场动画"></span>
+            </div>
+            <div class="page-info">
+              <input
+                class="page-name"
+                :value="page.name"
+                maxlength="30"
+                aria-label="页面名称"
+                @focus="selectPage(index)"
+                @click.stop
+                @change="onPageNameChange(index, $event)"
+                @keydown.enter="($event.target as HTMLInputElement).blur()"
+              />
+              <div class="page-meta">
+                <span>{{ page.nodes.length }} 个元素</span>
+                <span class="page-ops" @click.stop>
+                  <button type="button" title="上移" aria-label="上移页面" :disabled="index === 0" @click="store.movePage(index, -1)">
+                    <UiIcon name="arrowUp" :size="13" />
+                  </button>
+                  <button type="button" title="下移" aria-label="下移页面" :disabled="index === store.pages.length - 1" @click="store.movePage(index, 1)">
+                    <UiIcon name="arrowDown" :size="13" />
+                  </button>
+                  <button type="button" title="复制页面" aria-label="复制页面" @click="store.duplicatePage(index)">
+                    <UiIcon name="copy" :size="13" />
+                  </button>
+                  <button type="button" title="删除页面" aria-label="删除页面" class="is-danger" @click="store.deletePage(index)">
+                    <UiIcon name="trash" :size="13" />
+                  </button>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-if="store.pages.length === 0" class="empty-state">还没有页面</div>
+      </div>
+
+      <!-- 图层列表 -->
+      <div v-else-if="store.leftTab === 'layers'" class="panel-body panel-body-flush">
+        <div class="layers-tip">上方为更靠前的图层，点击选中，Shift 可多选。</div>
+        <div class="layer-list">
+          <div
+            v-for="row in layerRows"
+            :key="row.node.id"
+            class="layer-row"
+            :class="{ 'is-selected': store.selectedIds.includes(row.node.id), 'is-hidden-node': !row.node.visible, 'is-locked': row.node.locked }"
+            :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
+            @click="onLayerClick(row.node, $event)"
+          >
+            <button
+              v-if="row.hasChildren"
+              type="button"
+              class="layer-caret"
+              :aria-label="row.collapsed ? '展开分组' : '折叠分组'"
+              @click.stop="toggleGroup(row.node.id)"
+            >
+              <UiIcon :name="row.collapsed ? 'chevronRight' : 'chevronDown'" :size="12" />
+            </button>
+            <span v-else class="layer-caret-space"></span>
+            <UiIcon class="layer-type-icon" :name="LAYER_ICONS[row.node.type]" :size="14" />
+            <span class="layer-name ellipsis" :title="row.node.name">{{ row.node.name }}</span>
+            <span class="layer-ops" @click.stop>
+              <button
+                type="button"
+                title="上移一层"
+                aria-label="上移一层"
+                @click="store.reorderNode(row.node.id, 'forward')"
+              >
+                <UiIcon name="arrowUp" :size="12" />
+              </button>
+              <button
+                type="button"
+                title="下移一层"
+                aria-label="下移一层"
+                @click="store.reorderNode(row.node.id, 'backward')"
+              >
+                <UiIcon name="arrowDown" :size="12" />
+              </button>
+              <button
+                type="button"
+                :title="row.node.visible ? '隐藏' : '显示'"
+                :aria-label="row.node.visible ? '隐藏图层' : '显示图层'"
+                @click="store.toggleNodeVisibility(row.node.id)"
+              >
+                <UiIcon :name="row.node.visible ? 'eye' : 'eyeOff'" :size="13" />
+              </button>
+              <button
+                type="button"
+                :title="row.node.locked ? '解锁' : '锁定'"
+                :aria-label="row.node.locked ? '解锁图层' : '锁定图层'"
+                @click="store.toggleNodeLock(row.node.id)"
+              >
+                <UiIcon :name="row.node.locked ? 'lock' : 'unlock'" :size="13" />
+              </button>
+            </span>
+          </div>
+          <div v-if="layerRows.length === 0" class="empty-state">
+            <strong>本页暂无元素</strong>
+            从最左侧工具栏添加文字、形状或组件
+          </div>
+        </div>
+      </div>
+
+      <!-- 素材列表 -->
+      <div v-else class="panel-body">
+        <div class="asset-upload-row">
+          <button type="button" class="btn btn-sm asset-upload-btn" :disabled="uploading" @click="pickImageFile">
+            <UiIcon name="image" :size="14" />
+            <span>上传图片</span>
+          </button>
+          <button type="button" class="btn btn-sm asset-upload-btn" :disabled="uploading" @click="pickAudioFile">
+            <UiIcon name="music" :size="14" />
+            <span>上传音频</span>
+          </button>
+        </div>
+        <div v-if="sortedAssets.length === 0" class="empty-state">
+          <strong>还没有素材</strong>
+          上传的图片与音频会内嵌在项目里，可在此拖入画布或用于旁白与交互音效。
+        </div>
+        <div v-else class="asset-list">
+          <div
+            v-for="asset in sortedAssets"
+            :key="asset.id"
+            class="asset-item"
+            :class="{ 'is-audio': asset.kind === 'audio' }"
+            :draggable="asset.kind === 'image'"
+            @dragstart="onAssetDragStart($event, asset)"
+          >
+            <div class="asset-thumb">
+              <img v-if="asset.kind === 'image'" :src="asset.dataUrl" :alt="asset.name" draggable="false" />
+              <UiIcon v-else name="music" :size="20" />
+            </div>
+            <div class="asset-info">
+              <div class="asset-name ellipsis" :title="asset.name">{{ asset.name }}</div>
+              <div class="asset-meta">
+                <span>{{ asset.kind === 'image' ? '图片' : '音频' }}</span>
+                <span v-if="asset.width && asset.height">{{ asset.width }}×{{ asset.height }}</span>
+                <span v-if="asset.size">{{ formatBytes(asset.size) }}</span>
+              </div>
+              <div class="asset-ops">
+                <button v-if="asset.kind === 'image'" type="button" class="mini-link" @click="placeImage(asset)">放入画布</button>
+                <button v-else type="button" class="mini-link" @click="previewAudioAsset(asset)">
+                  {{ playingId === asset.id ? '停止试听' : '试听' }}
+                </button>
+                <button type="button" class="mini-link is-danger" @click="deleteAsset(asset)">删除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="asset-hint">
+          <UiIcon name="info" :size="13" />
+          <span>拖拽图片素材到画布可直接放置；音频可在页面旁白或交互动作中选用。</span>
+        </div>
+      </div>
+    </template>
+
+    <div v-else class="collapsed-strip">
+      <button
+        v-for="tab in tabs"
+        :key="tab.id"
+        type="button"
+        class="strip-btn"
+        :class="{ 'is-active': store.leftTab === tab.id }"
+        :title="tab.label"
+        :aria-label="tab.label"
+        @click="store.leftTab = tab.id; store.leftCollapsed = false"
+      >
+        <UiIcon :name="tab.icon" :size="18" />
+      </button>
+      <button type="button" class="strip-btn strip-expand" title="展开面板" aria-label="展开面板" @click="store.leftCollapsed = false">
+        <UiIcon name="chevronRight" :size="16" />
+      </button>
+    </div>
+
+    <input ref="imageInput" type="file" class="sr-only" accept="image/*" multiple @change="onImageUpload" />
+    <input ref="audioInput" type="file" class="sr-only" accept="audio/*" multiple @change="onAudioUpload" />
+    <!-- 版式选择弹窗：新建页面或向当前页插入版式 -->
+    <PageLayoutPicker :open="layoutPickerOpen" @close="closeLayoutPicker" />
+  </aside>
+</template>
+
+<style scoped>
+.left-panel {
+  width: 272px;
+  flex: none;
+  min-height: 0;
+  background: #fbfcfb;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 12;
+}
+.left-panel.is-collapsed {
+  width: 44px;
+}
+.panel-tabs {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--line-soft);
+  flex: none;
+}
+.panel-tab {
+  flex: 1;
+  height: 30px;
+  margin-right: 3px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0 4px;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+.panel-tab .ui-icon {
+  margin-right: 4px;
+}
+.panel-tab em {
+  margin-left: 4px;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--faint);
+}
+.panel-tab:hover {
+  background: var(--paper-2);
+  color: var(--text);
+}
+.panel-tab.is-active {
+  background: var(--pine);
+  color: #f2f8f6;
+}
+.panel-tab.is-active em {
+  color: rgba(242, 248, 246, 0.6);
+}
+.collapse-btn {
+  width: 24px;
+  height: 28px;
+  flex: none;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.collapse-btn:hover {
+  background: var(--paper-2);
+  color: var(--text);
+}
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+}
+.panel-body-flush {
+  padding: 0;
+}
+.panel-actions {
+  margin-bottom: 10px;
+  flex: none;
+}
+.page-actions {
+  display: flex;
+  align-items: center;
+}
+.page-new-btn {
+  flex: 1;
+  min-width: 0;
+}
+.page-layout-btn {
+  flex: none;
+  margin-left: 6px;
+}
+.page-list {
+  display: flex;
+  flex-direction: column;
+}
+.page-card {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.page-card:hover {
+  border-color: #bccfc7;
+}
+.page-card.is-active {
+  border-color: var(--pine-3);
+  box-shadow: 0 0 0 3px rgba(29, 92, 84, 0.12);
+}
+.page-thumb-box {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #e9efec;
+  overflow: hidden;
+}
+.page-number {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(11, 20, 21, 0.7);
+  color: #f2f7f5;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+}
+.page-anim-dot {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 3px rgba(244, 183, 64, 0.28);
+}
+.page-info {
+  padding: 7px 8px 6px;
+}
+.page-name {
+  width: 100%;
+  height: 26px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  outline: none;
+}
+.page-name:hover {
+  border-color: var(--line);
+}
+.page-name:focus {
+  border-color: var(--pine-3);
+  background: #fff;
+}
+.page-meta {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.page-ops {
+  display: inline-flex;
+  align-items: center;
+}
+.page-ops button {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.page-ops button:hover:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--text);
+}
+.page-ops button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.page-ops button.is-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.layers-tip {
+  padding: 8px 12px;
+  font-size: 11px;
+  color: var(--faint);
+  border-bottom: 1px solid var(--line-soft);
+  flex: none;
+}
+.layer-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+.layer-row {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-right: 6px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  user-select: none;
+}
+.layer-row:hover {
+  background: var(--paper-2);
+}
+.layer-row.is-selected {
+  background: rgba(29, 92, 84, 0.12);
+  border-left-color: var(--pine-3);
+}
+.layer-row.is-hidden-node .layer-name,
+.layer-row.is-hidden-node .layer-type-icon {
+  opacity: 0.42;
+}
+.layer-row.is-locked .layer-name {
+  color: var(--muted);
+}
+.layer-caret {
+  width: 18px;
+  height: 22px;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  border-radius: 4px;
+}
+.layer-caret:hover {
+  background: rgba(14, 27, 28, 0.08);
+}
+.layer-caret-space {
+  width: 18px;
+  flex: none;
+}
+.layer-type-icon {
+  flex: none;
+  margin-right: 6px;
+  color: var(--pine-3);
+}
+.layer-name {
+  flex: 1;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.layer-ops {
+  display: none;
+  align-items: center;
+  flex: none;
+  margin-left: 4px;
+}
+.layer-row:hover .layer-ops,
+.layer-row.is-selected .layer-ops {
+  display: inline-flex;
+}
+.layer-ops button {
+  width: 20px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.layer-ops button:hover {
+  background: rgba(14, 27, 28, 0.09);
+  color: var(--text);
+}
+.asset-upload-row {
+  display: flex;
+  flex: none;
+  margin-bottom: 10px;
+}
+.asset-upload-btn {
+  flex: 1;
+}
+.asset-upload-btn + .asset-upload-btn {
+  margin-left: 6px;
+}
+.asset-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.asset-item {
+  display: flex;
+  padding: 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  cursor: grab;
+}
+.asset-item:active {
+  cursor: grabbing;
+}
+.asset-item.is-audio {
+  cursor: default;
+}
+.asset-thumb {
+  width: 64px;
+  height: 48px;
+  flex: none;
+  margin-right: 9px;
+  border-radius: 6px;
+  background: var(--paper-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--pine-3);
+}
+.asset-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.asset-info {
+  flex: 1;
+  min-width: 0;
+}
+.asset-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.asset-meta {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+}
+.asset-meta span {
+  margin-right: 7px;
+}
+.asset-ops {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+}
+.mini-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin-right: 10px;
+  font-size: 11.5px;
+  color: var(--pine-3);
+  cursor: pointer;
+}
+.mini-link:hover {
+  text-decoration: underline;
+}
+.mini-link.is-danger {
+  color: var(--danger);
+}
+.asset-hint {
+  margin-top: 8px;
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: var(--paper-2);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.asset-hint .ui-icon {
+  margin-right: 6px;
+  margin-top: 1px;
+  flex: none;
+}
+.collapsed-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  height: 100%;
+}
+.strip-btn {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.strip-btn:hover {
+  background: var(--paper-2);
+  color: var(--text);
+}
+.strip-btn.is-active {
+  background: var(--pine);
+  color: #f4b740;
+}
+.strip-expand {
+  margin-top: auto;
+  margin-bottom: 12px;
+}
+</style>

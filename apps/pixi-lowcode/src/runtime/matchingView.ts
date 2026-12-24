@@ -1,0 +1,551 @@
+/**
+ * 连线配对节点视图：纯 Pixi 实现左右两列卡片与贝塞尔连线，
+ * 支持点击选中配对、替换冲突连线、检查判定与重做重置。
+ */
+
+import { Container, Graphics, Rectangle } from 'pixi.js';
+import type { FederatedPointerEvent } from 'pixi.js';
+import { mixHex } from '@/shared/palette';
+import type { MatchPair, MatchingNode } from '@/shared/types';
+import { clearContainer, createText, roundRectPath } from './draw';
+import { createBlockShadow, createShell } from './viewUtils';
+import type { NodeView, SceneBuildContext } from './types';
+
+/** 运行时可选扩展钩子：不同代理并行实现，这里做断言访问 */
+interface ExtendedHooks {
+  setVariable?: (name: string, value: string) => void;
+}
+
+interface Link {
+  /** 左侧卡片索引（与 pairs 索引一致） */
+  left: number;
+  /** 右侧卡片位置索引（对应 rightOrder 下标） */
+  right: number;
+}
+
+/** 基于字符串生成确定性伪随机数发生器（FNV-1a 哈希 + mulberry32） */
+function createRng(seedText: string): () => number {
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i += 1) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  let state = hash >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 按种子文本洗牌索引数组（Fisher-Yates） */
+function shuffledIndexes(count: number, seedText: string): number[] {
+  const rng = createRng(seedText);
+  const result = Array.from({ length: count }, (_, index) => index);
+  for (let i = count - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = result[i];
+    result[i] = result[j];
+    result[j] = tmp;
+  }
+  return result;
+}
+
+export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): NodeView {
+  const view = createShell(node, ctx.editorMode);
+  const { content } = view;
+  const { width: W, height: H, style } = node;
+  const hooks = (ctx.hooks ?? null) as ExtendedHooks | null;
+  const editable = !ctx.editorMode;
+  const pairs: MatchPair[] = node.pairs;
+  const pad = Math.max(18, Math.min(30, Math.round(Math.min(W, H) * 0.055)));
+  const innerW = Math.max(40, W - pad * 2);
+
+  // ---------- 卡片背景 ----------
+  const shadow = createBlockShadow(node, { radius: style.radius });
+  if (shadow) content.addChild(shadow);
+  const card = new Graphics();
+  roundRectPath(card, 0, 0, W, H, style.radius);
+  card.fill({ color: style.cardBg });
+  if (style.cardBorder) card.stroke({ color: style.cardBorder, width: 1.5, alignment: 0.5 });
+  content.addChild(card);
+
+  // ---------- 顶部题干 ----------
+  const headerLayer = new Container();
+  content.addChild(headerLayer);
+  let top = pad;
+  if (node.prompt.trim()) {
+    const promptSize = Math.max(16, Math.round(style.fontSize * 1.22));
+    const promptText = createText(node.prompt, {
+      color: style.promptColor,
+      fontSize: promptSize,
+      fontWeight: 700,
+      wrap: true,
+      wrapWidth: innerW,
+      lineHeight: Math.round(promptSize * 1.35),
+      resolution: 2,
+    });
+    promptText.position.set(pad, top);
+    headerLayer.addChild(promptText);
+    top += promptText.height + 10;
+  }
+
+  // ---------- 左右列几何 ----------
+  const colGap = Math.max(48, Math.min(120, Math.round(innerW * 0.1)));
+  const colW = Math.max(60, (innerW - colGap) / 2);
+  const leftX = pad;
+  const rightX = pad + colW + colGap;
+
+  const hasTitles = node.leftTitle.trim().length > 0 || node.rightTitle.trim().length > 0;
+  const titleSize = Math.max(12, Math.round(style.fontSize * 0.78));
+  const titleH = hasTitles ? Math.ceil(titleSize * 1.6) : 0;
+  if (hasTitles) {
+    const titleY = top + titleH / 2;
+    if (node.leftTitle.trim()) {
+      const leftTitle = createText(node.leftTitle, {
+        color: style.accent,
+        fontSize: titleSize,
+        fontWeight: 700,
+        resolution: 2,
+      });
+      leftTitle.anchor.set(0.5);
+      leftTitle.position.set(leftX + colW / 2, titleY);
+      headerLayer.addChild(leftTitle);
+    }
+    if (node.rightTitle.trim()) {
+      const rightTitle = createText(node.rightTitle, {
+        color: style.accent,
+        fontSize: titleSize,
+        fontWeight: 700,
+        resolution: 2,
+      });
+      rightTitle.anchor.set(0.5);
+      rightTitle.position.set(rightX + colW / 2, titleY);
+      headerLayer.addChild(rightTitle);
+    }
+  }
+  const columnsTop = top + (hasTitles ? titleH + 6 : 0);
+
+  // ---------- 底部反馈与按钮几何 ----------
+  const hasExplanation = node.explanation.trim().length > 0;
+  const buttonH = Math.max(32, Math.min(44, Math.round(style.fontSize * 2.0)));
+  const buttonFont = Math.max(13, Math.min(18, Math.round(style.fontSize * 0.85)));
+  const feedbackFont = Math.max(13, Math.round(style.fontSize * 0.95));
+  const feedbackH = Math.ceil(feedbackFont * 1.5);
+  const explFont = Math.max(12, Math.round(style.fontSize * 0.78));
+  const explLineH = Math.round(explFont * 1.4);
+  const maxExplH = Math.max(0, Math.min(explLineH * 2, Math.round(H * 0.15)));
+
+  const explanationText = createText(node.explanation || ' ', {
+    color: style.textColor,
+    fontSize: explFont,
+    fontWeight: 400,
+    wrap: true,
+    wrapWidth: innerW,
+    lineHeight: explLineH,
+    resolution: 2,
+  });
+  if (hasExplanation && maxExplH > 0) {
+    let explSize = explFont;
+    while (explanationText.height > maxExplH && explSize > 10) {
+      explSize -= 1;
+      explanationText.style.fontSize = explSize;
+      explanationText.style.lineHeight = Math.round(explSize * 1.4);
+    }
+  }
+  const explBlockH = hasExplanation ? Math.min(explanationText.height, maxExplH || explanationText.height) : 0;
+
+  const buttonsY = H - pad - buttonH;
+  const explY = hasExplanation ? buttonsY - 10 - explBlockH : buttonsY - 10;
+  const feedbackY = explY - (hasExplanation ? 6 : 0) - feedbackH;
+  const footerTop = Math.max(columnsTop + 20, feedbackY);
+
+  // ---------- 卡片行几何 ----------
+  const count = pairs.length;
+  const columnsBottom = Math.max(columnsTop + 24, footerTop - 12);
+  const available = Math.max(24, columnsBottom - columnsTop);
+  const gapBase = count > 1 ? Math.min(14, Math.max(4, Math.round(available * 0.035))) : 0;
+  let cardHeight = count > 0 ? (available - gapBase * (count - 1)) / count : available;
+  cardHeight = Math.max(28, Math.min(76, cardHeight));
+  let rowGap = gapBase;
+  if (count > 1 && count * cardHeight + rowGap * (count - 1) > available + 0.5) {
+    rowGap = Math.max(2, (available - count * cardHeight) / (count - 1));
+  }
+  const contentBottom = columnsTop + count * cardHeight + Math.max(0, count - 1) * rowGap;
+  const needMask = contentBottom > columnsBottom + 0.5;
+
+  // ---------- 连线层、卡片层与底部层 ----------
+  const linesLayer = new Container();
+  const cardsLayer = new Container();
+  content.addChild(linesLayer, cardsLayer);
+
+  if (needMask) {
+    const makeClip = (): Graphics => {
+      const mask = new Graphics();
+      mask.rect(pad, columnsTop, innerW, available);
+      mask.fill({ color: '#ffffff' });
+      content.addChild(mask);
+      return mask;
+    };
+    linesLayer.mask = makeClip();
+    cardsLayer.mask = makeClip();
+  }
+
+  const feedbackText = createText(' ', {
+    color: style.textColor,
+    fontSize: feedbackFont,
+    fontWeight: 700,
+    resolution: 2,
+  });
+  feedbackText.position.set(pad, feedbackY + Math.max(0, (feedbackH - feedbackText.height) / 2));
+  feedbackText.visible = false;
+  content.addChild(feedbackText);
+
+  if (hasExplanation) {
+    explanationText.position.set(pad, explY);
+    explanationText.alpha = 0.88;
+    explanationText.visible = false;
+    content.addChild(explanationText);
+    if (explanationText.height > explBlockH + 0.5) {
+      const explMask = new Graphics();
+      explMask.rect(pad, explY, innerW, explBlockH);
+      explMask.fill({ color: '#ffffff' });
+      content.addChild(explMask);
+      explanationText.mask = explMask;
+    }
+  }
+
+  const buttonLayer = new Container();
+  content.addChild(buttonLayer);
+
+  // ---------- 确定性洗牌 ----------
+  const shuffleSeed = `${node.id}|${pairs.map((pair) => pair.id).join('|')}`;
+  const buildInitialRightOrder = (): number[] => {
+    if (ctx.editorMode || !node.shuffleRight || pairs.length === 0) return pairs.map((_, index) => index);
+    const order = shuffledIndexes(pairs.length, shuffleSeed);
+    const sameAsLeft = order.every((pairIndex, position) => pairIndex === position);
+    // 洗牌后仍与左列逐项对应时交换前两项，避免直接呈现答案
+    if (sameAsLeft && order.length >= 2) {
+      const tmp = order[0];
+      order[0] = order[1];
+      order[1] = tmp;
+    }
+    return order;
+  };
+
+  // ---------- 交互状态 ----------
+  let rightOrder: number[] = buildInitialRightOrder();
+  let links: Link[] = [];
+  let selected: { side: 'left' | 'right'; index: number } | null = null;
+  let checked = false;
+  let checkedAll = false;
+
+  const writeVariable = (value: '0' | '1'): void => {
+    if (ctx.editorMode) return;
+    if (node.variableName && hooks?.setVariable) hooks.setVariable(node.variableName, value);
+  };
+
+  const isLinkCorrect = (link: Link): boolean => rightOrder[link.right] === link.left;
+
+  const findLinkByLeft = (left: number): Link | undefined => links.find((link) => link.left === left);
+  const findLinkByRight = (right: number): Link | undefined => links.find((link) => link.right === right);
+
+  const renderFeedback = (): void => {
+    if (ctx.editorMode || !checked) {
+      feedbackText.visible = false;
+      explanationText.visible = false;
+      return;
+    }
+    feedbackText.text = checkedAll
+      ? node.correctText.trim() || '配对全部正确！'
+      : node.wrongText.trim() || '有配对不正确，再检查一下。';
+    feedbackText.style.fill = checkedAll ? style.correctColor : style.wrongColor;
+    feedbackText.visible = true;
+    if (hasExplanation) explanationText.visible = true;
+  };
+
+  const rowTopOf = (index: number): number => columnsTop + index * (cardHeight + rowGap);
+
+  const handleCardTap = (side: 'left' | 'right', index: number): void => {
+    if (!editable) return;
+    if (checked) {
+      checked = false;
+      checkedAll = false;
+      renderFeedback();
+    }
+    if (selected) {
+      if (selected.side === side) {
+        // 同侧再次点击：点自己取消选中，点其他卡片改选
+        selected = selected.index === index ? null : { side, index };
+        rebuild();
+        ctx.requestRender();
+        return;
+      }
+      const leftIndex = side === 'left' ? index : selected.index;
+      const rightIndex = side === 'right' ? index : selected.index;
+      const existing = links.find((link) => link.left === leftIndex && link.right === rightIndex);
+      // 清除与本次配对冲突的旧连线（每张卡只保留一条线）
+      links = links.filter((link) => link.left !== leftIndex && link.right !== rightIndex);
+      if (!existing) links.push({ left: leftIndex, right: rightIndex });
+      selected = null;
+      rebuild();
+      ctx.requestRender();
+      return;
+    }
+    selected = { side, index };
+    rebuild();
+    ctx.requestRender();
+  };
+
+  const buildCardNode = (
+    side: 'left' | 'right',
+    index: number,
+    text: string,
+    rowTop: number,
+    visibleH: number,
+    fillColor: string,
+    borderColor: string,
+    borderWidth: number,
+  ): void => {
+    const x = side === 'left' ? leftX : rightX;
+    const cardNode = new Container();
+    cardNode.position.set(x, rowTop);
+    cardNode.eventMode = editable ? 'static' : 'passive';
+    cardNode.cursor = editable ? 'pointer' : 'default';
+    cardNode.hitArea = new Rectangle(0, 0, colW, visibleH);
+    if (editable) {
+      cardNode.on('pointertap', (event: FederatedPointerEvent) => {
+        event.stopPropagation();
+        handleCardTap(side, index);
+      });
+    }
+    cardsLayer.addChild(cardNode);
+
+    const bg = new Graphics();
+    roundRectPath(bg, 0, 0, colW, cardHeight, Math.min(style.radius, colW / 2, cardHeight / 2));
+    bg.fill({ color: fillColor });
+    bg.stroke({ color: borderColor, width: borderWidth, alignment: 0.5 });
+    cardNode.addChild(bg);
+
+    const padX = Math.max(10, Math.round(colW * 0.035));
+    const textW = Math.max(30, colW - padX * 2);
+    let fontSize = Math.max(11, Math.min(style.fontSize, Math.round(cardHeight * 0.42), 22));
+    const selectedHere = selected !== null && selected.side === side && selected.index === index;
+    const label = createText(text || ' ', {
+      color: style.textColor,
+      fontSize,
+      fontWeight: selectedHere ? 600 : 500,
+      wrap: true,
+      wrapWidth: textW,
+      lineHeight: Math.round(fontSize * 1.3),
+      resolution: 2,
+    });
+    while (label.height > cardHeight - 6 && fontSize > 10) {
+      fontSize -= 1;
+      label.style.fontSize = fontSize;
+      label.style.lineHeight = Math.round(fontSize * 1.3);
+    }
+    label.position.set(padX, Math.max(3, (cardHeight - label.height) / 2));
+    cardNode.addChild(label);
+
+    // 选中卡片左侧加重色条，增强可读性
+    if (selectedHere) {
+      const accentBar = new Graphics();
+      const barH = Math.max(12, cardHeight - 16);
+      roundRectPath(accentBar, 4, (cardHeight - barH) / 2, 4, barH, 2);
+      accentBar.fill({ color: style.accent });
+      cardNode.addChild(accentBar);
+    }
+  };
+
+  const rebuild = (): void => {
+    clearContainer(linesLayer);
+    clearContainer(cardsLayer);
+
+    // 连线绘制在卡片下层，避免遮挡文字
+    links.forEach((link) => {
+      const leftTop = rowTopOf(link.left);
+      const rightTop = rowTopOf(link.right);
+      if (leftTop >= columnsBottom - 0.5 || rightTop >= columnsBottom - 0.5) return;
+      const startX = leftX + colW;
+      const startY = leftTop + cardHeight / 2;
+      const endX = rightX;
+      const endY = rightTop + cardHeight / 2;
+      const ctrlOffset = Math.max(18, colGap * 0.5);
+      let color = style.accent;
+      if (checked) color = isLinkCorrect(link) ? style.correctColor : style.wrongColor;
+      const line = new Graphics();
+      line.moveTo(startX, startY);
+      line.bezierCurveTo(startX + ctrlOffset, startY, endX - ctrlOffset, endY, endX, endY);
+      line.stroke({ color, width: 2.5, cap: 'round', join: 'round' });
+      linesLayer.addChild(line);
+    });
+
+    for (let leftIndex = 0; leftIndex < count; leftIndex += 1) {
+      const rowTop = rowTopOf(leftIndex);
+      if (rowTop >= columnsBottom - 0.5) continue;
+      const visibleH = Math.max(1, Math.min(cardHeight, columnsBottom - rowTop));
+      const pair = pairs[leftIndex];
+      const link = findLinkByLeft(leftIndex);
+      const isSelected = selected !== null && selected.side === 'left' && selected.index === leftIndex;
+      let fillColor = style.cardBg;
+      let borderColor = style.cardBorder;
+      let borderWidth = 1.5;
+      if (isSelected) {
+        fillColor = style.activeColor;
+        borderColor = style.accent;
+        borderWidth = 2;
+      } else if (link) {
+        if (checked) {
+          borderColor = isLinkCorrect(link) ? style.correctColor : style.wrongColor;
+          fillColor = mixHex(style.cardBg, borderColor, 0.07);
+        } else {
+          borderColor = style.accent;
+          fillColor = mixHex(style.cardBg, style.accent, 0.05);
+        }
+        borderWidth = 2;
+      }
+      buildCardNode('left', leftIndex, pair?.left ?? '', rowTop, visibleH, fillColor, borderColor, borderWidth);
+    }
+
+    for (let rightIndex = 0; rightIndex < rightOrder.length; rightIndex += 1) {
+      const rowTop = rowTopOf(rightIndex);
+      if (rowTop >= columnsBottom - 0.5) continue;
+      const visibleH = Math.max(1, Math.min(cardHeight, columnsBottom - rowTop));
+      const pair = pairs[rightOrder[rightIndex]];
+      const link = findLinkByRight(rightIndex);
+      const isSelected = selected !== null && selected.side === 'right' && selected.index === rightIndex;
+      let fillColor = style.cardBg;
+      let borderColor = style.cardBorder;
+      let borderWidth = 1.5;
+      if (isSelected) {
+        fillColor = style.activeColor;
+        borderColor = style.accent;
+        borderWidth = 2;
+      } else if (link) {
+        if (checked) {
+          borderColor = isLinkCorrect(link) ? style.correctColor : style.wrongColor;
+          fillColor = mixHex(style.cardBg, borderColor, 0.07);
+        } else {
+          borderColor = style.accent;
+          fillColor = mixHex(style.cardBg, style.accent, 0.05);
+        }
+        borderWidth = 2;
+      }
+      buildCardNode('right', rightIndex, pair?.right ?? '', rowTop, visibleH, fillColor, borderColor, borderWidth);
+    }
+  };
+
+  // ---------- 检查与重做 ----------
+  const runCheck = (): void => {
+    if (ctx.editorMode) return;
+    checked = true;
+    const allMatched = count === 0 ? true : links.length === count;
+    const allCorrectLinks = links.every((link) => isLinkCorrect(link));
+    checkedAll = allMatched && allCorrectLinks;
+    selected = null;
+    writeVariable(checkedAll ? '1' : '0');
+    renderFeedback();
+    rebuild();
+    ctx.requestRender();
+  };
+
+  const resetMatching = (): void => {
+    links = [];
+    selected = null;
+    checked = false;
+    checkedAll = false;
+    rightOrder = buildInitialRightOrder();
+    writeVariable('0');
+    renderFeedback();
+    rebuild();
+    ctx.requestRender();
+  };
+
+  // ---------- 底部按钮 ----------
+  const buttonSpecs: { label: string; primary: boolean; action: () => void }[] = [
+    { label: '检查', primary: true, action: runCheck },
+    { label: '重做', primary: false, action: resetMatching },
+  ];
+  const buttonPadX = Math.max(16, Math.round(style.fontSize * 0.9));
+  const buttonGap = 12;
+  const buttonRadius = Math.max(6, Math.min(style.radius, buttonH / 2, 12));
+  const buttonMetrics = buttonSpecs.map((spec) => {
+    const measure = createText(spec.label, {
+      color: '#FFFFFF',
+      fontSize: buttonFont,
+      fontWeight: spec.primary ? 700 : 600,
+      resolution: 2,
+    });
+    const width = Math.max(spec.primary ? 88 : 76, Math.ceil(measure.width) + buttonPadX * 2);
+    measure.destroy();
+    return width;
+  });
+  const totalButtonW = buttonMetrics.reduce((sum, width) => sum + width, 0) + buttonGap * (buttonSpecs.length - 1);
+  let buttonX = pad;
+  if (totalButtonW > innerW) {
+    const factor = innerW / totalButtonW;
+    for (let i = 0; i < buttonMetrics.length; i += 1) buttonMetrics[i] = Math.max(48, Math.floor(buttonMetrics[i] * factor));
+  }
+  buttonSpecs.forEach((spec, index) => {
+    const btnW = buttonMetrics[index];
+    const button = new Container();
+    button.position.set(buttonX, buttonsY);
+    buttonX += btnW + buttonGap;
+    if (editable) {
+      button.eventMode = 'static';
+      button.cursor = 'pointer';
+      button.hitArea = new Rectangle(0, 0, btnW, buttonH);
+      button.on('pointertap', (event: FederatedPointerEvent) => {
+        event.stopPropagation();
+        spec.action();
+      });
+    }
+    const pill = new Graphics();
+    roundRectPath(pill, 0, 0, btnW, buttonH, buttonRadius);
+    if (spec.primary) {
+      pill.fill({ color: style.accent });
+    } else {
+      pill.fill({ color: style.accent, alpha: 0.12 });
+      pill.stroke({ color: style.accent, width: 1.5, alignment: 0.5 });
+    }
+    button.addChild(pill);
+    const label = createText(spec.label, {
+      color: spec.primary ? '#FFFFFF' : style.accent,
+      fontSize: buttonFont,
+      fontWeight: spec.primary ? 700 : 600,
+      resolution: 2,
+    });
+    label.anchor.set(0.5);
+    label.position.set(btnW / 2, buttonH / 2);
+    button.addChild(label);
+    buttonLayer.addChild(button);
+  });
+
+  rebuild();
+
+  if (editable) {
+    view.onEnter = () => {
+      resetMatching();
+    };
+    view.onLeave = () => {
+      if (selected === null) return;
+      selected = null;
+      rebuild();
+      ctx.requestRender();
+    };
+    view.dispose = () => {
+      selected = null;
+    };
+  } else {
+    view.onEnter = () => {
+      rightOrder = buildInitialRightOrder();
+      rebuild();
+    };
+    view.onLeave = () => {};
+    view.dispose = () => {};
+  }
+
+  return view;
+}

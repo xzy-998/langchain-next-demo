@@ -1,0 +1,36 @@
+{
+  "$comment": "帧演工坊（pixi-lowcode）配置：管理基于 PixiJS 的可视化演示编辑器、运行时与独立 HTML 导出的开发、构建和测试命令。",
+  "name": "pixi-lowcode",
+  "version": "1.0.0",
+  "description": "基于 PixiJS 的交互式演示低代码创作平台，支持教学课件、功能演示与内容汇报，并可导出独立 HTML",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build-runtime.mjs --if-changed && vite",
+    "build": "node scripts/build-runtime.mjs && vue-tsc --noEmit && vite build",
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "preview": "vite preview",
+    "test": "node --no-warnings --import ./tests/register-alias.mjs --test tests/*.test.ts"
+  },
+  "scriptDescriptions": {
+    "dev": "按需构建 PixiJS 播放运行时并启动可视化编辑器开发服务器",
+    "build": "构建独立播放运行时、执行类型检查并打包编辑器生产文件",
+    "build:runtime": "只构建导出 HTML 使用的独立播放运行时脚本",
+    "preview": "本地预览编辑器生产构建结果",
+    "test": "运行动画求值、项目校验与 HTML 导出等纯逻辑测试"
+  },
+  "dependencies": {
+    "pinia": "^3.0.1",
+    "pixi.js": "^8.24.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.1.0",
+    "vue-tsc": "^2.2.0"
+  }
+}

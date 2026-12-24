@@ -1,0 +1,290 @@
+<script setup lang="ts">
+/**
+ * 选择题节点专属属性：题干、选项与正确答案、单选/多选、判题模式、反馈文案、结果变量与外观样式。
+ */
+import { computed } from 'vue';
+import ColorInput from '@/components/ui/ColorInput.vue';
+import NumberInput from '@/components/ui/NumberInput.vue';
+import SegInput from '@/components/ui/SegInput.vue';
+import SelectInput from '@/components/ui/SelectInput.vue';
+import TextInput from '@/components/ui/TextInput.vue';
+import ToggleInput from '@/components/ui/ToggleInput.vue';
+import { createId } from '@/shared/ids';
+import type { QuizChoiceNode, QuizOption } from '@/shared/types';
+import { useEditorStore } from '@/stores/editor';
+
+const props = defineProps<{ node: QuizChoiceNode }>();
+const store = useEditorStore();
+
+function set(label: string, fn: (n: QuizChoiceNode) => void, coalesce = true): void {
+  store.updateNode(props.node.id, label, (n) => {
+    if (n.type === 'quizChoice') fn(n);
+  }, { coalesce });
+}
+
+/** 可用于回写答题结果的变量选项 */
+const variableOptions = computed(() => [
+  { value: '', label: '不写入变量' },
+  ...(store.project?.variables ?? []).map((variable) => ({ value: variable.name, label: variable.name })),
+]);
+
+function setOptionText(index: number, text: string): void {
+  set('修改选项文字', (n) => {
+    const option = n.options[index];
+    if (option) option.text = text;
+  });
+}
+
+/** 切换选项的正确状态：单选时互斥，多选时独立切换 */
+function toggleCorrect(index: number): void {
+  set('设置正确答案', (n) => {
+    const option = n.options[index];
+    if (!option) return;
+    if (n.multi) {
+      option.correct = !option.correct;
+    } else {
+      const next = !option.correct;
+      n.options.forEach((item, i) => {
+        item.correct = i === index ? next : false;
+      });
+    }
+  }, false);
+}
+
+function addOption(): void {
+  set('添加选项', (n) => {
+    if (n.options.length >= 6) return;
+    const option: QuizOption = { id: createId('opt'), text: `选项 ${String.fromCharCode(65 + n.options.length)}`, correct: false };
+    n.options.push(option);
+  }, false);
+}
+
+function removeOption(index: number): void {
+  set('删除选项', (n) => {
+    if (n.options.length <= 2) return;
+    n.options.splice(index, 1);
+  }, false);
+}
+
+/** 切换多选模式时，如关闭多选只保留第一个正确选项 */
+function setMulti(value: boolean): void {
+  set('切换多选模式', (n) => {
+    n.multi = value;
+    if (!value) {
+      let kept = false;
+      for (const option of n.options) {
+        if (option.correct && !kept) kept = true;
+        else option.correct = false;
+      }
+    }
+  }, false);
+}
+
+const styleRows: { key: keyof QuizChoiceNode['style']; label: string }[] = [
+  { key: 'questionColor', label: '题干文字' },
+  { key: 'textColor', label: '选项文字' },
+  { key: 'cardBg', label: '卡片背景' },
+  { key: 'cardBorder', label: '卡片边框' },
+  { key: 'optionBg', label: '选项背景' },
+  { key: 'optionHoverBg', label: '选项悬停' },
+  { key: 'accent', label: '强调色' },
+  { key: 'correctColor', label: '正确提示色' },
+  { key: 'wrongColor', label: '错误提示色' },
+];
+
+function setStyleColor(key: keyof QuizChoiceNode['style'], value: string): void {
+  set('修改选择题配色', (n) => {
+    (n.style[key] as string) = value;
+  });
+}
+
+function setStyleNumber(key: 'fontSize' | 'questionSize' | 'radius', value: number): void {
+  set('修改选择题样式', (n) => {
+    n.style[key] = value;
+  });
+}
+</script>
+
+<template>
+  <section class="insp-section">
+    <div class="insp-section-title">题目</div>
+    <div class="insp-section-body">
+      <div class="field">
+        <div class="field-label"><span>题号前缀</span></div>
+        <TextInput :model-value="props.node.prefix" placeholder="如 随堂练习" :maxlength="16" @update:model-value="(v) => set('修改题号前缀', (n) => { n.prefix = v; })" />
+      </div>
+      <div class="field insp-row-space">
+        <div class="field-label"><span>题干</span></div>
+        <TextInput :model-value="props.node.question" multiline placeholder="输入题目内容" @update:model-value="(v) => set('编辑题干', (n) => { n.question = v; })" />
+      </div>
+    </div>
+  </section>
+
+  <section class="insp-section">
+    <div class="insp-section-title">
+      <span>选项（{{ props.node.options.length }}）</span>
+      <button type="button" class="insp-link-btn" :disabled="props.node.options.length >= 6" @click="addOption">+ 添加选项</button>
+    </div>
+    <div class="insp-section-body">
+      <div v-for="(option, index) in props.node.options" :key="option.id" class="opt-row">
+        <button
+          type="button"
+          class="opt-correct"
+          :class="{ 'is-correct': option.correct }"
+          :title="option.correct ? '当前为正确选项，点击取消' : '设为正确选项'"
+          :aria-pressed="option.correct"
+          @click="toggleCorrect(index)"
+        >
+          <span class="opt-letter">{{ String.fromCharCode(65 + index) }}</span>
+          <span class="opt-mark">{{ option.correct ? '✓' : '' }}</span>
+        </button>
+        <div class="opt-text">
+          <TextInput :model-value="option.text" placeholder="选项内容" :maxlength="40" @update:model-value="(v) => setOptionText(index, v)" />
+        </div>
+        <button type="button" class="opt-remove" :disabled="props.node.options.length <= 2" title="删除该选项" aria-label="删除该选项" @click="removeOption(index)">×</button>
+      </div>
+      <div class="field-hint">点击左侧字母徽标可切换该选项是否为正确答案（绿色对勾）。</div>
+      <div class="toggle-row insp-row-space">
+        <span>允许多个正确答案</span>
+        <ToggleInput :model-value="props.node.multi" label="切换多选" @update:model-value="setMulti" />
+      </div>
+      <div class="insp-row-space">
+        <div class="field-label"><span>判题方式</span></div>
+        <SegInput
+          :model-value="props.node.checkMode"
+          :options="[
+            { value: 'instant', label: '即时判题' },
+            { value: 'submit', label: '点击提交' },
+          ]"
+          @update:model-value="(v) => set('修改判题方式', (n) => { n.checkMode = v as QuizChoiceNode['checkMode']; }, false)"
+        />
+      </div>
+    </div>
+  </section>
+
+  <section class="insp-section">
+    <div class="insp-section-title">反馈与解析</div>
+    <div class="insp-section-body">
+      <div class="field-grid">
+        <div class="field">
+          <div class="field-label"><span>答对提示</span></div>
+          <TextInput :model-value="props.node.correctText" placeholder="回答正确！" :maxlength="30" @update:model-value="(v) => set('修改答对提示', (n) => { n.correctText = v; })" />
+        </div>
+        <div class="field">
+          <div class="field-label"><span>答错提示</span></div>
+          <TextInput :model-value="props.node.wrongText" placeholder="再想一想" :maxlength="30" @update:model-value="(v) => set('修改答错提示', (n) => { n.wrongText = v; })" />
+        </div>
+      </div>
+      <div class="field insp-row-space">
+        <div class="field-label"><span>答案解析</span></div>
+        <TextInput :model-value="props.node.explanation" multiline placeholder="答题后展示的解析说明" @update:model-value="(v) => set('修改答案解析', (n) => { n.explanation = v; })" />
+      </div>
+      <div class="field insp-row-space">
+        <div class="field-label"><span>答题结果写入变量</span></div>
+        <SelectInput :model-value="props.node.variableName" :options="variableOptions" @update:model-value="(v) => set('修改结果变量', (n) => { n.variableName = String(v); }, false)" />
+        <div class="field-hint">可在「项目设置 → 变量」中新增变量；答对时写入 1，答错写入 0，便于后续页面用条件判断分支。</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="insp-section">
+    <div class="insp-section-title">外观样式</div>
+    <div class="insp-section-body">
+      <div class="field">
+        <div class="field-label"><span>题干字号</span></div>
+        <NumberInput :model-value="props.node.style.questionSize" :min="12" :max="64" :step="1" suffix="px" @update:model-value="(v) => setStyleNumber('questionSize', v)" />
+      </div>
+      <div class="field insp-row-space">
+        <div class="field-label"><span>选项字号</span></div>
+        <NumberInput :model-value="props.node.style.fontSize" :min="10" :max="48" :step="1" suffix="px" @update:model-value="(v) => setStyleNumber('fontSize', v)" />
+      </div>
+      <div class="field insp-row-space">
+        <div class="field-label"><span>圆角</span></div>
+        <NumberInput :model-value="props.node.style.radius" :min="0" :max="120" :step="1" suffix="px" @update:model-value="(v) => setStyleNumber('radius', v)" />
+      </div>
+      <div v-for="row in styleRows" :key="row.key" class="field insp-row-space">
+        <div class="field-label"><span>{{ row.label }}</span></div>
+        <ColorInput :model-value="props.node.style[row.key] as string" @update:model-value="(v) => setStyleColor(row.key, v)" />
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.insp-row-space {
+  margin-top: 8px;
+}
+.opt-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.opt-correct {
+  width: 52px;
+  height: 28px;
+  flex: none;
+  margin-right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-2);
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  transition: all 0.14s ease;
+}
+.opt-correct:hover {
+  border-color: #9fc9a8;
+}
+.opt-correct.is-correct {
+  background: #1e9e72;
+  border-color: #1e9e72;
+  color: #fff;
+}
+.opt-letter {
+  margin-right: 3px;
+}
+.opt-mark {
+  width: 10px;
+  font-size: 12px;
+}
+.opt-text {
+  flex: 1;
+  min-width: 0;
+}
+.opt-remove {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-left: 4px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.opt-remove:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.opt-remove:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+</style>

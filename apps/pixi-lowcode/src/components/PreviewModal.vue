@@ -1,0 +1,253 @@
+<script setup lang="ts">
+/**
+ * 演示预览弹窗：使用与导出 HTML 完全一致的播放运行时，全屏预览当前项目。
+ */
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import UiIcon from '@/components/UiIcon.vue';
+import { mountPlayer, type PresentationPlayer } from '@/runtime';
+import type { PlayerBootOptions } from '@/shared/types';
+import { useEditorStore } from '@/stores/editor';
+
+const emit = defineEmits<{ (e: 'close'): void }>();
+const store = useEditorStore();
+
+const hostEl = ref<HTMLDivElement | null>(null);
+const player = ref<PresentationPlayer | null>(null);
+const pageInfo = ref('');
+const loading = ref(true);
+const error = ref('');
+/** 组件已卸载标记：避免挂载尚未完成时弹窗被关闭，导致播放器实例泄漏 */
+let disposed = false;
+
+function onPageChange(index: number): void {
+  const total = store.project?.pages.length ?? 0;
+  const name = store.project?.pages[index]?.name ?? '';
+  pageInfo.value = `${index + 1} / ${total} · ${name}`;
+}
+
+async function start(): Promise<void> {
+  const project = store.snapshotProject();
+  const host = hostEl.value;
+  if (!project || !host) return;
+  loading.value = true;
+  error.value = '';
+  const options: PlayerBootOptions = {
+    showControls: true,
+    enableKeyboard: true,
+    showProgress: true,
+    loopPages: false,
+    includeNotes: false,
+    previewMode: true,
+    hideExit: true,
+  };
+  try {
+    await nextTick();
+    const instance = await mountPlayer({
+      project,
+      options,
+      container: host,
+      onExit: () => emit('close'),
+      onPageChange,
+    });
+    if (disposed) {
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略销毁异常
+      }
+      return;
+    }
+    player.value = instance;
+    onPageChange(instance.currentPageIndex);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '预览启动失败';
+  } finally {
+    loading.value = false;
+  }
+}
+
+function close(): void {
+  emit('close');
+}
+
+onMounted(() => {
+  void start();
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  const instance = player.value;
+  player.value = null;
+  if (instance) {
+    try {
+      instance.destroy();
+    } catch {
+      // 忽略销毁异常
+    }
+  }
+});
+</script>
+
+<template>
+  <div class="preview-modal" role="dialog" aria-modal="true" aria-label="演示预览">
+    <div class="preview-chrome">
+      <div class="preview-chrome-left">
+        <span class="preview-dot"></span>
+        <strong>演示预览</strong>
+        <span class="preview-page">{{ pageInfo }}</span>
+      </div>
+      <div class="preview-chrome-tip">
+        <span><kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 翻页</span>
+        <span><kbd class="kbd">F</kbd> 全屏</span>
+        <span><kbd class="kbd">Esc</kbd> 退出预览</span>
+      </div>
+      <button type="button" class="preview-close" @click="close">
+        <UiIcon name="close" :size="16" />
+        <span>退出预览</span>
+      </button>
+    </div>
+    <div class="preview-stage">
+      <div ref="hostEl" class="preview-host"></div>
+      <div v-if="loading && !error" class="preview-state">
+        <span class="spinner"></span>
+        <span>正在准备预览…</span>
+      </div>
+      <div v-if="error" class="preview-state is-error">
+        <UiIcon name="warning" :size="24" />
+        <strong>无法启动预览</strong>
+        <span>{{ error }}</span>
+        <button type="button" class="btn btn-sm" @click="close">返回编辑</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.preview-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 8500;
+  display: flex;
+  flex-direction: column;
+  background: #0b1415;
+  color: #e6f0ee;
+}
+.preview-chrome {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 16px;
+  background: #0c1d1c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.preview-chrome-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.preview-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff7a59;
+  margin-right: 10px;
+  flex: none;
+}
+.preview-chrome-left strong {
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: 12px;
+  flex: none;
+}
+.preview-page {
+  font-size: 12px;
+  color: #9fb8b3;
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-chrome-tip {
+  display: flex;
+  align-items: center;
+  font-size: 11.5px;
+  color: #8fa8a3;
+}
+.preview-chrome-tip span {
+  margin-right: 16px;
+  display: inline-flex;
+  align-items: center;
+}
+.preview-chrome-tip .kbd {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #d5e6e2;
+  margin-right: 4px;
+}
+.preview-close {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef6f4;
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.preview-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.preview-close .ui-icon {
+  margin-right: 6px;
+}
+.preview-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.preview-host {
+  position: absolute;
+  inset: 0;
+}
+.preview-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 20, 21, 0.86);
+  color: #cfe2de;
+  font-size: 13px;
+  z-index: 3;
+}
+.preview-state .spinner {
+  border-color: rgba(255, 255, 255, 0.18);
+  border-top-color: var(--gold);
+  width: 22px;
+  height: 22px;
+  margin-bottom: 12px;
+}
+.preview-state.is-error .ui-icon {
+  color: #ffb184;
+  margin-bottom: 8px;
+}
+.preview-state.is-error strong {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.preview-state.is-error .btn {
+  margin-top: 14px;
+}
+@media (max-width: 860px) {
+  .preview-chrome-tip {
+    display: none;
+  }
+}
+</style>

@@ -1,0 +1,381 @@
+<script setup lang="ts">
+/**
+ * 编辑器主页面：加载本地项目，组装顶栏、工具轨、左侧面板、画布、时间线与属性面板，
+ * 管理自动保存与全局快捷键，并按需弹出预览、导出、项目设置与快捷键弹窗。
+ */
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import DataImportDialog from '@/components/DataImportDialog.vue';
+import ExportDialog from '@/components/ExportDialog.vue';
+import PreviewModal from '@/components/PreviewModal.vue';
+import ProjectSettingsDialog from '@/components/ProjectSettingsDialog.vue';
+import SearchReplaceDialog from '@/components/SearchReplaceDialog.vue';
+import ShortcutsDialog from '@/components/ShortcutsDialog.vue';
+import UiIcon from '@/components/UiIcon.vue';
+import CanvasStage from '@/components/editor/CanvasStage.vue';
+import EditorHeader from '@/components/editor/EditorHeader.vue';
+import InspectorPanel from '@/components/editor/InspectorPanel.vue';
+import LeftPanel from '@/components/editor/LeftPanel.vue';
+import TimelinePanel from '@/components/editor/TimelinePanel.vue';
+import ToolRail from '@/components/editor/ToolRail.vue';
+import { useEditorStore } from '@/stores/editor';
+import { useProjectsStore } from '@/stores/projects';
+import { useToastStore } from '@/stores/toast';
+
+const route = useRoute();
+const router = useRouter();
+const editorStore = useEditorStore();
+const projectsStore = useProjectsStore();
+const toast = useToastStore();
+
+const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
+const errorMessage = ref('');
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+/** 以视口中心为锚点调整缩放（快捷键使用） */
+function zoomBy(factor: number): void {
+  const vw = editorStore.viewportSize.width;
+  const vh = editorStore.viewportSize.height;
+  const next = Math.max(0.1, Math.min(5, editorStore.zoom * factor));
+  if (Math.abs(next - editorStore.zoom) < 0.0005) return;
+  const designX = (vw / 2 - editorStore.viewX) / editorStore.zoom;
+  const designY = (vh / 2 - editorStore.viewY) / editorStore.zoom;
+  editorStore.zoom = next;
+  editorStore.viewX = vw / 2 - designX * next;
+  editorStore.viewY = vh / 2 - designY * next;
+}
+
+/** 对选中的顶层节点执行层级调整 */
+function reorderSelected(action: 'front' | 'back' | 'forward' | 'backward'): void {
+  const ids = editorStore.selectedTopLevelNodes.map((node) => node.id);
+  for (const id of ids) editorStore.reorderNode(id, action);
+}
+
+function openPreview(): void {
+  editorStore.editingTextId = null;
+  editorStore.openPreview();
+}
+
+async function manualSave(): Promise<void> {
+  await editorStore.saveNow();
+  if (editorStore.saveState === 'saved') toast.success('已保存到本地');
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+  if (status.value !== 'ready') return;
+  const mod = event.ctrlKey || event.metaKey;
+  const key = event.key;
+  const lower = key.toLowerCase();
+
+  // 弹窗打开时不处理全局快捷键（弹窗内部自行处理 Esc 等）
+  if (editorStore.showPreview || editorStore.showExport || editorStore.showSettings || editorStore.showShortcuts) return;
+  // 查找替换、数据导入弹窗打开时阻止画布快捷键，按键交由弹窗自行处理
+  if (editorStore.showSearch || editorStore.showDataImport) return;
+
+  // Ctrl/Cmd+F 打开查找替换；画布内文字编辑状态不拦截，避免打断输入
+  if (mod && lower === 'f' && !editorStore.editingTextId) {
+    event.preventDefault();
+    editorStore.openSearch();
+    return;
+  }
+
+  // 始终可用的保存/预览/导出组合键
+  if (mod && lower === 's') {
+    event.preventDefault();
+    void manualSave();
+    return;
+  }
+  if (mod && key === 'Enter') {
+    event.preventDefault();
+    openPreview();
+    return;
+  }
+  if (mod && lower === 'e') {
+    event.preventDefault();
+    editorStore.openExport();
+    return;
+  }
+
+  if (isTypingTarget(event.target)) return;
+  if (editorStore.editingTextId) return;
+
+  if (mod) {
+    switch (lower) {
+      case 'z':
+        event.preventDefault();
+        if (event.shiftKey) editorStore.redo();
+        else editorStore.undo();
+        return;
+      case 'y':
+        event.preventDefault();
+        editorStore.redo();
+        return;
+      case 'd':
+        event.preventDefault();
+        editorStore.duplicateSelected();
+        return;
+      case 'c':
+        event.preventDefault();
+        editorStore.copySelected();
+        return;
+      case 'x':
+        event.preventDefault();
+        editorStore.cutSelected();
+        return;
+      case 'v':
+        event.preventDefault();
+        editorStore.paste();
+        return;
+      case 'a':
+        event.preventDefault();
+        editorStore.selectAll();
+        return;
+      case 'g':
+        event.preventDefault();
+        if (event.shiftKey) editorStore.ungroupSelected();
+        else editorStore.groupSelected();
+        return;
+      case '0':
+        event.preventDefault();
+        editorStore.fitToken += 1;
+        return;
+      case '=':
+      case '+':
+        event.preventDefault();
+        zoomBy(1.18);
+        return;
+      case '-':
+      case '_':
+        event.preventDefault();
+        zoomBy(0.85);
+        return;
+      default:
+        return;
+    }
+  }
+
+  switch (key) {
+    case 'Delete':
+    case 'Backspace':
+      if (editorStore.selectedIds.length > 0) {
+        event.preventDefault();
+        editorStore.deleteSelected();
+      }
+      return;
+    case 'Escape':
+      if (editorStore.selectedIds.length > 0) {
+        event.preventDefault();
+        editorStore.clearSelection();
+      }
+      return;
+    case 'ArrowUp':
+    case 'ArrowDown':
+    case 'ArrowLeft':
+    case 'ArrowRight': {
+      if (editorStore.selectedTopLevelNodes.length === 0) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+      const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+      editorStore.nudgeSelected(dx, dy);
+      return;
+    }
+    case ']':
+      if (editorStore.selectedTopLevelNodes.length > 0) {
+        event.preventDefault();
+        reorderSelected(event.shiftKey ? 'front' : 'forward');
+      }
+      return;
+    case '[':
+      if (editorStore.selectedTopLevelNodes.length > 0) {
+        event.preventDefault();
+        reorderSelected(event.shiftKey ? 'back' : 'backward');
+      }
+      return;
+    case 'Enter': {
+      const single = editorStore.primaryNode;
+      if (single && single.type === 'text' && editorStore.selectedNodes.length === 1 && !single.locked) {
+        event.preventDefault();
+        editorStore.beginTextEdit(single.id);
+      }
+      return;
+    }
+    case '?':
+      event.preventDefault();
+      editorStore.showShortcuts = true;
+      return;
+    default:
+      return;
+  }
+}
+
+function onBeforeUnload(): void {
+  void editorStore.flushSave();
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') void editorStore.flushSave();
+}
+
+async function load(): Promise<void> {
+  status.value = 'loading';
+  errorMessage.value = '';
+  const id = String(route.params.id ?? '');
+  try {
+    const project = await projectsStore.loadProjectById(id);
+    if (!project) {
+      status.value = 'missing';
+      return;
+    }
+    editorStore.loadProject(project);
+    status.value = 'ready';
+  } catch (error) {
+    status.value = 'error';
+    errorMessage.value = error instanceof Error ? error.message : '读取项目失败';
+  }
+}
+
+function goHome(): void {
+  void router.push({ name: 'home' });
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('beforeunload', onBeforeUnload);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  void load();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('beforeunload', onBeforeUnload);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  void editorStore.flushSave();
+  editorStore.unloadProject();
+});
+</script>
+
+<template>
+  <div class="editor-view">
+    <template v-if="status === 'ready' && editorStore.project">
+      <EditorHeader />
+      <div class="editor-main">
+        <ToolRail />
+        <LeftPanel />
+        <div class="editor-center">
+          <CanvasStage />
+          <TimelinePanel v-if="editorStore.timelineOpen" />
+        </div>
+        <InspectorPanel />
+      </div>
+
+      <PreviewModal v-if="editorStore.showPreview" @close="editorStore.showPreview = false" />
+      <ExportDialog v-if="editorStore.showExport" @close="editorStore.showExport = false" />
+      <ProjectSettingsDialog v-if="editorStore.showSettings" @close="editorStore.showSettings = false" />
+      <ShortcutsDialog v-if="editorStore.showShortcuts" @close="editorStore.showShortcuts = false" />
+      <!-- 查找替换与数据导入弹窗：显隐由 store 管理，关闭时同步回写 -->
+      <SearchReplaceDialog v-if="editorStore.showSearch" @close="editorStore.closeSearch()" />
+      <DataImportDialog v-if="editorStore.showDataImport" @close="editorStore.closeDataImport()" />
+    </template>
+
+    <div v-else class="editor-state">
+      <template v-if="status === 'loading'">
+        <span class="spinner state-spinner"></span>
+        <strong>正在打开项目…</strong>
+        <span>从本地数据库读取页面与素材</span>
+      </template>
+      <template v-else>
+        <div class="state-icon">
+          <UiIcon :name="status === 'missing' ? 'file' : 'warning'" :size="28" />
+        </div>
+        <strong>{{ status === 'missing' ? '未找到该项目' : '项目读取失败' }}</strong>
+        <span>{{ status === 'missing' ? '它可能已被删除，或链接中的项目编号不正确。' : errorMessage }}</span>
+        <div class="state-actions">
+          <button type="button" class="btn" @click="goHome">
+            <UiIcon name="back" :size="15" />
+            <span>返回项目库</span>
+          </button>
+          <button v-if="status === 'error'" type="button" class="btn btn-primary" @click="load">重试</button>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.editor-view {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+}
+.editor-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.editor-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.editor-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.editor-state strong {
+  margin-top: 10px;
+  font-size: 16px;
+  color: var(--text);
+}
+.editor-state > span {
+  margin-top: 4px;
+  line-height: 1.6;
+}
+.state-spinner {
+  width: 26px;
+  height: 26px;
+  border-width: 3px;
+  margin-right: 0;
+  margin-bottom: 2px;
+}
+.state-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--paper-2);
+  color: var(--pine-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.state-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 18px;
+}
+.state-actions .btn + .btn {
+  margin-left: 8px;
+}
+.state-actions .ui-icon {
+  margin-right: 6px;
+}
+</style>
