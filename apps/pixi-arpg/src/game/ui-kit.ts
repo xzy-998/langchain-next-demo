@@ -1,4 +1,4 @@
-import { Container, FillGradient, Graphics, Text, TextStyle } from 'pixi.js';
+import { Container, FillGradient, Graphics, Rectangle, Text, TextStyle } from 'pixi.js';
 import type { TextStyleFontWeight } from 'pixi.js';
 import { COLORS, FONT } from './config.ts';
 
@@ -225,6 +225,8 @@ export interface UiButton {
 export function makeButton(opts: ButtonOptions): UiButton {
   const root = new Container();
   root.eventMode = 'static';
+  // 显式命中区域，避免周围装饰元素的包围盒覆盖按钮时拦截点击。
+  root.hitArea = new Rectangle(0, 0, opts.width, opts.height);
   root.cursor = 'pointer';
   const { width, height } = opts;
   const cut = Math.min(14, height * 0.28);

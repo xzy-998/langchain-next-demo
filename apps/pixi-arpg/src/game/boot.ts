@@ -28,6 +28,10 @@ export async function bootGame(host: HTMLElement, config: GameConfig, options: B
       powerPreference: 'high-performance',
     });
     host.replaceChildren(app.canvas);
+    const rotateHint = document.createElement('div');
+    rotateHint.className = 'rotate-hint';
+    rotateHint.textContent = '建议横屏游玩，视野与触控更顺手';
+    host.append(rotateHint);
     app.stage.eventMode = 'static';
     app.stage.hitArea = new Rectangle(0, 0, W, H);
 

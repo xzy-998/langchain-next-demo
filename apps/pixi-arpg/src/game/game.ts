@@ -1,4 +1,4 @@
-import { Container, Graphics, Rectangle, Sprite, Texture, type FederatedPointerEvent } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FederatedPointerEvent } from 'pixi.js';
 import { COLORS, FIELD, H, ITEMS_PER_PAGE, SLOT_ORDER, W } from './config.ts';
 import type {
   BoonCounts,
@@ -122,6 +122,7 @@ interface Enemy {
   aimAngle: number;
   strafeDir: number;
   fuseT: number;
+  slowT: number;
   vis: EnemyVisual;
 }
 
@@ -300,6 +301,62 @@ interface BurstOptions {
 
 const PLAYER_BODY_RADIUS = 14;
 
+type TowerKind = 'basic' | 'rapid' | 'cannon' | 'frost';
+
+interface BountyModifier {
+  id: 'swift' | 'iron' | 'rage' | 'gold' | 'plain';
+  name: string;
+  short: string;
+  desc: string;
+  glyph: string;
+  color: number;
+  hpMult: number;
+  speedMult: number;
+  damageMult: number;
+  rewardMult: number;
+}
+
+const BOUNTY_MODIFIERS: BountyModifier[] = [
+  { id: 'swift', name: '迅捷悬赏', short: '迅捷', desc: '目标移动速度提升', glyph: '疾', color: 0x5fe3d4, hpMult: 1, speedMult: 1.28, damageMult: 1, rewardMult: 1.1 },
+  { id: 'iron', name: '铁壁悬赏', short: '铁壁', desc: '目标生命大幅提升', glyph: '壁', color: 0x9fe8ff, hpMult: 1.65, speedMult: 0.96, damageMult: 1, rewardMult: 1.2 },
+  { id: 'rage', name: '狂怒悬赏', short: '狂怒', desc: '目标伤害提升', glyph: '怒', color: 0xff9b5e, hpMult: 1.15, speedMult: 1.05, damageMult: 1.4, rewardMult: 1.25 },
+  { id: 'gold', name: '重金悬赏', short: '重金', desc: '契约奖励翻倍', glyph: '金', color: 0xffd166, hpMult: 1.2, speedMult: 1, damageMult: 1.1, rewardMult: 2 },
+];
+
+// 关闭契约词缀功能时使用的标准词缀，保持目标基础属性与金色提示。
+const NEUTRAL_BOUNTY_MODIFIER: BountyModifier = {
+  id: 'plain',
+  name: '标准契约',
+  short: '标准',
+  desc: '无额外契约词缀',
+  glyph: '契',
+  color: 0xedbf70,
+  hpMult: 1,
+  speedMult: 1,
+  damageMult: 1,
+  rewardMult: 1,
+};
+
+type TouchRole = 'joystick' | 'attack' | 'q' | 'e' | 'dash';
+
+type TouchButtonRole = Exclude<TouchRole, 'joystick'>;
+
+interface TouchControlButton {
+  role: TouchButtonRole;
+  x: number;
+  y: number;
+  r: number;
+  glyph: string;
+  label: string;
+  color: number;
+  view: Container;
+  bg: Graphics;
+  glyphText: Text;
+  labelText: Text;
+  cdText: Text;
+  pressed: boolean;
+}
+
 // 余烬裂隙主控制器：管理战斗循环、波次、首领、掉落、背包与界面状态。
 export class Game {
   private app: { canvas: HTMLCanvasElement; ticker: unknown };
@@ -316,6 +373,7 @@ export class Game {
   private world = new Container();
   private bgLayer = new Container();
   private decalLayer = new Container();
+  private modeLayer = new Container();
   private lootLayer = new Container();
   private entityLayer = new Container();
   private bulletLayer = new Container();
@@ -354,6 +412,26 @@ export class Game {
   private victoryTimer = 0;
   private nextEnemyId = 1;
 
+  private core: { x: number; y: number; r: number; hp: number; maxHp: number; alive: boolean; view: Container; body: Container; fill: Graphics; glow: Sprite } | null = null;
+  private towers: Array<{ kind: TowerKind; x: number; y: number; cd: number; angle: number; view: Container; head: Container; glow: Sprite; range: number }> = [];
+  private survivalLeft = 0;
+  private survivalElapsed = 0;
+  private survivalSpawnT = 0;
+  private survivalPulseT = 0;
+  private survivalMilestone = 15;
+  private survivalBarrageAlt = false;
+  private survivalSpawnTick = 0;
+  private survivalEliteSurge = false;
+  private bountyRound = 1;
+  private bountyLeft = 0;
+  private bountyPhase: 'active' | 'intermission' | 'cleared' = 'active';
+  private bountyIntermission = 0;
+  private bountyTargetIds = new Set<number>();
+  private bountyTargetsLeft = 0;
+  private bountyModifier: BountyModifier = BOUNTY_MODIFIERS[0];
+  private bossRushStreak = 0;
+  private killStreak = 0;
+
   private pendingLevelUps = 0;
   private levelUpChoices: BoonDef[] = [];
 
@@ -367,6 +445,17 @@ export class Game {
   private keysDown = new Set<string>();
   private mouse = { x: W / 2, y: H / 2, active: false };
   private attackHeld = false;
+
+  private touchMode = false;
+  private touchLayer = new Container();
+  private touchJoystickView = new Container();
+  private touchJoystickBase = new Graphics();
+  private touchJoystickKnob = new Graphics();
+  private touchJoystickHint!: Text;
+  private touchButtons: TouchControlButton[] = [];
+  private touchPointers = new Map<number, TouchRole>();
+  private touchMove = { x: 0, y: 0 };
+  private touchJoystick = { active: false, pointerId: -1, originX: 176, originY: 642, knobX: 0, knobY: 0 };
 
   private ambientTimer = 0;
   private shakeMag = 0;
@@ -456,6 +545,9 @@ export class Game {
       onOpenEditor: () => {
         this.openEditor();
       },
+      onOpenStudio: () => {
+        this.openStudio();
+      },
       onToggleMute: () => {
         this.toggleMute();
       },
@@ -482,16 +574,26 @@ export class Game {
     this.setupStage();
     this.ui = new GameUI(this.textures, this.actions, this.config, { editorEnabled: options.editorEnabled !== false });
     this.stage.addChild(this.ui.root);
+    this.initTouchControls();
     this.heroVis = buildHeroVisual(this.textures);
     this.bindInput();
     this.exposeDebugApi();
     this.ui.showTitle(this.record);
   }
 
-  // 打开低代码工坊：预览画布中在新标签页打开，正式游戏在当前页进入。
+  // 打开后台配置：预览画布中在新标签页打开，正式游戏在当前页进入。
   private openEditor(): void {
+    this.openStudioPage('./?editor=1');
+  }
+
+  // 打开小游戏工坊：预览画布中在新标签页打开，正式游戏在当前页进入。
+  private openStudio(): void {
+    this.openStudioPage('./?studio=1');
+  }
+
+  // 按当前是否处于预览模式打开工坊相关页面。
+  private openStudioPage(target: string): void {
     this.audio.play('click');
-    const target = './?editor=1';
     if (this.previewMode) window.open(target, '_blank');
     else window.location.href = target;
   }
@@ -532,12 +634,718 @@ export class Game {
     return Math.max(1, this.config.waves.length);
   }
 
+  // 构建守护核心的视觉对象：发光核心、符文外环与上方血条。
+  private buildCoreVisual(x: number, y: number): { view: Container; body: Container; fill: Graphics; glow: Sprite } {
+    const view = new Container();
+    view.position.set(x, y);
+    const glow = makeGlowSprite(this.textures.glow, COLORS.goldBright, 4.8, 0.26);
+    view.addChild(glow);
+    const ring = new Graphics();
+    ring.circle(0, 0, 62).stroke({ width: 1.5, color: COLORS.teal, alpha: 0.4 });
+    ring.circle(0, 0, 52).stroke({ width: 3, color: COLORS.gold, alpha: 0.65 });
+    ring.circle(0, 0, 44).fill({ color: 0x0a1424, alpha: 0.86 });
+    ring.circle(0, 0, 44).stroke({ width: 2, color: COLORS.goldBright, alpha: 0.85 });
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index * TAU) / 8;
+      ring.circle(Math.cos(angle) * 52, Math.sin(angle) * 52, 3).fill(COLORS.teal);
+    }
+    view.addChild(ring);
+    const body = new Container();
+    const crystal = new Graphics();
+    crystal.poly([0, -30, 19, 0, 0, 30, -19, 0]).fill({ color: COLORS.teal, alpha: 0.85 });
+    crystal.poly([0, -21, 11, 0, 0, 21, -11, 0]).fill({ color: 0xffffff, alpha: 0.72 });
+    crystal.poly([0, -30, 19, 0, 0, 30, -19, 0]).stroke({ width: 2, color: COLORS.goldBright, alpha: 0.9 });
+    body.addChild(crystal);
+    view.addChild(body);
+    const barBg = new Graphics();
+    barBg.roundRect(-48, -82, 96, 10, 3).fill({ color: 0x05070f, alpha: 0.92 });
+    barBg.roundRect(-48, -82, 96, 10, 3).stroke({ width: 1, color: COLORS.gold, alpha: 0.55 });
+    view.addChild(barBg);
+    const fill = new Graphics();
+    fill.roundRect(0, 0, 92, 6, 2).fill(COLORS.teal);
+    fill.position.set(-46, -80);
+    view.addChild(fill);
+    return { view, body, fill, glow };
+  }
+
+  // 构建自动防御塔的视觉对象：按炮塔类型区分配色、底座纹样与炮管造型。
+  private buildTowerVisual(x: number, y: number, kind: TowerKind): { view: Container; head: Container; glow: Sprite } {
+    const palette = kind === 'rapid' ? COLORS.teal : kind === 'cannon' ? COLORS.emberBright : kind === 'frost' ? COLORS.ice : COLORS.gold;
+    const view = new Container();
+    view.position.set(x, y);
+    const base = new Graphics();
+    base.circle(0, 0, 24).fill({ color: 0x0b1424, alpha: 0.96 });
+    base.circle(0, 0, 24).stroke({ width: 2, color: palette, alpha: 0.82 });
+    base.circle(0, 0, 16).stroke({ width: 1, color: COLORS.gold, alpha: 0.42 });
+    if (kind === 'rapid') {
+      for (let index = 0; index < 4; index += 1) {
+        const angle = (index * TAU) / 4;
+        base.circle(Math.cos(angle) * 20, Math.sin(angle) * 20, 2).fill(palette);
+      }
+    } else if (kind === 'cannon') {
+      base.poly([0, -22, 6, -15, 0, -8, -6, -15]).fill({ color: palette, alpha: 0.75 });
+      base.poly([0, 22, 6, 15, 0, 8, -6, 15]).fill({ color: palette, alpha: 0.75 });
+    } else if (kind === 'frost') {
+      base.poly([0, -21, 10, 0, 0, 21, -10, 0]).stroke({ width: 1.4, color: palette, alpha: 0.6 });
+    } else {
+      base.circle(0, 0, 10).stroke({ width: 1.4, color: palette, alpha: 0.6 });
+    }
+    view.addChild(base);
+    const head = new Container();
+    const glow = makeGlowSprite(this.textures.glow, palette, kind === 'cannon' ? 1.5 : 1.1, 0.36);
+    const barrel = new Graphics();
+    if (kind === 'rapid') {
+      barrel.roundRect(-4, -3, 26, 6, 2).fill({ color: palette, alpha: 0.95 });
+      barrel.roundRect(15, -4.5, 9, 9, 2).fill({ color: 0xffffff, alpha: 0.85 });
+    } else if (kind === 'cannon') {
+      barrel.roundRect(-6, -6, 24, 12, 4).fill({ color: 0x2a1a12, alpha: 0.95 });
+      barrel.roundRect(-2, -4, 22, 8, 3).fill({ color: palette, alpha: 0.95 });
+      barrel.circle(20, 0, 7).fill({ color: COLORS.emberHot, alpha: 0.95 });
+      barrel.circle(20, 0, 7).stroke({ width: 1.5, color: 0xfff3cf, alpha: 0.8 });
+    } else if (kind === 'frost') {
+      barrel.poly([-4, 0, 6, -6, 24, 0, 6, 6]).fill({ color: palette, alpha: 0.95 });
+      barrel.poly([4, 0, 10, -3, 20, 0, 10, 3]).fill({ color: 0xffffff, alpha: 0.78 });
+      barrel.circle(-2, 0, 5).fill({ color: palette, alpha: 0.9 });
+    } else {
+      barrel.roundRect(-4, -3, 24, 6, 2).fill({ color: palette, alpha: 0.95 });
+      barrel.circle(16, 0, 4.5).fill({ color: 0xffffff, alpha: 0.82 });
+    }
+    head.addChild(glow, barrel);
+    view.addChild(head);
+    return { view, head, glow };
+  }
+
+  // 按玩法类型准备新一局的开场状态与专属场景对象。
+  private prepareMode(): void {
+    const rules = this.config.rules;
+    this.core = null;
+    this.towers = [];
+    this.survivalLeft = 0;
+    this.survivalElapsed = 0;
+    this.survivalSpawnT = 0;
+    this.survivalPulseT = 0;
+    this.survivalMilestone = Math.max(1, this.config.rules.survivalSupplyInterval);
+    this.survivalBarrageAlt = false;
+    this.survivalSpawnTick = 0;
+    this.survivalEliteSurge = false;
+    this.bountyRound = 1;
+    this.bountyLeft = 0;
+    this.bountyPhase = 'active';
+    this.bountyIntermission = 0;
+    this.bountyTargetIds.clear();
+    this.bountyTargetsLeft = 0;
+    this.bountyModifier = BOUNTY_MODIFIERS[0];
+    this.bossRushStreak = 0;
+    this.killStreak = 0;
+    if (rules.mode !== 'defense') return;
+
+    this.player.x = W / 2;
+    this.player.y = 590;
+    const x = W / 2;
+    const y = 400;
+    const visual = this.buildCoreVisual(x, y);
+    this.modeLayer.addChild(visual.view);
+    this.core = {
+      x,
+      y,
+      r: 44,
+      hp: rules.coreHp,
+      maxHp: rules.coreHp,
+      alive: true,
+      view: visual.view,
+      body: visual.body,
+      fill: visual.fill,
+      glow: visual.glow,
+    };
+    const count = clamp(Math.round(rules.towerCount), 0, 6);
+    const towerKinds: TowerKind[] = rules.towerKindsEnabled
+      ? rules.towerKindMode === 'cycle'
+        ? ['rapid', 'cannon', 'frost']
+        : [rules.towerKindMode]
+      : ['basic'];
+    for (let index = 0; index < count; index += 1) {
+      const kind = towerKinds[index % towerKinds.length];
+      const angle = -Math.PI / 2 + (index * TAU) / Math.max(1, count);
+      const tx = clamp(x + Math.cos(angle) * rules.towerRadius, FIELD.left + 40, FIELD.right - 40);
+      const ty = clamp(y + Math.sin(angle) * rules.towerRadius, FIELD.top + 40, FIELD.bottom - 40);
+      const tower = this.buildTowerVisual(tx, ty, kind);
+      this.modeLayer.addChild(tower.view);
+      this.towers.push({
+        kind,
+        x: tx,
+        y: ty,
+        cd: 0.3 + index * 0.16,
+        angle: -Math.PI / 2,
+        view: tower.view,
+        head: tower.head,
+        glow: tower.glow,
+        range: rules.towerRange,
+      });
+    }
+  }
+
+  // 按玩法类型启动首波、倒计时或首份悬赏契约。
+  private beginMode(): void {
+    const rules = this.config.rules;
+    if (rules.mode === 'survival') {
+      this.survivalLeft = rules.survivalSeconds;
+      this.survivalElapsed = 0;
+      this.survivalSpawnT = 0.7;
+      this.survivalPulseT = 3.2;
+      this.survivalMilestone = Math.max(1, rules.survivalSupplyInterval);
+      this.wave = 1;
+      this.waveActive = true;
+      this.spawnQueue = [];
+      this.waveTotal = 0;
+      this.ui.showAnnounce(`限时生存 · ${rules.survivalSeconds} 秒`, '撑到倒计时归零 · 躲开敌潮与密集弹幕', COLORS.goldBright, 2.1, true);
+      this.audio.play('wave');
+      return;
+    }
+    if (rules.mode === 'bounty') {
+      this.startBountyContract(1);
+      return;
+    }
+    this.startWave(1);
+  }
+
+  // 是否处于守护核心玩法且核心仍然存活。
+  private isDefendingCore(): boolean {
+    return this.config.rules.mode === 'defense' && this.core !== null && this.core.alive;
+  }
+
+  // 计算敌人当前追击的目标：守护核心玩法下直扑核心，其余玩法追击主角。
+  private getEnemyTarget(): { x: number; y: number; r: number; alive: boolean } {
+    if (this.isDefendingCore() && this.core) {
+      return { x: this.core.x, y: this.core.y, r: this.core.r, alive: true };
+    }
+    return { x: this.player.x, y: this.player.y, r: PLAYER_BODY_RADIUS, alive: this.player.hp > 0 };
+  }
+
+  // 将敌人攻击结算到当前目标：守护核心玩法下伤害核心，否则伤害主角。
+  private damageEnemyTarget(rawDamage: number): boolean {
+    if (this.isDefendingCore()) {
+      this.damageCore(rawDamage);
+      return true;
+    }
+    return this.damagePlayer(rawDamage, 'melee');
+  }
+
+  // 对守护核心造成伤害，处理受击反馈、飘字与核心崩毁失败结算。
+  private damageCore(rawDamage: number): void {
+    const core = this.core;
+    if (this.state !== 'playing' || !core || !core.alive) return;
+    if (this.invincible) return;
+    const damage = Math.max(1, Math.round(rawDamage));
+    core.hp = Math.max(0, core.hp - damage);
+    this.addShake(8, 0.2);
+    this.flashScreen(0.12, 0xff3a2a);
+    this.addFloatText(core.x + randomRange(-10, 10), core.y - core.r - 24, `-${damage}`, 'player');
+    this.emitSparks(core.x, core.y, 8, COLORS.teal, 220);
+    this.audio.play('playerHurt');
+    if (core.hp <= 0) {
+      core.alive = false;
+      this.emitBurst(core.x, core.y, 44, COLORS.teal, { speedMin: 100, speedMax: 440, sizeMin: 0.24, sizeMax: 0.72, lifeMin: 0.5, lifeMax: 1 });
+      this.spawnRingFx(core.x, core.y, COLORS.crimson, 30, 280, 9, 0.65);
+      this.ui.showAnnounce('核心崩毁', '防线失守，来敌淹没了核心', COLORS.crimson, 1.4, true);
+      this.endRun(false);
+    }
+  }
+
+  // 每帧更新守护核心的旋转动画、生命回复与血条显示。
+  private updateModeDecor(dt: number): void {
+    const rules = this.config.rules;
+    if (rules.mode !== 'defense') return;
+    const core = this.core;
+    if (!core) return;
+    if (!core.alive) {
+      core.glow.alpha = 0.05;
+      core.fill.scale.x = 0.001;
+      return;
+    }
+    core.body.rotation += dt * 0.9;
+    const pulse = 1 + 0.04 * Math.sin(this.elapsed * 3);
+    core.body.scale.set(pulse);
+    core.glow.alpha = 0.24 + 0.08 * Math.sin(this.elapsed * 2.4);
+    if (rules.coreRegen > 0) core.hp = Math.min(core.maxHp, core.hp + core.maxHp * rules.coreRegen * dt);
+    core.fill.scale.x = Math.max(0.001, core.hp / Math.max(1, core.maxHp));
+  }
+
+  // 推进守护核心玩法中的自动防御塔：索敌、按塔种开火、溅射与减速。
+  private updateTowers(dt: number): void {
+    if (!this.towers.length) return;
+    const rules = this.config.rules;
+    const baseDamage = rules.towerDamage * (1 + (this.wave - 1) * 0.12);
+    for (const tower of this.towers) {
+      tower.cd = Math.max(0, tower.cd - dt);
+      let targetEnemy: Enemy | null = null;
+      let targetBoss: BossState | null = null;
+      let targetX = 0;
+      let targetY = 0;
+      let best = tower.range;
+      for (const enemy of this.enemies) {
+        if (!enemy.alive) continue;
+        const d = dist(tower.x, tower.y, enemy.x, enemy.y) - enemy.r;
+        if (d <= best) {
+          best = d;
+          targetEnemy = enemy;
+          targetBoss = null;
+          targetX = enemy.x;
+          targetY = enemy.y;
+        }
+      }
+      if (this.boss) {
+        const d = dist(tower.x, tower.y, this.boss.x, this.boss.y) - this.boss.r;
+        if (d <= best) {
+          best = d;
+          targetBoss = this.boss;
+          targetEnemy = null;
+          targetX = this.boss.x;
+          targetY = this.boss.y;
+        }
+      }
+      if (targetEnemy || targetBoss) {
+        tower.angle = Math.atan2(targetY - tower.y, targetX - tower.x);
+        if (tower.cd <= 0) {
+          let interval = rules.towerInterval;
+          let damage = baseDamage;
+          let beamColor: number;
+          let beamWidth: number;
+          if (tower.kind === 'rapid') {
+            interval *= 0.55;
+            damage *= 0.6;
+            beamColor = COLORS.teal;
+            beamWidth = 2;
+          } else if (tower.kind === 'cannon') {
+            interval *= 1.9;
+            damage *= 2;
+            beamColor = COLORS.emberBright;
+            beamWidth = 5.5;
+          } else if (tower.kind === 'frost') {
+            interval *= 1.05;
+            damage *= 0.85;
+            beamColor = COLORS.ice;
+            beamWidth = 3.2;
+          } else {
+            beamColor = COLORS.gold;
+            beamWidth = 3;
+          }
+          tower.cd = interval;
+          const amount = Math.round(damage);
+          if (tower.kind === 'cannon') {
+            const splashTargets = this.enemies.filter((other) => other.alive && other !== targetEnemy && dist(other.x, other.y, targetX, targetY) <= 96);
+            if (targetEnemy) this.hitEnemy(targetEnemy, { amount, crit: false });
+            else if (targetBoss) this.hitBoss(targetBoss, { amount, crit: false });
+            const splashAmount = Math.max(1, Math.round(amount * 0.55));
+            for (const other of splashTargets) {
+              if (other.alive) this.hitEnemy(other, { amount: splashAmount, crit: false }, { knockback: 130 });
+            }
+            if (targetEnemy && this.boss && !targetBoss && dist(this.boss.x, this.boss.y, targetX, targetY) <= 96 + this.boss.r) {
+              this.hitBoss(this.boss, { amount: splashAmount, crit: false });
+            }
+            this.spawnRingFx(targetX, targetY, COLORS.ember, 12, 98, 5, 0.3);
+          } else if (tower.kind === 'frost') {
+            if (targetEnemy) {
+              if (targetEnemy.slowT <= 0) this.addFloatText(targetEnemy.x, targetEnemy.y - targetEnemy.r - 16, '减速', 'info');
+              targetEnemy.slowT = 2.6;
+              this.hitEnemy(targetEnemy, { amount, crit: false }, { knockback: 60 });
+            } else if (targetBoss) {
+              this.hitBoss(targetBoss, { amount, crit: false });
+            }
+            this.spawnRingFx(targetX, targetY, COLORS.ice, 8, 56, 3, 0.24);
+          } else if (targetEnemy) {
+            this.hitEnemy(targetEnemy, { amount, crit: false });
+          } else if (targetBoss) {
+            this.hitBoss(targetBoss, { amount, crit: false });
+          }
+          this.spawnBeamFx(
+            tower.x + Math.cos(tower.angle) * 20,
+            tower.y + Math.sin(tower.angle) * 20,
+            targetX,
+            targetY,
+            beamColor,
+            beamWidth,
+            0.16,
+          );
+          this.emitSparks(targetX, targetY, 3, beamColor, 180);
+        }
+      }
+      tower.head.rotation = tower.angle;
+      tower.glow.alpha = tower.cd <= 0.24 ? 0.78 : 0.34;
+    }
+  }
+
+  // 按生存进度抽取当前可出现的怪物类型，后期逐步加入重甲与祭司。
+  private pickSurvivalEnemy(progress: number): EnemyType {
+    const pool: Array<{ type: EnemyType; weight: number; from: number }> = [
+      { type: 'crawler', weight: 4, from: 0 },
+      { type: 'archer', weight: 3.2, from: 0 },
+      { type: 'bomber', weight: 2, from: 0.12 },
+      { type: 'assassin', weight: 2, from: 0.28 },
+      { type: 'brute', weight: 1.2, from: 0.42 },
+      { type: 'shaman', weight: 1.5, from: 0.36 },
+    ];
+    const available = pool.filter((item) => progress >= item.from);
+    const total = available.reduce((sum, item) => sum + item.weight, 0);
+    let roll = this.rng.range(0, total);
+    for (const item of available) {
+      roll -= item.weight;
+      if (roll <= 0) return item.type;
+    }
+    return 'crawler';
+  }
+
+  // 限时生存玩法：推进倒计时、持续刷怪、定时空投补给、精英潮与交替弹幕压制。
+  private updateSurvival(dt: number): void {
+    const rules = this.config.rules;
+    const total = Math.max(1, rules.survivalSeconds);
+    this.survivalElapsed += dt;
+    this.survivalLeft = Math.max(0, this.survivalLeft - dt);
+    const progress = clamp(1 - this.survivalLeft / total, 0, 1);
+    this.wave = Math.min(30, 1 + Math.floor(this.survivalElapsed / Math.max(6, total / 8)));
+    if (this.survivalLeft <= 0) {
+      this.waveActive = false;
+      this.endRun(true);
+      return;
+    }
+    if (rules.survivalEliteSurgeEnabled && !this.survivalEliteSurge && progress >= rules.survivalEliteAtPct) {
+      this.triggerEliteSurge();
+    }
+    if (rules.survivalSupplyEnabled) {
+      const interval = Math.max(1, rules.survivalSupplyInterval);
+      while (this.survivalElapsed >= this.survivalMilestone && this.survivalMilestone < total) {
+        this.triggerSurvivalSupply(this.survivalMilestone);
+        this.survivalMilestone += interval;
+      }
+    }
+    this.survivalSpawnT -= dt;
+    if (this.survivalSpawnT <= 0) {
+      this.survivalSpawnT = Math.max(0.28, rules.survivalInterval * (1 - progress * 0.32));
+      const batch = Math.max(1, Math.round(rules.survivalBatch + progress * 2));
+      const cap = clamp(Math.round(rules.survivalEnemyCap), 10, 80);
+      for (let index = 0; index < batch && this.remainingInWave() < cap; index += 1) {
+        this.survivalSpawnTick += 1;
+        const type = this.pickSurvivalEnemy(progress);
+        const elite = this.rng.chance(0.04 + progress * 0.16) || (progress > 0.3 && this.survivalSpawnTick % 12 === 0);
+        this.openPortal(type, elite);
+      }
+    }
+    this.survivalPulseT -= dt;
+    if (this.survivalPulseT <= 0) {
+      this.survivalPulseT = Math.max(2.6, 5.2 - progress * 2.2);
+      if (rules.survivalBarrageEnabled) {
+        this.survivalBarrageAlt = !this.survivalBarrageAlt;
+        if (this.survivalBarrageAlt) this.fireSurvivalBarrage(progress);
+        else this.fireSurvivalFan(progress);
+      }
+    }
+    this.updatePortals(dt);
+  }
+
+  // 生存定时补给：按配置比例回复生命，并空投血包与金币补给。
+  private triggerSurvivalSupply(seconds: number): void {
+    const rules = this.config.rules;
+    const heal = Math.round(this.stats.maxHp * clamp(rules.survivalSupplyHealPct, 0, 0.5));
+    if (heal > 0) {
+      this.player.hp = Math.min(this.stats.maxHp, this.player.hp + heal);
+      this.addFloatText(this.player.x, this.player.y - 46, `+${heal}`, 'heal');
+    }
+    const healthValue = Math.max(1, Math.round(this.stats.maxHp * 0.12));
+    const packs = clamp(Math.round(rules.survivalSupplyPacks), 1, 8);
+    for (let index = 0; index < packs; index += 1) {
+      const x = clamp(this.player.x + this.rng.range(-180, 180), FIELD.left + 80, FIELD.right - 80);
+      const y = clamp(this.player.y + this.rng.range(-140, 140), FIELD.top + 70, FIELD.bottom - 70);
+      this.spawnHealthPickup(x, y, healthValue);
+      this.spawnRingFx(x, y, COLORS.teal, 10, 66, 3, 0.45);
+    }
+    for (let index = 0; index < packs + 2; index += 1) {
+      const x = clamp(this.player.x + this.rng.range(-220, 220), FIELD.left + 80, FIELD.right - 80);
+      const y = clamp(this.player.y + this.rng.range(-170, 170), FIELD.top + 70, FIELD.bottom - 70);
+      this.spawnGoldPickup(x, y, Math.max(2, Math.round((6 + seconds * 0.3) * this.config.loot.goldMultiplier)));
+    }
+    this.ui.showAnnounce(
+      `生存 ${seconds} 秒 · 补给抵达`,
+      heal > 0 ? `余烬回复 ${heal} 生命 · 空投补给已投放` : '空投补给已投放',
+      COLORS.teal,
+      1.8,
+      false,
+    );
+    this.audio.play('heal');
+  }
+
+  // 生存精英潮：在进度达到配置阈值时额外派遣两名强化精英入场。
+  private triggerEliteSurge(): void {
+    this.survivalEliteSurge = true;
+    this.openPortal('assassin', true);
+    this.openPortal('brute', true);
+    this.ui.pushFeed('精英潮来袭 · 两名强化精英正在入场', COLORS.gold);
+    this.ui.showAnnounce('精英潮来袭', '生存进度已达标 · 两名强化精英正在入场', COLORS.emberBright, 1.8, true);
+    this.audio.play('heal');
+  }
+
+  // 从场地四边随机挑选一个弹幕发射点。
+  private pickEdgePoint(): { x: number; y: number } {
+    const edge = this.rng.int(0, 3);
+    if (edge === 0) return { x: this.rng.range(FIELD.left + 70, FIELD.right - 70), y: FIELD.top + 70 };
+    if (edge === 1) return { x: this.rng.range(FIELD.left + 70, FIELD.right - 70), y: FIELD.bottom - 70 };
+    if (edge === 2) return { x: FIELD.left + 70, y: this.rng.range(FIELD.top + 70, FIELD.bottom - 70) };
+    return { x: FIELD.right - 70, y: this.rng.range(FIELD.top + 70, FIELD.bottom - 70) };
+  }
+
+  // 从场地边缘释放一圈向四周扩散的弹幕，增加限时生存的走位压力。
+  private fireSurvivalBarrage(progress: number): void {
+    const origin = this.pickEdgePoint();
+    const count = 10 + Math.floor(progress * 8);
+    const offset = this.rng.range(0, TAU);
+    const speed = 165 + progress * 80;
+    const damage = Math.round(8 + progress * 14);
+    this.spawnRingFx(origin.x, origin.y, COLORS.violet, 10, 70, 4, 0.4);
+    for (let index = 0; index < count; index += 1) {
+      const angle = offset + (index * TAU) / count;
+      this.fireEnemyBullet(origin.x, origin.y, angle, speed, damage, 'orb', COLORS.violet, 9);
+    }
+  }
+
+  // 从场地边缘向主角方向释放扇形弹幕，逼迫玩家横向走位规避。
+  private fireSurvivalFan(progress: number): void {
+    const origin = this.pickEdgePoint();
+    const aim = Math.atan2(this.player.y - origin.y, this.player.x - origin.x);
+    const count = 5 + Math.floor(progress * 4);
+    const spread = 0.16 + progress * 0.08;
+    const speed = 215 + progress * 95;
+    const damage = Math.round(9 + progress * 13);
+    this.spawnRingFx(origin.x, origin.y, COLORS.ember, 10, 58, 4, 0.32);
+    for (let index = 0; index < count; index += 1) {
+      const angle = aim + (index - (count - 1) / 2) * spread;
+      this.fireEnemyBullet(origin.x, origin.y, angle, speed, damage, 'ember', COLORS.ember, 8);
+    }
+  }
+
+  // 悬赏猎杀玩法：推进契约倒计时、发布下一份契约并处理超时失败。
+  private updateBounty(dt: number): void {
+    if (this.bountyPhase === 'cleared') {
+      this.victoryTimer -= dt;
+      if (this.victoryTimer <= 0) this.endRun(true);
+      return;
+    }
+    this.updatePortals(dt);
+    if (this.bountyPhase === 'intermission') {
+      this.bountyIntermission -= dt;
+      if (this.bountyIntermission <= 0) this.startBountyContract(this.bountyRound + 1);
+      return;
+    }
+    this.bountyLeft = Math.max(0, this.bountyLeft - dt);
+    if (this.bountyLeft <= 0 && this.bountyTargetsLeft > 0) {
+      this.ui.showAnnounce('契约超时', '悬赏目标已趁乱逃脱', COLORS.crimson, 1.5, true);
+      this.endRun(false);
+    }
+  }
+
+  // 发布指定编号的悬赏契约：直接落位精英悬赏目标，并通过传送门补充护卫。
+  private startBountyContract(round: number): void {
+    const rules = this.config.rules;
+    this.clearEnemyBullets();
+    this.removeHazardsBySource(-1);
+    for (const portal of this.portals) {
+      if (portal.view.parent) portal.view.parent.removeChild(portal.view);
+      portal.view.destroy({ children: true });
+    }
+    this.portals = [];
+    this.bountyRound = clamp(round, 1, rules.bountyContracts);
+    const useModifier = rules.bountyModifierEnabled;
+    const poolSize = clamp(Math.round(rules.bountyModifierCount), 1, BOUNTY_MODIFIERS.length);
+    const strength = clamp(rules.bountyModifierStrength, 0, 2);
+    const pickedModifier = useModifier ? BOUNTY_MODIFIERS[(this.bountyRound - 1) % poolSize] : NEUTRAL_BOUNTY_MODIFIER;
+    this.bountyModifier =
+      useModifier && strength !== 1
+        ? {
+            ...pickedModifier,
+            hpMult: 1 + (pickedModifier.hpMult - 1) * strength,
+            speedMult: 1 + (pickedModifier.speedMult - 1) * strength,
+            damageMult: 1 + (pickedModifier.damageMult - 1) * strength,
+            rewardMult: 1 + (pickedModifier.rewardMult - 1) * strength,
+            desc: `${pickedModifier.desc}（强度 ${Math.round(strength * 100)}%）`,
+          }
+        : pickedModifier;
+    const modifier = this.bountyModifier;
+    this.bountyPhase = 'active';
+    this.bountyLeft = rules.bountySeconds;
+    this.bountyIntermission = 0;
+    this.bountyTargetIds.clear();
+    this.bountyTargetsLeft = 0;
+    this.wave = this.bountyRound;
+    this.waveActive = true;
+    this.waveTime = 0;
+    this.spawnQueue = [];
+    const wave = this.config.waves[Math.min(this.config.waves.length - 1, this.bountyRound - 1)];
+    const pool: EnemyType[] = [];
+    if (wave) {
+      for (const entry of wave.entries) {
+        if (entry.type.startsWith('boss-')) continue;
+        const count = Math.max(1, Math.min(4, entry.count));
+        for (let index = 0; index < count; index += 1) pool.push(entry.type as EnemyType);
+      }
+    }
+    if (pool.length === 0) pool.push('crawler', 'archer', 'brute');
+    const targetCount = clamp(Math.round(rules.bountyTargets), 1, 8);
+    for (let index = 0; index < targetCount; index += 1) {
+      const type = this.rng.pick(pool);
+      const pos = this.pickSpawnPosition();
+      const bonusHp = 1.25 + (this.bountyRound - 1) * 0.12;
+      const enemy = this.spawnEnemy(type, true, pos.x, pos.y, true, 0.5);
+      enemy.hp = Math.round(enemy.hp * bonusHp * modifier.hpMult);
+      enemy.maxHp = enemy.hp;
+      enemy.speed *= modifier.speedMult;
+      enemy.damage = Math.round(enemy.damage * modifier.damageMult);
+      this.bountyTargetIds.add(enemy.id);
+      this.bountyTargetsLeft += 1;
+      this.spawnRingFx(pos.x, pos.y, modifier.color, 18, 96, 5, 0.5);
+      this.spawnRingFx(pos.x, pos.y, COLORS.gold, 10, 54, 3, 0.42);
+    }
+    this.waveTotal = targetCount;
+    const escortCount = 2 + Math.min(3, Math.floor((this.bountyRound - 1) / 2));
+    for (let index = 0; index < escortCount; index += 1) {
+      this.openPortal(this.rng.pick(pool), false);
+    }
+    const title = wave?.theme ?? '悬赏';
+    if (useModifier) this.ui.pushFeed(`契约词缀 · ${modifier.name}：${modifier.desc}`, modifier.color);
+    this.ui.showAnnounce(
+      `悬赏契约 ${this.bountyRound} / ${rules.bountyContracts} · ${title}`,
+      useModifier ? `${modifier.name} · ${rules.bountySeconds} 秒内猎杀 ${targetCount} 名精英目标` : `${rules.bountySeconds} 秒内猎杀 ${targetCount} 名精英目标`,
+      COLORS.goldBright,
+      2.0,
+      this.bountyRound >= rules.bountyContracts,
+    );
+    this.audio.play('wave');
+  }
+
+  // 当前悬赏契约目标全部伏诛：清理残余护卫、回复生命并推进下一份契约或通关。
+  private completeBountyContract(): void {
+    if (this.bountyPhase !== 'active') return;
+    const rules = this.config.rules;
+    for (const enemy of [...this.enemies]) {
+      if (enemy.alive) this.dieEnemy(enemy, { noRewards: true });
+    }
+    this.clearEnemyBullets();
+    this.removeHazardsBySource(-1);
+    const modifier = this.bountyModifier;
+    const heal = Math.round(this.stats.maxHp * 0.18);
+    this.player.hp = Math.min(this.stats.maxHp, this.player.hp + heal);
+    this.addFloatText(this.player.x, this.player.y - 46, `+${heal}`, 'heal');
+    const lootEnabled = rules.bountyLootEnabled;
+    if (lootEnabled) {
+      const rewardGold = Math.round((24 + this.bountyRound * 14) * modifier.rewardMult * (1 + this.stats.goldGain));
+      for (let index = 0; index < 4; index += 1) {
+        const angle = (index * TAU) / 4 + 0.4;
+        this.spawnGoldPickup(
+          clamp(this.player.x + Math.cos(angle) * 56, FIELD.left + 40, FIELD.right - 40),
+          clamp(this.player.y + Math.sin(angle) * 44 + 14, FIELD.top + 40, FIELD.bottom - 40),
+          Math.max(1, Math.round(rewardGold / 4)),
+        );
+      }
+      const bonusItem = generateLootItem(this.rng, this.bountyRound + 2, this.config.loot.eliteLuck, 1, undefined, this.config);
+      this.spawnItemPickup(bonusItem, clamp(this.player.x + 74, FIELD.left + 60, FIELD.right - 60), clamp(this.player.y + 30, FIELD.top + 60, FIELD.bottom - 60));
+      this.ui.pushFeed(`契约奖励 · ${bonusItem.name} 与金币 +${rewardGold}${modifier.id === 'gold' ? '（重金加倍）' : ''}`, modifier.color);
+    }
+    const lootLine = lootEnabled ? ' · 战利品已掉落' : '';
+    if (this.bountyRound >= rules.bountyContracts) {
+      this.bountyPhase = 'cleared';
+      this.victoryTimer = 1.6;
+      this.ui.showAnnounce('最后一份契约完成', `余烬回复 ${heal} 生命${lootLine} · 所有悬赏目标均已伏诛`, COLORS.goldBright, 1.9, true);
+      return;
+    }
+    this.bountyPhase = 'intermission';
+    this.bountyIntermission = 2.0;
+    this.ui.showAnnounce(
+      `契约 ${this.bountyRound} 完成`,
+      `余烬回复 ${heal} 生命${lootLine} · 下一份契约即将发布`,
+      COLORS.teal,
+      1.7,
+      false,
+    );
+  }
+
+  // 统计当前仍存活并已退出出生状态的怪物数量。
+  private aliveEnemyCount(): number {
+    let total = 0;
+    for (const enemy of this.enemies) if (enemy.alive) total += 1;
+    return total;
+  }
+
+  // 按玩法类型生成顶部目标面板所需的标题、副标题、进度比例与主题色。
+  private buildObjective(): Partial<Pick<HudState, 'objectiveTitle' | 'objectiveSub' | 'objectiveRatio' | 'objectiveColor'>> {
+    const rules = this.config.rules;
+    if (rules.mode === 'survival') {
+      const total = Math.max(1, rules.survivalSeconds);
+      const remain = Math.max(0, this.survivalLeft);
+      return {
+        objectiveTitle: `限时生存 ${formatTime(remain)}`,
+        objectiveSub: `已坚持 ${formatTime(this.survivalElapsed)} · 场上敌人 ${this.aliveEnemyCount()} / ${Math.round(rules.survivalEnemyCap)}`,
+        objectiveRatio: 1 - remain / total,
+        objectiveColor: COLORS.ice,
+      };
+    }
+    if (rules.mode === 'bounty') {
+      const remain = Math.max(0, this.bountyLeft);
+      const modifier = this.bountyModifier;
+      const modOn = rules.bountyModifierEnabled;
+      if (this.bountyPhase === 'intermission') {
+        return {
+          objectiveTitle: `悬赏契约 ${this.bountyRound} / ${rules.bountyContracts}`,
+          objectiveSub: `${modOn ? `${modifier.short} · ` : ''}下一份 ${Math.max(0, this.bountyIntermission).toFixed(1)} 秒后发布`,
+          objectiveRatio: 1 - clamp(this.bountyIntermission / 2, 0, 1),
+          objectiveColor: modOn ? modifier.color : COLORS.gold,
+        };
+      }
+      if (this.bountyPhase === 'cleared') {
+        return {
+          objectiveTitle: '悬赏契约全部完成',
+          objectiveSub: '所有悬赏目标均已伏诛',
+          objectiveRatio: 1,
+          objectiveColor: COLORS.goldBright,
+        };
+      }
+      return {
+        objectiveTitle: `悬赏契约 ${this.bountyRound} / ${rules.bountyContracts}`,
+        objectiveSub: `${modOn ? `${modifier.short} · ` : ''}倒计时 ${formatTime(remain)} · 目标 ${this.bountyTargetsLeft}`,
+        objectiveRatio: 1 - remain / Math.max(1, rules.bountySeconds),
+        objectiveColor: modOn ? modifier.color : COLORS.gold,
+      };
+    }
+    if (rules.mode === 'defense' && this.core) {
+      const core = this.core;
+      const ratio = core.hp / Math.max(1, core.maxHp);
+      return {
+        objectiveTitle: '守护核心',
+        objectiveSub: `核心 ${Math.round(core.hp)} / ${Math.round(core.maxHp)} · 第 ${this.wave} / ${this.totalWaves()} 波`,
+        objectiveRatio: ratio,
+        objectiveColor: ratio <= 0.35 ? COLORS.crimson : COLORS.teal,
+      };
+    }
+    if (rules.mode === 'bossrush') {
+      const healPct = Math.round(rules.bossRushHealPct * 100);
+      return {
+        objectiveTitle: `首领连战 ${this.wave} / ${this.totalWaves()}`,
+        objectiveSub: rules.bossRushBlessingEnabled ? `连胜 ${this.bossRushStreak} · 击杀回血 ${healPct}%` : `击杀回血 ${healPct}%`,
+        objectiveRatio: this.waveTotal > 0 ? 1 - this.remainingInWave() / this.waveTotal : 0,
+        objectiveColor: COLORS.emberBright,
+      };
+    }
+    const nextBoss = this.nextBossWave(this.wave);
+    return {
+      objectiveTitle: `第 ${this.wave} / ${this.totalWaves()} 波`,
+      objectiveSub: `${waveTheme(this.config, Math.max(1, this.wave))} · 残余 ${this.remainingInWave()}${nextBoss > 0 ? ` · 首领 @${nextBoss}` : ''}`,
+      objectiveRatio: this.waveTotal > 0 ? 1 - this.remainingInWave() / this.waveTotal : 0,
+      objectiveColor: COLORS.gold,
+    };
+  }
+
   // 搭建世界图层、竞技场背景、粒子暗角与屏幕闪白层。
   private setupStage(): void {
     this.entityLayer.sortableChildren = true;
     this.world.addChild(
       this.bgLayer,
       this.decalLayer,
+      this.modeLayer,
       this.lootLayer,
       this.entityLayer,
       this.bulletLayer,
@@ -576,6 +1384,176 @@ export class Game {
     this.stage.on('pointerdown', this.onPointerDown);
     this.stage.on('pointerup', this.onPointerUp);
     this.stage.on('pointerupoutside', this.onPointerUp);
+    this.stage.on('pointercancel', this.onPointerUp);
+  }
+
+  // 构建移动端触控界面：左下虚拟摇杆与右下攻击、技能、闪避按钮。
+  private initTouchControls(): void {
+    this.touchMode = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    this.touchLayer.eventMode = 'none';
+    this.touchLayer.visible = false;
+    this.stage.addChild(this.touchLayer);
+
+    const base = this.touchJoystickBase;
+    base.circle(0, 0, 74).fill({ color: 0x08101e, alpha: 0.36 });
+    base.circle(0, 0, 74).stroke({ width: 2, color: COLORS.gold, alpha: 0.52 });
+    base.circle(0, 0, 46).stroke({ width: 1, color: COLORS.gold, alpha: 0.2 });
+    for (let index = 0; index < 4; index += 1) {
+      const angle = (index * Math.PI) / 2;
+      base.circle(Math.cos(angle) * 64, Math.sin(angle) * 64, 2.5).fill({ color: COLORS.gold, alpha: 0.55 });
+    }
+    const knob = this.touchJoystickKnob;
+    knob.circle(0, 0, 28).fill({ color: COLORS.teal, alpha: 0.3 });
+    knob.circle(0, 0, 28).stroke({ width: 2, color: COLORS.teal, alpha: 0.85 });
+    knob.circle(0, 0, 8).fill({ color: 0xffffff, alpha: 0.5 });
+    this.touchJoystickHint = makeText('拖动移动', { size: 13, color: COLORS.muted, anchor: 0.5 });
+    this.touchJoystickHint.position.set(0, 96);
+    this.touchJoystickView.addChild(this.touchJoystickBase, this.touchJoystickKnob, this.touchJoystickHint);
+    this.touchLayer.addChild(this.touchJoystickView);
+
+    const defs: Array<{ role: TouchButtonRole; x: number; y: number; r: number; glyph: string; label: string; color: number }> = [
+      { role: 'attack', x: 1272, y: 646, r: 54, glyph: '攻', label: '按住', color: COLORS.ember },
+      { role: 'q', x: 1118, y: 678, r: 34, glyph: '旋', label: '裂空', color: COLORS.teal },
+      { role: 'e', x: 1204, y: 574, r: 34, glyph: '焰', label: '焚天', color: COLORS.emberBright },
+      { role: 'dash', x: 1332, y: 538, r: 32, glyph: '闪', label: '闪避', color: COLORS.ice },
+    ];
+    for (const def of defs) {
+      const view = new Container();
+      view.position.set(def.x, def.y);
+      const bg = new Graphics();
+      bg.circle(0, 0, def.r).fill({ color: 0x08101e, alpha: 0.46 });
+      bg.circle(0, 0, def.r).stroke({ width: 2, color: def.color, alpha: 0.82 });
+      bg.circle(0, 0, def.r - 6).stroke({ width: 1, color: def.color, alpha: 0.24 });
+      const glyphText = makeText(def.glyph, {
+        size: def.role === 'attack' ? 28 : 20,
+        font: 'display',
+        color: def.color,
+        weight: 'bold',
+        anchor: 0.5,
+      });
+      glyphText.position.set(0, def.role === 'attack' ? -6 : -4);
+      const labelText = makeText(def.label, { size: 11, color: COLORS.muted, anchor: 0.5 });
+      labelText.position.set(0, def.role === 'attack' ? 24 : 19);
+      const cdText = makeText('', { size: 16, color: 0xffffff, weight: 'bold', anchor: 0.5 });
+      cdText.visible = false;
+      view.addChild(bg, glyphText, labelText, cdText);
+      this.touchLayer.addChild(view);
+      this.touchButtons.push({ ...def, view, bg, glyphText, labelText, cdText, pressed: false });
+    }
+    this.resetTouchInputs(false);
+  }
+
+  // 清空触控按压状态与摇杆偏移，用于退出战斗或失焦时复位。
+  private resetTouchInputs(clearAttack: boolean): void {
+    if (clearAttack) this.attackHeld = false;
+    this.touchPointers.clear();
+    this.touchMove.x = 0;
+    this.touchMove.y = 0;
+    this.touchJoystick.active = false;
+    this.touchJoystick.pointerId = -1;
+    this.touchJoystick.knobX = 0;
+    this.touchJoystick.knobY = 0;
+    for (const btn of this.touchButtons) btn.pressed = false;
+  }
+
+  // 处理触控按下：左半区启动虚拟摇杆，右下角按钮触发攻击与技能。
+  private handleTouchDown(pointerId: number, x: number, y: number): boolean {
+    if (this.state !== 'playing') return false;
+    if (!this.touchJoystick.active && x <= W * 0.46 && y >= H * 0.28) {
+      this.touchJoystick.active = true;
+      this.touchJoystick.pointerId = pointerId;
+      this.touchJoystick.originX = clamp(x, 96, W * 0.45);
+      this.touchJoystick.originY = clamp(y, H * 0.32 + 40, H - 110);
+      this.touchJoystick.knobX = 0;
+      this.touchJoystick.knobY = 0;
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
+      this.touchPointers.set(pointerId, 'joystick');
+      return true;
+    }
+    for (const btn of this.touchButtons) {
+      if (dist(x, y, btn.x, btn.y) > btn.r + 14) continue;
+      this.touchPointers.set(pointerId, btn.role);
+      btn.pressed = true;
+      if (btn.role === 'attack') this.attackHeld = true;
+      else if (btn.role === 'q') this.castQ();
+      else if (btn.role === 'e') this.castE();
+      else if (btn.role === 'dash') this.castDash();
+      return true;
+    }
+    return false;
+  }
+
+  // 处理触控拖动：实时换算摇杆偏移与角色移动向量。
+  private handleTouchMove(pointerId: number, x: number, y: number): boolean {
+    if (this.touchPointers.get(pointerId) !== 'joystick') return this.touchPointers.has(pointerId);
+    const dx = x - this.touchJoystick.originX;
+    const dy = y - this.touchJoystick.originY;
+    const len = Math.hypot(dx, dy);
+    const maxR = 64;
+    const scale = len > maxR ? maxR / len : 1;
+    this.touchJoystick.knobX = dx * scale;
+    this.touchJoystick.knobY = dy * scale;
+    const mag = Math.min(1, len / maxR);
+    if (len > 5) {
+      this.touchMove.x = (dx / len) * mag;
+      this.touchMove.y = (dy / len) * mag;
+    } else {
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
+    }
+    return true;
+  }
+
+  // 处理触控抬起：释放对应摇杆或按钮，并停止按住攻击。
+  private handleTouchUp(pointerId: number): boolean {
+    const role = this.touchPointers.get(pointerId);
+    if (!role) return false;
+    this.touchPointers.delete(pointerId);
+    if (role === 'joystick') {
+      this.touchJoystick.active = false;
+      this.touchJoystick.pointerId = -1;
+      this.touchJoystick.knobX = 0;
+      this.touchJoystick.knobY = 0;
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
+    } else {
+      const btn = this.touchButtons.find((item) => item.role === role);
+      if (btn) btn.pressed = false;
+      if (role === 'attack') this.attackHeld = false;
+    }
+    return true;
+  }
+
+  // 每帧刷新触控摇杆位置与技能按钮冷却显示。
+  private updateTouchVisuals(): void {
+    const joystick = this.touchJoystick;
+    if (joystick.active) {
+      this.touchJoystickView.position.set(joystick.originX, joystick.originY);
+      this.touchJoystickKnob.position.set(joystick.knobX, joystick.knobY);
+      this.touchJoystickView.alpha = 1;
+      this.touchJoystickHint.visible = false;
+    } else {
+      this.touchJoystickView.position.set(176, 642);
+      this.touchJoystickKnob.position.set(0, 0);
+      this.touchJoystickView.alpha = 0.55;
+      this.touchJoystickHint.visible = true;
+    }
+    const p = this.player;
+    for (const btn of this.touchButtons) {
+      let cd = 0;
+      if (btn.role === 'q') cd = p.qCd;
+      else if (btn.role === 'e') cd = p.eCd;
+      else if (btn.role === 'dash') cd = p.dashCd;
+      const busy = cd > 0.02;
+      btn.glyphText.visible = !busy;
+      btn.labelText.visible = !busy;
+      btn.cdText.visible = busy;
+      if (busy) btn.cdText.text = cd >= 1 ? String(Math.ceil(cd)) : cd.toFixed(1);
+      btn.view.alpha = btn.pressed ? 1 : busy ? 0.62 : 0.94;
+      const targetScale = btn.pressed ? 0.92 : 1;
+      btn.view.scale.set(btn.view.scale.x + (targetScale - btn.view.scale.x) * 0.35);
+    }
   }
 
   // 将指针事件坐标换算为 1440×810 的逻辑坐标。
@@ -584,18 +1562,30 @@ export class Game {
     return { x: local.x, y: local.y };
   }
 
-  // 指针移动时记录瞄准位置并标记鼠标已激活。
+  // 指针移动时记录瞄准位置并标记鼠标已激活，触控拖动则更新虚拟摇杆。
   private onPointerMove = (event: FederatedPointerEvent): void => {
     const pos = this.pointerPos(event);
+    if (event.pointerType === 'touch') {
+      this.touchMode = true;
+      if (this.state === 'playing') this.handleTouchMove(event.pointerId, pos.x, pos.y);
+      return;
+    }
     this.mouse.x = pos.x;
     this.mouse.y = pos.y;
     this.mouse.active = true;
   };
 
-  // 指针按下时触发普通攻击或右键闪避。
+  // 指针按下时触发普通攻击或右键闪避，触控按下则交由虚拟摇杆与按钮处理。
   private onPointerDown = (event: FederatedPointerEvent): void => {
     this.audio.unlock();
     const pos = this.pointerPos(event);
+    if (event.pointerType === 'touch') {
+      this.touchMode = true;
+      if (this.state === 'playing') {
+        this.handleTouchDown(event.pointerId, pos.x, pos.y);
+        return;
+      }
+    }
     this.mouse.x = pos.x;
     this.mouse.y = pos.y;
     this.mouse.active = true;
@@ -610,23 +1600,28 @@ export class Game {
     }
   };
 
-  // 指针抬起时停止持续普通攻击。
+  // 指针抬起时停止持续普通攻击，并释放对应的触控摇杆或按钮。
   private onPointerUp = (event: FederatedPointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      this.touchMode = true;
+      if (this.handleTouchUp(event.pointerId)) return;
+    }
     const button = (event as unknown as { button?: number }).button ?? 0;
     if (button === 0 || event.pointerType === 'touch') {
-      this.attackHeld = false;
+      if (!this.touchMode || event.pointerType !== 'touch') this.attackHeld = false;
+      else if (this.touchPointers.size === 0) this.attackHeld = false;
     }
   };
 
   // 窗口鼠标抬起时兜底清除按住攻击状态。
   private onWindowMouseUp = (): void => {
-    this.attackHeld = false;
+    if (!this.touchMode) this.attackHeld = false;
   };
 
-  // 窗口失焦时清空按键，避免移动状态卡住。
+  // 窗口失焦时清空按键与触控状态，避免移动或攻击状态卡住。
   private onWindowBlur = (): void => {
     this.keysDown.clear();
-    this.attackHeld = false;
+    this.resetTouchInputs(true);
   };
 
   // 键盘按键按下：处理各状态下的快捷键与技能释放。
@@ -712,7 +1707,7 @@ export class Game {
   // 清空所有战斗实体与特效图层，保留主角外观对象供新一局复用。
   private clearRunEntities(): void {
     if (this.heroVis.view.parent) this.heroVis.view.parent.removeChild(this.heroVis.view);
-    const layers = [this.decalLayer, this.lootLayer, this.entityLayer, this.bulletLayer, this.fxLayer, this.textLayer];
+    const layers = [this.decalLayer, this.modeLayer, this.lootLayer, this.entityLayer, this.bulletLayer, this.fxLayer, this.textLayer];
     for (const layer of layers) {
       layer.removeChildren().forEach((child) => child.destroy({ children: true }));
     }
@@ -726,6 +1721,25 @@ export class Game {
     this.effects = [];
     this.floats = [];
     this.spawnQueue = [];
+    this.core = null;
+    this.towers = [];
+    this.survivalLeft = 0;
+    this.survivalElapsed = 0;
+    this.survivalSpawnT = 0;
+    this.survivalPulseT = 0;
+    this.survivalMilestone = Math.max(1, this.config.rules.survivalSupplyInterval);
+    this.survivalBarrageAlt = false;
+    this.survivalSpawnTick = 0;
+    this.survivalEliteSurge = false;
+    this.bountyRound = 1;
+    this.bountyLeft = 0;
+    this.bountyPhase = 'active';
+    this.bountyIntermission = 0;
+    this.bountyTargetIds.clear();
+    this.bountyTargetsLeft = 0;
+    this.bountyModifier = BOUNTY_MODIFIERS[0];
+    this.bossRushStreak = 0;
+    this.killStreak = 0;
     this.shakeT = 0;
     this.shakeMag = 0;
     this.world.position.set(0, 0);
@@ -798,11 +1812,12 @@ export class Game {
     this.ambientTimer = 0.2;
     this.state = 'playing';
 
+    this.prepareMode();
     this.entityLayer.addChild(this.heroVis.view);
     this.heroVis.view.visible = true;
     this.ui.showHud();
     this.updateHeroVisual(0);
-    this.startWave(1);
+    this.beginMode();
   }
 
   // 结束当前征战（胜利或失败），更新历史战绩并展示结算界面。
@@ -811,7 +1826,11 @@ export class Game {
     this.state = victory ? 'victory' : 'gameover';
     this.attackHeld = false;
     const totalWaves = this.totalWaves();
-    const reachedWave = victory ? totalWaves : Math.max(1, this.wave);
+    const reachedWave = victory
+      ? this.config.rules.mode === 'survival'
+        ? this.wave
+        : totalWaves
+      : Math.max(1, this.wave);
     const result = {
       victory,
       wave: reachedWave,
@@ -1161,6 +2180,7 @@ export class Game {
       theme: waveTheme(this.config, Math.max(1, this.wave)),
       remaining: this.remainingInWave(),
       waveTotal: this.waveTotal,
+      ...this.buildObjective(),
       gold: p.gold,
       kills: p.kills,
       power: calcPower(this.stats),
@@ -1205,16 +2225,22 @@ export class Game {
     this.waveTotal = this.spawnQueue.length;
     this.intermission = 0;
     const total = this.totalWaves();
+    const rules = this.config.rules;
     const theme = waveTheme(this.config, wave);
     const bossWave = isBossWave(this.config, wave);
     const nextBoss = this.nextBossWave(wave);
-    const sub = bossWave
+    let sub = bossWave
       ? wave >= total
         ? '最终决战 · 击败它，终结裂隙'
         : '强敌正在逼近'
       : nextBoss > 0
         ? `挺过此波，第 ${nextBoss} 波首领即将苏醒`
         : `共 ${total} 波 · 击败全部来敌`;
+    if (rules.mode === 'defense') {
+      sub = bossWave ? '首领来袭 · 守住核心并击败它' : '敌人正扑向核心 · 守住核心，清空来敌';
+    } else if (rules.mode === 'bossrush') {
+      sub = `首领连战 · 击败首领回复 ${Math.round(rules.bossRushHealPct * 100)}% 生命`;
+    }
     this.ui.showAnnounce(`第 ${wave} 波 · ${theme}`, sub, COLORS.goldBright, bossWave ? 1.25 : 1.75, false);
     this.audio.play('wave');
   }
@@ -1239,9 +2265,16 @@ export class Game {
     this.intermission = 2.3;
     const heal = Math.round(this.stats.maxHp * this.config.player.waveHealPct);
     this.player.hp = Math.min(this.stats.maxHp, this.player.hp + heal);
+    let coreLine = '';
+    if (this.config.rules.mode === 'defense' && this.config.rules.coreRepairEnabled && this.core && this.core.alive) {
+      const coreHeal = Math.round(this.core.maxHp * 0.1);
+      this.core.hp = Math.min(this.core.maxHp, this.core.hp + coreHeal);
+      this.addFloatText(this.core.x, this.core.y - this.core.r - 26, `+${coreHeal}`, 'heal');
+      coreLine = ` · 核心回复 ${coreHeal}`;
+    }
     this.ui.showAnnounce(
       `第 ${this.wave} 波清除`,
-      `下一波：${waveTheme(this.config, this.wave + 1)}  ·  余烬回复 ${heal} 生命`,
+      `下一波：${waveTheme(this.config, this.wave + 1)}  ·  余烬回复 ${heal} 生命${coreLine}`,
       COLORS.teal,
       1.9,
       false,
@@ -1314,6 +2347,7 @@ export class Game {
       aimAngle: 0,
       strafeDir: this.rng.chance(0.5) ? 1 : -1,
       fuseT: 0,
+      slowT: 0,
       specialCd: this.rng.range(5.5, 7.5),
       castHeal: false,
       vis,
@@ -1390,9 +2424,15 @@ export class Game {
   private simulate(dt: number): void {
     this.runTime += dt;
     this.player.time = this.runTime;
-    this.updateWave(dt);
+    const mode = this.config.rules.mode;
+    if (mode === 'survival') this.updateSurvival(dt);
+    else if (mode === 'bounty') this.updateBounty(dt);
+    else this.updateWave(dt);
     if (this.state !== 'playing') return;
+    this.updateModeDecor(dt);
     this.updatePlayer(dt);
+    if (this.state !== 'playing') return;
+    this.updateTowers(dt);
     if (this.state !== 'playing') return;
     for (const enemy of [...this.enemies]) {
       if (enemy.alive) this.updateEnemy(enemy, dt);
@@ -1440,6 +2480,11 @@ export class Game {
         alive += 1;
       }
     }
+    this.updatePortals(dt);
+  }
+
+  // 推进所有传送门的开启动画并在完成后生成对应怪物。
+  private updatePortals(dt: number): void {
     for (let index = this.portals.length - 1; index >= 0; index -= 1) {
       const portal = this.portals[index];
       portal.t += dt;
@@ -1483,13 +2528,19 @@ export class Game {
     if (keys.has('KeyS') || keys.has('ArrowDown')) iy += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+    ix += this.touchMove.x;
+    iy += this.touchMove.y;
     const inputLen = Math.hypot(ix, iy);
-    if (inputLen > 0) {
+    if (inputLen > 1) {
       ix /= inputLen;
       iy /= inputLen;
     }
 
-    if (this.mouse.active) {
+    if (this.touchMode) {
+      const target = this.nearestAimTarget(p.x, p.y);
+      if (target) p.aim = Math.atan2(target.y - p.y, target.x - p.x);
+      else if (inputLen > 0.15) p.aim = Math.atan2(iy, ix);
+    } else if (this.mouse.active) {
       p.aim = Math.atan2(this.mouse.y - p.y, this.mouse.x - p.x);
     } else if (inputLen > 0) {
       p.aim = Math.atan2(iy, ix);
@@ -1535,6 +2586,25 @@ export class Game {
       this.performBasicAttack();
     }
     this.updateHeroVisual(dt);
+  }
+
+  // 触控模式下自动选取距离主角最近的怪物或首领作为瞄准方向。
+  private nearestAimTarget(px: number, py: number): { x: number; y: number } | null {
+    let best = Infinity;
+    let found: { x: number; y: number } | null = null;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      const d = dist(px, py, enemy.x, enemy.y);
+      if (d < best) {
+        best = d;
+        found = { x: enemy.x, y: enemy.y };
+      }
+    }
+    if (this.boss) {
+      const d = dist(px, py, this.boss.x, this.boss.y);
+      if (d < best) found = { x: this.boss.x, y: this.boss.y };
+    }
+    return found;
   }
 
   // 根据移动、挥砍与受击状态更新主角外观动画。
@@ -1805,11 +2875,33 @@ export class Game {
     this.audio.play('enemyDie');
     this.addXp(enemy.xp);
     this.player.kills += 1;
+    this.registerKillStreak();
+    if (this.config.rules.mode === 'bounty' && this.bountyTargetIds.has(enemy.id)) {
+      this.bountyTargetIds.delete(enemy.id);
+      this.bountyTargetsLeft = Math.max(0, this.bountyTargetsLeft - 1);
+      if (this.bountyTargetsLeft <= 0) this.completeBountyContract();
+    }
     if (this.stats.healOnKill > 0 && this.player.hp > 0) {
       const heal = Math.round(this.stats.maxHp * this.stats.healOnKill);
       if (heal > 0) this.player.hp = Math.min(this.stats.maxHp, this.player.hp + heal);
     }
     if (!options.noRewards) this.dropRewards(enemy);
+  }
+
+  // 累计连杀并在达到设定间隔时发放额外赏金，可通过规则开关关闭。
+  private registerKillStreak(): void {
+    const rules = this.config.rules;
+    if (!rules.killStreakEnabled) return;
+    const step = Math.max(1, Math.round(rules.killStreakStep));
+    this.killStreak += 1;
+    if (this.killStreak % step !== 0) return;
+    const tier = Math.floor(this.killStreak / step);
+    const bonus = Math.round((rules.killStreakReward + this.wave * 2 + tier * 3) * (1 + this.stats.goldGain) * this.config.loot.goldMultiplier);
+    this.player.gold += bonus;
+    this.addFloatText(this.player.x, this.player.y - 50, `连杀赏金 +${bonus}`, 'heal');
+    this.ui.pushFeed(`连杀 ${this.killStreak} · 赏金 +${bonus}`, COLORS.gold);
+    this.spawnRingFx(this.player.x, this.player.y, COLORS.gold, 14, 84, 4, 0.42);
+    this.audio.play('gold');
   }
 
   // 按怪物类型、精英标记与当前波次掉落金币、生命余烬与装备。
@@ -1884,11 +2976,39 @@ export class Game {
 
     this.addXp(this.config.bosses[boss.kind].xp);
     this.player.kills += 1;
+    this.registerKillStreak();
     this.dropBossLoot(bx, by, boss.kind);
-    const healed = Math.round(this.stats.maxHp * this.config.player.bossHealPct);
+    const healPct = this.config.rules.mode === 'bossrush' ? this.config.rules.bossRushHealPct : this.config.player.bossHealPct;
+    const healed = Math.round(this.stats.maxHp * healPct);
     this.player.hp = Math.min(this.stats.maxHp, this.player.hp + healed);
     this.addFloatText(this.player.x, this.player.y - 46, `+${healed}`, 'heal');
-    this.ui.showAnnounce('首领已陨落', `${boss.name} 已被击败  ·  余烬回复 ${healed} 生命`, COLORS.goldBright, 1.9, true);
+    let extraLine = '';
+    if (this.config.rules.mode === 'defense' && this.config.rules.coreRepairEnabled && this.core && this.core.alive) {
+      const coreHeal = Math.round(this.core.maxHp * 0.18);
+      this.core.hp = Math.min(this.core.maxHp, this.core.hp + coreHeal);
+      this.addFloatText(this.core.x, this.core.y - this.core.r - 26, `+${coreHeal}`, 'heal');
+      extraLine += ` · 核心回复 ${coreHeal}`;
+    }
+    if (this.config.rules.mode === 'bossrush' && this.config.rules.bossRushBlessingEnabled) {
+      this.bossRushStreak += 1;
+      const [blessing] = drawBoons(this.rng, this.config, this.boons, 1);
+      if (blessing) {
+        addBoon(this.boons, blessing.id);
+        this.refreshStats();
+        extraLine += ` · 连战祝福「${blessing.name}」`;
+        this.ui.pushFeed(`连战祝福 · ${blessing.name}（${blessing.desc}）`, blessing.color);
+        this.spawnRingFx(this.player.x, this.player.y, blessing.color, 16, 140, 5, 0.55);
+      }
+      this.ui.showAnnounce(
+        `第 ${this.bossRushStreak} 连胜 · 首领已陨落`,
+        `${boss.name} 已被击败 · 回复 ${healed} 生命${extraLine}`,
+        COLORS.goldBright,
+        2.0,
+        true,
+      );
+    } else {
+      this.ui.showAnnounce('首领已陨落', `${boss.name} 已被击败  ·  余烬回复 ${healed} 生命${extraLine}`, COLORS.goldBright, 1.9, true);
+    }
     this.clearDelay = 1.6;
   }
 
@@ -1952,8 +3072,10 @@ export class Game {
     const decay = Math.exp(-9 * dt);
     enemy.knockX *= decay;
     enemy.knockY *= decay;
+    enemy.slowT = Math.max(0, enemy.slowT - dt);
+    const moveSpeed = enemy.speed * (enemy.slowT > 0 ? 0.55 : 1);
 
-    const p = this.player;
+    const p = this.getEnemyTarget();
     const dx = p.x - enemy.x;
     const dy = p.y - enemy.y;
     const d = Math.hypot(dx, dy) || 1;
@@ -1996,8 +3118,8 @@ export class Game {
             break;
           }
           const backoff = enemy.attackCd > 0 && d < 56 ? -0.45 : 1;
-          enemy.x += nx * enemy.speed * backoff * dt;
-          enemy.y += ny * enemy.speed * backoff * dt;
+          enemy.x += nx * moveSpeed * backoff * dt;
+          enemy.y += ny * moveSpeed * backoff * dt;
           break;
         }
         case 'archer': {
@@ -2008,14 +3130,14 @@ export class Game {
             break;
           }
           if (d < 260) {
-            enemy.x -= nx * enemy.speed * 1.1 * dt;
-            enemy.y -= ny * enemy.speed * 1.1 * dt;
+            enemy.x -= nx * moveSpeed * 1.1 * dt;
+            enemy.y -= ny * moveSpeed * 1.1 * dt;
           } else if (d > 440) {
-            enemy.x += nx * enemy.speed * dt;
-            enemy.y += ny * enemy.speed * dt;
+            enemy.x += nx * moveSpeed * dt;
+            enemy.y += ny * moveSpeed * dt;
           } else {
-            enemy.x += -ny * enemy.strafeDir * enemy.speed * 0.58 * dt;
-            enemy.y += nx * enemy.strafeDir * enemy.speed * 0.58 * dt;
+            enemy.x += -ny * enemy.strafeDir * moveSpeed * 0.58 * dt;
+            enemy.y += nx * enemy.strafeDir * moveSpeed * 0.58 * dt;
             if (this.rng.chance(dt * 0.5)) enemy.strafeDir *= -1;
           }
           break;
@@ -2037,8 +3159,8 @@ export class Game {
             });
             break;
           }
-          enemy.x += nx * enemy.speed * dt;
-          enemy.y += ny * enemy.speed * dt;
+          enemy.x += nx * moveSpeed * dt;
+          enemy.y += ny * moveSpeed * dt;
           break;
         }
         case 'bomber': {
@@ -2059,13 +3181,13 @@ export class Game {
             });
             break;
           }
-          enemy.x += nx * enemy.speed * dt;
-          enemy.y += ny * enemy.speed * dt;
+          enemy.x += nx * moveSpeed * dt;
+          enemy.y += ny * moveSpeed * dt;
           break;
         }
         case 'assassin': {
           enemy.face = dx >= 0 ? 1 : -1;
-          if (enemy.attackCd <= 0 && d <= 330 && p.hp > 0) {
+          if (enemy.attackCd <= 0 && d <= 330 && p.alive) {
             this.startEnemyWindup(enemy, 0.42);
             this.spawnTelegraphLine(
               enemy.x,
@@ -2077,17 +3199,17 @@ export class Game {
             );
             break;
           }
-          enemy.x += nx * enemy.speed * dt;
-          enemy.y += ny * enemy.speed * dt;
+          enemy.x += nx * moveSpeed * dt;
+          enemy.y += ny * moveSpeed * dt;
           break;
         }
         case 'shaman': {
           enemy.face = dx >= 0 ? 1 : -1;
-          if (enemy.specialCd <= 0 && p.hp > 0) {
+          if (enemy.specialCd <= 0 && p.alive) {
             this.castShamanHeal(enemy);
             break;
           }
-          if (enemy.attackCd <= 0 && d <= 540 && p.hp > 0) {
+          if (enemy.attackCd <= 0 && d <= 540 && p.alive) {
             this.startEnemyWindup(enemy, 0.58);
             this.spawnTelegraphLine(
               enemy.x,
@@ -2100,14 +3222,14 @@ export class Game {
             break;
           }
           if (d < 250) {
-            enemy.x -= nx * enemy.speed * 1.05 * dt;
-            enemy.y -= ny * enemy.speed * 1.05 * dt;
+            enemy.x -= nx * moveSpeed * 1.05 * dt;
+            enemy.y -= ny * moveSpeed * 1.05 * dt;
           } else if (d > 430) {
-            enemy.x += nx * enemy.speed * dt;
-            enemy.y += ny * enemy.speed * dt;
+            enemy.x += nx * moveSpeed * dt;
+            enemy.y += ny * moveSpeed * dt;
           } else {
-            enemy.x += -ny * enemy.strafeDir * enemy.speed * 0.5 * dt;
-            enemy.y += nx * enemy.strafeDir * enemy.speed * 0.5 * dt;
+            enemy.x += -ny * enemy.strafeDir * moveSpeed * 0.5 * dt;
+            enemy.y += nx * enemy.strafeDir * moveSpeed * 0.5 * dt;
             if (this.rng.chance(dt * 0.5)) enemy.strafeDir *= -1;
           }
           break;
@@ -2129,7 +3251,7 @@ export class Game {
 
   // 怪物蓄力结束后执行对应攻击或自爆。
   private executeEnemyAttack(enemy: Enemy): void {
-    const p = this.player;
+    const p = this.getEnemyTarget();
     if (enemy.type === 'crawler') {
       const dx = p.x - enemy.x;
       const dy = p.y - enemy.y;
@@ -2142,10 +3264,10 @@ export class Game {
       const ny2 = p.y - enemy.y;
       const d2 = Math.hypot(nx2, ny2) || 1;
       if (d2 <= 60 + enemy.r) {
-        const hit = this.damagePlayer(enemy.damage, 'melee');
-        if (hit) {
-          p.knockX += (nx2 / d2) * 230;
-          p.knockY += (ny2 / d2) * 230;
+        const hit = this.damageEnemyTarget(enemy.damage);
+        if (hit && !this.isDefendingCore()) {
+          this.player.knockX += (nx2 / d2) * 230;
+          this.player.knockY += (ny2 / d2) * 230;
         }
       }
       this.spawnSlashFx(enemy.x, enemy.y, Math.atan2(ny2, nx2), 54, 1.5, 0xff8a7a, enemy.face, false, false);
@@ -2189,10 +3311,10 @@ export class Game {
       enemy.x = ex;
       enemy.y = ey;
       if (hitDist <= enemy.r + 20) {
-        const hit = this.damagePlayer(enemy.damage, 'melee');
-        if (hit) {
-          p.knockX += ux * 260;
-          p.knockY += uy * 260;
+        const hit = this.damageEnemyTarget(enemy.damage);
+        if (hit && !this.isDefendingCore()) {
+          this.player.knockX += ux * 260;
+          this.player.knockY += uy * 260;
         }
       }
       enemy.state = 'recover';
@@ -2322,6 +3444,7 @@ export class Game {
     if (vis.aura) vis.aura.alpha = 0.3 + 0.1 * Math.sin(enemy.bob * 4);
     vis.hpFill.scale.x = clamp(enemy.hp / Math.max(1, enemy.maxHp), 0.001, 1);
     vis.hpBar.visible = enemy.elite || enemy.hp < enemy.maxHp;
+    vis.view.alpha = enemy.slowT > 0 ? 0.84 : 1;
     void dt;
   }
 
@@ -3140,6 +4263,13 @@ export class Game {
             this.emitBurst(bullet.x, bullet.y, 8, bullet.color, { speedMin: 50, speedMax: 190, sizeMin: 0.18, sizeMax: 0.4, lifeMin: 0.25, lifeMax: 0.45 });
           }
         }
+        if (this.isDefendingCore() && this.core && dist(bullet.x, bullet.y, this.core.x, this.core.y) < bullet.r + this.core.r) {
+          this.damageCore(bullet.damage);
+          this.emitBurst(bullet.x, bullet.y, 8, bullet.color, { speedMin: 50, speedMax: 190, sizeMin: 0.18, sizeMax: 0.4, lifeMin: 0.25, lifeMax: 0.45 });
+          this.removeBulletAt(index);
+          if (this.state !== 'playing') return;
+          continue;
+        }
         const out = bullet.x < -30 || bullet.x > W + 30 || bullet.y < -30 || bullet.y > H + 30;
         if (bullet.life <= 0 || out) {
           this.removeBulletAt(index);
@@ -3318,6 +4448,9 @@ export class Game {
     const p = this.player;
     const hit = dist(hazard.x, hazard.y, p.x, p.y) <= hazard.r + 4;
     if (hit) this.damagePlayer(hazard.damage, hazard.sub);
+    if (this.isDefendingCore() && this.core && dist(hazard.x, hazard.y, this.core.x, this.core.y) <= hazard.r + this.core.r * 0.6) {
+      this.damageCore(hazard.damage);
+    }
     const isBoss = hazard.sub === 'slam' || hazard.sub === 'nova';
     this.addShake(hazard.sub === 'slam' ? 12 : hazard.sub === 'bomb' ? 9 : hazard.sub === 'nova' ? 7 : 5, 0.25);
     this.audio.play(hazard.sub === 'slam' || hazard.sub === 'nova' ? 'slam' : 'explode');
@@ -3639,6 +4772,26 @@ export class Game {
     });
   }
 
+  // 绘制一条短暂消散的直线光束，用于自动防御塔射击反馈。
+  private spawnBeamFx(x1: number, y1: number, x2: number, y2: number, color: number, width: number, dur: number): void {
+    const view = new Container();
+    view.blendMode = 'add';
+    const g = new Graphics();
+    view.addChild(g);
+    this.fxLayer.addChild(view);
+    this.effects.push({
+      view,
+      t: 0,
+      dur,
+      update: (k: number) => {
+        g.clear();
+        const alpha = Math.max(0, 1 - k);
+        g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: Math.max(1, width * (1 - k * 0.5)), color, alpha: alpha * 0.9 });
+        g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: Math.max(1, width * 0.4), color: 0xffffff, alpha: alpha * 0.65 });
+      },
+    });
+  }
+
   // 生成弧形挥砍光效，可表现普通三连斩、爪击与环形斩。
   private spawnSlashFx(
     x: number,
@@ -3898,6 +5051,17 @@ export class Game {
       this.ui.updateHud(this.buildHudState());
     }
     this.ui.update(dt);
+    if (this.touchMode) {
+      const touchVisible = this.state === 'playing';
+      this.touchLayer.visible = touchVisible;
+      if (touchVisible) {
+        this.updateTouchVisuals();
+      } else if (this.touchPointers.size > 0 || this.touchJoystick.active || this.touchButtons.some((btn) => btn.pressed)) {
+        this.resetTouchInputs(true);
+      }
+    } else {
+      this.touchLayer.visible = false;
+    }
     this.updateCamera(dt);
     this.updateScreenFlash(dt);
   }
@@ -3944,10 +5108,21 @@ export class Game {
         state: this.state,
         gameId: this.config.meta.id,
         title: this.config.meta.title,
+        mode: this.config.rules.mode,
         totalWaves: this.totalWaves(),
         wave: this.wave,
         waveActive: this.waveActive,
         remaining: this.remainingInWave(),
+        core: this.core ? { hp: Math.round(this.core.hp), maxHp: Math.round(this.core.maxHp), alive: this.core.alive } : null,
+        towers: this.towers.map((tower) => tower.kind),
+        survivalLeft: Number(this.survivalLeft.toFixed(1)),
+        surge: this.survivalEliteSurge,
+        playerPos: { x: Math.round(this.player.x), y: Math.round(this.player.y) },
+        cooldowns: { q: Number(this.player.qCd.toFixed(2)), e: Number(this.player.eCd.toFixed(2)), dash: Number(this.player.dashCd.toFixed(2)) },
+        bounty: this.config.rules.mode === 'bounty' ? { round: this.bountyRound, phase: this.bountyPhase, left: Number(this.bountyLeft.toFixed(1)), targetsLeft: this.bountyTargetsLeft, modifier: this.bountyModifier.id } : null,
+        streak: { kill: this.killStreak, bossRush: this.bossRushStreak },
+        pickups: this.pickups.length,
+        enemyBullets: this.bullets.filter((bullet) => bullet.source === 'enemy').length,
         level: this.player.level,
         hp: Math.round(this.player.hp),
         maxHp: Math.round(this.stats.maxHp),
@@ -3965,6 +5140,8 @@ export class Game {
         bag: this.bag.map((item) => `${item.name} (${item.score})`),
         pendingLevelUps: this.pendingLevelUps,
         time: Number(this.runTime.toFixed(1)),
+        touchMode: this.touchMode,
+        joystick: { x: Number(this.touchMove.x.toFixed(2)), y: Number(this.touchMove.y.toFixed(2)) },
         record: { ...this.record },
       }),
       start: () => this.startRun(),
@@ -4057,6 +5234,12 @@ export class Game {
       setInvincible: (value: boolean) => {
         this.invincible = value;
       },
+      damageCore: (amount: number) => {
+        this.damageCore(amount);
+      },
+      setSurvivalLeft: (seconds: number) => {
+        this.survivalLeft = Math.max(0, seconds);
+      },
       setPlayerHp: (value: number) => {
         this.player.hp = clamp(value, 1, this.stats.maxHp);
       },
@@ -4079,6 +5262,12 @@ export class Game {
         this.mouse.active = false;
         this.player.aim = angle;
       },
+      touchDown: (x: number, y: number, pointerId = 77) => {
+        this.touchMode = true;
+        return this.handleTouchDown(pointerId, x, y);
+      },
+      touchMove: (x: number, y: number, pointerId = 77) => this.handleTouchMove(pointerId, x, y),
+      touchUp: (pointerId = 77) => this.handleTouchUp(pointerId),
       basicAttack: () => this.performBasicAttack(),
       castQ: () => this.castQ(),
       castE: () => this.castE(),

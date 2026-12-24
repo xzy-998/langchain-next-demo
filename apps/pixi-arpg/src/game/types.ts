@@ -231,6 +231,47 @@ export interface LootConfig {
   slots: Record<SlotId, SlotDef>;
 }
 
+export type GameplayMode = 'standard' | 'bossrush' | 'defense' | 'survival' | 'bounty';
+
+export type TowerKindMode = 'cycle' | 'rapid' | 'cannon' | 'frost';
+
+export interface ModeRules {
+  mode: GameplayMode;
+  coreHp: number;
+  coreRegen: number;
+  towerCount: number;
+  towerDamage: number;
+  towerInterval: number;
+  towerRange: number;
+  towerRadius: number;
+  towerKindMode: TowerKindMode;
+  survivalSeconds: number;
+  survivalInterval: number;
+  survivalBatch: number;
+  survivalEnemyCap: number;
+  survivalSupplyInterval: number;
+  survivalSupplyPacks: number;
+  survivalSupplyHealPct: number;
+  survivalEliteAtPct: number;
+  bountyContracts: number;
+  bountyTargets: number;
+  bountySeconds: number;
+  bountyModifierCount: number;
+  bountyModifierStrength: number;
+  bossRushHealPct: number;
+  killStreakStep: number;
+  killStreakReward: number;
+  killStreakEnabled: boolean;
+  towerKindsEnabled: boolean;
+  coreRepairEnabled: boolean;
+  survivalSupplyEnabled: boolean;
+  survivalEliteSurgeEnabled: boolean;
+  survivalBarrageEnabled: boolean;
+  bountyModifierEnabled: boolean;
+  bountyLootEnabled: boolean;
+  bossRushBlessingEnabled: boolean;
+}
+
 export interface GameConfig {
   version: number;
   meta: GameMeta;
@@ -242,4 +283,5 @@ export interface GameConfig {
   waves: WaveDef[];
   boons: BoonDef[];
   loot: LootConfig;
+  rules: ModeRules;
 }

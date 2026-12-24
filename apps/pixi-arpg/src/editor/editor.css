@@ -1520,6 +1520,254 @@
   }
 }
 
+/* 玩法类型选择卡片 */
+.lc-mode-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -5px;
+}
+
+.lc-mode-card {
+  flex: 1 1 150px;
+  min-width: 140px;
+  margin: 5px;
+  padding: 12px 12px 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--lc-line);
+  border-radius: 10px;
+  color: var(--lc-text);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.lc-mode-card:hover {
+  border-color: rgba(237, 191, 112, 0.45);
+  background: rgba(237, 191, 112, 0.06);
+}
+
+.lc-mode-card-active {
+  border-color: var(--lc-gold);
+  background: linear-gradient(160deg, rgba(237, 191, 112, 0.16), rgba(95, 227, 212, 0.05));
+  box-shadow: inset 0 0 0 1px rgba(237, 191, 112, 0.28);
+}
+
+.lc-mode-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 7px;
+}
+
+.lc-mode-glyph {
+  width: 26px;
+  height: 26px;
+  line-height: 24px;
+  text-align: center;
+  border-radius: 7px;
+  border: 1px solid rgba(237, 191, 112, 0.4);
+  color: var(--lc-gold-bright);
+  font-family: var(--lc-font-display);
+  font-size: 14px;
+  margin-right: 8px;
+  background: rgba(10, 13, 19, 0.6);
+}
+
+.lc-mode-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--lc-text);
+  font-family: var(--lc-font-display);
+  letter-spacing: 1px;
+}
+
+.lc-mode-card-active .lc-mode-name {
+  color: var(--lc-gold-bright);
+}
+
+.lc-mode-tagline {
+  font-size: 12px;
+  color: #b6bfce;
+  line-height: 1.5;
+  margin-bottom: 6px;
+}
+
+.lc-mode-goal {
+  font-size: 11px;
+  color: var(--lc-faint);
+  margin-top: auto;
+}
+
+.lc-mode-note {
+  margin: 0 6px 12px;
+  padding: 10px 12px;
+  background: rgba(95, 227, 212, 0.05);
+  border-left: 3px solid rgba(95, 227, 212, 0.45);
+  border-radius: 0 8px 8px 0;
+}
+
+.lc-mode-desc {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: #cfd6e2;
+  line-height: 1.7;
+}
+
+.lc-mode-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lc-muted);
+  line-height: 1.65;
+}
+
+/* 首领连战波次校验提示 */
+.lc-mode-warn {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 6px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 155, 94, 0.42);
+  border-radius: 10px;
+  background: rgba(255, 155, 94, 0.08);
+}
+
+.lc-mode-warn-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin-right: 10px;
+  margin-bottom: 4px;
+}
+
+.lc-mode-warn-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffbe8f;
+  line-height: 1.5;
+}
+
+.lc-mode-warn-desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #d0b7a6;
+  line-height: 1.6;
+}
+
+.lc-mode-warn-btn {
+  flex-shrink: 0;
+  margin-bottom: 4px;
+}
+
+/* 特色功能开关 */
+.lc-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 -6px;
+}
+
+.lc-feature {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0 6px 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--lc-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--lc-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lc-feature:hover {
+  border-color: var(--lc-line-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lc-feature:focus-visible {
+  outline: 2px solid var(--lc-gold-bright);
+  outline-offset: 2px;
+}
+
+.lc-feature-track {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  flex-shrink: 0;
+  margin: 1px 11px 0 0;
+  border: 1px solid var(--lc-line-strong);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.36);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.lc-feature-knob {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #7e8798;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.lc-feature-on {
+  border-color: rgba(237, 191, 112, 0.42);
+  background: rgba(237, 191, 112, 0.075);
+  box-shadow: inset 0 0 0 1px rgba(237, 191, 112, 0.08);
+}
+
+.lc-feature-on:hover {
+  border-color: rgba(237, 191, 112, 0.62);
+  background: rgba(237, 191, 112, 0.11);
+}
+
+.lc-feature-on .lc-feature-track {
+  border-color: rgba(237, 191, 112, 0.72);
+  background: rgba(237, 191, 112, 0.3);
+}
+
+.lc-feature-on .lc-feature-knob {
+  transform: translateX(14px);
+  background: var(--lc-gold-bright);
+}
+
+.lc-feature-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lc-feature-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #cdd4e1;
+}
+
+.lc-feature-on .lc-feature-name {
+  color: var(--lc-gold-bright);
+}
+
+.lc-feature-desc {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--lc-muted);
+}
+
+@media (max-width: 680px) {
+  .lc-feature-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lc-root *,
   .lc-toast {

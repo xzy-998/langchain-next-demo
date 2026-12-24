@@ -4,12 +4,15 @@ import type {
   BoonEffect,
   BossKind,
   GameConfig,
+  GameplayMode,
+  ModeRules,
   SpawnType,
-  ThemeConfig,
+  TowerKindMode,
   WaveDef,
   WaveEntry,
 } from '../game/types.ts';
 import { SLOT_ORDER } from '../game/config.ts';
+import { GAMEPLAY_MODES, getGameplayMode, modeLabel } from '../game/modes.ts';
 import {
   BOON_EFFECT_PRESETS,
   BOSS_BEHAVIOR_LABELS,
@@ -30,9 +33,16 @@ import {
   hasActiveConfig,
   loadActiveConfig,
   loadDraftConfig,
+  loadProjectDraft,
+  loadProjectIndex,
+  publishProject,
   saveActiveConfig,
   saveDraftConfig,
+  saveProjectDraft,
 } from '../game/storage.ts';
+import { THEME_PRESETS } from '../game/themes.ts';
+import { exportGameHtml } from '../game/html-export.ts';
+import { buildBossRushWaveDefs, defaultTitleForTemplate, getGameTemplate } from '../studio/templates.ts';
 import {
   append,
   button,
@@ -47,7 +57,17 @@ import {
   textField,
 } from './dom.ts';
 
-type SectionId = 'meta' | 'player' | 'scaling' | 'enemies' | 'bosses' | 'waves' | 'boons' | 'loot' | 'transfer';
+type SectionId = 'meta' | 'rules' | 'player' | 'scaling' | 'enemies' | 'bosses' | 'waves' | 'boons' | 'loot' | 'transfer';
+
+type BooleanRuleKey = {
+  [K in keyof ModeRules]: ModeRules[K] extends boolean ? K : never;
+}[keyof ModeRules];
+
+interface FeatureToggleDef {
+  key: BooleanRuleKey;
+  label: string;
+  desc: string;
+}
 
 interface SectionDef {
   id: SectionId;
@@ -58,42 +78,15 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: 'meta', glyph: '卷', label: '世界与主题', caption: '作品名称、标题页文案、主角称号与整体配色。' },
+  { id: 'rules', glyph: '则', label: '玩法规则', caption: '选择玩法类型，并配置该玩法的胜利条件、核心与目标参数。' },
   { id: 'player', glyph: '刃', label: '主角与成长', caption: '基础属性、技能参数、升级曲线与各项属性上限。' },
   { id: 'scaling', glyph: '势', label: '难度曲线', caption: '怪物随波次成长幅度与精英词缀倍率。' },
   { id: 'enemies', glyph: '兽', label: '怪物图鉴', caption: '六类怪物的名称、属性、体型与主色。' },
   { id: 'bosses', glyph: '王', label: '首领设计', caption: '四位首领的属性、配色与登场台词。' },
-  { id: 'waves', glyph: '阵', label: '波次编排', caption: '自由增删波次与出怪组，最后一波清空即胜利。' },
+  { id: 'waves', glyph: '阵', label: '波次编排', caption: '自由增删波次与出怪组；不同玩法会按规则读取波次或怪物池。' },
   { id: 'boons', glyph: '赐', label: '恩赐构筑', caption: '升级三选一的恩赐池：名称、效果与文案。' },
   { id: 'loot', glyph: '宝', label: '掉落与装备', caption: '金币与掉落概率、五档稀有度、六个装备部位。' },
-  { id: 'transfer', glyph: '匣', label: '导入与导出', caption: '导出备份、导入配置、应用到正式游戏或重置模板。' },
-];
-
-interface ThemePreset {
-  name: string;
-  theme: ThemeConfig;
-}
-
-const THEME_PRESETS: ThemePreset[] = [
-  {
-    name: '余烬熔金',
-    theme: { accent: 0xf6c56a, accentBright: 0xffe2a1, ember: 0xff7a2f, emberBright: 0xffb347, teal: 0x5fe3d4, background: 0x05070f },
-  },
-  {
-    name: '霜狱寒光',
-    theme: { accent: 0x86dcff, accentBright: 0xd6f4ff, ember: 0x3f9dff, emberBright: 0x8fd4ff, teal: 0x7ef0d0, background: 0x060b14 },
-  },
-  {
-    name: '血月赤潮',
-    theme: { accent: 0xff8a7a, accentBright: 0xffd2c4, ember: 0xe23b3b, emberBright: 0xff8a6b, teal: 0xffb36b, background: 0x0e060a },
-  },
-  {
-    name: '幽林碧焰',
-    theme: { accent: 0x9be37a, accentBright: 0xe2ffc4, ember: 0x46d68b, emberBright: 0xa8ff8f, teal: 0x7ee8ff, background: 0x06100c },
-  },
-  {
-    name: '深渊紫电',
-    theme: { accent: 0xc39bff, accentBright: 0xead9ff, ember: 0x9b5cff, emberBright: 0xd08cff, teal: 0x7bdcff, background: 0x090714 },
-  },
+  { id: 'transfer', glyph: '匣', label: '导入与导出', caption: '导出备份、导入配置、发布作品或重置模板。' },
 ];
 
 // 生成两位补零的时间文本。
@@ -106,16 +99,6 @@ function clockText(date = new Date()): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
-// 转义需要写入 HTML 文本或属性的特殊字符。
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 // 深拷贝单个波次定义，避免复制波次时共享出怪条目引用。
 function cloneWave(wave: WaveDef): WaveDef {
   return { theme: wave.theme, entries: wave.entries.map((entry) => ({ ...entry })) };
@@ -126,9 +109,12 @@ function waveSpawnCount(wave: WaveDef): number {
   return wave.entries.reduce((sum, entry) => sum + (entry.type.startsWith('boss-') ? 1 : Math.max(1, entry.count)), 0);
 }
 
-// 低代码工坊主控制器：维护草稿配置、表单渲染、草稿保存与实时预览。
+// 低代码后台配置控制器：维护草稿配置、表单渲染、草稿保存与实时预览。
+// 支持本体后台配置与单部小游戏的作品配置两种模式。
 class EditorStudio {
   private readonly host: HTMLElement;
+  private readonly projectId: string | null;
+  private projectTemplateId = 'standard';
   private config: GameConfig;
   private section: SectionId = 'meta';
   private activeSection: SectionDef = SECTIONS[0];
@@ -156,9 +142,17 @@ class EditorStudio {
   private importMsg: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, options: { projectId?: string } = {}) {
     this.host = host;
-    this.config = loadDraftConfig();
+    this.projectId = options.projectId ?? null;
+    const projectId = this.projectId;
+    if (projectId) {
+      const meta = loadProjectIndex().find((item) => item.id === projectId);
+      this.projectTemplateId = meta?.templateId ?? 'standard';
+      this.config = loadProjectDraft(projectId);
+    } else {
+      this.config = loadDraftConfig();
+    }
     this.host.classList.add('lc-host');
     this.buildShell();
     this.bindShellEvents();
@@ -169,15 +163,44 @@ class EditorStudio {
     this.refreshPreview();
   }
 
+  // 判断当前是否处于单部小游戏的作品配置模式。
+  private get isProjectMode(): boolean {
+    return this.projectId !== null;
+  }
+
+  // 将草稿写入当前模式对应的存储位置：作品模式写作品草稿，本体模式写本体草稿。
+  private persistDraft(config: GameConfig): void {
+    const projectId = this.projectId;
+    if (projectId) saveProjectDraft(projectId, config);
+    else saveDraftConfig(config);
+  }
+
+  // 生成当前模式下的游戏页面地址：作品模式携带作品参数，本体模式沿用根地址。
+  private buildGameUrl(options: { preview?: boolean; cacheBust?: boolean } = {}): string {
+    const url = new URL('./', window.location.href);
+    if (this.projectId) url.searchParams.set('project', this.projectId);
+    if (options.preview) url.searchParams.set('preview', '1');
+    if (options.cacheBust) url.searchParams.set('t', String(Date.now()));
+    return url.toString();
+  }
+
+  // 保存草稿后返回小游戏工坊的作品列表。
+  private goStudio(): void {
+    window.location.href = new URL('./?studio=1', window.location.href).toString();
+  }
+
   // 构建顶栏、侧边导航、内容区、预览区与提示条等固定外壳。
   private buildShell(): void {
     const root = el('div', 'lc-root');
 
     const topbar = el('header', 'lc-topbar');
     const brand = el('div', 'lc-brand');
-    const seal = el('span', 'lc-brand-seal', '烬');
+    const seal = el('span', 'lc-brand-seal', this.isProjectMode ? '创' : '烬');
     const brandText = el('div', 'lc-brand-text');
-    brandText.append(el('div', 'lc-brand-name', '余烬工坊'), el('div', 'lc-brand-sub', '低代码游戏工坊'));
+    brandText.append(
+      el('div', 'lc-brand-name', this.isProjectMode ? '游戏工坊' : '余烬工坊'),
+      el('div', 'lc-brand-sub', this.isProjectMode ? '独立通用创作器 · 作品配置' : '示例作品配置'),
+    );
     brand.append(seal, brandText);
 
     const topMeta = el('div', 'lc-top-meta');
@@ -196,19 +219,36 @@ class EditorStudio {
     const actions = el('div', 'lc-top-actions');
     const playBtn = button('试玩草稿', 'lc-btn lc-btn-ghost', () => this.playDraft());
     playBtn.title = '在新标签页以草稿配置试玩（不写入正式战绩）';
-    const applyBtn = button('应用到游戏', 'lc-btn lc-btn-primary', () => this.applyDraft());
-    const backBtn = button('返回游戏', 'lc-btn lc-btn-ghost', () => {
-      this.flushSave();
-      window.location.href = './';
-    });
-    actions.append(playBtn, applyBtn, backBtn);
+    if (this.isProjectMode) {
+      actions.append(
+        button('返回工坊', 'lc-btn lc-btn-ghost', () => {
+          this.flushSave();
+          this.goStudio();
+        }),
+        playBtn,
+        button('发布作品', 'lc-btn lc-btn-primary', () => this.applyDraft()),
+      );
+    } else {
+      actions.append(
+        button('游戏工坊', 'lc-btn lc-btn-ghost', () => {
+          this.flushSave();
+          this.goStudio();
+        }),
+        playBtn,
+        button('应用到游戏', 'lc-btn lc-btn-primary', () => this.applyDraft()),
+        button('返回游戏', 'lc-btn lc-btn-ghost', () => {
+          this.flushSave();
+          window.location.href = './';
+        }),
+      );
+    }
     append(topbar, brand, topMeta, actions);
 
     const body = el('div', 'lc-body');
 
     const sidebar = el('aside', 'lc-sidebar');
     const nav = el('nav', 'lc-nav');
-    nav.setAttribute('aria-label', '工坊分区');
+    nav.setAttribute('aria-label', '后台配置分区');
     for (const section of SECTIONS) {
       const btn = el('button', 'lc-nav-item');
       btn.type = 'button';
@@ -235,7 +275,16 @@ class EditorStudio {
       this.statEls[key] = num;
       stats.append(item);
     }
-    sideFoot.append(stats, el('p', 'lc-side-tip', '所有改动自动保存为草稿，应用到游戏后才会替换正式配置。'));
+    sideFoot.append(
+      stats,
+      el(
+        'p',
+        'lc-side-tip',
+        this.isProjectMode
+          ? '所有改动自动保存为作品草稿，发布作品后才会更新正式版本。'
+          : '所有改动自动保存为草稿，应用到示例游戏后才会替换正式配置。',
+      ),
+    );
     append(sidebar, nav, sideFoot);
 
     this.main = el('main', 'lc-main');
@@ -367,8 +416,8 @@ class EditorStudio {
   private updateTopMeta(): void {
     const id = this.config.meta.id || '未命名';
     this.topTitleEl.textContent = this.config.meta.title || '未命名作品';
-    this.topIdEl.textContent = `#${id}`;
-    document.title = `${this.config.meta.title || '未命名作品'} · 低代码工坊`;
+    this.topIdEl.textContent = `#${id} · ${modeLabel(this.config.rules.mode)}`;
+    document.title = `${this.config.meta.title || '未命名作品'} · ${this.isProjectMode ? '游戏创作工坊' : '示例作品配置'}`;
   }
 
   // 刷新侧边栏与实际预览数据的最新统计。
@@ -379,8 +428,19 @@ class EditorStudio {
     this.statEls.bosses.textContent = String(BOSS_KINDS.length);
     const summary = document.getElementById('lc-wave-summary');
     if (summary) {
+      const rules = this.config.rules;
       const total = this.config.waves.reduce((sum, wave) => sum + waveSpawnCount(wave), 0);
-      summary.textContent = `共 ${this.config.waves.length} 波 · 预计出怪 ${total} 只 · 最后一波清空后获胜`;
+      if (rules.mode === 'survival') {
+        summary.textContent = `限时生存：怪物池 ${this.config.waves.length} 组 · 持续 ${rules.survivalSeconds} 秒 · 每 ${rules.survivalInterval} 秒出怪 ${rules.survivalBatch} 只`;
+      } else if (rules.mode === 'bounty') {
+        summary.textContent = `悬赏契约：共 ${rules.bountyContracts} 份 · 每份 ${rules.bountyTargets} 个精英目标 / ${rules.bountySeconds} 秒 · 各波出怪作为目标怪物池`;
+      } else if (rules.mode === 'defense') {
+        summary.textContent = `守护核心：共 ${this.config.waves.length} 波 · 预计出怪 ${total} 只 · 核心 ${rules.coreHp} 生命 · 防御塔 ${rules.towerCount} 座 · 清空全部波次并守住核心即获胜`;
+      } else if (rules.mode === 'bossrush') {
+        summary.textContent = `首领连战：共 ${this.config.waves.length} 波 · 预计出怪 ${total} 只 · 击败首领回复 ${Math.round(rules.bossRushHealPct * 100)}% 生命 · 击败全部首领即获胜`;
+      } else {
+        summary.textContent = `共 ${this.config.waves.length} 波 · 预计出怪 ${total} 只 · 最后一波清空后获胜`;
+      }
     }
   }
 
@@ -425,7 +485,7 @@ class EditorStudio {
   private saveDraft(manual: boolean): void {
     window.clearTimeout(this.saveTimer);
     this.saveTimer = 0;
-    saveDraftConfig(this.config);
+    this.persistDraft(this.config);
     this.setStatus(`草稿已保存 · ${clockText()}`, 'saved');
     if (manual) this.toast('草稿已保存到本地');
   }
@@ -443,46 +503,70 @@ class EditorStudio {
 
   // 重新加载预览画布，使其读取最新保存的草稿配置。
   private refreshPreview(): void {
-    saveDraftConfig(this.config);
     this.stageMask.classList.remove('lc-stage-mask-hidden');
     this.stageMask.textContent = '预览加载中…';
-    const url = new URL('./', window.location.href);
-    url.searchParams.set('preview', '1');
-    url.searchParams.set('t', String(Date.now()));
-    this.frame.src = url.toString();
+    this.frame.src = this.buildGameUrl({ preview: true, cacheBust: true });
   }
 
   // 保存草稿并在新标签页以试玩模式打开。
   private playDraft(): void {
     this.flushSave();
-    saveDraftConfig(this.config);
-    const url = new URL('./', window.location.href);
-    url.searchParams.set('preview', '1');
-    url.searchParams.set('t', String(Date.now()));
-    window.open(url.toString(), '_blank');
+    this.persistDraft(this.config);
+    window.open(this.buildGameUrl({ preview: true, cacheBust: true }), '_blank');
   }
 
-  // 归一化并应用当前草稿到正式游戏配置。
+  // 归一化当前草稿后：作品模式发布作品，本体模式应用到示例游戏。
   private applyDraft(): void {
     this.captureWaveOpen();
     const normalized = normalizeGameConfig(this.config);
     const idFixed = normalized.meta.id !== this.config.meta.id;
     this.config = normalized;
-    saveDraftConfig(normalized);
-    saveActiveConfig(normalized);
-    this.setStatus(`已应用到正式游戏 · ${clockText()}`, 'applied');
-    this.updateTopMeta();
-    this.refreshStats();
-    this.toast(idFixed ? `作品标识不合法，已回退为 ${normalized.meta.id} 并应用` : `已应用到正式游戏：${normalized.meta.title}`);
+    this.persistDraft(normalized);
+    const projectId = this.projectId;
+    if (projectId) {
+      publishProject(projectId, normalized);
+      this.setStatus(`作品已发布 · ${clockText()}`, 'applied');
+      this.updateTopMeta();
+      this.refreshStats();
+      this.toast(
+        idFixed
+          ? `作品标识不合法，已回退为 ${normalized.meta.id} 并发布`
+          : `已发布《${normalized.meta.title}》，可在游戏工坊开始游玩`,
+      );
+    } else {
+      saveActiveConfig(normalized);
+      this.setStatus(`已应用到示例游戏 · ${clockText()}`, 'applied');
+      this.updateTopMeta();
+      this.refreshStats();
+      this.toast(
+        idFixed
+          ? `作品标识不合法，已回退为 ${normalized.meta.id} 并应用`
+          : `已应用到示例游戏：${normalized.meta.title}`,
+      );
+    }
     this.renderSection(true);
     this.refreshPreview();
   }
 
-  // 确认后将草稿恢复为默认基板模板并刷新预览。
+  // 确认后将草稿恢复为默认配置：作品模式恢复所属模板，本体模式恢复默认基板。
   private resetToBase(): void {
+    const projectId = this.projectId;
+    if (projectId) {
+      const template = getGameTemplate(this.projectTemplateId);
+      if (!window.confirm(`将放弃当前草稿并恢复为「${template.name}」模板默认配置，确定继续？`)) return;
+      this.config = template.build({ id: projectId, title: defaultTitleForTemplate(this.projectTemplateId) });
+      this.persistDraft(this.config);
+      this.openWaves = new Set([0]);
+      this.setStatus(`已恢复模板默认配置 · ${clockText()}`, 'saved');
+      this.updateTopMeta();
+      this.renderSection(false);
+      this.refreshPreview();
+      this.toast(`已恢复「${template.name}」模板默认配置`);
+      return;
+    }
     if (!window.confirm('将放弃当前草稿并恢复为默认基板模板，确定继续？')) return;
     this.config = createDefaultGameConfig();
-    saveDraftConfig(this.config);
+    this.persistDraft(this.config);
     this.openWaves = new Set([0]);
     this.setStatus(`已恢复基板模板 · ${clockText()}`, 'saved');
     this.updateTopMeta();
@@ -496,6 +580,8 @@ class EditorStudio {
     switch (id) {
       case 'meta':
         return this.buildMetaSection();
+      case 'rules':
+        return this.buildRulesSection();
       case 'player':
         return this.buildPlayerSection();
       case 'scaling':
@@ -640,6 +726,218 @@ class EditorStudio {
     const wrap = el('div', 'lc-cards');
     wrap.append(infoCard, copyCard, themeCard);
     return wrap;
+  }
+
+  // 构建「玩法规则」分区：切换玩法类型并编辑该玩法的专属规则参数。
+  private buildRulesSection(): HTMLElement {
+    const rules = this.config.rules;
+    const current = getGameplayMode(rules.mode);
+    const wrap = el('div', 'lc-cards');
+
+    const modeGrid = el('div', 'lc-mode-grid');
+    for (const mode of GAMEPLAY_MODES) {
+      const active = mode.id === rules.mode;
+      const card = el('button', `lc-mode-card${active ? ' lc-mode-card-active' : ''}`);
+      card.type = 'button';
+      card.dataset.mode = mode.id;
+      card.setAttribute('aria-pressed', active ? 'true' : 'false');
+      const head = el('span', 'lc-mode-head');
+      head.append(el('span', 'lc-mode-glyph', mode.glyph), el('span', 'lc-mode-name', mode.name));
+      card.append(head, el('span', 'lc-mode-tagline', mode.tagline), el('span', 'lc-mode-goal', `目标：${mode.goal}`));
+      card.addEventListener('click', () => {
+        if (rules.mode === mode.id) return;
+        rules.mode = mode.id;
+        this.touch();
+        this.renderSection(true);
+        this.toast(`已切换玩法类型为「${mode.name}」`);
+      });
+      modeGrid.append(card);
+    }
+    wrap.append(
+      this.card(
+        '玩法类型',
+        '选择这部作品的核心玩法：不同玩法拥有各自的胜负条件、敌人行为与顶部目标面板；切换后仍可继续用波次与怪物池编排内容。',
+        modeGrid,
+      ),
+    );
+
+    const fields: HTMLElement[] = [];
+    if (rules.mode === 'defense') {
+      fields.push(
+        numberField({ label: '核心生命', value: rules.coreHp, min: 100, max: 500000, step: 50, onChange: (v) => { rules.coreHp = v; this.touch(); } }),
+        percentField({ label: '核心每秒回复', value: rules.coreRegen, min: 0, max: 10, step: 0.5, hint: '按核心生命上限计算，每秒恢复比例', onChange: (v) => { rules.coreRegen = v; this.touch(); } }),
+        numberField({ label: '防御塔数量', value: rules.towerCount, min: 0, max: 6, step: 1, hint: '按塔型分配策略布置，最多 6 座', onChange: (v) => { rules.towerCount = v; this.touch(); } }),
+        numberField({ label: '防御塔伤害', value: rules.towerDamage, min: 1, max: 5000, step: 1, hint: '重炮塔带范围溅射，冰霜塔可减速目标', onChange: (v) => { rules.towerDamage = v; this.touch(); } }),
+        numberField({ label: '防御塔射击间隔', value: rules.towerInterval, min: 0.15, max: 5, step: 0.05, unit: 's', onChange: (v) => { rules.towerInterval = v; this.touch(); } }),
+        numberField({ label: '防御塔射程', value: rules.towerRange, min: 120, max: 700, step: 10, unit: 'px', onChange: (v) => { rules.towerRange = v; this.touch(); } }),
+        numberField({ label: '防御塔布置半径', value: rules.towerRadius, min: 100, max: 300, step: 4, unit: 'px', hint: '防御塔围绕核心的摆放半径', onChange: (v) => { rules.towerRadius = v; this.touch(); } }),
+        selectField({
+          label: '塔型分配策略',
+          value: rules.towerKindMode,
+          options: [
+            { value: 'cycle', label: '三系轮换（快速 / 重炮 / 冰霜）' },
+            { value: 'rapid', label: '全部快速塔（高频低伤）' },
+            { value: 'cannon', label: '全部重炮塔（慢速溅射）' },
+            { value: 'frost', label: '全部冰霜塔（减速目标）' },
+          ],
+          hint: '仅在开启「三系防御塔」开关后生效',
+          onChange: (v) => { rules.towerKindMode = v as TowerKindMode; this.touch(); },
+        }),
+      );
+    } else if (rules.mode === 'survival') {
+      fields.push(
+        numberField({ label: '生存时长', value: rules.survivalSeconds, min: 15, max: 900, step: 5, unit: 's', hint: '倒计时归零即获胜', onChange: (v) => { rules.survivalSeconds = v; this.touch(); } }),
+        numberField({ label: '出怪间隔', value: rules.survivalInterval, min: 0.25, max: 5, step: 0.05, unit: 's', hint: '随时间推移会自动加快', onChange: (v) => { rules.survivalInterval = v; this.touch(); } }),
+        numberField({ label: '每轮出怪数量', value: rules.survivalBatch, min: 1, max: 15, step: 1, hint: '后期自动追加 2 只，受同屏上限约束', onChange: (v) => { rules.survivalBatch = v; this.touch(); } }),
+        numberField({ label: '同屏敌人上限', value: rules.survivalEnemyCap, min: 10, max: 80, step: 2, hint: '降低可减轻后期画面拥挤与性能压力', onChange: (v) => { rules.survivalEnemyCap = v; this.touch(); } }),
+        numberField({ label: '空投补给间隔', value: rules.survivalSupplyInterval, min: 5, max: 120, step: 1, unit: 's', hint: '开启空投补给时每轮间隔', onChange: (v) => { rules.survivalSupplyInterval = v; this.touch(); } }),
+        numberField({ label: '每次血包数量', value: rules.survivalSupplyPacks, min: 1, max: 8, step: 1, hint: '同时投放等量 +2 的金币补给', onChange: (v) => { rules.survivalSupplyPacks = v; this.touch(); } }),
+        percentField({ label: '补给回复比例', value: rules.survivalSupplyHealPct, min: 0, max: 50, step: 1, hint: '按生命上限回复，0 表示只投放血包', onChange: (v) => { rules.survivalSupplyHealPct = v; this.touch(); } }),
+        percentField({ label: '精英潮触发进度', value: rules.survivalEliteAtPct, min: 20, max: 80, step: 5, hint: '生存进度达到该比例后派遣两名强化精英', onChange: (v) => { rules.survivalEliteAtPct = v; this.touch(); } }),
+      );
+    } else if (rules.mode === 'bounty') {
+      fields.push(
+        numberField({ label: '契约总数', value: rules.bountyContracts, min: 1, max: 12, step: 1, hint: '完成全部契约即通关', onChange: (v) => { rules.bountyContracts = v; this.touch(); } }),
+        numberField({ label: '每份契约目标数量', value: rules.bountyTargets, min: 1, max: 8, step: 1, hint: '精英悬赏目标，击杀后计数', onChange: (v) => { rules.bountyTargets = v; this.touch(); } }),
+        numberField({ label: '每份契约时限', value: rules.bountySeconds, min: 10, max: 300, step: 5, unit: 's', hint: '超时即判定失败', onChange: (v) => { rules.bountySeconds = v; this.touch(); } }),
+        numberField({ label: '契约词缀池数量', value: rules.bountyModifierCount, min: 1, max: 4, step: 1, hint: '按迅捷 → 铁壁 → 狂怒 → 重金顺序启用前 N 种', onChange: (v) => { rules.bountyModifierCount = v; this.touch(); } }),
+        percentField({ label: '契约词缀强度', value: rules.bountyModifierStrength, min: 0, max: 200, step: 5, hint: '缩放词缀的属性加成与奖励倍率，100% 为标准强度', onChange: (v) => { rules.bountyModifierStrength = v; this.touch(); } }),
+      );
+    } else if (rules.mode === 'bossrush') {
+      fields.push(
+        percentField({ label: '击杀首领回复生命', value: rules.bossRushHealPct, min: 0, max: 100, step: 5, hint: '每次击败首领按生命上限回复', onChange: (v) => { rules.bossRushHealPct = v; this.touch(); } }),
+      );
+    }
+    fields.push(
+      numberField({ label: '连杀赏金间隔', value: rules.killStreakStep, min: 5, max: 100, step: 1, unit: '杀', hint: '每累计该击杀数触发一次，仅在开启连杀赏金后生效', onChange: (v) => { rules.killStreakStep = v; this.touch(); } }),
+      numberField({ label: '连杀赏金基础值', value: rules.killStreakReward, min: 0, max: 200, step: 1, hint: '实际赏金随波次与连杀档位递增', onChange: (v) => { rules.killStreakReward = v; this.touch(); } }),
+    );
+
+    const detailBody: HTMLElement[] = [];
+    const modeNote = el('div', 'lc-mode-note');
+    modeNote.append(el('p', 'lc-mode-desc', current.description), el('p', 'lc-mode-tip', this.modeRuleTip(rules.mode)));
+    detailBody.push(modeNote);
+    if (rules.mode === 'bossrush') {
+      const waveWarn = this.buildBossRushWarning();
+      if (waveWarn) detailBody.push(waveWarn);
+    }
+    if (fields.length > 0) detailBody.push(this.grid(...fields));
+    wrap.append(this.card(`${current.name}规则`, `当前目标：${current.goal}`, detailBody));
+
+    const featureGrid = el('div', 'lc-feature-grid');
+    for (const def of this.ruleFeatureDefs(rules.mode)) {
+      featureGrid.append(this.buildFeatureSwitch(def, rules));
+    }
+    wrap.append(
+      this.card(
+        '特色功能开关',
+        '逐项开启或关闭该玩法的特色机制；关闭后对应机制不再生效，相关数值仍会保留，重新开启即可恢复。',
+        featureGrid,
+      ),
+    );
+    return wrap;
+  }
+
+  // 按玩法列出可开关的特色功能项，连杀赏金为所有玩法通用。
+  private ruleFeatureDefs(mode: GameplayMode): FeatureToggleDef[] {
+    const killStreak: FeatureToggleDef = {
+      key: 'killStreakEnabled',
+      label: '连杀赏金',
+      desc: '按设定间隔累计击杀后额外发放金币，并在飘字与播报中提示连杀进度。',
+    };
+    switch (mode) {
+      case 'defense':
+        return [
+          { key: 'towerKindsEnabled', label: '三系防御塔', desc: '自动塔按快速（高频）/ 重炮（溅射）/ 冰霜（减速）循环；关闭后全部为基础单发炮塔。' },
+          { key: 'coreRepairEnabled', label: '核心修复', desc: '每清空一波恢复 10% 核心生命，击败首领恢复 18% 核心生命。' },
+          killStreak,
+        ];
+      case 'survival':
+        return [
+          { key: 'survivalSupplyEnabled', label: '定时空投补给', desc: '按补给间隔回复生命，并投放血包与金币补给。' },
+          { key: 'survivalEliteSurgeEnabled', label: '精英潮', desc: '生存进度达到设定比例后额外派遣两名强化精英入场。' },
+          { key: 'survivalBarrageEnabled', label: '边缘弹幕压制', desc: '从场地边缘交替释放环形弹幕与扇形齐射；关闭后仅保留怪潮。' },
+          killStreak,
+        ];
+      case 'bounty':
+        return [
+          { key: 'bountyModifierEnabled', label: '契约词缀', desc: '按词缀池数量轮换迅捷、铁壁、狂怒、重金词缀，词缀强度可调。' },
+          { key: 'bountyLootEnabled', label: '契约战利品', desc: '完成每份契约掉落额外金币与一件高稀有度装备。' },
+          killStreak,
+        ];
+      case 'bossrush':
+        return [
+          { key: 'bossRushBlessingEnabled', label: '连战祝福与连胜', desc: '击败首领必得一个随机恩赐祝福，并记录连胜层数；关闭后仅保留回血与首领掉落。' },
+          killStreak,
+        ];
+      default:
+        return [killStreak];
+    }
+  }
+
+  // 构建单个特色功能开关按钮，点击后立即写回规则并触发草稿保存与预览刷新。
+  private buildFeatureSwitch(def: FeatureToggleDef, rules: ModeRules): HTMLElement {
+    const btn = el('button', 'lc-feature');
+    btn.type = 'button';
+    btn.setAttribute('role', 'switch');
+    const track = el('span', 'lc-feature-track');
+    track.append(el('span', 'lc-feature-knob'));
+    const text = el('span', 'lc-feature-text');
+    text.append(el('span', 'lc-feature-name', def.label), el('span', 'lc-feature-desc', def.desc));
+    btn.append(track, text);
+    const sync = () => {
+      const on = rules[def.key];
+      btn.classList.toggle('lc-feature-on', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    };
+    sync();
+    btn.addEventListener('click', () => {
+      rules[def.key] = !rules[def.key];
+      sync();
+      this.touch();
+    });
+    return btn;
+  }
+
+  // 首领连战波次校验：若现有波次并非每波都包含首领，返回提示与一键生成入口。
+  private buildBossRushWarning(): HTMLElement | null {
+    const waves = this.config.waves;
+    const bossWaves = waves.filter((wave) => wave.entries.some((entry) => entry.type.startsWith('boss-'))).length;
+    if (waves.length > 0 && bossWaves >= waves.length) return null;
+    const box = el('div', 'lc-mode-warn');
+    const text = el('div', 'lc-mode-warn-text');
+    text.append(
+      el('strong', 'lc-mode-warn-title', '波次编排与首领连战不匹配'),
+      el(
+        'span',
+        'lc-mode-warn-desc',
+        `当前 ${waves.length} 波中仅 ${bossWaves} 波安排了首领；首领连战建议每一波都由首领坐镇，否则其余波次仍会按普通清怪推进。`,
+      ),
+    );
+    const fixBtn = button('生成首领连战波次', 'lc-btn lc-btn-primary lc-btn-mini lc-mode-warn-btn', () => {
+      this.config.waves = buildBossRushWaveDefs();
+      this.touch();
+      this.renderSection(true);
+      this.toast('已生成四波首领连战编排');
+    });
+    box.append(text, fixBtn);
+    return box;
+  }
+
+  // 返回各玩法类型在内容编排上的读取规则说明。
+  private modeRuleTip(mode: GameplayMode): string {
+    switch (mode) {
+      case 'bossrush':
+        return '与波次远征一致逐波推进，但每一波都应安排首领；若当前波次与首领连战不匹配，可在上方一键生成四波首领连战编排。击败首领按比例回复生命并必得随机连战祝福，HUD 会记录连胜层数。';
+      case 'defense':
+        return '读取「波次编排」：敌人会优先冲向中央核心，核心生命归零或主角倒下都会失败；防御塔按塔型分配策略布置（三系轮换或指定单系），布置半径可调；清波与击杀首领可修复核心。';
+      case 'survival':
+        return '不按波次推进：从「波次编排」中提取全部普通怪物作为怪物池，按生存进度随机抽取并持续强化；空投补给间隔、血包数量、精英潮进度与同屏上限均可配置，环形弹幕与扇形齐射交替压制。';
+      case 'bounty':
+        return '按契约轮次读取「波次编排」对应波次的出怪类型作为怪物池；契约词缀池数量与词缀强度可配置，击杀全部目标后掉落金币与高稀有装备，目标全灭后进入下一份契约。';
+      default:
+        return '读取「波次编排」：逐波出怪，清空最后一波即胜利；首领可安排在第一波到最后任意位置。连杀赏金间隔与基础赏金可在下方调整。';
+    }
   }
 
   // 构建「主角与成长」分区，包含四个参数子卡片。
@@ -1327,68 +1625,14 @@ class EditorStudio {
     return stringifyGameConfig(normalizeGameConfig(this.config));
   }
 
-  // 组装独立运行 HTML，将配置与内联引擎脚本合成为单文件。
-  private buildStandaloneHtml(engine: string): string {
-    const config = normalizeGameConfig(this.config);
-    const configJson = JSON.stringify(config)
-      .replace(/</g, '\\u003c')
-      .replace(/\u2028/g, '\\u2028')
-      .replace(/\u2029/g, '\\u2029');
-    const engineCode = engine.replace(/<\/script/gi, '<\\/script');
-    const title = escapeHtml(config.meta.title || '余烬裂隙');
-    const mark = escapeHtml((config.meta.title || '烬').slice(0, 1));
-    const bg = hexColor(config.theme.background);
-    const accent = hexColor(config.theme.accent);
-    const accentBright = hexColor(config.theme.accentBright);
-    const tip = escapeHtml(`正在点燃${config.meta.title || '裂隙'}之火…`);
-    return `<!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="${bg}" />
-    <title>${title}</title>
-    <style>
-      :root { color-scheme: dark; }
-      * { box-sizing: border-box; }
-      html, body, #app { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: ${bg}; }
-      body { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif; color: #f4ecd9; -webkit-font-smoothing: antialiased; user-select: none; }
-      canvas { display: block; }
-      .boot { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 45%, #141a2b 0%, ${bg} 68%); }
-      .boot-mark { width: 64px; height: 64px; line-height: 60px; text-align: center; font-family: "STKaiti", "KaiTi", serif; font-size: 34px; color: #1a1208; background: ${accent}; transform: rotate(45deg); border: 2px solid ${accentBright}; box-shadow: 0 0 32px ${accent}88; }
-      .boot-title { margin-top: 38px; font-family: "STKaiti", "KaiTi", serif; font-size: 34px; letter-spacing: 10px; color: ${accent}; }
-      .boot-tip { margin-top: 12px; font-size: 13px; letter-spacing: 3px; color: #8f9bb3; }
-    </style>
-  </head>
-  <body>
-    <div id="app"><div class="boot"><div class="boot-mark">${mark}</div><div class="boot-title">${title}</div><div class="boot-tip">${tip}</div></div></div>
-    <script>window.__EMBER_RIFT_CONFIG__ = ${configJson};</script>
-    <script>${engineCode}</script>
-  </body>
-</html>
-`;
-  }
-
   // 打包独立运行 HTML 并触发浏览器下载。
   private async exportHtmlFile(): Promise<void> {
     this.flushSave();
     this.setStatus('正在打包可运行 HTML…', 'editing');
     try {
-      const engine = (await import('virtual:standalone-engine')).default;
-      const html = this.buildStandaloneHtml(engine);
-      const config = normalizeGameConfig(this.config);
-      const safeId = isValidGameId(config.meta.id) ? config.meta.id : 'game';
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${safeId}.html`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1800);
+      const result = await exportGameHtml(this.config);
       this.setStatus(`HTML 已导出 · ${clockText()}`, 'saved');
-      this.toast(`已导出 ${safeId}.html，双击即可离线运行`);
+      this.toast(`已导出 ${result.fileName}，双击即可离线运行`);
     } catch (error) {
       console.error(error);
       this.setStatus('导出 HTML 失败 · 请重试', 'error');
@@ -1448,7 +1692,7 @@ class EditorStudio {
     }
     this.config = result.config;
     this.openWaves = new Set<number>([0]);
-    saveDraftConfig(this.config);
+    this.persistDraft(this.config);
     this.updateTopMeta();
     this.refreshStats();
     if (this.exportArea) this.exportArea.value = this.exportText();
@@ -1464,8 +1708,11 @@ class EditorStudio {
   // 构建「导入与导出」分区。
   private buildTransferSection(): HTMLElement {
     const wrap = el('div', 'lc-cards');
-    const active = loadActiveConfig();
-    const customActive = hasActiveConfig();
+    const projectId = this.projectId;
+    const isProject = projectId !== null;
+    const projectMeta = projectId ? loadProjectIndex().find((item) => item.id === projectId) : undefined;
+    const active = isProject ? null : loadActiveConfig();
+    const customActive = isProject ? false : hasActiveConfig();
 
     const exportArea = document.createElement('textarea');
     exportArea.className = 'lc-input lc-textarea lc-json-area';
@@ -1535,16 +1782,26 @@ class EditorStudio {
 
     const htmlInfo = el('div', 'lc-html-info');
     const htmlChips = el('div', 'lc-html-chips');
+    const rules = this.config.rules;
+    const modeChip = modeLabel(rules.mode);
+    const modeDetail =
+      rules.mode === 'defense'
+        ? `核心 ${rules.coreHp} · 防御塔 ${rules.towerCount} 座`
+        : rules.mode === 'survival'
+          ? `生存 ${rules.survivalSeconds} 秒`
+          : rules.mode === 'bounty'
+            ? `${rules.bountyContracts} 份契约`
+            : `${this.config.waves.length} 波`;
     const chips = [
-      `内嵌 ${this.config.waves.length} 波`,
+      `玩法：${modeChip}`,
+      modeDetail,
       `内嵌 ${this.config.boons.length} 项恩赐`,
       '离线单文件',
-      '约 0.8 MB',
     ];
     for (const text of chips) htmlChips.append(el('span', 'lc-html-chip', text));
     htmlInfo.append(
       htmlChips,
-      el('p', 'lc-html-note', '导出的 HTML 不引用外部脚本、样式或网络资源，双击即可在浏览器离线运行；页面内会隐藏低代码工坊入口，浏览器允许时战绩同样保存在本地。'),
+      el('p', 'lc-html-note', '导出的 HTML 不引用外部脚本、样式或网络资源，双击即可在浏览器离线运行；页面内会隐藏后台配置与工坊入口，浏览器允许时战绩同样保存在本地。'),
     );
     wrap.append(
       this.card(
@@ -1561,36 +1818,72 @@ class EditorStudio {
     wrap.append(pair);
 
     const actionRow = el('div', 'lc-transfer-actions');
-    append(
-      actionRow,
-      button('应用到游戏', 'lc-btn lc-btn-primary', () => this.applyDraft()),
-      button('试玩草稿', 'lc-btn lc-btn-ghost', () => this.playDraft()),
-      button('恢复基板模板', 'lc-btn lc-btn-danger', () => this.resetToBase()),
-    );
-    wrap.append(
-      this.card(
-        '应用到正式游戏',
-        customActive
-          ? `当前正式游戏使用自定义配置：${active.meta.title}（${active.meta.id}） · ${active.waves.length} 波。`
-          : '当前正式游戏仍使用默认基板模板，应用草稿后将立即替换。',
+    if (isProject) {
+      const publishedAt = projectMeta?.publishedAt ?? null;
+      const published = publishedAt !== null;
+      const stale = publishedAt !== null && projectMeta !== undefined && projectMeta.updatedAt > publishedAt;
+      append(
         actionRow,
-      ),
-    );
+        button('发布作品', 'lc-btn lc-btn-primary', () => this.applyDraft()),
+        button('试玩草稿', 'lc-btn lc-btn-ghost', () => this.playDraft()),
+      );
+      if (published) {
+        actionRow.append(
+          button('游玩正式版', 'lc-btn lc-btn-ghost', () => {
+            window.open(this.buildGameUrl(), '_blank');
+          }),
+        );
+      }
+      actionRow.append(button('恢复模板默认配置', 'lc-btn lc-btn-danger', () => this.resetToBase()));
+      const publishCaption = published
+        ? stale
+          ? '作品已发布，但当前草稿有新的改动；点击「发布作品」后正式版才会更新。'
+          : '作品已发布，可在游戏工坊点击「开始游玩」进入正式版。'
+        : '当前作品尚未发布。点击「发布作品」后，即可在游戏工坊开始游玩或分享链接。';
+      wrap.append(this.card('发布作品', publishCaption, actionRow));
+    } else {
+      append(
+        actionRow,
+        button('应用到游戏', 'lc-btn lc-btn-primary', () => this.applyDraft()),
+        button('试玩草稿', 'lc-btn lc-btn-ghost', () => this.playDraft()),
+        button('恢复基板模板', 'lc-btn lc-btn-danger', () => this.resetToBase()),
+      );
+      wrap.append(
+        this.card(
+          '应用到正式游戏',
+          customActive && active
+            ? `当前正式游戏使用自定义配置：${active.meta.title}（${active.meta.id}） · ${active.waves.length} 波。`
+            : '当前正式游戏仍使用默认基板模板，应用草稿后将立即替换。',
+          actionRow,
+        ),
+      );
+    }
 
     const list = el('ol', 'lc-guide');
-    const steps = [
-      '在左侧各分区调整世界观、数值、怪物、首领、波次、恩赐与掉落；右侧预览会同步刷新。',
-      '所有修改自动保存为草稿，可随时点击「试玩草稿」在新标签页完整游玩。',
-      '确认满意后点击「应用到游戏」，正式游戏即切换为当前配置，并以作品标识隔离战绩。',
-      '通过「导出草稿」保存 JSON 备份，或直接「导出可运行 HTML」把成品打包为单文件，离线游玩或发送给他人。',
-    ];
+    const steps = isProject
+      ? [
+          '在左侧各分区调整世界观、数值、怪物、首领、波次、恩赐与掉落；右侧预览会同步刷新。',
+          '所有修改自动保存为作品草稿，可随时点击「试玩草稿」在新标签页完整游玩。',
+          '确认满意后点击「发布作品」，正式版即更新，可在游戏工坊点击「开始游玩」进入，并以作品标识隔离战绩。',
+          '通过「导出草稿」保存 JSON 备份，或直接「导出可运行 HTML」把成品打包为单文件，离线游玩或发送给他人。',
+        ]
+      : [
+          '在左侧各分区调整世界观、数值、怪物、首领、波次、恩赐与掉落；右侧预览会同步刷新。',
+          '所有修改自动保存为草稿，可随时点击「试玩草稿」在新标签页完整游玩。',
+          '确认满意后点击「应用到游戏」，正式游戏即切换为当前配置，并以作品标识隔离战绩。',
+          '通过「导出草稿」保存 JSON 备份，或直接「导出可运行 HTML」把成品打包为单文件，离线游玩或发送给他人。',
+        ];
     for (const step of steps) list.append(el('li', 'lc-guide-item', step));
-    wrap.append(this.card('使用流程', '从基板到完整作品只需四步。', list));
+    wrap.append(this.card('使用流程', isProject ? '从草稿到可玩小游戏只需四步。' : '从基板到完整作品只需四步。', list));
     return wrap;
   }
 }
 
-// 挂载低代码工坊到指定宿主元素。
-export function mountEditor(host: HTMLElement): void {
-  new EditorStudio(host);
+export interface EditorMountOptions {
+  projectId?: string;
+}
+
+// 挂载后台配置到指定宿主元素：传入作品标识时编辑对应小游戏，否则编辑示例游戏本体。
+export function mountEditor(host: HTMLElement, options: EditorMountOptions = {}): void {
+  new EditorStudio(host, options);
 }

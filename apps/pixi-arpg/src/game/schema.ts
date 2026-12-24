@@ -8,6 +8,7 @@ import type {
   GameConfig,
   GameMeta,
   LootConfig,
+  ModeRules,
   PlayerTuning,
   RarityDef,
   RecordData,
@@ -22,6 +23,9 @@ import type {
   WaveEntry,
 } from './types.ts';
 import { SLOT_ORDER } from './config.ts';
+import { DEFAULT_MODE_RULES, isGameplayMode, isTowerKindMode } from './modes.ts';
+
+export const CURRENT_GAME_VERSION = 2;
 
 export const DEFAULT_RECORD: RecordData = {
   bestWave: 0,
@@ -818,7 +822,7 @@ const DEFAULT_SLOTS: Record<SlotId, SlotDef> = {
 };
 
 const BASE_GAME_CONFIG: GameConfig = {
-  version: 1,
+  version: CURRENT_GAME_VERSION,
   meta: {
     id: 'ember-rift',
     title: '余烬裂隙',
@@ -907,6 +911,7 @@ const BASE_GAME_CONFIG: GameConfig = {
     rarities: DEFAULT_RARITIES,
     slots: DEFAULT_SLOTS,
   },
+  rules: { ...DEFAULT_MODE_RULES },
 };
 
 // 深拷贝任意纯数据对象，避免编辑配置时影响默认模板。
@@ -953,6 +958,14 @@ function readNumber(value: unknown, fallback: number, min: number, max: number):
 // 读取指定范围内的整数。
 function readInt(value: unknown, fallback: number, min: number, max: number): number {
   return Math.round(readNumber(value, fallback, min, max));
+}
+
+// 读取布尔开关字段，缺失或非法时回退到默认值。
+function readBool(value: unknown, fallback: boolean): boolean {
+  if (typeof value === 'boolean') return value;
+  if (value === 'true' || value === 1) return true;
+  if (value === 'false' || value === 0) return false;
+  return fallback;
 }
 
 // 读取颜色值，支持数字与十六进制字符串。
@@ -1058,12 +1071,50 @@ function readBoons(value: unknown, defaultBoons: BoonDef[]): BoonDef[] {
   return boons.length > 0 ? boons : cloneConfig(defaultBoons);
 }
 
+// 将旧版本配置按版本号逐级迁移到当前结构；v1 → v2 补齐特色开关与玩法规则参数默认值。
+function migrateGameConfig(raw: UnknownRecord): UnknownRecord {
+  const rawVersion = typeof raw.version === 'number' && Number.isFinite(raw.version) ? Math.floor(raw.version) : 1;
+  if (rawVersion >= CURRENT_GAME_VERSION) return raw;
+  const migrated: UnknownRecord = { ...raw, version: CURRENT_GAME_VERSION };
+  if (rawVersion < 2) {
+    const rawRules = isRecord(raw.rules) ? { ...raw.rules } : {};
+    const v2Defaults: Record<string, unknown> = {
+      towerRadius: DEFAULT_MODE_RULES.towerRadius,
+      towerKindMode: DEFAULT_MODE_RULES.towerKindMode,
+      survivalEnemyCap: DEFAULT_MODE_RULES.survivalEnemyCap,
+      survivalSupplyInterval: DEFAULT_MODE_RULES.survivalSupplyInterval,
+      survivalSupplyPacks: DEFAULT_MODE_RULES.survivalSupplyPacks,
+      survivalSupplyHealPct: DEFAULT_MODE_RULES.survivalSupplyHealPct,
+      survivalEliteAtPct: DEFAULT_MODE_RULES.survivalEliteAtPct,
+      bountyModifierCount: DEFAULT_MODE_RULES.bountyModifierCount,
+      bountyModifierStrength: DEFAULT_MODE_RULES.bountyModifierStrength,
+      killStreakStep: DEFAULT_MODE_RULES.killStreakStep,
+      killStreakReward: DEFAULT_MODE_RULES.killStreakReward,
+      killStreakEnabled: DEFAULT_MODE_RULES.killStreakEnabled,
+      towerKindsEnabled: DEFAULT_MODE_RULES.towerKindsEnabled,
+      coreRepairEnabled: DEFAULT_MODE_RULES.coreRepairEnabled,
+      survivalSupplyEnabled: DEFAULT_MODE_RULES.survivalSupplyEnabled,
+      survivalEliteSurgeEnabled: DEFAULT_MODE_RULES.survivalEliteSurgeEnabled,
+      survivalBarrageEnabled: DEFAULT_MODE_RULES.survivalBarrageEnabled,
+      bountyModifierEnabled: DEFAULT_MODE_RULES.bountyModifierEnabled,
+      bountyLootEnabled: DEFAULT_MODE_RULES.bountyLootEnabled,
+      bossRushBlessingEnabled: DEFAULT_MODE_RULES.bossRushBlessingEnabled,
+    };
+    for (const [key, value] of Object.entries(v2Defaults)) {
+      if (rawRules[key] === undefined) rawRules[key] = value;
+    }
+    migrated.rules = rawRules;
+  }
+  return migrated;
+}
+
 // 将任意来源的游戏配置归一化为完整可用结构，缺失字段回退默认模板。
 export function normalizeGameConfig(raw: unknown): GameConfig {
   const base = createDefaultGameConfig();
   if (!isRecord(raw)) return base;
+  const source = migrateGameConfig(raw);
 
-  const rawMeta = isRecord(raw.meta) ? raw.meta : {};
+  const rawMeta = isRecord(source.meta) ? source.meta : {};
   const meta: GameMeta = {
     id: isValidGameId(readText(rawMeta.id, base.meta.id, 32)) ? readText(rawMeta.id, base.meta.id, 32) : base.meta.id,
     title: readRequiredText(rawMeta.title, base.meta.title, 16),
@@ -1078,7 +1129,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     defeatSub: readText(rawMeta.defeatSub, base.meta.defeatSub, 58),
   };
 
-  const rawTheme = isRecord(raw.theme) ? raw.theme : {};
+  const rawTheme = isRecord(source.theme) ? source.theme : {};
   const theme: ThemeConfig = {
     accent: readColor(rawTheme.accent, base.theme.accent),
     accentBright: readColor(rawTheme.accentBright, base.theme.accentBright),
@@ -1088,7 +1139,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     background: readColor(rawTheme.background, base.theme.background),
   };
 
-  const rawPlayer = isRecord(raw.player) ? raw.player : {};
+  const rawPlayer = isRecord(source.player) ? source.player : {};
   const player = { ...base.player } as PlayerTuning;
   const playerRanges: Record<keyof PlayerTuning, [number, number]> = {
     baseAttack: [1, 10000],
@@ -1128,7 +1179,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     player[key] = readNumber(rawPlayer[key], base.player[key], min, max);
   }
 
-  const rawScaling = isRecord(raw.scaling) ? raw.scaling : {};
+  const rawScaling = isRecord(source.scaling) ? source.scaling : {};
   const scaling: ScalingConfig = {
     enemyHpPerWave: readNumber(rawScaling.enemyHpPerWave, base.scaling.enemyHpPerWave, 0, 2),
     enemyDamagePerWave: readNumber(rawScaling.enemyDamagePerWave, base.scaling.enemyDamagePerWave, 0, 2),
@@ -1139,7 +1190,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     eliteSpeedMult: readNumber(rawScaling.eliteSpeedMult, base.scaling.eliteSpeedMult, 0.2, 5),
   };
 
-  const rawEnemies = isRecord(raw.enemies) ? raw.enemies : {};
+  const rawEnemies = isRecord(source.enemies) ? source.enemies : {};
   const enemies = {} as Record<EnemyType, EnemyDef>;
   for (const type of ENEMY_TYPES) {
     const defaults = base.enemies[type];
@@ -1156,7 +1207,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     };
   }
 
-  const rawBosses = isRecord(raw.bosses) ? raw.bosses : {};
+  const rawBosses = isRecord(source.bosses) ? source.bosses : {};
   const bosses = {} as Record<BossKind, BossDef>;
   for (const kind of BOSS_KINDS) {
     const defaults = base.bosses[kind];
@@ -1173,10 +1224,10 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     };
   }
 
-  const waves = readWaves(raw.waves, base.waves);
-  const boons = readBoons(raw.boons, base.boons);
+  const waves = readWaves(source.waves, base.waves);
+  const boons = readBoons(source.boons, base.boons);
 
-  const rawLoot = isRecord(raw.loot) ? raw.loot : {};
+  const rawLoot = isRecord(source.loot) ? source.loot : {};
   const rawRarities = Array.isArray(rawLoot.rarities) ? rawLoot.rarities : [];
   const rarities: RarityDef[] = base.loot.rarities.map((fallback, index) => {
     const source = isRecord(rawRarities[index]) ? (rawRarities[index] as UnknownRecord) : {};
@@ -1232,7 +1283,45 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
   };
   if (loot.baseGoldMax < loot.baseGoldMin) loot.baseGoldMax = loot.baseGoldMin;
 
-  return { version: 1, meta, theme, player, scaling, enemies, bosses, waves, boons, loot };
+  const rawRules = isRecord(source.rules) ? source.rules : {};
+  const rules: ModeRules = {
+    mode: isGameplayMode(rawRules.mode) ? rawRules.mode : base.rules.mode,
+    coreHp: readNumber(rawRules.coreHp, base.rules.coreHp, 100, 500000),
+    coreRegen: readNumber(rawRules.coreRegen, base.rules.coreRegen, 0, 0.2),
+    towerCount: readInt(rawRules.towerCount, base.rules.towerCount, 0, 6),
+    towerDamage: readNumber(rawRules.towerDamage, base.rules.towerDamage, 1, 20000),
+    towerInterval: readNumber(rawRules.towerInterval, base.rules.towerInterval, 0.15, 5),
+    towerRange: readNumber(rawRules.towerRange, base.rules.towerRange, 120, 700),
+    towerRadius: readNumber(rawRules.towerRadius, base.rules.towerRadius, 100, 300),
+    towerKindMode: isTowerKindMode(rawRules.towerKindMode) ? rawRules.towerKindMode : base.rules.towerKindMode,
+    survivalSeconds: readNumber(rawRules.survivalSeconds, base.rules.survivalSeconds, 15, 900),
+    survivalInterval: readNumber(rawRules.survivalInterval, base.rules.survivalInterval, 0.25, 5),
+    survivalBatch: readInt(rawRules.survivalBatch, base.rules.survivalBatch, 1, 15),
+    survivalEnemyCap: readInt(rawRules.survivalEnemyCap, base.rules.survivalEnemyCap, 10, 80),
+    survivalSupplyInterval: readNumber(rawRules.survivalSupplyInterval, base.rules.survivalSupplyInterval, 5, 120),
+    survivalSupplyPacks: readInt(rawRules.survivalSupplyPacks, base.rules.survivalSupplyPacks, 1, 8),
+    survivalSupplyHealPct: readNumber(rawRules.survivalSupplyHealPct, base.rules.survivalSupplyHealPct, 0, 0.5),
+    survivalEliteAtPct: readNumber(rawRules.survivalEliteAtPct, base.rules.survivalEliteAtPct, 0.2, 0.8),
+    bountyContracts: readInt(rawRules.bountyContracts, base.rules.bountyContracts, 1, 12),
+    bountyTargets: readInt(rawRules.bountyTargets, base.rules.bountyTargets, 1, 8),
+    bountySeconds: readNumber(rawRules.bountySeconds, base.rules.bountySeconds, 10, 300),
+    bountyModifierCount: readInt(rawRules.bountyModifierCount, base.rules.bountyModifierCount, 1, 4),
+    bountyModifierStrength: readNumber(rawRules.bountyModifierStrength, base.rules.bountyModifierStrength, 0, 2),
+    bossRushHealPct: readNumber(rawRules.bossRushHealPct, base.rules.bossRushHealPct, 0, 1),
+    killStreakStep: readInt(rawRules.killStreakStep, base.rules.killStreakStep, 5, 100),
+    killStreakReward: readNumber(rawRules.killStreakReward, base.rules.killStreakReward, 0, 200),
+    killStreakEnabled: readBool(rawRules.killStreakEnabled, base.rules.killStreakEnabled),
+    towerKindsEnabled: readBool(rawRules.towerKindsEnabled, base.rules.towerKindsEnabled),
+    coreRepairEnabled: readBool(rawRules.coreRepairEnabled, base.rules.coreRepairEnabled),
+    survivalSupplyEnabled: readBool(rawRules.survivalSupplyEnabled, base.rules.survivalSupplyEnabled),
+    survivalEliteSurgeEnabled: readBool(rawRules.survivalEliteSurgeEnabled, base.rules.survivalEliteSurgeEnabled),
+    survivalBarrageEnabled: readBool(rawRules.survivalBarrageEnabled, base.rules.survivalBarrageEnabled),
+    bountyModifierEnabled: readBool(rawRules.bountyModifierEnabled, base.rules.bountyModifierEnabled),
+    bountyLootEnabled: readBool(rawRules.bountyLootEnabled, base.rules.bountyLootEnabled),
+    bossRushBlessingEnabled: readBool(rawRules.bossRushBlessingEnabled, base.rules.bossRushBlessingEnabled),
+  };
+
+  return { version: CURRENT_GAME_VERSION, meta, theme, player, scaling, enemies, bosses, waves, boons, loot, rules };
 }
 
 // 解析并校验导入的 JSON 文本，返回编辑可用的完整配置或错误提示。

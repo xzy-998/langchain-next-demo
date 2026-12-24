@@ -66,3 +66,28 @@ canvas {
   letter-spacing: 3px;
   color: #8f9bb3;
 }
+
+/* 手机竖屏时给出横屏提示，避免触控布局与视野被压缩 */
+.rotate-hint {
+  display: none;
+  position: fixed;
+  left: 50%;
+  top: 14px;
+  z-index: 30;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border: 1px solid rgba(237, 191, 112, 0.36);
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.82);
+  color: #f0d7a6;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate-hint {
+    display: block;
+  }
+}

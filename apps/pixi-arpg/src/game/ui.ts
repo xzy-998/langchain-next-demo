@@ -11,6 +11,7 @@ import {
   mixColor,
 } from './config.ts';
 import type { BoonDef, GameConfig, Item, PlayerStats, RecordData, RunResult, SlotId } from './types.ts';
+import { getGameplayMode } from './modes.ts';
 import type { GlowTextures } from './art.ts';
 import { itemStatLines, itemSummary, salvageValue } from './items.ts';
 import { calcPower, formatPlayerStat } from './progression.ts';
@@ -75,6 +76,10 @@ export interface HudState {
   boss: HudBossState | null;
   muted: boolean;
   boons: BoonChip[];
+  objectiveTitle?: string;
+  objectiveSub?: string;
+  objectiveRatio?: number;
+  objectiveColor?: number;
 }
 
 export interface LevelUpView {
@@ -122,6 +127,7 @@ export interface UIActions {
   onReturnTitle(): void;
   onRestart(): void;
   onOpenEditor(): void;
+  onOpenStudio(): void;
   onToggleMute(): void;
   onChooseBoon(index: number): void;
   onBagSelect(index: number): void;
@@ -251,6 +257,8 @@ export class GameUI {
   private waveTitle!: ReturnType<typeof makeText>;
   private waveSub!: ReturnType<typeof makeText>;
   private waveFill!: Graphics;
+  private waveBadgeGlyph!: ReturnType<typeof makeText>;
+  private waveFillColor = 0;
   private bossPanel = new Container();
   private bossTitle!: ReturnType<typeof makeText>;
   private bossName!: ReturnType<typeof makeText>;
@@ -327,6 +335,26 @@ export class GameUI {
     this.inventoryRoot.visible = false;
     this.pauseRoot.visible = false;
     this.endRoot.visible = false;
+  }
+
+  // 生成顶部目标面板的初始标题，首次更新 HUD 前占位使用。
+  private objectiveTitleSeed(): string {
+    const rules = this.config.rules;
+    if (rules.mode === 'defense') return '守护核心';
+    if (rules.mode === 'survival') return `限时生存 ${formatTime(rules.survivalSeconds)}`;
+    if (rules.mode === 'bounty') return `悬赏契约 1 / ${rules.bountyContracts}`;
+    if (rules.mode === 'bossrush') return `首领连战 1 / ${this.config.waves.length}`;
+    return `第 1 / ${this.config.waves.length} 波`;
+  }
+
+  // 生成顶部目标面板的初始副标题。
+  private objectiveSubSeed(): string {
+    const rules = this.config.rules;
+    if (rules.mode === 'defense') return `核心 ${rules.coreHp} / ${rules.coreHp} · 第 1 / ${this.config.waves.length} 波`;
+    if (rules.mode === 'survival') return `已坚持 00:00 · 场上敌人 0`;
+    if (rules.mode === 'bounty') return `倒计时 ${formatTime(rules.bountySeconds)} · 目标 ${rules.bountyTargets}`;
+    if (rules.mode === 'bossrush') return `连胜 0 · 击杀回血 ${Math.round(rules.bossRushHealPct * 100)}%`;
+    return `${this.config.waves[0]?.theme ?? ''} · 残余 0`;
   }
 
   // 构建顶部状态栏、技能栏、提示、播报与掉落消息列表。
@@ -418,29 +446,37 @@ export class GameUI {
     this.buffStrip.position.set(36, 126);
     hud.addChild(this.buffStrip);
 
-    // 顶部中央波次面板
-    this.wavePanel.position.set(600, 20);
+    // 顶部中央目标面板：玩法徽记、目标标题、副标题与分段进度条
+    this.wavePanel.position.set(570, 14);
+    const mode = getGameplayMode(this.config.rules.mode);
     const wp = new Graphics();
-    drawChamferPanel(wp, 240, 66, {
-      cut: 10,
+    drawChamferPanel(wp, 300, 74, {
+      cut: 12,
       fill: 0x0a101e,
-      fillAlpha: 0.9,
+      fillAlpha: 0.92,
       line: COLORS.gold,
-      lineAlpha: 0.34,
+      lineAlpha: 0.36,
       accent: COLORS.teal,
-      accentAlpha: 0.55,
+      accentAlpha: 0.58,
     });
-    wp.roundRect(40, 52, 160, 4, 2).fill({ color: 0x05070f, alpha: 0.9 });
+    wp.roundRect(16, 15, 44, 44, 12).fill({ color: 0x0c1526, alpha: 0.96 });
+    wp.roundRect(16, 15, 44, 44, 12).stroke({ width: 1.4, color: COLORS.gold, alpha: 0.55 });
+    wp.roundRect(21, 20, 34, 34, 9).stroke({ width: 1, color: COLORS.teal, alpha: 0.32 });
+    wp.roundRect(66, 56, 216, 6, 3).fill({ color: 0x05070f, alpha: 0.95 });
+    wp.roundRect(66, 56, 216, 6, 3).stroke({ width: 1, color: COLORS.gold, alpha: 0.24 });
     this.wavePanel.addChild(wp);
     this.waveFill = new Graphics();
-    this.waveFill.roundRect(0, 0, 158, 2, 1).fill(COLORS.gold);
-    this.waveFill.position.set(41, 53);
+    this.waveFillColor = COLORS.gold;
+    this.waveFill.roundRect(0, 0, 210, 3, 1.5).fill(COLORS.gold);
+    this.waveFill.position.set(69, 57.5);
     this.wavePanel.addChild(this.waveFill);
-    this.waveTitle = makeText(`第 1 / ${this.config.waves.length} 波`, { size: 20, font: 'display', color: COLORS.goldBright, weight: 'bold', anchor: 0.5, shadow: true });
-    this.waveTitle.position.set(120, 16);
-    this.waveSub = makeText(`${this.config.waves[0]?.theme ?? ''} · 残余 0`, { size: 12, color: COLORS.muted, anchor: 0.5 });
-    this.waveSub.position.set(120, 38);
-    this.wavePanel.addChild(this.waveTitle, this.waveSub);
+    this.waveBadgeGlyph = makeText(mode.glyph, { size: 22, font: 'display', color: COLORS.goldBright, weight: 'bold', anchor: 0.5, shadow: true });
+    this.waveBadgeGlyph.position.set(38, 36);
+    this.waveTitle = makeText(this.objectiveTitleSeed(), { size: 18, font: 'display', color: COLORS.goldBright, weight: 'bold', anchor: 0.5, shadow: true });
+    this.waveTitle.position.set(176, 12);
+    this.waveSub = makeText(this.objectiveSubSeed(), { size: 11.5, color: COLORS.muted, anchor: 0.5 });
+    this.waveSub.position.set(176, 36);
+    this.wavePanel.addChild(this.waveBadgeGlyph, this.waveTitle, this.waveSub);
     hud.addChild(this.wavePanel);
 
     // 首领血条面板
@@ -597,6 +633,20 @@ export class GameUI {
     overline.position.set(202, 127);
     root.addChild(overline);
 
+    // 玩法标签：在标题页直接标明当前玩法类型
+    const mode = getGameplayMode(this.config.rules.mode);
+    const modePill = new Graphics();
+    modePill.roundRect(0, 0, 158, 32, 16).fill({ color: 0x0a101e, alpha: 0.9 });
+    modePill.roundRect(0, 0, 158, 32, 16).stroke({ width: 1.2, color: COLORS.gold, alpha: 0.45 });
+    modePill.position.set(486, 119);
+    root.addChild(modePill);
+    const modeSeal = makeGlyphSeal(mode.glyph, COLORS.goldBright, 22);
+    modeSeal.position.set(503, 135);
+    root.addChild(modeSeal);
+    const modePillText = makeText(`玩法 · ${mode.name}`, { size: 12, color: COLORS.goldBright, anchor: [0, 0.5] });
+    modePillText.position.set(520, 135);
+    root.addChild(modePillText);
+
     const titleText = this.config.meta.title;
     const titleChars = Math.max(1, Array.from(titleText).length);
     const titleSize = titleChars <= 4 ? 118 : Math.max(40, Math.min(96, Math.floor(600 / titleChars)));
@@ -647,12 +697,70 @@ export class GameUI {
     div.poly([112, 360, 117, 355, 122, 360, 117, 365]).fill(COLORS.gold);
     root.addChild(div);
 
-    const features: Array<[string, string, string, number]> = [
-      ['升', '升级觉醒', `每级三选一 · ${this.config.boons.length} 种恩赐`, COLORS.emberBright],
-      ['刃', '刷怪爆装', `${SLOT_ORDER.length} 部位 · ${this.config.loot.rarities.length} 档稀有度`, COLORS.ember],
-      ['王', `${this.config.waves.length} 波试炼`, `${Object.keys(this.config.enemies).length} 类怪物 · 精英与首领`, COLORS.emberBright],
-      ['烬', '极限挑战', '自动拾取换装与战绩存档', COLORS.teal],
-    ];
+    const rules = this.config.rules;
+    const waveCount = this.config.waves.length;
+    const enemyKinds = Object.keys(this.config.enemies).length;
+    let features: Array<[string, string, string, number]>;
+    if (rules.mode === 'defense') {
+      const towerStyle =
+        rules.towerKindMode === 'cycle'
+          ? '快速/重炮/冰霜'
+          : rules.towerKindMode === 'rapid'
+            ? '全快速塔'
+            : rules.towerKindMode === 'cannon'
+              ? '全重炮塔'
+              : '全冰霜塔';
+      features = [
+        ['核', '守护核心', `核心 ${rules.coreHp} 生命${rules.coreRegen > 0 ? ` · 每秒回复 ${Math.round(rules.coreRegen * 1000) / 10}%` : ''}`, COLORS.teal],
+        ['塔', '炮塔协防', rules.towerKindsEnabled ? `${rules.towerCount} 座自动防御塔 · ${towerStyle}` : `${rules.towerCount} 座基础防御塔 · 单发炮击`, COLORS.goldBright],
+        ['潮', `${waveCount} 波围攻`, `${enemyKinds} 类怪物直扑核心`, COLORS.emberBright],
+        ['守', '守住核心', rules.coreRepairEnabled ? '清波与击杀首领可修复核心' : '核心不会自动修复', COLORS.ice],
+      ];
+    } else if (rules.mode === 'survival') {
+      const supplyLine: [string, string, string, number] = rules.survivalSupplyEnabled
+        ? [
+            '补',
+            '空投补给',
+            rules.survivalEliteSurgeEnabled
+              ? `每 ${rules.survivalSupplyInterval} 秒补给 · 进度 ${Math.round(rules.survivalEliteAtPct * 100)}% 精英潮`
+              : `每 ${rules.survivalSupplyInterval} 秒空投 ${rules.survivalSupplyPacks} 个血包`,
+            COLORS.green,
+          ]
+        : rules.survivalEliteSurgeEnabled
+          ? ['潮', '中段精英潮', `生存进度 ${Math.round(rules.survivalEliteAtPct * 100)}% 时强敌压境`, COLORS.emberBright]
+          : ['静', '纯粹生存', '无补给与精英潮 · 仅靠走位撑满', COLORS.ice];
+      features = [
+        ['时', '限时生存', `坚持 ${rules.survivalSeconds} 秒倒计时`, COLORS.ice],
+        ['潮', '递增敌潮', `每 ${rules.survivalInterval} 秒刷新 ${rules.survivalBatch} 只 · 上限 ${rules.survivalEnemyCap}`, COLORS.violet],
+        ['幕', rules.survivalBarrageEnabled ? '双重弹幕' : '常规敌潮', rules.survivalBarrageEnabled ? '环形弹幕与扇形齐射交替来袭' : '不释放边缘弹幕', COLORS.emberBright],
+        supplyLine,
+      ];
+    } else if (rules.mode === 'bounty') {
+      const modDesc =
+        rules.bountyModifierCount >= 4 && Math.abs(rules.bountyModifierStrength - 1) < 0.001
+          ? '迅捷 · 铁壁 · 狂怒 · 重金轮换'
+          : `词缀池 ${rules.bountyModifierCount} 种 · 强度 ${Math.round(rules.bountyModifierStrength * 100)}%`;
+      features = [
+        ['契', `${rules.bountyContracts} 份契约`, `每轮限时 ${rules.bountySeconds} 秒`, COLORS.goldBright],
+        ['标', `${rules.bountyTargets} 个悬赏目标`, '击杀全部精英目标即进入下一份', COLORS.emberBright],
+        ['词', rules.bountyModifierEnabled ? '契约词缀' : '无契约词缀', rules.bountyModifierEnabled ? modDesc : '悬赏目标保持基础属性', COLORS.violet],
+        ['金', rules.bountyLootEnabled ? '悬赏奖励' : '无额外战利品', rules.bountyLootEnabled ? '每份契约掉落金币与高稀有装备' : '契约完成仅回复生命并推进', COLORS.teal],
+      ];
+    } else if (rules.mode === 'bossrush') {
+      features = [
+        ['王', `${waveCount} 王连战`, `击败首领回复 ${Math.round(rules.bossRushHealPct * 100)}% 生命`, COLORS.emberBright],
+        ['祝', rules.bossRushBlessingEnabled ? '连战祝福' : '无连战祝福', rules.bossRushBlessingEnabled ? '每位首领必掉随机恩赐祝福' : '击败首领不再赠送额外恩赐', COLORS.violet],
+        ['宝', '丰厚战利品', `${this.config.loot.bossItemCount} 件首领装备与大量金币`, COLORS.goldBright],
+        ['连', rules.bossRushBlessingEnabled ? '连胜追踪' : '首领连战', rules.bossRushBlessingEnabled ? '连胜层数实时显示 · 越战越强' : '逐波击败首领即可通关', COLORS.teal],
+      ];
+    } else {
+      features = [
+        ['升', '升级觉醒', `每级三选一 · ${this.config.boons.length} 种恩赐`, COLORS.emberBright],
+        ['刃', '刷怪爆装', `${SLOT_ORDER.length} 部位 · ${this.config.loot.rarities.length} 档稀有度`, COLORS.ember],
+        ['王', `${waveCount} 波试炼`, `${enemyKinds} 类怪物${rules.killStreakEnabled ? ` · 每 ${rules.killStreakStep} 杀连杀赏金` : ''}`, COLORS.emberBright],
+        ['烬', '极限挑战', '自动拾取换装与战绩存档', COLORS.teal],
+      ];
+    }
     features.forEach(([glyph, name, desc, color], index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
@@ -668,8 +776,20 @@ export class GameUI {
       root.addChild(nameText, descText);
     });
 
+    const startLabel =
+      this.config.meta.id === 'ember-rift'
+        ? '踏入裂隙'
+        : rules.mode === 'defense'
+          ? '守住核心'
+          : rules.mode === 'survival'
+            ? '迎接弹幕'
+            : rules.mode === 'bounty'
+              ? '接受悬赏'
+              : rules.mode === 'bossrush'
+                ? '挑战首领'
+                : '开始冒险';
     const startBtn = makeButton({
-      label: this.config.meta.id === 'ember-rift' ? '踏入裂隙' : '开始冒险',
+      label: startLabel,
       width: 276,
       height: 62,
       fontSize: 23,
@@ -681,19 +801,27 @@ export class GameUI {
     root.addChild(startBtn.view);
     if (this.editorEnabled) {
       const editorBtn = makeButton({
-        label: '低代码工坊',
-        width: 168,
+        label: '后台配置',
+        width: 132,
         height: 62,
         fontSize: 17,
         onClick: () => this.actions.onOpenEditor(),
       });
       editorBtn.view.position.set(400, 552);
-      root.addChild(editorBtn.view);
+      const studioBtn = makeButton({
+        label: '游戏工坊',
+        width: 132,
+        height: 62,
+        fontSize: 17,
+        onClick: () => this.actions.onOpenStudio(),
+      });
+      studioBtn.view.position.set(544, 552);
+      root.addChild(editorBtn.view, studioBtn.view);
     }
     const startHint = makeText(
       this.editorEnabled
-        ? '单人动作 RPG · 点击按钮或按 Enter 开始 · 可在低代码工坊改造规则'
-        : '单人动作 RPG · 点击按钮或按 Enter 开始 · 击败全部来敌，封印裂隙',
+        ? `${mode.name} · 点击按钮或按 Enter 开始 · 后台配置改规则，游戏工坊做新作`
+        : `${mode.name} · 点击按钮或按 Enter 开始 · ${mode.goal}`,
       { size: 13, color: COLORS.muted },
     );
     startHint.position.set(112, 622);
@@ -733,7 +861,7 @@ export class GameUI {
     this.titleRecordText.position.set(208, 763);
     root.addChild(this.titleRecordText);
 
-    const footer = makeText('PixiJS 8 渲染  ·  数据驱动  ·  本地战绩存档', { size: 12, color: COLORS.dim, anchor: [1, 0] });
+    const footer = makeText(`PixiJS 8 渲染  ·  ${mode.name}  ·  数据驱动  ·  本地战绩存档`, { size: 12, color: COLORS.dim, anchor: [1, 0] });
     footer.position.set(1404, 764);
     root.addChild(footer);
 
@@ -744,6 +872,8 @@ export class GameUI {
   private buildTitleEmblem(root: Container): void {
     const emblem = new Container();
     emblem.position.set(1046, 398);
+    // 标题徽记仅作装饰，关闭交互避免大范围光晕包围盒拦截标题页按钮点击。
+    emblem.eventMode = 'none';
 
     this.titleEmblemGlow = makeGlowSprite(this.textures.glow, COLORS.ember, 8.2, 0.18);
     emblem.addChild(this.titleEmblemGlow);
@@ -1590,10 +1720,25 @@ export class GameUI {
       this.bossPanel.visible = false;
       this.bossKey = '';
       this.wavePanel.visible = true;
-      setText(this.waveTitle, `第 ${state.wave} / ${state.totalWaves} 波`);
-      setText(this.waveSub, `${state.theme} · 残余 ${state.remaining}`);
-      const ratio = state.waveTotal > 0 ? 1 - state.remaining / state.waveTotal : 0;
-      this.waveFill.scale.x = clamp(ratio, 0.001, 1);
+      const objectiveColor = state.objectiveColor ?? COLORS.gold;
+      const mode = getGameplayMode(this.config.rules.mode);
+      if (this.waveBadgeGlyph.text !== mode.glyph) setText(this.waveBadgeGlyph, mode.glyph);
+      if (objectiveColor !== this.waveFillColor) {
+        this.waveFillColor = objectiveColor;
+        this.waveFill.clear();
+        this.waveFill.roundRect(0, 0, 210, 3, 1.5).fill(objectiveColor);
+      }
+      this.waveSub.tint = objectiveColor === COLORS.crimson ? 0xffb7ad : 0xffffff;
+      if (state.objectiveTitle) {
+        setText(this.waveTitle, state.objectiveTitle);
+        setText(this.waveSub, state.objectiveSub ?? '');
+        this.waveFill.scale.x = clamp(state.objectiveRatio ?? 0.001, 0.001, 1);
+      } else {
+        setText(this.waveTitle, `第 ${state.wave} / ${state.totalWaves} 波`);
+        setText(this.waveSub, `${state.theme} · 残余 ${state.remaining}`);
+        const ratio = state.waveTotal > 0 ? 1 - state.remaining / state.waveTotal : 0;
+        this.waveFill.scale.x = clamp(ratio, 0.001, 1);
+      }
     }
 
     const cds = [0, state.skills.q, state.skills.e, state.skills.dash];
