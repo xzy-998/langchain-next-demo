@@ -1,0 +1,1260 @@
+import type {
+  BoonDef,
+  BoonEffect,
+  BossDef,
+  BossKind,
+  EnemyDef,
+  EnemyType,
+  GameConfig,
+  GameMeta,
+  LootConfig,
+  PlayerTuning,
+  RarityDef,
+  RecordData,
+  ScalingConfig,
+  SlotDef,
+  SlotId,
+  SpawnType,
+  SpecialKey,
+  StatKey,
+  ThemeConfig,
+  WaveDef,
+  WaveEntry,
+} from './types.ts';
+import { SLOT_ORDER } from './config.ts';
+
+export const DEFAULT_RECORD: RecordData = {
+  bestWave: 0,
+  bestLevel: 0,
+  bestKills: 0,
+  bestGold: 0,
+  totalKills: 0,
+  victories: 0,
+  runs: 0,
+};
+
+export const ENEMY_TYPES: EnemyType[] = ['crawler', 'archer', 'brute', 'bomber', 'assassin', 'shaman'];
+export const BOSS_KINDS: BossKind[] = ['golem', 'warden', 'matriarch', 'overlord'];
+
+export const ENEMY_BEHAVIOR_LABELS: Record<EnemyType, string> = {
+  crawler: '近战追击 · 贴身爪击',
+  archer: '远程游走 · 蓄力箭矢',
+  brute: '重甲推进 · 震地重击',
+  bomber: '高速贴近 · 自爆范围伤害',
+  assassin: '暗影突袭 · 蓄力直线穿刺',
+  shaman: '后方施法 · 弹幕与群体治疗',
+};
+
+export const BOSS_BEHAVIOR_LABELS: Record<BossKind, string> = {
+  golem: '巨像型 · 震击、陨火、冲锋与召唤',
+  warden: '巨像型 · 冰霜震击、陨冰、冲锋与召唤',
+  matriarch: '主母型 · 环形弹幕、新星、螺旋与瞬移',
+  overlord: '主母型 · 强化弹幕、连续新星、螺旋与瞬移',
+};
+
+export const BOSS_DEFAULT_RADIUS: Record<BossKind, number> = {
+  golem: 60,
+  warden: 56,
+  matriarch: 52,
+  overlord: 60,
+};
+
+export const ENEMY_DEFAULT_RADII: Record<EnemyType, number> = {
+  crawler: 18,
+  archer: 17,
+  brute: 30,
+  bomber: 16,
+  assassin: 19,
+  shaman: 21,
+};
+
+export interface BoonEffectPreset {
+  id: string;
+  label: string;
+  unit: 'percent' | 'raw';
+  defaultValue: number;
+  make: (value: number) => BoonEffect;
+  describe: (value: number) => string;
+}
+
+// 格式化比例数值为不带多余小数位的百分数文本。
+function percentText(value: number): string {
+  const n = Math.round(value * 100 * 100) / 100;
+  return `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
+}
+
+// 格式化固定数值文本。
+function rawText(value: number): string {
+  const n = Math.round(value * 100) / 100;
+  return `${Number.isInteger(n) ? n : n.toFixed(2)}`;
+}
+
+export const BOON_EFFECT_PRESETS: BoonEffectPreset[] = [
+  {
+    id: 'attack:multiply',
+    label: '攻击力提升（乘算）',
+    unit: 'percent',
+    defaultValue: 0.14,
+    make: (value) => ({ kind: 'stat', key: 'attack', mode: 'multiply', value }),
+    describe: (value) => `攻击力 +${percentText(value)}`,
+  },
+  {
+    id: 'attack:add',
+    label: '攻击力提升（固定值）',
+    unit: 'raw',
+    defaultValue: 8,
+    make: (value) => ({ kind: 'stat', key: 'attack', mode: 'add', value }),
+    describe: (value) => `攻击力 +${rawText(value)}`,
+  },
+  {
+    id: 'maxHp:add',
+    label: '生命上限提升（固定值）',
+    unit: 'raw',
+    defaultValue: 32,
+    make: (value) => ({ kind: 'stat', key: 'maxHp', mode: 'add', value }),
+    describe: (value) => `生命上限 +${rawText(value)}，并回复等量生命`,
+  },
+  {
+    id: 'maxHp:multiply',
+    label: '生命上限提升（乘算）',
+    unit: 'percent',
+    defaultValue: 0.12,
+    make: (value) => ({ kind: 'stat', key: 'maxHp', mode: 'multiply', value }),
+    describe: (value) => `生命上限 +${percentText(value)}`,
+  },
+  {
+    id: 'defense:add',
+    label: '防御提升（固定值）',
+    unit: 'raw',
+    defaultValue: 6,
+    make: (value) => ({ kind: 'stat', key: 'defense', mode: 'add', value }),
+    describe: (value) => `防御 +${rawText(value)}`,
+  },
+  {
+    id: 'crit:add',
+    label: '暴击率提升',
+    unit: 'percent',
+    defaultValue: 0.07,
+    make: (value) => ({ kind: 'stat', key: 'crit', mode: 'add', value }),
+    describe: (value) => `暴击率 +${percentText(value)}`,
+  },
+  {
+    id: 'critDamage:add',
+    label: '暴击伤害提升',
+    unit: 'percent',
+    defaultValue: 0.2,
+    make: (value) => ({ kind: 'stat', key: 'critDamage', mode: 'add', value }),
+    describe: (value) => `暴击伤害 +${percentText(value)}`,
+  },
+  {
+    id: 'attackSpeed:add',
+    label: '攻击速度提升',
+    unit: 'percent',
+    defaultValue: 0.1,
+    make: (value) => ({ kind: 'stat', key: 'attackSpeed', mode: 'add', value }),
+    describe: (value) => `攻击速度 +${percentText(value)}`,
+  },
+  {
+    id: 'moveSpeed:add',
+    label: '移动速度提升',
+    unit: 'percent',
+    defaultValue: 0.08,
+    make: (value) => ({ kind: 'stat', key: 'moveSpeed', mode: 'add', value }),
+    describe: (value) => `移动速度 +${percentText(value)}`,
+  },
+  {
+    id: 'skillPower:add',
+    label: '技能伤害提升',
+    unit: 'percent',
+    defaultValue: 0.18,
+    make: (value) => ({ kind: 'stat', key: 'skillPower', mode: 'add', value }),
+    describe: (value) => `技能伤害 +${percentText(value)}`,
+  },
+  {
+    id: 'cooldown:add',
+    label: '冷却缩减提升',
+    unit: 'percent',
+    defaultValue: 0.08,
+    make: (value) => ({ kind: 'stat', key: 'cooldown', mode: 'add', value }),
+    describe: (value) => `冷却缩减 +${percentText(value)}`,
+  },
+  {
+    id: 'lifesteal:add',
+    label: '吸血提升',
+    unit: 'percent',
+    defaultValue: 0.025,
+    make: (value) => ({ kind: 'stat', key: 'lifesteal', mode: 'add', value }),
+    describe: (value) => `吸血 +${percentText(value)}`,
+  },
+  {
+    id: 'bossDamage:add',
+    label: '对首领伤害提升',
+    unit: 'percent',
+    defaultValue: 0.15,
+    make: (value) => ({ kind: 'stat', key: 'bossDamage', mode: 'add', value }),
+    describe: (value) => `对首领伤害 +${percentText(value)}`,
+  },
+  {
+    id: 'damageReduction',
+    label: '受到的伤害降低',
+    unit: 'percent',
+    defaultValue: 0.05,
+    make: (value) => ({ kind: 'special', key: 'damageReduction', value }),
+    describe: (value) => `受到的伤害降低 ${percentText(value)}`,
+  },
+  {
+    id: 'healOnKill',
+    label: '击杀敌人回复生命',
+    unit: 'percent',
+    defaultValue: 0.015,
+    make: (value) => ({ kind: 'special', key: 'healOnKill', value }),
+    describe: (value) => `击杀敌人回复 ${percentText(value)} 最大生命`,
+  },
+  {
+    id: 'goldGain',
+    label: '金币获取提升',
+    unit: 'percent',
+    defaultValue: 0.15,
+    make: (value) => ({ kind: 'special', key: 'goldGain', value }),
+    describe: (value) => `获得的金币 +${percentText(value)}`,
+  },
+  {
+    id: 'xpGain',
+    label: '经验获取提升',
+    unit: 'percent',
+    defaultValue: 0.1,
+    make: (value) => ({ kind: 'special', key: 'xpGain', value }),
+    describe: (value) => `获得的经验 +${percentText(value)}`,
+  },
+  {
+    id: 'executeDamage',
+    label: '对残血敌人伤害提升',
+    unit: 'percent',
+    defaultValue: 0.2,
+    make: (value) => ({ kind: 'special', key: 'executeDamage', value }),
+    describe: (value) => `对生命低于 30% 的敌人伤害 +${percentText(value)}`,
+  },
+];
+
+// 根据恩赐效果匹配编辑器预设编号。
+export function effectPresetId(effect: BoonEffect): string {
+  if (effect.kind === 'special') return effect.key;
+  return `${effect.key}:${effect.mode}`;
+}
+
+// 根据恩赐效果生成默认中文说明。
+export function defaultEffectText(effect: BoonEffect): string {
+  const preset = BOON_EFFECT_PRESETS.find((item) => item.id === effectPresetId(effect));
+  return preset ? preset.describe(effect.value) : '神秘恩赐';
+}
+
+// 是否为可生成的首领波条目。
+export function isBossSpawnType(type: SpawnType): type is `boss-${BossKind}` {
+  return type.startsWith('boss-');
+}
+
+// 由首领波类型解析首领种类。
+export function bossKindFromSpawn(type: SpawnType): BossKind | null {
+  if (!isBossSpawnType(type)) return null;
+  const kind = type.slice(5) as BossKind;
+  return BOSS_KINDS.includes(kind) ? kind : null;
+}
+
+// 判断字符串是否为受支持的出怪类型。
+export function isSpawnType(value: unknown): value is SpawnType {
+  if (typeof value !== 'string') return false;
+  if ((ENEMY_TYPES as string[]).includes(value)) return true;
+  return value.startsWith('boss-') && BOSS_KINDS.includes(value.slice(5) as BossKind);
+}
+
+// 为波次条目生成普通怪组定义。
+function group(type: EnemyType, count: number, at: number, spacing = 0.5, elite = false): WaveEntry {
+  return { type, count, at, spacing, elite };
+}
+
+// 为波次条目生成首领战定义。
+function bossEntry(kind: BossKind, at = 1.2): WaveEntry {
+  return { type: `boss-${kind}`, count: 1, at, spacing: 0, elite: false };
+}
+
+const DEFAULT_BOONS: BoonDef[] = [
+  {
+    id: 'rage',
+    name: '狂怒',
+    glyph: '怒',
+    color: 0xff7a44,
+    desc: '攻击力 +14%',
+    flavor: '怒火让剑锋更加灼热。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'attack', mode: 'multiply', value: 0.14 },
+  },
+  {
+    id: 'titan',
+    name: '铁壁',
+    glyph: '壁',
+    color: 0x6fe08a,
+    desc: '生命上限 +32，并回复等量生命',
+    flavor: '以血肉筑起不屈的城墙。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'maxHp', mode: 'add', value: 32 },
+  },
+  {
+    id: 'edge',
+    name: '锋锐',
+    glyph: '锋',
+    color: 0xffd166,
+    desc: '暴击率 +7%',
+    flavor: '每一道裂隙，都藏在甲胄的缝隙里。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'crit', mode: 'add', value: 0.07 },
+  },
+  {
+    id: 'lethal',
+    name: '致命',
+    glyph: '殁',
+    color: 0xff5c7a,
+    desc: '暴击伤害 +20%',
+    flavor: '一击，便已足够。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'critDamage', mode: 'add', value: 0.2 },
+  },
+  {
+    id: 'swift',
+    name: '疾风',
+    glyph: '疾',
+    color: 0x5fe3d4,
+    desc: '攻击速度 +10%',
+    flavor: '剑光快过敌人眨眼的瞬间。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'attackSpeed', mode: 'add', value: 0.1 },
+  },
+  {
+    id: 'fleet',
+    name: '迅步',
+    glyph: '闪',
+    color: 0x7cd6ff,
+    desc: '移动速度 +8%',
+    flavor: '在死亡合拢之前离开。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'moveSpeed', mode: 'add', value: 0.08 },
+  },
+  {
+    id: 'leech',
+    name: '噬魂',
+    glyph: '噬',
+    color: 0xc86bff,
+    desc: '吸血 +2.5%',
+    flavor: '敌人的余温，成为你的薪柴。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'lifesteal', mode: 'add', value: 0.025 },
+  },
+  {
+    id: 'arcane',
+    name: '奥能',
+    glyph: '奥',
+    color: 0x8fa8ff,
+    desc: '技能伤害 +18%',
+    flavor: '裂隙的回响在血脉中奔涌。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'skillPower', mode: 'add', value: 0.18 },
+  },
+  {
+    id: 'sands',
+    name: '时之沙',
+    glyph: '时',
+    color: 0xf0d08a,
+    desc: '冷却缩减 +8%',
+    flavor: '指缝之间，漏下的是敌人的死期。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'cooldown', mode: 'add', value: 0.08 },
+  },
+  {
+    id: 'slayer',
+    name: '弑君',
+    glyph: '王',
+    color: 0xffa24a,
+    desc: '对首领伤害 +15%',
+    flavor: '王座上的怪物，也终将跪下。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'bossDamage', mode: 'add', value: 0.15 },
+  },
+  {
+    id: 'bulwark',
+    name: '坚垒',
+    glyph: '垒',
+    color: 0x78c6ff,
+    desc: '受到的伤害降低 5%',
+    flavor: '最坚固的盾，是未曾倒下的身躯。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'damageReduction', value: 0.05 },
+  },
+  {
+    id: 'harvest',
+    name: '收割',
+    glyph: '收',
+    color: 0x7df29a,
+    desc: '击杀敌人回复 1.5% 最大生命',
+    flavor: '每一次倒下，都在为你续命。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'healOnKill', value: 0.015 },
+  },
+  {
+    id: 'greed',
+    name: '贪婪',
+    glyph: '贪',
+    color: 0xffd166,
+    desc: '获得的金币 +15%',
+    flavor: '深渊的财宝，本就该属于活着的人。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'goldGain', value: 0.15 },
+  },
+  {
+    id: 'scholar',
+    name: '博识',
+    glyph: '识',
+    color: 0x8fa8ff,
+    desc: '获得的经验 +10%',
+    flavor: '读懂裂隙的纹路，才能走得更远。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'xpGain', value: 0.1 },
+  },
+  {
+    id: 'execute',
+    name: '处决',
+    glyph: '决',
+    color: 0xff5c7a,
+    desc: '对生命低于 30% 的敌人伤害 +20%',
+    flavor: '残喘者，不配再握兵器。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'executeDamage', value: 0.2 },
+  },
+  {
+    id: 'colossus',
+    name: '巨像',
+    glyph: '巨',
+    color: 0x6fe08a,
+    desc: '生命上限 +12%',
+    flavor: '像山一样站着，像山一样倒下。',
+    maxStacks: 5,
+    effect: { kind: 'stat', key: 'maxHp', mode: 'multiply', value: 0.12 },
+  },
+];
+
+const DEFAULT_WAVES: WaveDef[] = [
+  {
+    theme: '蚀影初现',
+    entries: [group('crawler', 4, 0.8, 0.55), group('crawler', 4, 9, 0.6)],
+  },
+  {
+    theme: '骸骨之雨',
+    entries: [
+      group('crawler', 4, 0.8, 0.5),
+      group('archer', 2, 3.2, 0.8),
+      group('crawler', 3, 9, 0.55),
+      group('archer', 2, 11.5, 0.8),
+    ],
+  },
+  {
+    theme: '幽影潜行',
+    entries: [
+      group('crawler', 4, 0.8, 0.45),
+      group('archer', 2, 2.4, 0.7),
+      group('brute', 1, 4.6),
+      group('crawler', 4, 9.5, 0.5),
+      group('archer', 2, 10.5, 0.7),
+      group('bomber', 2, 13.5, 0.6),
+      group('crawler', 1, 16, 0.5, true),
+    ],
+  },
+  {
+    theme: '群魔乱舞',
+    entries: [
+      group('crawler', 5, 0.8, 0.45),
+      group('archer', 3, 2.4, 0.65),
+      group('bomber', 3, 5, 0.55),
+      group('brute', 2, 8, 0.9),
+      group('assassin', 2, 10.8, 0.6),
+      group('crawler', 4, 12.8, 0.5),
+      group('archer', 2, 13.8, 0.7),
+      group('shaman', 1, 15.8, 0.8),
+      group('brute', 1, 16.8, 0.8, true),
+      group('bomber', 2, 19.5, 0.6),
+    ],
+  },
+  {
+    theme: '熔核守卫',
+    entries: [bossEntry('golem', 1.2)],
+  },
+  {
+    theme: '腐化低语',
+    entries: [
+      group('crawler', 6, 0.8, 0.4),
+      group('archer', 3, 2.6, 0.6),
+      group('bomber', 3, 4.8, 0.5),
+      group('shaman', 1, 6, 0.8),
+      group('brute', 2, 7.8, 0.9),
+      group('assassin', 2, 10, 0.55),
+      group('archer', 1, 11.4, 0.5, true),
+      group('crawler', 5, 13, 0.45),
+      group('archer', 3, 14, 0.6),
+      group('brute', 2, 17, 0.9),
+      group('crawler', 1, 19.5, 0.5, true),
+    ],
+  },
+  {
+    theme: '血月降临',
+    entries: [
+      group('crawler', 6, 0.8, 0.4),
+      group('bomber', 3, 2.4, 0.5),
+      group('assassin', 3, 4.5, 0.55),
+      group('archer', 3, 6, 0.6),
+      group('brute', 2, 8, 0.9),
+      group('shaman', 1, 9.8, 0.9),
+      group('bomber', 1, 11.2, 0.5, true),
+      group('crawler', 5, 13, 0.45),
+      group('archer', 3, 14, 0.6),
+      group('brute', 2, 16.5, 0.9),
+      group('shaman', 1, 17.6, 0.9),
+      group('brute', 1, 19.5, 0.7, true),
+    ],
+  },
+  {
+    theme: '霜牙前哨',
+    entries: [
+      group('crawler', 7, 0.8, 0.38),
+      group('archer', 4, 2.4, 0.55),
+      group('bomber', 3, 4.6, 0.5),
+      group('assassin', 3, 6.6, 0.55),
+      group('brute', 2, 8.6, 0.9),
+      group('shaman', 2, 10.6, 0.9),
+      group('archer', 1, 12.2, 0.5, true),
+      group('crawler', 6, 13.4, 0.4),
+      group('assassin', 3, 14.4, 0.55),
+      group('bomber', 3, 16.2, 0.5),
+      group('brute', 2, 18.6, 0.9),
+      group('crawler', 1, 21, 0.5, true),
+    ],
+  },
+  {
+    theme: '寒潮将至',
+    entries: [
+      group('crawler', 8, 0.8, 0.35),
+      group('archer', 4, 2.4, 0.55),
+      group('bomber', 4, 4.6, 0.45),
+      group('assassin', 3, 6.8, 0.55),
+      group('brute', 3, 8.8, 0.8),
+      group('shaman', 1, 10.6, 0.9),
+      group('brute', 1, 12, 0.7, true),
+      group('archer', 1, 13, 0.5, true),
+      group('crawler', 6, 14, 0.4),
+      group('archer', 4, 15, 0.55),
+      group('assassin', 3, 16.8, 0.55),
+      group('bomber', 3, 18.4, 0.45),
+      group('brute', 2, 20.5, 0.8),
+      group('shaman', 1, 22, 0.9),
+      group('crawler', 1, 23.4, 0.5, true),
+    ],
+  },
+  {
+    theme: '霜狱督军',
+    entries: [bossEntry('warden', 1.2)],
+  },
+  {
+    theme: '余烬反扑',
+    entries: [
+      group('crawler', 6, 0.8, 0.38),
+      group('assassin', 3, 3, 0.55),
+      group('bomber', 3, 5, 0.5),
+      group('brute', 2, 7.5, 0.9),
+      group('shaman', 2, 9.4, 0.9),
+      group('archer', 3, 11, 0.6),
+      group('crawler', 6, 13, 0.4),
+      group('assassin', 3, 15, 0.55),
+      group('brute', 2, 17.4, 0.9),
+      group('archer', 1, 19, 0.5, true),
+      group('shaman', 1, 20.2, 0.9),
+      group('brute', 1, 21.4, 0.7, true),
+    ],
+  },
+  {
+    theme: '幽影猎场',
+    entries: [
+      group('assassin', 4, 1, 0.55),
+      group('archer', 4, 3, 0.6),
+      group('crawler', 5, 5.4, 0.45),
+      group('shaman', 2, 7.4, 0.9),
+      group('brute', 2, 9.6, 0.9),
+      group('bomber', 4, 11.6, 0.5),
+      group('assassin', 3, 14, 0.55),
+      group('archer', 2, 16, 0.6),
+      group('brute', 2, 17.8, 0.9),
+      group('crawler', 1, 19.6, 0.5, true),
+      group('shaman', 1, 20.6, 0.9),
+      group('bomber', 1, 22, 0.5, true),
+    ],
+  },
+  {
+    theme: '深渊潮汐',
+    entries: [
+      group('crawler', 7, 0.8, 0.38),
+      group('bomber', 4, 3, 0.45),
+      group('archer', 4, 5, 0.55),
+      group('assassin', 4, 7, 0.55),
+      group('shaman', 2, 9, 0.9),
+      group('brute', 3, 11, 0.85),
+      group('bomber', 1, 13, 0.5, true),
+      group('archer', 1, 14, 0.5, true),
+      group('crawler', 6, 15, 0.4),
+      group('assassin', 3, 17, 0.55),
+      group('shaman', 1, 18.6, 0.9),
+      group('brute', 2, 20, 0.9),
+      group('crawler', 1, 22, 0.5, true),
+      group('bomber', 1, 23, 0.5, true),
+    ],
+  },
+  {
+    theme: '裂隙回响',
+    entries: [
+      group('crawler', 7, 0.8, 0.36),
+      group('archer', 5, 2.8, 0.55),
+      group('assassin', 4, 5.2, 0.55),
+      group('shaman', 2, 7.4, 0.9),
+      group('brute', 3, 9.4, 0.85),
+      group('bomber', 4, 11.8, 0.45),
+      group('crawler', 6, 14, 0.38),
+      group('assassin', 3, 16, 0.55),
+      group('archer', 2, 18, 0.55),
+      group('shaman', 1, 19, 0.9),
+      group('brute', 2, 20.6, 0.9),
+      group('archer', 1, 22.6, 0.5, true),
+      group('bomber', 1, 24, 0.5, true),
+    ],
+  },
+  {
+    theme: '虚空主母',
+    entries: [bossEntry('matriarch', 1.2)],
+  },
+  {
+    theme: '崩解前夜',
+    entries: [
+      group('crawler', 8, 0.8, 0.36),
+      group('assassin', 4, 3, 0.55),
+      group('archer', 5, 5.2, 0.55),
+      group('shaman', 2, 7.4, 0.9),
+      group('brute', 3, 9.6, 0.82),
+      group('bomber', 5, 12, 0.45),
+      group('shaman', 1, 14, 0.9, true),
+      group('assassin', 4, 15.4, 0.55),
+      group('archer', 4, 17.4, 0.55),
+      group('brute', 2, 19.6, 0.82),
+      group('crawler', 1, 21.4, 0.5, true),
+      group('shaman', 1, 22.4, 0.9),
+      group('bomber', 2, 23.6, 0.45),
+    ],
+  },
+  {
+    theme: '星陨乱流',
+    entries: [
+      group('crawler', 8, 0.8, 0.34),
+      group('bomber', 5, 3, 0.45),
+      group('archer', 5, 5.4, 0.55),
+      group('assassin', 4, 7.6, 0.55),
+      group('brute', 3, 9.8, 0.8),
+      group('shaman', 2, 12, 0.88),
+      group('brute', 1, 14, 0.7, true),
+      group('archer', 1, 15.2, 0.5, true),
+      group('crawler', 7, 16.4, 0.38),
+      group('assassin', 4, 18.4, 0.55),
+      group('bomber', 4, 20.2, 0.45),
+      group('shaman', 2, 22, 0.88),
+      group('brute', 2, 23.8, 0.8),
+      group('crawler', 1, 25.6, 0.5, true),
+    ],
+  },
+  {
+    theme: '余烬绝境',
+    entries: [
+      group('crawler', 9, 0.8, 0.34),
+      group('archer', 5, 3, 0.55),
+      group('bomber', 5, 5.4, 0.45),
+      group('assassin', 5, 7.8, 0.52),
+      group('shaman', 2, 10, 0.86),
+      group('brute', 4, 12, 0.8),
+      group('bomber', 1, 14.4, 0.5, true),
+      group('shaman', 1, 15.4, 0.9, true),
+      group('crawler', 8, 16.6, 0.35),
+      group('assassin', 4, 19, 0.52),
+      group('archer', 4, 20.8, 0.55),
+      group('brute', 3, 23, 0.8),
+      group('shaman', 1, 25.2, 0.86),
+      group('bomber', 1, 26.2, 0.5, true),
+      group('crawler', 1, 27.4, 0.5, true),
+    ],
+  },
+  {
+    theme: '终焉前夜',
+    entries: [
+      group('crawler', 10, 0.8, 0.32),
+      group('assassin', 5, 3.2, 0.52),
+      group('bomber', 6, 5.6, 0.42),
+      group('archer', 6, 8, 0.52),
+      group('shaman', 3, 10.4, 0.84),
+      group('brute', 4, 12.8, 0.8),
+      group('brute', 1, 15.4, 0.7, true),
+      group('bomber', 1, 16.4, 0.5, true),
+      group('archer', 1, 17.4, 0.5, true),
+      group('crawler', 8, 18.6, 0.34),
+      group('assassin', 5, 21, 0.52),
+      group('shaman', 2, 23, 0.84),
+      group('brute', 3, 25, 0.8),
+      group('bomber', 2, 27.2, 0.45),
+      group('crawler', 1, 28.6, 0.5, true),
+      group('shaman', 1, 29.6, 0.9, true),
+    ],
+  },
+  {
+    theme: '深渊君王',
+    entries: [bossEntry('overlord', 1.2)],
+  },
+];
+
+const DEFAULT_ENEMIES: Record<EnemyType, EnemyDef> = {
+  crawler: { name: '蚀影爬行者', hp: 46, damage: 10, speed: 114, radius: 18, xp: 11, scale: 1, color: 0x7c5cc4 },
+  archer: { name: '骸骨弓手', hp: 38, damage: 12, speed: 92, radius: 17, xp: 14, scale: 1, color: 0xb9c2d4 },
+  brute: { name: '石甲卫', hp: 155, damage: 20, speed: 64, radius: 30, xp: 26, scale: 1, color: 0x6b7280 },
+  bomber: { name: '爆裂囊虫', hp: 30, damage: 22, speed: 142, radius: 16, xp: 15, scale: 1, color: 0xff8a3d },
+  assassin: { name: '幽影刺客', hp: 58, damage: 16, speed: 138, radius: 19, xp: 18, scale: 1, color: 0x5fe3d4 },
+  shaman: { name: '腐化祭司', hp: 92, damage: 13, speed: 78, radius: 21, xp: 24, scale: 1, color: 0xb45cff },
+};
+
+const DEFAULT_BOSSES: Record<BossKind, BossDef> = {
+  golem: {
+    name: '熔核巨像 · 卡戎',
+    title: '深渊守卫',
+    hp: 4200,
+    radius: 60,
+    color: 0x3a2a2a,
+    accent: 0xff7a2f,
+    xp: 160,
+    lore: '它胸腔里的熔核，曾点燃整座王座。',
+  },
+  warden: {
+    name: '霜狱督军 · 赫尔加',
+    title: '冰骸裁决者',
+    hp: 7800,
+    radius: 56,
+    color: 0x22384f,
+    accent: 0x8fe0ff,
+    xp: 280,
+    lore: '她将整座冻原的哀嚎，锻成了手中那柄霜刃。',
+  },
+  matriarch: {
+    name: '虚空主母 · 奈瑟拉',
+    title: '裂隙之主',
+    hp: 10500,
+    radius: 52,
+    color: 0x2a2350,
+    accent: 0x9b7bff,
+    xp: 380,
+    lore: '她不是从裂隙中诞生，她本身就是裂隙。',
+  },
+  overlord: {
+    name: '深渊君王 · 奥萨隆',
+    title: '裂隙终主',
+    hp: 16800,
+    radius: 60,
+    color: 0x2b1428,
+    accent: 0xff5e6c,
+    xp: 620,
+    lore: '王座之下，万古长夜皆由他一念而生。',
+  },
+};
+
+const DEFAULT_RARITIES: RarityDef[] = [
+  { name: '普通', color: 0xb9c2d4, glow: 0x5c6578, mult: 1.0, prefix: '' },
+  { name: '精良', color: 0x6fe08a, glow: 0x2f8f55, mult: 1.06, prefix: '' },
+  { name: '稀有', color: 0x5cb8ff, glow: 0x2a6fc4, mult: 1.22, prefix: '' },
+  { name: '史诗', color: 0xc58bff, glow: 0x7a3fd0, mult: 1.42, prefix: '觉醒·' },
+  { name: '传说', color: 0xffb347, glow: 0xd9741f, mult: 1.68, prefix: '神话·' },
+];
+
+const DEFAULT_SLOTS: Record<SlotId, SlotDef> = {
+  weapon: {
+    label: '武器',
+    glyph: '刃',
+    color: 0xff9b5e,
+    names: ['断钢长剑', '赤焰弯刀', '裂空双刃', '龙牙巨剑', '烬灭之刃', '苍穹之牙', '熔核战斧', '影袭长枪', '渊海重剑', '星陨法杖'],
+  },
+  helm: {
+    label: '头盔',
+    glyph: '冠',
+    color: 0x5fe3d4,
+    names: ['旅者兜帽', '铁卫面甲', '月纹头冠', '龙鳞盔', '幽影面具', '不朽王冠'],
+  },
+  armor: {
+    label: '护甲',
+    glyph: '甲',
+    color: 0x6fb7ff,
+    names: ['旅者皮甲', '铁卫胸铠', '月纹法袍', '龙鳞战甲', '幽影斗篷', '壁垒重铠', '不朽王铠', '星界战衣', '冥河胸甲'],
+  },
+  ring: {
+    label: '戒指',
+    glyph: '戒',
+    color: 0xffd166,
+    names: ['青铜指环', '血玉指环', '疾风之戒', '星辰戒', '噬魂戒', '虚空之戒', '永恒之环'],
+  },
+  relic: {
+    label: '遗物',
+    glyph: '印',
+    color: 0xc58bff,
+    names: ['余烬护符', '古龙心核', '星界罗盘', '深渊之眼', '贤者遗物', '裂隙之锚', '神铸徽记'],
+  },
+  boots: {
+    label: '战靴',
+    glyph: '靴',
+    color: 0x8fd16b,
+    names: ['旅者长靴', '铁卫战靴', '疾风之靴', '龙鳞踏靴', '幽影步靴', '虚空行者', '苍穹飞靴'],
+  },
+};
+
+const BASE_GAME_CONFIG: GameConfig = {
+  version: 1,
+  meta: {
+    id: 'ember-rift',
+    title: '余烬裂隙',
+    tagline: '俯视角动作 RPG',
+    overline: '余烬纪元 · 裂隙再临',
+    subtitle: '在深渊吞没王座之前，燃尽最后一缕余烬。',
+    heroName: '逐烬者',
+    heroRole: '余烬行者',
+    victoryTitle: '裂隙已封印',
+    victorySub: '深渊的哀嚎归于沉寂，余烬重燃为王座之光。',
+    defeatTitle: '余烬熄灭',
+    defeatSub: '倒下的只是躯壳，余烬会在下一次征战中重燃。',
+  },
+  theme: {
+    accent: 0xf6c56a,
+    accentBright: 0xffe2a1,
+    ember: 0xff7a2f,
+    emberBright: 0xffb347,
+    teal: 0x5fe3d4,
+    background: 0x05070f,
+  },
+  player: {
+    baseAttack: 24,
+    baseHp: 230,
+    baseDefense: 6,
+    baseCrit: 0.08,
+    baseCritDamage: 1.6,
+    attackGrowth: 2.8,
+    hpGrowth: 16,
+    defenseGrowth: 0.8,
+    attackInterval: 0.46,
+    moveSpeed: 270,
+    qCooldown: 5.5,
+    qMult: 2.0,
+    qRadius: 178,
+    eCooldown: 8.5,
+    eMult: 2.3,
+    eSpeed: 690,
+    dashCooldown: 2.2,
+    dashDuration: 0.17,
+    dashSpeed: 1120,
+    xpBase: 28,
+    xpExponent: 1.38,
+    levelHealPct: 0.15,
+    waveHealPct: 0.08,
+    bossHealPct: 0.3,
+    comboWindow: 1.05,
+    critCap: 0.85,
+    attackSpeedCap: 2.8,
+    moveSpeedCap: 1.75,
+    cooldownCap: 0.5,
+    lifestealCap: 0.3,
+    damageReductionCap: 0.7,
+  },
+  scaling: {
+    enemyHpPerWave: 0.155,
+    enemyDamagePerWave: 0.085,
+    enemyXpPerWave: 0.04,
+    eliteHpMult: 2.3,
+    eliteDamageMult: 1.35,
+    eliteXpMult: 3,
+    eliteSpeedMult: 1.04,
+  },
+  enemies: DEFAULT_ENEMIES,
+  bosses: DEFAULT_BOSSES,
+  waves: DEFAULT_WAVES,
+  boons: DEFAULT_BOONS,
+  loot: {
+    bagCap: 30,
+    goldMultiplier: 1,
+    baseGoldMin: 3,
+    baseGoldMax: 6,
+    goldPerWave: 0.28,
+    eliteGoldMult: 3,
+    bruteGoldMult: 1.35,
+    itemDropChance: 0.22,
+    bruteItemChance: 0.3,
+    eliteItemChance: 1,
+    healthDropChance: 0.07,
+    eliteHealthBonus: 0.18,
+    bruteHealthBonus: 0.05,
+    healthHealPct: 0.12,
+    eliteLuck: 28,
+    bossLuck: 50,
+    bossItemCount: 6,
+    rarities: DEFAULT_RARITIES,
+    slots: DEFAULT_SLOTS,
+  },
+};
+
+// 深拷贝任意纯数据对象，避免编辑配置时影响默认模板。
+export function cloneConfig<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+// 创建一份全新的默认游戏模板《余烬裂隙》。
+export function createDefaultGameConfig(): GameConfig {
+  return cloneConfig(BASE_GAME_CONFIG);
+}
+
+// 判断是否为有效游戏标识，用于存档隔离与导出文件名。
+export function isValidGameId(value: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{1,31}$/.test(value);
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+// 判断值是否为普通对象。
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// 读取字符串字段并限制长度，允许保留空字符串。
+function readText(value: unknown, fallback: string, maxLength = 120): string {
+  if (typeof value !== 'string') return fallback;
+  return value.trim().slice(0, maxLength);
+}
+
+// 读取必填字符串字段，内容为空时使用回退值。
+function readRequiredText(value: unknown, fallback: string, maxLength = 120): string {
+  const text = readText(value, fallback, maxLength);
+  return text.length > 0 ? text : fallback;
+}
+
+// 读取指定范围内的数值，非法值回退到默认值。
+function readNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const num = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+// 读取指定范围内的整数。
+function readInt(value: unknown, fallback: number, min: number, max: number): number {
+  return Math.round(readNumber(value, fallback, min, max));
+}
+
+// 读取颜色值，支持数字与十六进制字符串。
+function readColor(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.min(0xffffff, Math.round(value)));
+  }
+  if (typeof value === 'string') {
+    const match = /^#?([0-9a-fA-F]{6})$/.exec(value.trim());
+    if (match) return parseInt(match[1], 16);
+  }
+  return fallback;
+}
+
+// 归一化恩赐效果，结构必须匹配插件支持的属性或特殊效果。
+function readBoonEffect(value: unknown, fallback: BoonEffect): BoonEffect {
+  if (!isRecord(value)) return cloneConfig(fallback);
+  const kind = value.kind;
+  const key = value.key;
+  if (kind === 'stat') {
+    const validKeys: StatKey[] = [
+      'attack', 'maxHp', 'defense', 'crit', 'critDamage', 'attackSpeed', 'moveSpeed',
+      'skillPower', 'cooldown', 'lifesteal', 'bossDamage',
+    ];
+    const mode = value.mode === 'multiply' ? 'multiply' : 'add';
+    if (validKeys.includes(key as StatKey)) {
+      const raw = readNumber(value.value, fallback.value, 0, 1e6);
+      const max = key === 'maxHp' || key === 'attack' || key === 'defense' ? 1e5 : 5;
+      return { kind: 'stat', key: key as StatKey, mode, value: Math.max(0.0001, Math.min(max, raw)) };
+    }
+    return cloneConfig(fallback);
+  }
+  if (kind === 'special') {
+    const validKeys: SpecialKey[] = ['damageReduction', 'healOnKill', 'goldGain', 'xpGain', 'executeDamage'];
+    if (validKeys.includes(key as SpecialKey)) {
+      const raw = readNumber(value.value, 0.05, 0.0001, 5);
+      return { kind: 'special', key: key as SpecialKey, value: raw };
+    }
+    return cloneConfig(fallback);
+  }
+  return cloneConfig(fallback);
+}
+
+// 复制并校正波次列表，限制最大波数与每波出怪组数量。
+function readWaves(value: unknown, defaultWaves: WaveDef[]): WaveDef[] {
+  if (!Array.isArray(value) || value.length === 0) return cloneConfig(defaultWaves);
+  const waves: WaveDef[] = [];
+  value.slice(0, 60).forEach((rawWave, waveIndex) => {
+    const source = isRecord(rawWave) ? rawWave : {};
+    const fallbackTheme = defaultWaves[waveIndex % defaultWaves.length]?.theme ?? `第 ${waveIndex + 1} 战`;
+    const theme = readText(source.theme, fallbackTheme, 40) || fallbackTheme;
+    const entries: WaveEntry[] = [];
+    if (Array.isArray(source.entries)) {
+      source.entries.slice(0, 80).forEach((rawEntry) => {
+        if (!isRecord(rawEntry) || !isSpawnType(rawEntry.type)) return;
+        const isBoss = isBossSpawnType(rawEntry.type);
+        entries.push({
+          type: rawEntry.type,
+          count: isBoss ? 1 : readInt(rawEntry.count, 1, 1, 60),
+          at: readNumber(rawEntry.at, 0.8, 0, 180),
+          spacing: isBoss ? 0 : readNumber(rawEntry.spacing, 0.5, 0.05, 10),
+          elite: isBoss ? false : Boolean(rawEntry.elite),
+        });
+      });
+    }
+    if (entries.length === 0) entries.push(group('crawler', 5, 0.8, 0.5));
+    waves.push({ theme, entries });
+  });
+  return waves.length > 0 ? waves : cloneConfig(defaultWaves);
+}
+
+// 复制并校正恩赐列表，保证编号唯一且至少保留一项。
+function readBoons(value: unknown, defaultBoons: BoonDef[]): BoonDef[] {
+  if (!Array.isArray(value) || value.length === 0) return cloneConfig(defaultBoons);
+  const seen = new Set<string>();
+  const boons: BoonDef[] = [];
+  value.slice(0, 40).forEach((rawBoon, index) => {
+    if (!isRecord(rawBoon)) return;
+    const fallback = defaultBoons[index % defaultBoons.length];
+    let id = readText(rawBoon.id, '', 40).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+    if (!id) id = `boon-${index + 1}`;
+    let uniqueId = id;
+    let suffix = 2;
+    while (seen.has(uniqueId)) {
+      uniqueId = `${id}-${suffix}`;
+      suffix += 1;
+    }
+    seen.add(uniqueId);
+    const effect = readBoonEffect(rawBoon.effect, fallback.effect);
+    const desc = readText(rawBoon.desc, '', 160) || defaultEffectText(effect);
+    const glyph = readRequiredText(rawBoon.glyph, fallback.glyph, 2);
+    boons.push({
+      id: uniqueId,
+      name: readRequiredText(rawBoon.name, fallback.name, 16),
+      glyph,
+      color: readColor(rawBoon.color, fallback.color),
+      desc,
+      flavor: readText(rawBoon.flavor, fallback.flavor, 120),
+      maxStacks: readInt(rawBoon.maxStacks, fallback.maxStacks, 1, 20),
+      effect,
+    });
+  });
+  return boons.length > 0 ? boons : cloneConfig(defaultBoons);
+}
+
+// 将任意来源的游戏配置归一化为完整可用结构，缺失字段回退默认模板。
+export function normalizeGameConfig(raw: unknown): GameConfig {
+  const base = createDefaultGameConfig();
+  if (!isRecord(raw)) return base;
+
+  const rawMeta = isRecord(raw.meta) ? raw.meta : {};
+  const meta: GameMeta = {
+    id: isValidGameId(readText(rawMeta.id, base.meta.id, 32)) ? readText(rawMeta.id, base.meta.id, 32) : base.meta.id,
+    title: readRequiredText(rawMeta.title, base.meta.title, 16),
+    tagline: readText(rawMeta.tagline, base.meta.tagline, 30) || base.meta.tagline,
+    overline: readText(rawMeta.overline, base.meta.overline, 40),
+    subtitle: readText(rawMeta.subtitle, base.meta.subtitle, 90),
+    heroName: readRequiredText(rawMeta.heroName, base.meta.heroName, 14),
+    heroRole: readRequiredText(rawMeta.heroRole, base.meta.heroRole, 14),
+    victoryTitle: readRequiredText(rawMeta.victoryTitle, base.meta.victoryTitle, 20),
+    victorySub: readText(rawMeta.victorySub, base.meta.victorySub, 58),
+    defeatTitle: readRequiredText(rawMeta.defeatTitle, base.meta.defeatTitle, 20),
+    defeatSub: readText(rawMeta.defeatSub, base.meta.defeatSub, 58),
+  };
+
+  const rawTheme = isRecord(raw.theme) ? raw.theme : {};
+  const theme: ThemeConfig = {
+    accent: readColor(rawTheme.accent, base.theme.accent),
+    accentBright: readColor(rawTheme.accentBright, base.theme.accentBright),
+    ember: readColor(rawTheme.ember, base.theme.ember),
+    emberBright: readColor(rawTheme.emberBright, base.theme.emberBright),
+    teal: readColor(rawTheme.teal, base.theme.teal),
+    background: readColor(rawTheme.background, base.theme.background),
+  };
+
+  const rawPlayer = isRecord(raw.player) ? raw.player : {};
+  const player = { ...base.player } as PlayerTuning;
+  const playerRanges: Record<keyof PlayerTuning, [number, number]> = {
+    baseAttack: [1, 10000],
+    baseHp: [10, 100000],
+    baseDefense: [0, 5000],
+    baseCrit: [0, 1],
+    baseCritDamage: [1, 20],
+    attackGrowth: [0, 500],
+    hpGrowth: [0, 5000],
+    defenseGrowth: [0, 200],
+    attackInterval: [0.08, 3],
+    moveSpeed: [60, 600],
+    qCooldown: [0.5, 60],
+    qMult: [0.1, 50],
+    qRadius: [60, 600],
+    eCooldown: [0.5, 60],
+    eMult: [0.1, 50],
+    eSpeed: [200, 2000],
+    dashCooldown: [0.3, 30],
+    dashDuration: [0.05, 1],
+    dashSpeed: [200, 3000],
+    xpBase: [1, 10000],
+    xpExponent: [1, 3],
+    levelHealPct: [0, 1],
+    waveHealPct: [0, 1],
+    bossHealPct: [0, 1],
+    comboWindow: [0.1, 5],
+    critCap: [0.05, 1],
+    attackSpeedCap: [0.5, 10],
+    moveSpeedCap: [0.5, 5],
+    cooldownCap: [0, 0.9],
+    lifestealCap: [0, 1],
+    damageReductionCap: [0, 0.95],
+  };
+  for (const key of Object.keys(player) as Array<keyof PlayerTuning>) {
+    const [min, max] = playerRanges[key];
+    player[key] = readNumber(rawPlayer[key], base.player[key], min, max);
+  }
+
+  const rawScaling = isRecord(raw.scaling) ? raw.scaling : {};
+  const scaling: ScalingConfig = {
+    enemyHpPerWave: readNumber(rawScaling.enemyHpPerWave, base.scaling.enemyHpPerWave, 0, 2),
+    enemyDamagePerWave: readNumber(rawScaling.enemyDamagePerWave, base.scaling.enemyDamagePerWave, 0, 2),
+    enemyXpPerWave: readNumber(rawScaling.enemyXpPerWave, base.scaling.enemyXpPerWave, 0, 2),
+    eliteHpMult: readNumber(rawScaling.eliteHpMult, base.scaling.eliteHpMult, 0.5, 50),
+    eliteDamageMult: readNumber(rawScaling.eliteDamageMult, base.scaling.eliteDamageMult, 0.5, 50),
+    eliteXpMult: readNumber(rawScaling.eliteXpMult, base.scaling.eliteXpMult, 0.5, 50),
+    eliteSpeedMult: readNumber(rawScaling.eliteSpeedMult, base.scaling.eliteSpeedMult, 0.2, 5),
+  };
+
+  const rawEnemies = isRecord(raw.enemies) ? raw.enemies : {};
+  const enemies = {} as Record<EnemyType, EnemyDef>;
+  for (const type of ENEMY_TYPES) {
+    const defaults = base.enemies[type];
+    const source = isRecord(rawEnemies[type]) ? (rawEnemies[type] as UnknownRecord) : {};
+    enemies[type] = {
+      name: readRequiredText(source.name, defaults.name, 18),
+      hp: readNumber(source.hp, defaults.hp, 1, 10000000),
+      damage: readNumber(source.damage, defaults.damage, 0, 100000),
+      speed: readNumber(source.speed, defaults.speed, 10, 600),
+      radius: readNumber(source.radius, defaults.radius, 6, 120),
+      xp: readNumber(source.xp, defaults.xp, 0, 100000),
+      scale: readNumber(source.scale, defaults.scale, 0.3, 4),
+      color: readColor(source.color, defaults.color),
+    };
+  }
+
+  const rawBosses = isRecord(raw.bosses) ? raw.bosses : {};
+  const bosses = {} as Record<BossKind, BossDef>;
+  for (const kind of BOSS_KINDS) {
+    const defaults = base.bosses[kind];
+    const source = isRecord(rawBosses[kind]) ? (rawBosses[kind] as UnknownRecord) : {};
+    bosses[kind] = {
+      name: readRequiredText(source.name, defaults.name, 24),
+      title: readRequiredText(source.title, defaults.title, 16),
+      hp: readNumber(source.hp, defaults.hp, 10, 100000000),
+      radius: readNumber(source.radius, defaults.radius, 20, 160),
+      color: readColor(source.color, defaults.color),
+      accent: readColor(source.accent, defaults.accent),
+      xp: readNumber(source.xp, defaults.xp, 0, 1000000),
+      lore: readText(source.lore, defaults.lore, 100),
+    };
+  }
+
+  const waves = readWaves(raw.waves, base.waves);
+  const boons = readBoons(raw.boons, base.boons);
+
+  const rawLoot = isRecord(raw.loot) ? raw.loot : {};
+  const rawRarities = Array.isArray(rawLoot.rarities) ? rawLoot.rarities : [];
+  const rarities: RarityDef[] = base.loot.rarities.map((fallback, index) => {
+    const source = isRecord(rawRarities[index]) ? (rawRarities[index] as UnknownRecord) : {};
+    return {
+      name: readRequiredText(source.name, fallback.name, 8),
+      color: readColor(source.color, fallback.color),
+      glow: readColor(source.glow, fallback.glow),
+      mult: readNumber(source.mult, fallback.mult, 0.1, 20),
+      prefix: readText(source.prefix, fallback.prefix, 8),
+    };
+  });
+
+  const rawSlots = isRecord(rawLoot.slots) ? rawLoot.slots : {};
+  const slots = {} as Record<SlotId, SlotDef>;
+  for (const slot of SLOT_ORDER) {
+    const fallback = base.loot.slots[slot];
+    const source = isRecord(rawSlots[slot]) ? (rawSlots[slot] as UnknownRecord) : {};
+    const names = Array.isArray(source.names)
+      ? source.names
+          .filter((name): name is string => typeof name === 'string')
+          .map((name) => name.trim())
+          .filter((name) => name.length > 0)
+          .slice(0, 30)
+      : [];
+    slots[slot] = {
+      label: readRequiredText(source.label, fallback.label, 8),
+      glyph: readRequiredText(source.glyph, fallback.glyph, 2),
+      color: readColor(source.color, fallback.color),
+      names: names.length > 0 ? names : [...fallback.names],
+    };
+  }
+
+  const loot: LootConfig = {
+    bagCap: readInt(rawLoot.bagCap, base.loot.bagCap, 6, 120),
+    goldMultiplier: readNumber(rawLoot.goldMultiplier, base.loot.goldMultiplier, 0.1, 20),
+    baseGoldMin: readNumber(rawLoot.baseGoldMin, base.loot.baseGoldMin, 0, 1000),
+    baseGoldMax: readNumber(rawLoot.baseGoldMax, base.loot.baseGoldMax, 0, 1000),
+    goldPerWave: readNumber(rawLoot.goldPerWave, base.loot.goldPerWave, 0, 5),
+    eliteGoldMult: readNumber(rawLoot.eliteGoldMult, base.loot.eliteGoldMult, 0.5, 100),
+    bruteGoldMult: readNumber(rawLoot.bruteGoldMult, base.loot.bruteGoldMult, 0.5, 50),
+    itemDropChance: readNumber(rawLoot.itemDropChance, base.loot.itemDropChance, 0, 1),
+    bruteItemChance: readNumber(rawLoot.bruteItemChance, base.loot.bruteItemChance, 0, 1),
+    eliteItemChance: readNumber(rawLoot.eliteItemChance, base.loot.eliteItemChance, 0, 1),
+    healthDropChance: readNumber(rawLoot.healthDropChance, base.loot.healthDropChance, 0, 1),
+    eliteHealthBonus: readNumber(rawLoot.eliteHealthBonus, base.loot.eliteHealthBonus, 0, 1),
+    bruteHealthBonus: readNumber(rawLoot.bruteHealthBonus, base.loot.bruteHealthBonus, 0, 1),
+    healthHealPct: readNumber(rawLoot.healthHealPct, base.loot.healthHealPct, 0, 1),
+    eliteLuck: readNumber(rawLoot.eliteLuck, base.loot.eliteLuck, 0, 500),
+    bossLuck: readNumber(rawLoot.bossLuck, base.loot.bossLuck, 0, 500),
+    bossItemCount: readInt(rawLoot.bossItemCount, base.loot.bossItemCount, 1, 12),
+    rarities,
+    slots,
+  };
+  if (loot.baseGoldMax < loot.baseGoldMin) loot.baseGoldMax = loot.baseGoldMin;
+
+  return { version: 1, meta, theme, player, scaling, enemies, bosses, waves, boons, loot };
+}
+
+// 解析并校验导入的 JSON 文本，返回编辑可用的完整配置或错误提示。
+export function parseGameConfig(text: string): { ok: true; config: GameConfig } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'JSON 解析失败，请检查括号、引号与逗号是否完整。' };
+  }
+  if (!isRecord(parsed) || (!('meta' in parsed) && !('waves' in parsed) && !('enemies' in parsed))) {
+    return { ok: false, error: '内容不是有效的游戏配置：缺少 meta、waves 或 enemies 字段。' };
+  }
+  return { ok: true, config: normalizeGameConfig(parsed) };
+}
+
+// 将配置序列化为便于备份与导入的格式化 JSON。
+export function stringifyGameConfig(config: GameConfig): string {
+  return JSON.stringify(config, null, 2);
+}
+
+// 导出默认模板配置，供编辑器重置与说明使用。
+export function getBaseGameConfig(): GameConfig {
+  return createDefaultGameConfig();
+}

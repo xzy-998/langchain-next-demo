@@ -1,0 +1,24 @@
+{
+  "name": "pixi-arpg",
+  "version": "1.0.0",
+  "description": "余烬裂隙：基于 PixiJS 的俯视角动作角色扮演游戏",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "electron": "electron .",
+    "test": "node --no-warnings --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "pixi.js": "^8.24.0"
+  },
+  "devDependencies": {
+    "electron": "^44.0.0",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.7.2",
+    "vite": "^6.1.0"
+  }
+}
