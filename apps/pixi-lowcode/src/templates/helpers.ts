@@ -6,12 +6,14 @@
  */
 
 import { createClipFromPreset } from '@/shared/animationPresets';
+import { suggestTextName } from '@/shared/nodeLabel';
 import { createNode, createPage, createProject } from '@/shared/defaults';
 import type { OverrideOf } from '@/shared/defaults';
 import { createId } from '@/shared/ids';
 import type {
   Action,
   AnimationClip,
+  Asset,
   ButtonNode,
   ChartNode,
   CodeBlockNode,
@@ -58,9 +60,14 @@ export function page(
   return created;
 }
 
-/** 创建文本节点 */
+/** 创建文本节点；未显式命名时用正文摘要作为图层名称，便于在编辑器中辨认 */
 export function t(props: OverrideOf<'text'>): TextNode {
-  return createNode('text', props);
+  const node = createNode('text', props);
+  if (props.name === undefined) {
+    const suggested = suggestTextName(node.text);
+    if (suggested) node.name = suggested;
+  }
+  return node;
 }
 
 /** 创建形状节点，kind 为形状类型，props 覆盖默认属性（嵌套填充与描边会自动合并） */
@@ -297,12 +304,58 @@ export function notes(pageRef: Page, text: string): void {
   pageRef.notes = text;
 }
 
+export interface RichNotesInput {
+  /** 本页预计讲解用时（分钟），会写入开头的【约 N 分钟】时间标签 */
+  minutes: number;
+  /** 是否为开场页；为 true 时时间标签显示为【开场约 N 分钟】 */
+  opening?: boolean;
+  /** 讲解正文：教师可直接照着讲的完整段落，保留原有课堂语言与操作步骤 */
+  script: string;
+  /** 本页教学目标或核心问题 */
+  goal?: string;
+  /** 讲解要点列表，逐条列出本页必须讲清的内容 */
+  points?: string[];
+  /** 课堂互动提问 */
+  question?: string;
+  /** 互动提问的参考答案 */
+  answer?: string;
+  /** 编辑或演示操作提示，例如点击哪个热点、如何配置交互 */
+  operation?: string;
+  /** 衔接下一页的过渡语 */
+  transition?: string;
+  /** 板书、口诀或补充资料 */
+  board?: string;
+}
+
+/** 把结构化讲稿拼装为演讲者备注文本：开头保留时间标签，各字段按固定小标题分段 */
+export function richNotesText(input: RichNotesInput): string {
+  const sections: string[] = [`【${input.opening ? '开场' : ''}约 ${input.minutes} 分钟】${input.script.trim()}`];
+  if (input.goal) sections.push(`【本页目标】${input.goal.trim()}`);
+  if (input.points && input.points.length > 0) {
+    sections.push(`【讲解要点】\n${input.points.map((point, index) => `${index + 1}. ${point.trim()}`).join('\n')}`);
+  }
+  if (input.question) {
+    sections.push(`【互动提问】${input.question.trim()}${input.answer ? `\n【参考答案】${input.answer.trim()}` : ''}`);
+  }
+  if (input.operation) sections.push(`【操作提示】${input.operation.trim()}`);
+  if (input.board) sections.push(`【板书补充】${input.board.trim()}`);
+  if (input.transition) sections.push(`【衔接过渡】${input.transition.trim()}`);
+  return sections.join('\n\n');
+}
+
+/** 为页面写入结构化演讲者备注（时间标签 + 目标 + 要点 + 提问 + 操作 + 过渡） */
+export function richNotes(pageRef: Page, input: RichNotesInput): void {
+  pageRef.notes = richNotesText(input);
+}
+
 export interface TemplateProjectInput {
   name: string;
   description: string;
   templateId: string;
   pages: Page[];
   variables?: Variable[];
+  /** 模板内嵌素材：图片与音频均为 data URL，导出离线 HTML 时随项目一起内嵌 */
+  assets?: Asset[];
   width?: number;
   height?: number;
 }
@@ -318,6 +371,7 @@ export function makeProject(input: TemplateProjectInput): Project {
   project.description = input.description;
   project.pages = input.pages;
   project.variables = input.variables ?? [];
+  project.assets = input.assets ? [...input.assets] : [];
   return project;
 }
 

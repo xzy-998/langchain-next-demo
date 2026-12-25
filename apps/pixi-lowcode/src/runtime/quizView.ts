@@ -210,10 +210,14 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
           if (effectiveMulti) {
             selected[index] = !selected[index];
             rebuild();
+            // 选项勾选状态变化后主动重绘，页面闲置时渲染循环已暂停
+            ctx.requestRender();
           } else {
             for (let i = 0; i < selected.length; i += 1) selected[i] = i === index;
-            if (effectiveSubmit) rebuild();
-            else evaluate();
+            if (effectiveSubmit) {
+              rebuild();
+              ctx.requestRender();
+            } else evaluate();
           }
         });
       }
@@ -232,13 +236,20 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       ctx.hooks.setVariable(node.variableName, isCorrect ? 'correct' : 'wrong');
     }
     rebuild();
+    ctx.hooks?.requestAccessibleRefresh?.();
+    // 判题后选项与反馈区整体重建，立即重绘并唤醒渲染循环
+    ctx.requestRender();
   };
 
-  const resetState = (): void => {
+  const resetState = (resetVariable = false): void => {
     for (let i = 0; i < selected.length; i += 1) selected[i] = false;
     answered = false;
     isCorrect = false;
+    // 点击“再做一次”时把变量恢复为初始值，避免记录文本与条件交互残留上一轮结果
+    if (resetVariable && node.variableName) ctx.hooks?.resetVariable?.(node.variableName);
     rebuild();
+    ctx.hooks?.requestAccessibleRefresh?.();
+    ctx.requestRender();
   };
 
   const buildFooter = (): void => {
@@ -325,7 +336,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
         button.on('pointertap', (event) => {
           event.stopPropagation();
           if (answered) {
-            resetState();
+            resetState(true);
             return;
           }
           if (!enabled) return;
@@ -341,6 +352,26 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
     buildFooter();
   };
   rebuild();
+
+  /** 生成当前题目状态下的读屏文本，包含判题反馈与解析 */
+  view.accessibleText = (): string[] => {
+    const texts: string[] = [];
+    if (node.prefix.trim()) texts.push(node.prefix);
+    if (node.question.trim()) texts.push(node.question);
+    node.options.forEach((option, index) => {
+      const letter = LETTERS[index] ?? String(index + 1);
+      texts.push(`${letter}. ${option.text}`);
+    });
+    if (answered) {
+      texts.push(isCorrect ? node.correctText : node.wrongText);
+      if (hasExplanation && node.explanation.trim()) texts.push(node.explanation);
+    } else if (effectiveSubmit) {
+      texts.push(effectiveMulti ? '可选择多个选项，完成后提交答案' : '选择你认为正确的选项后提交');
+    } else {
+      texts.push('点击选项作答');
+    }
+    return texts;
+  };
 
   if (!ctx.editorMode) {
     view.onEnter = () => {

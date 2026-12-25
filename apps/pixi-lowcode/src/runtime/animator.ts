@@ -153,11 +153,47 @@ export class PageAnimator {
   private pageTime = 0;
   private started = false;
   private sequence = 0;
+  private reducedMotion?: () => boolean;
 
-  constructor(views: Map<string, NodeView>, nodes: SceneNode[]) {
+  constructor(views: Map<string, NodeView>, nodes: SceneNode[], reducedMotion?: () => boolean) {
     this.views = views;
     this.nodes = nodes;
+    this.reducedMotion = reducedMotion;
     for (const node of flattenNodes(nodes)) this.nodesById.set(node.id, node);
+  }
+
+  /** 当前是否处于系统“减少动效”偏好下 */
+  private isReduced(): boolean {
+    return !!this.reducedMotion?.();
+  }
+
+  /** 减少动效下的手动片段直接落到片段结束帧并保持静止 */
+  private applyClipFinalState(nodeId: string, clip: AnimationClip, key: string, delay: number): void {
+    const duration = Math.max(1, clip.duration || 1);
+    const evaluation = evaluateClip(clip, duration);
+    this.manualInstances = this.manualInstances.filter((item) => !(item.nodeId === nodeId && item.key === key));
+    this.manualInstances.push({
+      key,
+      nodeId,
+      clip,
+      elapsed: duration + delay,
+      delay,
+      props: evaluation.props,
+      done: true,
+      hover: false,
+      reversing: false,
+      reverseFrom: {},
+      reverseElapsed: 0,
+      reverseDuration: 200,
+    });
+    this.touched.add(nodeId);
+  }
+
+  /** 是否仍有需要逐帧推进的动画（入场、手动/悬停片段或显隐过渡） */
+  get isBusy(): boolean {
+    if (this.slotTweens.length > 0) return true;
+    if (this.enterInstances.some((instance) => !instance.done)) return true;
+    return this.manualInstances.some((instance) => instance.reversing || !instance.done);
   }
 
   /** 页面入场动画总时长（毫秒），无入场动画时为 0 */
@@ -226,6 +262,46 @@ export class PageAnimator {
         done: false,
       };
     });
+    this.flushTouched();
+  }
+
+  /**
+   * 立即完成全部入场动画：直接应用每个入场片段的最终帧并标记进入序列已完成，
+   * 供“减少动效”偏好下跳过入场过程，同时保留后续点击与手动片段的播放能力。
+   */
+  finishEntrancesImmediately(): void {
+    const schedule = this.ensureSchedule();
+    this.started = true;
+    this.pageTime = schedule.total;
+    this.enterInstances = schedule.items.map((item) => {
+      const duration = Math.max(1, item.clip.duration || 1);
+      // 有限片段取整段结束帧；无限循环片段取第一轮结束帧，避免停留在入场初始帧
+      const elapsed = item.infinite ? Math.max(0, duration - 0.01) : Math.max(0, schedule.total - item.start);
+      const evaluation = evaluateClip(item.clip, elapsed);
+      this.touched.add(item.nodeId);
+      return {
+        nodeId: item.nodeId,
+        clip: item.clip,
+        start: item.start,
+        props: evaluation.props,
+        done: true,
+      };
+    });
+    this.flushTouched();
+  }
+
+  /**
+   * 立即结束全部入场、手动片段与显隐过渡：供“减少动效”偏好开启时消除进行中的位移、
+   * 缩放与淡入淡出，仅保留最终静态状态与内置组件的功能性更新。
+   */
+  finishAnimationsImmediately(): void {
+    this.finishEntrancesImmediately();
+    this.manualInstances = [];
+    this.slotTweens = [];
+    for (const view of this.views.values()) {
+      view.slot.visible = view.editorMode ? true : view.node.visible;
+      resetSlotVisual(view);
+    }
     this.flushTouched();
   }
 
@@ -371,6 +447,11 @@ export class PageAnimator {
     this.start();
     for (const clip of clips) {
       const key = options.hover ? `hover:${clip.id}` : `manual:${clip.id}`;
+      // 减少动效下：手动片段直接落到结束帧，悬停片段不播放
+      if (this.isReduced()) {
+        if (!options.hover) this.applyClipFinalState(nodeId, clip, key, 0);
+        continue;
+      }
       this.manualInstances = this.manualInstances.filter(
         (item) => !(item.nodeId === nodeId && item.key === key && !item.reversing),
       );
@@ -428,13 +509,18 @@ export class PageAnimator {
     this.start();
     for (const clip of clips) {
       const key = `click:${clip.id}`;
+      const delay = Math.max(0, clip.delay);
+      if (this.isReduced()) {
+        this.applyClipFinalState(nodeId, clip, key, delay);
+        continue;
+      }
       this.manualInstances = this.manualInstances.filter((item) => !(item.nodeId === nodeId && item.key === key));
       this.manualInstances.push({
         key,
         nodeId,
         clip,
         elapsed: 0,
-        delay: Math.max(0, clip.delay),
+        delay,
         props: evaluateClip(clip, 0).props,
         done: false,
         hover: false,
@@ -455,6 +541,7 @@ export class PageAnimator {
     const clips = node.animations.filter((clip) => clip.enabled && clip.trigger === 'hover');
     if (clips.length === 0) return;
     this.start();
+    if (this.isReduced()) return;
     for (const clip of clips) {
       const key = `hover:${clip.id}`;
       this.manualInstances = this.manualInstances.filter((item) => !(item.nodeId === nodeId && item.key === key));
@@ -477,9 +564,18 @@ export class PageAnimator {
     this.flushTouched();
   }
 
-  /** 鼠标移出节点：悬停片段从当前状态平滑回到基础状态 */
+  /** 鼠标移出节点：悬停片段从当前状态平滑回到基础状态；减少动效下立即复位 */
   handleHoverLeave(nodeId: string): void {
     let changed = false;
+    if (this.isReduced()) {
+      const kept = this.manualInstances.filter((instance) => !(instance.nodeId === nodeId && instance.hover));
+      if (kept.length !== this.manualInstances.length) {
+        this.manualInstances = kept;
+        this.touched.add(nodeId);
+        this.flushTouched();
+      }
+      return;
+    }
     for (const instance of this.manualInstances) {
       if (instance.nodeId !== nodeId || !instance.hover || instance.reversing) continue;
       instance.reversing = true;
@@ -497,7 +593,7 @@ export class PageAnimator {
     if (!view) return;
     const target = show === undefined ? !view.slot.visible : show;
     this.slotTweens = this.slotTweens.filter((tween) => tween.nodeId !== nodeId);
-    const resolvedDuration = effect === 'none' ? 0 : Math.max(60, duration ?? (target ? 320 : 220));
+    const resolvedDuration = effect === 'none' || this.isReduced() ? 0 : Math.max(60, duration ?? (target ? 320 : 220));
     if (resolvedDuration <= 0) {
       view.slot.visible = target;
       resetSlotVisual(view);

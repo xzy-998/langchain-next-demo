@@ -13,12 +13,16 @@ export interface RuntimeHooks {
   showHotspotTip: (node: HotspotNode, view: NodeView) => void;
   /** 写入项目变量（用于选择题等内置交互） */
   setVariable: (name: string, value: string) => void;
+  /** 将项目变量恢复为初始值（选择题“再做一次”等重置场景使用） */
+  resetVariable?: (name: string) => void;
   /** 读取当前全部项目变量（文本模板插值等使用） */
   getVariables?: () => Record<string, string>;
   /** 获取绝对定位覆盖舞台的 DOM 输入层，pointer-events:none */
   getOverlayHost?: () => HTMLElement | null;
   /** 获取最近一次自适应缩放后的设计坐标→舞台 CSS 像素变换 */
   getStageTransform?: () => { scale: number; offsetX: number; offsetY: number };
+  /** 请求播放器按当前视图状态刷新读屏摘要（答题反馈、标签页切换等） */
+  requestAccessibleRefresh?: () => void;
 }
 
 export interface SceneBuildContext {
@@ -30,6 +34,8 @@ export interface SceneBuildContext {
   hooks: RuntimeHooks | null;
   /** 请求宿主立即重绘一帧（用于纹理异步加载完成或暂停状态下的状态更新） */
   requestRender: () => void;
+  /** 读取系统“减少动效”偏好，供内置组件跳过持续动画与过渡 */
+  reducedMotion?: () => boolean;
 }
 
 export interface NodeView {
@@ -45,6 +51,8 @@ export interface NodeView {
   update?: (state: ComposedNodeState) => void;
   /** 每帧回调（毫秒增量），驱动热点脉冲、翻转卡片、计时器与粒子特效 */
   tick?: (dtMs: number) => void;
+  /** 是否仍有需要逐帧推进的持续动画（热点脉冲、翻转中、粒子运行、计时器运行等），供播放器在完全静止时暂停渲染循环 */
+  isBusy?: () => boolean;
   /** 页面进入回调：重置并启动页面级内部状态 */
   onEnter?: () => void;
   /** 页面离开回调：停止定时器与粒子等 */
@@ -55,6 +63,8 @@ export interface NodeView {
   refresh?: () => void;
   /** 显示/隐藏动作同步通知（DOM 叠加层如填空题需要同步显隐） */
   setVisible?: (visible: boolean) => void;
+  /** 返回当前视图状态下需播报的文本（答题反馈、标签页当前内容等），供读屏摘要覆盖静态配置 */
+  accessibleText?: () => string[];
   /** 滤镜与遮罩的内部缓存状态 */
   visuals?: NodeViewVisualState;
   /** 释放该视图持有的额外资源 */

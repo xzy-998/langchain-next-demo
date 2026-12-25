@@ -42,98 +42,182 @@ interface TemplateExpectation {
 const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   {
     id: 'photosynthesis',
-    pages: 7,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'group', 'hotspot', 'flipCard',
-      'chart', 'progress', 'quizChoice', 'timer', 'effect',
+      'text', 'shape', 'icon', 'button', 'group', 'hotspot', 'flipCard', 'table',
+      'stepper', 'image', 'chart', 'progress', 'slider', 'quizChoice', 'timer',
+      'fillBlank', 'matching', 'sortable', 'effect',
     ],
   },
   {
     id: 'flowpilot',
-    pages: 7,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'group', 'hotspot', 'progress',
-      'tabs', 'chart', 'table', 'flipCard', 'effect',
+      'text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress',
+      'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group',
+      'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching',
     ],
   },
   {
     id: 'annual-review',
-    pages: 8,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'group', 'progress', 'chart',
-      'hotspot', 'table', 'flipCard', 'tabs', 'quizChoice', 'timer', 'effect',
+      'shape', 'text', 'button', 'group', 'icon', 'progress', 'hotspot', 'chart',
+      'table', 'flipCard', 'tabs', 'image', 'slider', 'quizChoice', 'fillBlank',
+      'sortable', 'matching', 'stepper', 'timer', 'effect',
     ],
   },
   {
     id: 'pythagoras',
-    pages: 8,
+    pages: 10,
     expectedTypes: [
-      'text', 'shape', 'image', 'icon', 'button', 'chart', 'table',
-      'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group',
+      'text', 'group', 'shape', 'button', 'image', 'icon', 'hotspot', 'chart',
+      'progress', 'tabs', 'flipCard', 'table', 'quizChoice', 'timer', 'effect',
+      'sortable', 'matching', 'stepper', 'fillBlank', 'slider',
     ],
   },
   {
     id: 'poem-mountain-autumn',
-    pages: 8,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'chart', 'hotspot', 'flipCard',
-      'quizChoice', 'tabs', 'timer', 'effect', 'group', 'fillBlank',
+      'shape', 'text', 'group', 'button', 'icon', 'flipCard', 'hotspot', 'timer',
+      'stepper', 'slider', 'progress', 'quizChoice', 'tabs', 'image', 'matching',
+      'chart', 'fillBlank', 'table', 'sortable', 'effect',
     ],
   },
   {
     id: 'english-airport',
-    pages: 8,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'table', 'progress', 'hotspot', 'flipCard',
-      'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'matching',
+      'shape', 'text', 'group', 'icon', 'button', 'flipCard', 'matching', 'hotspot',
+      'table', 'tabs', 'timer', 'image', 'fillBlank', 'sortable', 'quizChoice',
+      'slider', 'chart', 'stepper', 'progress', 'effect',
     ],
   },
   {
     id: 'optics-lens',
-    pages: 8,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'chart', 'table', 'hotspot', 'flipCard',
-      'quizChoice', 'tabs', 'timer', 'effect', 'group', 'slider', 'fillBlank',
+      'shape', 'group', 'text', 'button', 'hotspot', 'icon', 'stepper', 'timer',
+      'sortable', 'image', 'quizChoice', 'flipCard', 'slider', 'chart', 'table',
+      'fillBlank', 'matching', 'progress', 'tabs', 'effect',
     ],
   },
   {
     id: 'silk-road',
-    pages: 9,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'chart', 'table', 'hotspot', 'flipCard',
-      'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'sortable', 'matching',
+      'shape', 'text', 'group', 'button', 'icon', 'flipCard', 'hotspot', 'tabs',
+      'stepper', 'timer', 'fillBlank', 'image', 'sortable', 'table', 'matching',
+      'chart', 'quizChoice', 'progress', 'slider', 'effect',
     ],
   },
   {
     id: 'water-cycle',
-    pages: 8,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'chart', 'progress', 'hotspot', 'flipCard',
-      'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'sortable', 'matching',
+      'shape', 'effect', 'text', 'button', 'group', 'icon', 'chart', 'flipCard',
+      'hotspot', 'tabs', 'stepper', 'image', 'quizChoice', 'matching', 'slider',
+      'progress', 'table', 'fillBlank', 'sortable', 'timer',
     ],
   },
   {
     id: 'delivery-sop',
-    pages: 7,
+    pages: 10,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'table', 'progress', 'hotspot', 'flipCard',
-      'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'codeBlock', 'sortable', 'matching',
+      'group', 'shape', 'text', 'hotspot', 'button', 'stepper', 'icon', 'table',
+      'chart', 'image', 'flipCard', 'timer', 'tabs', 'codeBlock', 'progress',
+      'matching', 'slider', 'fillBlank', 'effect', 'sortable', 'quizChoice',
     ],
   },
   {
     id: 'pulse-3-dashboard',
-    pages: 9,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot',
-      'flipCard', 'tabs', 'effect', 'group', 'stepper', 'codeBlock',
+      'group', 'shape', 'text', 'button', 'image', 'effect', 'icon', 'flipCard',
+      'progress', 'chart', 'table', 'hotspot', 'stepper', 'tabs', 'slider',
+      'fillBlank', 'matching', 'quizChoice', 'codeBlock', 'timer', 'sortable',
     ],
   },
   {
     id: 'tea-consumer-insight',
-    pages: 8,
+    pages: 11,
     expectedTypes: [
-      'text', 'shape', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot',
-      'flipCard', 'tabs', 'effect', 'group', 'matching',
+      'shape', 'group', 'text', 'button', 'hotspot', 'icon', 'chart', 'tabs',
+      'flipCard', 'progress', 'table', 'image', 'fillBlank', 'matching', 'sortable',
+      'slider', 'stepper', 'quizChoice', 'effect', 'timer',
+    ],
+  },
+  {
+    id: 'chemistry-neutralization',
+    pages: 10,
+    expectedTypes: [
+      'shape', 'effect', 'text', 'group', 'button', 'icon', 'image', 'hotspot',
+      'flipCard', 'stepper', 'timer', 'progress', 'tabs', 'slider', 'chart',
+      'matching', 'fillBlank', 'table', 'sortable', 'quizChoice',
+    ],
+  },
+  {
+    id: 'fraction-intro',
+    pages: 10,
+    expectedTypes: [
+      'shape', 'group', 'text', 'image', 'hotspot', 'button', 'icon', 'flipCard',
+      'progress', 'fillBlank', 'quizChoice', 'slider', 'stepper', 'chart', 'table',
+      'matching', 'sortable', 'tabs', 'timer', 'effect',
+    ],
+  },
+  {
+    id: 'fire-safety',
+    pages: 11,
+    expectedTypes: [
+      'effect', 'shape', 'text', 'button', 'group', 'image', 'hotspot', 'icon',
+      'chart', 'timer', 'flipCard', 'quizChoice', 'matching', 'progress',
+      'fillBlank', 'sortable', 'stepper', 'slider', 'tabs', 'table',
+    ],
+  },
+  {
+    id: 'flowpilot-quickstart',
+    pages: 10,
+    expectedTypes: [
+      'group', 'shape', 'icon', 'text', 'image', 'hotspot', 'button', 'chart',
+      'flipCard', 'tabs', 'stepper', 'codeBlock', 'fillBlank', 'timer', 'sortable',
+      'matching', 'slider', 'quizChoice', 'table', 'progress', 'effect',
+    ],
+  },
+  {
+    id: 'seed-pitch',
+    pages: 11,
+    expectedTypes: [
+      'effect', 'shape', 'text', 'group', 'icon', 'button', 'image', 'chart',
+      'hotspot', 'flipCard', 'progress', 'tabs', 'stepper', 'quizChoice', 'table',
+      'fillBlank', 'matching', 'slider', 'timer', 'sortable',
+    ],
+  },
+  {
+    id: 'python-basics',
+    pages: 11,
+    expectedTypes: [
+      'group', 'shape', 'text', 'image', 'hotspot', 'button', 'icon', 'flipCard',
+      'table', 'fillBlank', 'matching', 'quizChoice', 'tabs', 'codeBlock', 'stepper',
+      'chart', 'slider', 'timer', 'progress', 'sortable', 'effect',
+    ],
+  },
+  {
+    id: 'editor-onboarding',
+    pages: 10,
+    expectedTypes: [
+      'shape', 'icon', 'text', 'group', 'button', 'image', 'hotspot', 'tabs',
+      'chart', 'stepper', 'matching', 'flipCard', 'quizChoice', 'progress',
+      'fillBlank', 'slider', 'codeBlock', 'sortable', 'timer', 'table', 'effect',
+    ],
+  },
+  {
+    id: 'component-gallery',
+    pages: 11,
+    expectedTypes: [
+      'shape', 'text', 'image', 'hotspot', 'group', 'button', 'flipCard', 'stepper',
+      'progress', 'table', 'icon', 'tabs', 'fillBlank', 'quizChoice', 'chart',
+      'timer', 'slider', 'matching', 'sortable', 'codeBlock', 'effect',
     ],
   },
 ];
@@ -766,7 +850,7 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
   }
   assert.ok(project.assets.find((a) => a.id === 'asset-chime')!.dataUrl.length > 5000, '提示音应为内嵌 WAV');
 
-  // 8 页固定 ID 与名称，顺序固定
+  // 10 页固定 ID 与名称，顺序固定
   assert.deepEqual(
     project.pages.map((pg) => [pg.id, pg.name]),
     [
@@ -778,6 +862,8 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
       ['pyth-quiz', '随堂测验'],
       ['pyth-lab', '交互演示台'],
       ['pyth-summary', '课堂小结'],
+      ['pyth-history', '数学史：赵爽弦图与勾股数'],
+      ['pyth-challenge', '分层闯关：勾股定理练习'],
     ],
   );
 
@@ -809,15 +895,18 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
   const zhaoArt = flatten(project.pages[3].nodes).find((n) => n.type === 'image' && n.assetId === 'asset-zhaoshuang');
   assert.ok(zhaoArt, '证明页缺少 asset-zhaoshuang 图片节点');
 
-  // 早期 15 类节点与全局 pyth- 前缀（新增 6 类互动题型由新模板覆盖）
+  // 除代码块外覆盖 20 类节点与全局 pyth- 前缀（代码块由新模板覆盖）
   const allNodes = project.pages.flatMap((pg) => flatten(pg.nodes));
   const types = new Set<NodeType>();
   for (const node of allNodes) {
     types.add(node.type);
     assert.ok(node.id.startsWith('pyth-'), `节点 ${node.id} 未使用 pyth- 前缀`);
   }
-  for (const type of LEGACY_NODE_TYPES) assert.ok(types.has(type), `模板未覆盖节点类型 ${type}`);
-  assert.equal(types.size, LEGACY_NODE_TYPES.length);
+  for (const type of NODE_TYPES) {
+    if (type === 'codeBlock') continue;
+    assert.ok(types.has(type), `模板未覆盖节点类型 ${type}`);
+  }
+  assert.equal(types.size, NODE_TYPES.length - 1);
 
   // 关键内容页节点配置
   const exploreNodes = flatten(project.pages[2].nodes);
@@ -949,8 +1038,8 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
     }
   }
   const actionTypes = new Set(actions.map((action) => action.type));
-  for (const type of LEGACY_ACTION_TYPES) assert.ok(actionTypes.has(type), `交互动作类型 ${type} 未被覆盖`);
-  assert.equal(actionTypes.size, LEGACY_ACTION_TYPES.length);
+  for (const type of ACTION_TYPES) assert.ok(actionTypes.has(type), `交互动作类型 ${type} 未被覆盖`);
+  assert.equal(actionTypes.size, ACTION_TYPES.length);
   for (const event of NODE_EVENTS) assert.ok(nodeEvents.has(event), `节点交互事件 ${event} 未被覆盖`);
   for (const event of ['pageEnter', 'pageLeave', 'keyDown', 'backgroundClick'] as const) {
     assert.ok(pageEvents.has(event), `页面交互事件 ${event} 未被覆盖`);
@@ -1050,4 +1139,77 @@ test('内置模板覆盖全部 21 种节点类型及新增交互、转场、图�
 
   // 动态文本（TextNode.text 包含 {{）应出现在若干模板中
   assert.ok(dynamicTextTemplates.size >= 6, `使用动态文本的模板仅 ${dynamicTextTemplates.size} 套，应至少 6 套`);
+});
+
+test('模板元信息与内容一致：标签、描述、课时与数据、备注互相对应', () => {
+  const projectById = new Map(PROJECT_TEMPLATES.map((meta) => [meta.id, meta.create()]));
+  const metaById = new Map(PROJECT_TEMPLATES.map((meta) => [meta.id, meta]));
+
+  // 标签与描述不得引用模板中不存在的组件或图表类型
+  const silk = metaById.get('silk-road');
+  assert.ok(silk && silk.description.includes('四维') && !silk.description.includes('六维'));
+  const tea = metaById.get('tea-consumer-insight');
+  assert.ok(tea && tea.description.includes('按钮切换') && !tea.description.includes('人群画像标签页'));
+  const photo = metaById.get('photosynthesis');
+  assert.ok(photo && !photo.tags.includes('标签页'));
+  assert.ok(!flatten(projectById.get('photosynthesis')!.pages.flatMap((p) => p.nodes)).some((n) => n.type === 'tabs'));
+  const annual = metaById.get('annual-review');
+  assert.ok(annual && !annual.tags.includes('折线图') && annual.tags.includes('面积图'));
+  const pyth = metaById.get('pythagoras');
+  assert.ok(pyth && pyth.description.includes('13 种基础交互动作'));
+
+  // 茶饮市场规模：面积图同比增速应与增速柱状图一致
+  const teaPages = projectById.get('tea-consumer-insight')!.pages;
+  const teaNodes = teaPages.flatMap((p) => flatten(p.nodes));
+  const area = teaNodes.find((n) => n.id === 'mk-area');
+  const bar = teaNodes.find((n) => n.id === 'mk-bar');
+  assert.ok(area && area.type === 'chart' && bar && bar.type === 'chart');
+  const areaValues = area.series[0].values;
+  const barValues = bar.series[0].values;
+  assert.equal(areaValues.length, barValues.length);
+  for (let i = 1; i < areaValues.length; i += 1) {
+    const expected = Math.round((areaValues[i - 1] > 0 ? areaValues[i] / areaValues[i - 1] - 1 : 0) * 1000) / 10;
+    assert.ok(Math.abs(expected - barValues[i]) <= 0.1, `茶饮第 ${i + 1} 年增速 ${barValues[i]} 与面积图计算值 ${expected} 不一致`);
+  }
+
+  // Pulse 3.0：7.4 万 → 9.8 万 环比约 32.4%，所有文案与备注保持一致
+  const pulse = projectById.get('pulse-3-dashboard')!;
+  const pulseJson = JSON.stringify(pulse);
+  const growth = Math.round((9.8 / 7.4 - 1) * 1000) / 10;
+  assert.equal(growth, 32.4);
+  assert.ok(pulseJson.includes('32.4%'));
+  assert.ok(!pulseJson.includes('环比增长 42%') && !pulseJson.includes('新增 +42%'));
+
+  // FlowPilot：4.5 小时 → 18 分钟约 15 倍；交付周期 5.2 天 → 2.0 天降幅约 62%
+  const flow = projectById.get('flowpilot')!;
+  const flowJson = JSON.stringify(flow);
+  assert.ok(flowJson.includes('效率提升 15 倍') && !flowJson.includes('14.5 倍'));
+  const flowChart = flatten(flow.pages.flatMap((p) => p.nodes)).find((n) => n.id === 'fp-m-chart');
+  assert.ok(flowChart && flowChart.type === 'chart');
+  const [manual, pilot] = flowChart.series;
+  assert.equal(pilot.values[0], 5.2);
+  assert.equal(pilot.values[pilot.values.length - 1], 2.0);
+  const drop = Math.round((1 - pilot.values[pilot.values.length - 1] / pilot.values[0]) * 100);
+  assert.equal(drop, 62);
+  assert.equal(Math.round((manual.values[0] - pilot.values[0]) * 10) / 10, 1.1);
+  assert.equal(Math.round((manual.values[manual.values.length - 1] - pilot.values[pilot.values.length - 1]) * 10) / 10, 2.5);
+
+  // 课时声明与备注合计、封面提示保持一致
+  for (const meta of PROJECT_TEMPLATES) {
+    if (meta.durationMin === undefined) continue;
+    const project = projectById.get(meta.id)!;
+    let total = 0;
+    for (const page of project.pages) {
+      const match = page.notes.match(/【(?:开场)?约\s*(\d+(?:\.\d+)?)\s*分钟/);
+      if (match) total += Number(match[1]);
+    }
+    assert.ok(Math.abs(total - meta.durationMin) <= 1, `${meta.id} 课时 ${meta.durationMin} 与备注合计 ${total} 不一致`);
+    for (const page of project.pages) {
+      const sources = [page.notes, ...flatten(page.nodes).filter((n) => n.type === 'text').map((n) => n.text)];
+      for (const source of sources) {
+        const claim = source.match(/(?:本课共\s*\d+\s*页[，,]\s*(?:大约|约)|共\s*\d+\s*页\s*[·•]\s*约)\s*(\d+)\s*分钟/);
+        if (claim) assert.equal(Number(claim[1]), meta.durationMin, `${meta.id} 声明课时 ${claim[1]} 与元信息 ${meta.durationMin} 不一致`);
+      }
+    }
+  }
 });

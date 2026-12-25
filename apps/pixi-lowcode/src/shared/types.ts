@@ -246,6 +246,8 @@ export interface ImageNode extends BaseNode {
   fit: 'contain' | 'cover' | 'fill';
   radius: number;
   border: StrokeStyle;
+  /** 图片替代文本，供读屏与无障碍内容摘要使用 */
+  alt: string;
 }
 
 export interface IconNode extends BaseNode {
@@ -949,6 +951,7 @@ export interface Project {
 /** 可编辑文档快照（不含资源与元信息），用于撤销重做 */
 export interface ProjectDoc {
   name: string;
+  description: string;
   canvas: Project['canvas'];
   pages: Page[];
   variables: Variable[];

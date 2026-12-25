@@ -4,6 +4,7 @@
  */
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
 import { mountPlayer, type PresentationPlayer } from '@/runtime';
 import type { PlayerBootOptions } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
@@ -89,7 +90,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="preview-modal" role="dialog" aria-modal="true" aria-label="演示预览">
+  <div v-modal-focus class="preview-modal" role="dialog" aria-modal="true" aria-label="演示预览">
     <div class="preview-chrome">
       <div class="preview-chrome-left">
         <span class="preview-dot"></span>
@@ -98,6 +99,8 @@ onBeforeUnmount(() => {
       </div>
       <div class="preview-chrome-tip">
         <span><kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> 翻页</span>
+        <span><kbd class="kbd">P</kbd> 演讲者视图</span>
+        <span><kbd class="kbd">A</kbd> 标注</span>
         <span><kbd class="kbd">F</kbd> 全屏</span>
         <span><kbd class="kbd">Esc</kbd> 退出预览</span>
       </div>

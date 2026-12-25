@@ -92,6 +92,8 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
     drawBackground();
     updateDisplay(true);
     rebuildControls();
+    // 开始/暂停/继续会切换按钮与状态，主动重绘并确保运行期间渲染循环保持唤醒
+    ctx.requestRender();
   };
 
   const resetTimer = (): void => {
@@ -100,6 +102,7 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
     drawBackground();
     updateDisplay(true);
     rebuildControls();
+    ctx.requestRender();
   };
 
   const rebuildControls = (): void => {
@@ -179,6 +182,8 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
       }
       updateDisplay();
     };
+    /** 计时运行期间需要逐帧更新 */
+    view.isBusy = () => status === 'running';
     view.onEnter = () => {
       elapsedMs = 0;
       status = node.autoStart ? 'running' : 'idle';

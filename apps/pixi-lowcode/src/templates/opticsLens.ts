@@ -1,15 +1,18 @@
 /**
  * 内置模板：探究凸透镜成像规律
  * 暗室光学风教学课件：深蓝黑底 + 暖黄光线 + 青蓝玻璃透镜 + 橙色烛火。
- * 8 页结构：
- * 01 封面：暗室光路示意，三条特殊光线依次绘出；
+ * 11 页结构：
+ * 01 封面：暗室光路示意，三条特殊光线依次绘出，内嵌提示音与全屏入口；
  * 02 器材与目的：6 个热点认识光具座器材，明确实验目的与观察要点；
- * 03 概念图：主光轴、F、2F、u、v 注释，实像 / 虚像翻转卡片与辅助光路显隐；
- * 04 核心探究：4 个物距区间切换光路与结论卡，滑块 + 动态文本 + 条件分支自动判断；
- * 05 数据与规律：示例数据表格、物距与像距折线图、成像公式与易错点；
- * 06 生活应用：照相机 / 投影仪 / 放大镜标签页与相机结构热点导览；
- * 07 易错辨析与检测：翻转卡片、填空题、选择题、60 秒计时器与条件反馈；
- * 08 课堂小结：四条规律卡片、关键数值滚动、彩带特效与返回再探究。
+ * 03 实验步骤与安全规范：步骤条、操作顺序排序、安全注意事项热点、限时计时与安全小测，内嵌光具座装置图；
+ * 04 概念图：主光轴、F、2F、u、v 注释，实像 / 虚像翻转卡片与辅助光路显隐；
+ * 05 核心探究：4 个物距区间切换光路与结论卡，滑块 + 动态文本 + 条件分支自动判断；
+ * 06 数据与规律：示例数据表格、物距与像距折线图、成像公式与交点提示；
+ * 07 误差分析与数据记录：误差记录表、结论填空、现象与原因连线、易错翻转卡与记录进度；
+ * 08 生活应用：照相机 / 投影仪 / 放大镜标签页与相机结构热点导览；
+ * 09 眼睛、眼镜与光学仪器：晶状体焦距滑块与条件分支判断矫正类型、矫正标签页、仪器原理连线、检测题与课后作业，内嵌眼睛光路图；
+ * 10 易错辨析与检测：翻转卡片、填空题、选择题、60 秒计时器与条件反馈；
+ * 11 课堂小结：四条规律卡片、关键数值滚动、彩带特效与返回再探究。
  */
 
 import { SERIF_FONT } from '@/shared/palette';
@@ -25,6 +28,7 @@ import type {
   StrokeStyle,
   TextNode,
 } from '@/shared/types';
+import { chimeAsset, svgAsset } from './assets';
 import {
   act,
   add,
@@ -37,13 +41,18 @@ import {
   group,
   hotspot,
   icon,
+  img,
   interact,
   makeProject,
-  notes,
+  matching,
   page,
+  progress,
   quiz,
+  richNotes,
   shape,
   slider,
+  sortable,
+  stepper,
   t,
   table,
   tabs,
@@ -100,7 +109,7 @@ const btnCyan: ButtonNode['style'] = {
 };
 
 // ---------------------------------------------------------------- 通用辅助函数
-/** 右上角页码（01 / 08） */
+/** 右上角页码（01 / 11） */
 function pageNum(id: string, text: string): TextNode {
   return t({
     id, name: '页码', x: 1640, y: 70, width: 160, height: 36, text,
@@ -237,6 +246,214 @@ function spot(
   return node;
 }
 
+// ---------------------------------------------------------------- 内嵌图示素材
+/** 光具座实验装置示意图（原创 SVG，含中文标注；u = 30 cm、v = 15 cm 与 f = 10 cm 自洽） */
+const BENCH_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420">
+  <defs>
+    <linearGradient id="bench-lens" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#B8FFF5"/>
+      <stop offset="1" stop-color="#2BA79A"/>
+    </linearGradient>
+    <linearGradient id="bench-flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE08A"/>
+      <stop offset="1" stop-color="#FF8A3D"/>
+    </linearGradient>
+    <linearGradient id="bench-candle" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F7EBD2"/>
+      <stop offset="1" stop-color="#C9AE82"/>
+    </linearGradient>
+    <linearGradient id="bench-rail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B3F5C"/>
+      <stop offset="1" stop-color="#1A2B44"/>
+    </linearGradient>
+    <radialGradient id="bench-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFE08A" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFE08A" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="bench-arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#FFD166"/>
+    </marker>
+    <marker id="bench-arrow-cyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#5FD3C4"/>
+    </marker>
+    <marker id="bench-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#0E7FA8"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="798" height="418" rx="20" fill="#0F1B2F" stroke="#2B4A73" stroke-width="2"/>
+  <text x="28" y="40" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="21" font-weight="700" fill="#F2F7FF">光具座实验装置示意图</text>
+  <text x="772" y="38" text-anchor="end" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="15" fill="#9AF3E8">f = 10 cm · 2f = 20 cm</text>
+
+  <!-- 主光轴与光具座 -->
+  <line x1="60" y1="220" x2="740" y2="220" stroke="#6E8AB0" stroke-width="2" stroke-opacity="0.75"/>
+  <text x="734" y="210" text-anchor="end" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="14" fill="#8FB0D6">主光轴</text>
+  <rect x="60" y="330" width="680" height="16" rx="8" fill="url(#bench-rail)" stroke="#3B5B86" stroke-width="1.5"/>
+  <rect x="120" y="346" width="30" height="18" rx="5" fill="#1E304A"/>
+  <rect x="650" y="346" width="30" height="18" rx="5" fill="#1E304A"/>
+  <g stroke="#8FB0D6" stroke-opacity="0.6" stroke-width="1.5">
+    <line x1="90" y1="330" x2="90" y2="344"/><line x1="190" y1="330" x2="190" y2="344"/>
+    <line x1="290" y1="330" x2="290" y2="344"/><line x1="390" y1="330" x2="390" y2="344"/>
+    <line x1="490" y1="330" x2="490" y2="344"/><line x1="590" y1="330" x2="590" y2="344"/>
+    <line x1="690" y1="330" x2="690" y2="344"/>
+  </g>
+  <g font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="12" fill="#8FB0D6" text-anchor="middle">
+    <text x="90" y="364">0</text><text x="190" y="364">10</text><text x="290" y="364">20</text>
+    <text x="390" y="364">30</text><text x="490" y="364">40</text><text x="590" y="364">50</text>
+    <text x="690" y="364">60</text><text x="722" y="364">cm</text>
+  </g>
+
+  <!-- 物距 u 与像距 v 的尺寸线 -->
+  <line x1="140" y1="288" x2="440" y2="288" stroke="#FFD166" stroke-width="2" marker-start="url(#bench-arrow-amber)" marker-end="url(#bench-arrow-amber)"/>
+  <line x1="440" y1="288" x2="590" y2="288" stroke="#5FD3C4" stroke-width="2" marker-start="url(#bench-arrow-cyan)" marker-end="url(#bench-arrow-cyan)"/>
+
+  <!-- 三条特殊光线：均从烛焰顶点 (140,172) 出发，会聚于像点 (590,244) -->
+  <line x1="140" y1="172" x2="440" y2="172" stroke="#FFD166" stroke-width="3"/>
+  <line x1="440" y1="172" x2="590" y2="244" stroke="#FFD166" stroke-width="3" marker-end="url(#bench-arrow-amber)"/>
+  <line x1="140" y1="172" x2="590" y2="244" stroke="#FF9F5A" stroke-width="3" marker-end="url(#bench-arrow-amber)"/>
+  <line x1="140" y1="172" x2="440" y2="244" stroke="#7FE3D6" stroke-width="3"/>
+  <line x1="440" y1="244" x2="590" y2="244" stroke="#7FE3D6" stroke-width="3" marker-end="url(#bench-arrow-cyan)"/>
+
+  <!-- 蜡烛（物） -->
+  <circle cx="140" cy="196" r="46" fill="url(#bench-glow)"/>
+  <rect x="120" y="324" width="40" height="8" rx="4" fill="#8FA6C2" fill-opacity="0.65"/>
+  <rect x="128" y="220" width="24" height="108" rx="6" fill="url(#bench-candle)"/>
+  <ellipse cx="140" cy="196" rx="14" ry="24" fill="url(#bench-flame)"/>
+
+  <!-- 凸透镜与焦距标记 -->
+  <ellipse cx="440" cy="220" rx="44" ry="100" fill="#5FD3C4" fill-opacity="0.16"/>
+  <rect x="434" y="312" width="12" height="20" rx="4" fill="#3E5878"/>
+  <rect x="420" y="324" width="40" height="8" rx="4" fill="#3E5878"/>
+  <ellipse cx="440" cy="220" rx="16" ry="92" fill="url(#bench-lens)" fill-opacity="0.92" stroke="#E4FFFB" stroke-width="2.5"/>
+  <ellipse cx="444" cy="192" rx="4" ry="44" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="240" cy="220" r="4" fill="#5FD3C4"/>
+  <circle cx="340" cy="220" r="4" fill="#FFD166"/>
+  <circle cx="540" cy="220" r="4" fill="#FFD166"/>
+  <circle cx="640" cy="220" r="4" fill="#5FD3C4"/>
+  <g font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="13" text-anchor="middle">
+    <text x="240" y="262" fill="#9DB9D9">2F</text>
+    <text x="340" y="262" fill="#FFD166">F</text>
+    <text x="540" y="262" fill="#FFD166">F′</text>
+    <text x="640" y="262" fill="#9DB9D9">2F′</text>
+  </g>
+
+  <!-- 光屏与像 -->
+  <rect x="570" y="322" width="42" height="8" rx="4" fill="#3E5878"/>
+  <rect x="584" y="132" width="12" height="190" rx="4" fill="#EAF2FF" fill-opacity="0.92" stroke="#F5FAFF" stroke-width="1.5"/>
+  <line x1="590" y1="220" x2="590" y2="244" stroke="#0E7FA8" stroke-width="6" marker-end="url(#bench-arrow-teal)"/>
+  <circle cx="590" cy="244" r="4" fill="#0E7FA8"/>
+
+  <!-- 名称与读数标签 -->
+  <g font-family="'Microsoft YaHei','PingFang SC',sans-serif">
+    <text x="94" y="150" font-size="15" fill="#FFC58A">蜡烛（物）</text>
+    <text x="410" y="104" font-size="15" fill="#9AF3E8">凸透镜</text>
+    <text x="562" y="112" font-size="15" fill="#C4D4E8">光屏</text>
+    <text x="602" y="238" font-size="14" fill="#8FF0E4">像</text>
+  </g>
+  <rect x="226" y="264" width="126" height="22" rx="11" fill="#1B2D48" stroke="#3B5B86" stroke-width="1"/>
+  <text x="289" y="279" text-anchor="middle" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="13" fill="#FFD166">u = 30 cm</text>
+  <rect x="468" y="264" width="114" height="22" rx="11" fill="#1B2D48" stroke="#3B5B86" stroke-width="1"/>
+  <text x="525" y="279" text-anchor="middle" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="13" fill="#5FD3C4">v = 15 cm</text>
+  <text x="28" y="394" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="14" fill="#8FA6C2">读数示例：蜡烛 5 cm、透镜 35 cm、光屏 50 cm → u = 30 cm、v = 15 cm</text>
+  <text x="772" y="394" text-anchor="end" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="14" fill="#9AF3E8">像：倒立、缩小、实像</text>
+</svg>`;
+
+/** 眼睛与眼镜成像光路示意图（原创 SVG，含中文标注；左近视凹透镜矫正，右远视凸透镜矫正） */
+const EYE_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400">
+  <defs>
+    <linearGradient id="eye-ball" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#13263F"/>
+      <stop offset="1" stop-color="#0B1628"/>
+    </linearGradient>
+    <linearGradient id="eye-lens" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#B8FFF5"/>
+      <stop offset="1" stop-color="#2BA79A"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="898" height="398" rx="20" fill="#0F1B2F" stroke="#2B4A73" stroke-width="2"/>
+  <rect x="16" y="54" width="424" height="326" rx="16" fill="#0C1628" stroke="#1E3352" stroke-width="1.5"/>
+  <rect x="460" y="54" width="424" height="326" rx="16" fill="#0C1628" stroke="#1E3352" stroke-width="1.5"/>
+  <line x1="450" y1="70" x2="450" y2="366" stroke="#27436A" stroke-width="1.5" stroke-dasharray="6 8"/>
+
+  <!-- 左：近视眼与凹透镜矫正 -->
+  <text x="32" y="40" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="17" font-weight="700" fill="#FFD166">近视：像落在视网膜前 → 凹透镜矫正</text>
+  <circle cx="310" cy="215" r="86" fill="url(#eye-ball)" stroke="#3B5B86" stroke-width="2.5"/>
+  <path d="M 310 134 A 82 82 0 0 1 310 296" fill="none" stroke="#5FD3C4" stroke-width="5" stroke-linecap="round"/>
+  <path d="M 240 176 Q 224 215 240 254" fill="none" stroke="#E4FFFB" stroke-width="2.5"/>
+  <!-- 未矫正（红色虚线）：平行光经晶状体后会聚在视网膜前 -->
+  <line x1="242" y1="185" x2="342" y2="215" stroke="#F87171" stroke-width="2.5" stroke-dasharray="7 6"/>
+  <line x1="242" y1="245" x2="342" y2="215" stroke="#F87171" stroke-width="2.5" stroke-dasharray="7 6"/>
+  <line x1="342" y1="215" x2="392" y2="230.6" stroke="#F87171" stroke-width="2" stroke-opacity="0.55" stroke-dasharray="5 6"/>
+  <line x1="342" y1="215" x2="392" y2="199.4" stroke="#F87171" stroke-width="2" stroke-opacity="0.55" stroke-dasharray="5 6"/>
+  <!-- 矫正后（暖黄实线）：凹透镜先发散，再会聚在视网膜上 -->
+  <polyline points="24,185 100,185 242,158 392,215" fill="none" stroke="#FFD166" stroke-width="3" stroke-linejoin="round"/>
+  <polyline points="24,245 100,245 242,272 392,215" fill="none" stroke="#FFD166" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="242" cy="215" rx="11" ry="38" fill="url(#eye-lens)" fill-opacity="0.92" stroke="#E4FFFB" stroke-width="2"/>
+  <path d="M 88 156 Q 102 215 88 274 L 112 274 Q 98 215 112 156 Z" fill="#9AF3E8" fill-opacity="0.35" stroke="#E4FFFB" stroke-width="2"/>
+  <circle cx="342" cy="215" r="5" fill="#F87171"/>
+  <circle cx="392" cy="215" r="5" fill="#FFD166"/>
+  <g font-family="'Microsoft YaHei','PingFang SC',sans-serif">
+    <text x="64" y="144" font-size="14" fill="#E4FFFB">凹透镜</text>
+    <text x="250" y="110" font-size="14" fill="#9AF3E8">晶状体</text>
+    <text x="346" y="110" font-size="14" fill="#5FD3C4">视网膜</text>
+    <text x="314" y="254" font-size="12" fill="#F87171">像点前移</text>
+    <text x="32" y="340" font-size="15" fill="#C4D4E8">近视：会聚过强，像落在视网膜前；凹透镜先发散光线。</text>
+    <text x="32" y="364" font-size="13" fill="#8FA6C2">矫正后：光线恰好会聚在视网膜上。</text>
+  </g>
+
+  <!-- 右：远视眼与凸透镜矫正 -->
+  <text x="476" y="40" font-family="'Microsoft YaHei','PingFang SC',sans-serif" font-size="17" font-weight="700" fill="#FFD166">远视：像落在视网膜后 → 凸透镜矫正</text>
+  <circle cx="750" cy="215" r="86" fill="url(#eye-ball)" stroke="#3B5B86" stroke-width="2.5"/>
+  <path d="M 750 134 A 82 82 0 0 1 750 296" fill="none" stroke="#5FD3C4" stroke-width="5" stroke-linecap="round"/>
+  <path d="M 680 176 Q 664 215 680 254" fill="none" stroke="#E4FFFB" stroke-width="2.5"/>
+  <!-- 未矫正（红色虚线）：会聚不足，像落在视网膜后 -->
+  <line x1="682" y1="185" x2="882" y2="215" stroke="#F87171" stroke-width="2.5" stroke-dasharray="7 6"/>
+  <line x1="682" y1="245" x2="882" y2="215" stroke="#F87171" stroke-width="2.5" stroke-dasharray="7 6"/>
+  <!-- 矫正后（暖黄实线）：凸透镜先会聚，像正好落在视网膜上 -->
+  <polyline points="484,185 560,185 682,190.1 832,215" fill="none" stroke="#FFD166" stroke-width="3" stroke-linejoin="round"/>
+  <polyline points="484,245 560,245 682,239.9 832,215" fill="none" stroke="#FFD166" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="682" cy="215" rx="11" ry="38" fill="url(#eye-lens)" fill-opacity="0.92" stroke="#E4FFFB" stroke-width="2"/>
+  <path d="M 560 152 Q 578 215 560 278 Q 542 215 560 152 Z" fill="#9AF3E8" fill-opacity="0.35" stroke="#E4FFFB" stroke-width="2"/>
+  <circle cx="832" cy="215" r="5" fill="#FFD166"/>
+  <g font-family="'Microsoft YaHei','PingFang SC',sans-serif">
+    <text x="534" y="140" font-size="14" fill="#E4FFFB">凸透镜</text>
+    <text x="690" y="110" font-size="14" fill="#9AF3E8">晶状体</text>
+    <text x="790" y="110" font-size="14" fill="#5FD3C4">视网膜</text>
+    <text x="784" y="254" font-size="12" fill="#F87171">像点后移</text>
+    <text x="476" y="340" font-size="15" fill="#C4D4E8">远视：会聚不足，像落在视网膜后；凸透镜先会聚光线。</text>
+    <text x="476" y="364" font-size="13" fill="#8FA6C2">矫正后：像正好落在视网膜上，看近处更清晰。</text>
+  </g>
+</svg>`;
+
+/** 悬浮提示卡（初始隐藏）：用于 hoverEnter 显示 / hoverLeave 隐藏的操作提示 */
+function tipCard(
+  id: string,
+  name: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  text: string,
+  accent: string = C.cyan,
+  iconName = 'info',
+) {
+  return group(
+    [
+      shape('roundRect', {
+        id: `${id}-bg`, name: '提示卡底板', x: 0, y: 0, width, height, radius: 14,
+        fill: { type: 'solid', color: '#15283F' }, stroke: { color: accent, width: 1.5 }, shadow: cardShadow,
+      }),
+      icon({ id: `${id}-icon`, name: '提示卡图标', x: 12, y: Math.max(6, Math.round(height / 2 - 14)), width: 28, height: 28, icon: iconName, color: accent, strokeWidth: 2 }),
+      t({
+        id: `${id}-text`, name: '提示卡文字', x: 50, y: 4, width: width - 64, height: height - 8, text,
+        style: { fontSize: 18, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.45, wrap: true },
+      }),
+    ],
+    { id, name, x, y, width, height, visible: false },
+  );
+}
+
 // ---------------------------------------------------------------- 01 封面
 function buildCoverPage(): Page {
   const p = page(
@@ -305,12 +522,12 @@ function buildCoverPage(): Page {
   );
   const hero = group(heroNodes, { id: 'opt-cv-hero', name: '封面光路示意图', x: 920, y: 186, width: 880, height: 660 });
 
-  const num = pageNum('opt-cv-num', '01 / 08');
+  const num = pageNum('opt-cv-num', '01 / 11');
 
   // 左下文字组：简介 + 成像公式
   const body = group(
     [
-      t({ id: 'opt-cv-desc', name: '课程简介', x: 0, y: 0, width: 780, height: 112, text: '点亮蜡烛，移动光屏，记录物距 u 与像距 v 的关系：什么时候成实像？什么时候成虚像？放大还是缩小？', style: { fontSize: 23, fontWeight: 400, color: C.textSoft, lineHeight: 1.8, wrap: true } }),
+      t({ id: 'opt-cv-desc', name: '课程简介', x: 0, y: 0, width: 780, height: 112, text: '点亮蜡烛，移动光屏，记录物距 u 与像距 v 的关系：什么时候成实像？什么时候成虚像？放大还是缩小？先观察，再记录，后归纳。', style: { fontSize: 23, fontWeight: 400, color: C.textSoft, lineHeight: 1.8, wrap: true } }),
       t({ id: 'opt-cv-formula', name: '成像公式胶囊', x: 0, y: 132, width: 400, height: 60, text: '1/f = 1/u + 1/v', background: { type: 'linear', color: '#15283F', color2: '#1D3352', angle: 145, opacity: 1 }, padding: 10, radius: 16, style: { fontFamily: MONO, fontSize: 26, fontWeight: 700, color: C.amber, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false } }),
       t({ id: 'opt-cv-formula-note', name: '公式说明', x: 422, y: 146, width: 360, height: 32, text: '本实验取 f = 10 cm', style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false } }),
     ],
@@ -331,10 +548,37 @@ function buildCoverPage(): Page {
   });
   interact(fullBtn, 'click', [act.fullscreen(false)]);
   const coverHint = t({
-    id: 'opt-cv-hint', name: '操作提示', x: 556, y: 18, width: 290, height: 36, text: '共 8 页 · 约 15 分钟',
+    id: 'opt-cv-hint', name: '操作提示', x: 556, y: 18, width: 290, height: 36, text: '共 11 页 · 约 33 分钟',
     style: { fontSize: 20, fontWeight: 400, color: C.textMuted, valign: 'middle', wrap: false },
   });
   const actions = group([startBtn, fullBtn, coverHint], { id: 'opt-cv-actions', name: '封面按钮组', x: 120, y: 904, width: 860, height: 72 });
+
+  // 封面音效按钮与操作提示卡（位于课程简介与按钮组之间）
+  const audioPlayBtn = btn({
+    id: 'opt-cv-audio-play', name: '试听提示音按钮', x: 120, y: 792, width: 204, height: 46,
+    label: '试听提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { ...btnGhost, fontSize: 20, radius: 23, paddingX: 16 },
+  });
+  interact(audioPlayBtn, 'click', [act.audio('opt-asset-chime', false)]);
+  interact(audioPlayBtn, 'doubleClick', [act.audio('opt-asset-success', false)]);
+  const audioStopBtn = btn({
+    id: 'opt-cv-audio-stop', name: '停止提示音按钮', x: 338, y: 792, width: 204, height: 46,
+    label: '停止提示音', icon: 'stop', iconPosition: 'left', hoverEffect: 'lift',
+    style: { ...btnGhost, fontSize: 20, radius: 23, paddingX: 16 },
+  });
+  interact(audioStopBtn, 'click', [act.stopAudio()]);
+  const audioHint = t({
+    id: 'opt-cv-audio-hint', name: '音效说明文字', x: 560, y: 798, width: 330, height: 34,
+    text: '提示音内嵌，离线也能播放', style: { fontSize: 18, fontWeight: 400, color: C.textMuted, valign: 'middle', wrap: false },
+  });
+  const coverTip = tipCard('opt-cv-tip', '开始实验提示卡（初始隐藏）', 120, 846, 660, 50, '点击「开始实验」进入第 3 页；双击「试听提示音」可切换答对反馈音', C.amber, 'lightbulb');
+
+  // 开始实验按钮的悬停 / 按压 / 双击反馈（点击仍执行下一页）
+  const startPressClip = animate(startBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(startBtn, 'hoverEnter', [act.show('opt-cv-tip', 'rise')]);
+  interact(startBtn, 'hoverLeave', [act.hide('opt-cv-tip', 'fade')]);
+  interact(startBtn, 'pressDown', [act.play('opt-cv-start', startPressClip.id)]);
+  interact(startBtn, 'pressUp', [act.stop('opt-cv-start', startPressClip.id, true)]);
 
   // 三条特殊光线：从烛焰顶点 (180, 252) 出发，经凸透镜会聚于像点 (636, 394)
   const ray1a = rayLine('opt-cv-ray1a', '光线 1 · 平行主光轴', 180, 252, 450, 252, C.amber, 4);
@@ -343,9 +587,17 @@ function buildCoverPage(): Page {
   const ray3a = rayLine('opt-cv-ray3a', '光线 3 · 过焦点入射', 180, 252, 450, 394, '#7FE3D6', 4);
   const ray3b = rayArrow('opt-cv-ray3b', '光线 3 · 折射后平行射出', 450, 394, 636, 394, '#7FE3D6', 4);
   const rays = group([ray1a, ray1b, ray2, ray3a, ray3b], { id: 'opt-cv-rays', name: '三条特殊光线', x: 920, y: 186, width: 880, height: 660 });
+  // 透镜中央的可点击热点：点开查看三条特殊光线说明
+  const hsRays = spot(
+    'opt-cv-hs-rays', '热点 · 三条特殊光线', 1342, 494, '三条特殊光线',
+    '从烛焰顶点出发：① 平行于主光轴的光线经折射后过焦点 F′；② 过光心的光线方向不变；③ 过焦点 F 的光线经折射后平行于主光轴。三条光线相交于像点，形成倒立、缩小的实像。',
+    'top', C.amber, 360,
+  );
 
-  add(p, glowCyan, glowWarm, heading, hero, num, body, actions, rays);
+  add(p, glowCyan, glowWarm, heading, hero, num, body, actions, rays, hsRays, audioPlayBtn, audioStopBtn, audioHint, coverTip);
   interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('opt-steps')], { key: '1' });
+  interact(p, 'backgroundClick', [act.hide('opt-cv-tip', 'fade'), act.stopAudio()]);
 
   // 入场节奏：标题与光路面板同时入场，三条特殊光线随后依次绘制，总时长约 3.2 秒
   animate(heading, 'riseIn', { startMode: 'delay', delay: 0, duration: 520 });
@@ -358,8 +610,27 @@ function buildCoverPage(): Page {
   animate(ray2, 'drawLine', { duration: 220, delay: 20 });
   animate(ray3a, 'drawLine', { duration: 220, delay: 20 });
   animate(ray3b, 'drawLine', { duration: 220, delay: 20 });
+  animate(hsRays, 'fadeIn', { startMode: 'delay', delay: 960, duration: 380 });
+  animate(audioPlayBtn, 'fadeIn', { startMode: 'delay', delay: 900, duration: 340 });
+  animate(audioStopBtn, 'fadeIn', { startMode: 'delay', delay: 940, duration: 340 });
+  animate(audioHint, 'fadeIn', { startMode: 'delay', delay: 980, duration: 340 });
 
-  notes(p, '【开场约 1 分钟】同学们好！先看右侧暗室光路图：烛焰发出的三条特殊光线依次绘出，经凸透镜折射后会聚在光屏上，形成一个倒立、缩小的实像。今天我们就沿着这条光路，探究物距 u 变化时像的虚实、大小和正倒如何变化。本课共 8 页，点击「开始实验」进入下一页；也可点击「全屏演示」或按 F 键全屏播放。');
+  richNotes(p, {
+    minutes: 1,
+    opening: true,
+    script: '同学们好！先看右侧暗室光路图：烛焰发出的三条特殊光线依次绘出，经凸透镜折射后会聚在光屏上，形成一个倒立、缩小的实像。今天我们就沿着这条光路，探究物距 u 变化时像的虚实、大小和正倒如何变化。本课共 11 页，大约 33 分钟：先认识器材与实验步骤，再建立概念、动手探究，随后分析数据与误差，最后走进生活应用、完成检测与小结。点击「开始实验」进入下一页；也可点击「全屏演示」或按 F 键全屏播放；点击「试听提示音」可以播放课堂提示音，双击它会切换到答对反馈音，点击「停止提示音」或点击画布空白处即可停止音频；把鼠标停在「开始实验」上会出现操作提示，点击透镜中央的光点可查看三条特殊光线的说明。',
+    goal: '让学生明确本课探究主题「凸透镜成像规律」与学习路径，知道物距 u 是贯穿全课的核心变量。',
+    points: [
+      '三条特殊光线会聚成像：平行于主光轴的光线折射后过焦点，过光心的光线方向不变，过焦点的光线折射后平行于主光轴。',
+      '本课共 11 页、约 33 分钟，学习路线为：器材与步骤 → 概念 → 核心探究 → 数据与误差 → 生活应用 → 眼睛与仪器 → 检测 → 小结。',
+      '本实验取焦距 f = 10 cm，成实像时可用成像公式 1/f = 1/u + 1/v 进行定量计算。',
+    ],
+    question: '观察右侧光路图：烛焰在光屏上形成的像，与烛焰相比有哪些特点？',
+    answer: '像比烛焰小，而且是倒立的；它由实际光线会聚而成，是能用光屏承接的实像。',
+    operation: '点击「开始实验」或按 1 键跳到第 3 页实验步骤；鼠标悬停「开始实验」显示操作提示卡；点击「试听提示音」播放内嵌 WAV，双击切换答对反馈音；点击「停止提示音」或点击空白处停止音频；点击透镜中央光点查看三条特殊光线说明；点击「全屏演示」或按 F 键进入全屏。',
+    board: '1/f = 1/u + 1/v（f = 10 cm，2f = 20 cm）',
+    transition: '接下来先认识光具座上的每一件器材，为实验做好准备。',
+  });
   return p;
 }
 
@@ -372,7 +643,7 @@ function buildApparatusPage(): Page {
   );
 
   const kick = kicker('opt-ap-kicker', '实验准备 · APPARATUS');
-  const num = pageNum('opt-ap-num', '02 / 08');
+  const num = pageNum('opt-ap-num', '02 / 11');
   const title = pageTitle('opt-ap-title', '认识光具座上的每一件器材', 1400);
   const lead = t({
     id: 'opt-ap-lead', name: '页面引导语', x: 122, y: 194, width: 1000, height: 34,
@@ -445,11 +716,27 @@ function buildApparatusPage(): Page {
   // 底部导航
   const prev = navPrev('opt-ap-prev');
   interact(prev, 'click', [act.prev()]);
-  const next = navNext('opt-ap-next', '进入概念图', 326, 260);
+  const next = navNext('opt-ap-next', '查看实验步骤', 326, 270);
   interact(next, 'click', [act.next()]);
-  const hint = navHint('opt-ap-navhint', 618, 760, '认完器材后，点击「进入概念图」继续学习');
+  const nextPressClip = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(next, 'hoverEnter', [act.show('opt-ap-next-tip', 'rise')]);
+  interact(next, 'hoverLeave', [act.hide('opt-ap-next-tip', 'fade')]);
+  interact(next, 'pressDown', [act.play('opt-ap-next', nextPressClip.id)]);
+  interact(next, 'pressUp', [act.stop('opt-ap-next', nextPressClip.id, true)]);
+  const nextTip = tipCard('opt-ap-next-tip', '翻页提示卡（初始隐藏）', 326, 882, 470, 44, '点击进入第 3 页：实验步骤与安全规范', C.cyan, 'arrowRight');
+  const audioBtn = btn({
+    id: 'opt-ap-audio', name: '提示音按钮', x: 1620, y: 930, width: 180, height: 64,
+    label: '提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { ...btnGhost, fontSize: 22 },
+  });
+  interact(audioBtn, 'click', [act.audio('opt-asset-chime', false)]);
+  interact(audioBtn, 'doubleClick', [act.audio('opt-asset-success', false)]);
+  const hint = navHint('opt-ap-navhint', 618, 760, '认完器材后，点击「查看实验步骤」继续学习；按 H 查看翻页提示');
 
-  add(p, kick, num, title, lead, diagramGroup, purpose, method, prev, next, hint);
+  add(p, kick, num, title, lead, diagramGroup, purpose, method, prev, next, hint, nextTip, audioBtn);
+  interact(p, 'keyDown', [act.toggle('opt-ap-next-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-ap-next-tip', 'fade'), act.stopAudio()]);
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 380 });
   animate(title, 'riseIn', { duration: 460 });
@@ -460,12 +747,253 @@ function buildApparatusPage(): Page {
   animate(prev, 'riseIn', { duration: 340 });
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
+  animate(audioBtn, 'fadeIn', { startMode: 'delay', delay: 920, duration: 340 });
 
-  notes(p, '【约 2 分钟】请学生对照光具座上的器材，依次点击 6 个热点：点燃的蜡烛是发光物体，凸透镜是会聚元件，光屏用来承接实像，光具座固定器材并便于移动，刻度尺读出物距和像距，平行光源可帮助找到焦点与焦距。强调本实验的两个目的：找出成像规律与分界点，并学会用光路图解释现象。提醒学生实验前要调整烛焰、透镜和光屏的中心大致在同一高度。');
+  richNotes(p, {
+    minutes: 2,
+    script: '请学生对照光具座上的器材，依次点击 6 个热点：点燃的蜡烛是发光物体，凸透镜是会聚元件，光屏用来承接实像，光具座固定器材并便于移动，刻度尺读出物距和像距，平行光源可帮助找到焦点与焦距。强调本实验的两个目的：找出成像规律与分界点，并学会用光路图解释现象。提醒学生实验前要调整烛焰、透镜和光屏的中心大致在同一高度。右侧卡片归纳了实验目的与观察记录要点：像的位置、大小、正倒与虚实。认完器材后点击「查看实验步骤」进入第 3 页，或按 H 键显示 / 隐藏翻页提示；也可以点击右下角「提示音」试听课堂提示音，双击它播放答对反馈音；按 F 键进入全屏。',
+    goal: '认识光具座各器材的名称与作用，明确实验目的，掌握观察与记录的四个要点。',
+    points: [
+      '蜡烛（烛焰）是发光物体，也是实验中的「物」；凸透镜是会聚元件，本实验取焦距 f = 10 cm。',
+      '光屏用来承接实像，沿光具座移动光屏直到像最清晰，此时光屏到透镜的距离就是像距 v。',
+      '光具座固定三件器材，刻度尺读出位置并计算物距 u 与像距 v；平行光源可帮助寻找焦点、测量焦距。',
+      '实验目的：探究像的虚实、大小、正倒与物距 u 的关系，找出 u = f 与 u = 2f 两个分界点。',
+    ],
+    question: '为什么必须让烛焰、凸透镜和光屏的中心大致在同一高度？',
+    answer: '这样烛焰发出的光经凸透镜折射后，像才能落在光屏中央，便于观察像的大小、正倒并准确比较像距。',
+    operation: '依次点击图中 6 个光点查看器材说明；点击「查看实验步骤」翻到第 3 页；鼠标悬停该按钮显示翻页提示卡；按住按钮触发弹跳动画、松开复位；点击右下角「提示音」播放内嵌 WAV，双击切换到答对反馈音；按 H 显示 / 隐藏翻页提示，按 F 进入全屏；点击空白画布收起提示并停止音频。',
+    transition: '认识器材后，我们按规范步骤动手：先看实验步骤与安全规范。',
+    board: '共轴调节：烛焰、凸透镜、光屏的中心大致在同一高度',
+  });
   return p;
 }
 
-// ---------------------------------------------------------------- 03 概念图
+// ---------------------------------------------------------------- 03 实验步骤与安全规范
+function buildStepsPage(): Page {
+  const p = page(
+    'opt-steps', '实验步骤与安全规范',
+    { type: 'gradient', color: '#0C1628', color2: '#111C30', angle: 155 },
+    { type: 'cube', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const kick = kicker('opt-st-kicker', '实验步骤 · PROCEDURE & SAFETY');
+  const num = pageNum('opt-st-num', '03 / 11');
+  const title = pageTitle('opt-st-title', '五步完成实验，安全牢记心间', 1500);
+  const lead = t({
+    id: 'opt-st-lead', name: '页面引导语', x: 122, y: 194, width: 1200, height: 34,
+    text: '点击步骤条切换步骤，把操作排好顺序，再完成安全自查与限时小测；按 1 / 2 可快速跳页',
+    style: { fontSize: 21, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
+  const slogan = t({
+    id: 'opt-st-slogan', name: '页面关键词标语', x: 850, y: 136, width: 420, height: 44,
+    text: '安全第一 · 规范操作 · 细心读数', style: { fontSize: 22, fontWeight: 600, color: C.amber, valign: 'middle', wrap: false },
+  });
+
+  // 顶部：五步实验流程步骤条（点击写变量 step_now）
+  const stepNode = stepper({
+    id: 'opt-st-stepper', name: '实验五步流程步骤条', x: 120, y: 236, width: 1280, height: 168,
+    orientation: 'horizontal', activeIndex: 0, clickable: true, variableName: 'step_now',
+    steps: [
+      { id: 'opt-st-step-1', title: '共轴调节', desc: '烛焰、透镜、光屏中心大致同高', icon: 'alignCenter' },
+      { id: 'opt-st-step-2', title: '选定焦距', desc: '取 f = 10 cm，标出 F 与 2F', icon: 'target' },
+      { id: 'opt-st-step-3', title: '放置蜡烛', desc: '按所选区间放好蜡烛并固定', icon: 'fire' },
+      { id: 'opt-st-step-4', title: '移动光屏', desc: '移到像最清晰，读出像距 v', icon: 'monitor' },
+      { id: 'opt-st-step-5', title: '记录成像', desc: '记下正倒、大小、虚实与 u、v', icon: 'edit' },
+    ],
+    style: {
+      accent: C.amber, doneColor: C.green, lineColor: '#3B5B86', titleColor: C.text, descColor: C.textSoft,
+      cardBg: '#13243D', borderColor: C.panelLine, titleSize: 21, descSize: 16, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  // 顶部右侧：180 秒限时实验计时器
+  const timerNode = timer({
+    id: 'opt-st-timer', name: '180 秒限时实验计时器', x: 1420, y: 242, width: 380, height: 156,
+    mode: 'countdown', duration: 180, autoStart: false, showControls: true, finishedText: '时间到！整理数据',
+    style: { color: C.text, bg: C.panel, borderColor: C.panelLine, accent: C.amber, fontSize: 44, radius: 20 },
+    shadow: cardShadow,
+  });
+
+  // 左侧：操作顺序拖拽排序（5 个操作，判题写变量 step_order）
+  const sortNode = sortable({
+    id: 'opt-st-sort', name: '找像实验操作顺序拖拽排序', x: 120, y: 416, width: 500, height: 492,
+    prompt: '拖拽排序：给找像实验操作排好顺序',
+    items: [
+      { id: 'opt-st-sort-1', text: '把蜡烛放在远离透镜处（u > 2f）并固定' },
+      { id: 'opt-st-sort-2', text: '调节烛焰、凸透镜与光屏的中心大致同高' },
+      { id: 'opt-st-sort-3', text: '前后移动光屏，直到像最清晰，读出像距 v' },
+      { id: 'opt-st-sort-4', text: '改变物距 u，再测两组并记录像的性质' },
+      { id: 'opt-st-sort-5', text: '熄灭蜡烛，整理器材并复位光具座' },
+    ],
+    correctOrder: ['opt-st-sort-2', 'opt-st-sort-1', 'opt-st-sort-3', 'opt-st-sort-4', 'opt-st-sort-5'],
+    orientation: 'vertical', shuffle: true, variableName: 'step_order',
+    explanation: '先共轴调节，再放蜡烛、移光屏找像，改变物距重复测量，最后整理器材。',
+    correctText: '排序正确！实验操作顺序已经理清。',
+    wrongText: '顺序还不对，想想哪一步最先做、哪一步放在最后。',
+    style: {
+      promptColor: C.text, itemBg: '#142640', itemBorder: '#3B5B86', itemTextColor: C.text,
+      activeBg: '#1E3A5E', activeBorder: C.amber, correctColor: C.green, wrongColor: C.red,
+      accent: C.amber, fontSize: 20, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  // 中部：内嵌光具座装置示意图（原创 SVG）
+  const benchImg = img({
+    id: 'opt-st-bench-img', name: '光具座实验装置示意图', alt: '光具座实验装置示意图：蜡烛、凸透镜与光屏依次放在带刻度尺的光具座上，标注主光轴、F、2F、物距 u = 30 cm 与像距 v = 15 cm',
+    x: 14, y: 12, width: 432, height: 238, assetId: 'opt-asset-bench', fit: 'contain', radius: 12,
+    border: { color: '#2B4A73', width: 1, opacity: 1 },
+  });
+  const benchCard = group(
+    [
+      panelBg('opt-st-bench-bg', '装置图底板', 0, 0, 460, 292, 22),
+      benchImg,
+      t({ id: 'opt-st-bench-caption', name: '装置图图注', x: 14, y: 254, width: 432, height: 26, text: '图：光具座实验装置（示例：u = 30 cm，v = 15 cm）', style: { fontSize: 16, fontWeight: 500, color: C.textMuted, align: 'center', valign: 'middle', wrap: false } }),
+    ],
+    { id: 'opt-st-bench-card', name: '光具座装置图卡片', x: 640, y: 416, width: 460, height: 292 },
+  );
+
+  // 中部下方：安全注意事项卡片（3 个热点 + 安全自查按钮与条件反馈）
+  const safeBtn = btn({
+    id: 'opt-st-safe-btn', name: '标记安全自查按钮', x: 298, y: 8, width: 146, height: 36,
+    label: '标记自查', icon: 'shield', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: '#1E6F78', hoverBackground: '#2A8F99', textColor: '#F2FFFD', fontSize: 16, fontWeight: 600, radius: 12, borderColor: C.cyan, borderWidth: 2, paddingX: 8 },
+  });
+  const safePressClip = animate(safeBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(safeBtn, 'click', [
+    act.toggleVar('safety_done'),
+    act.branch(when('safety_done', 'truthy'), [
+      act.hide('opt-st-safe-hint', 'fade'),
+      act.hide('opt-st-safe-todo', 'fade'),
+      act.show('opt-st-safe-done', 'pop'),
+      act.audio('opt-asset-chime', false),
+    ], [
+      act.hide('opt-st-safe-hint', 'fade'),
+      act.hide('opt-st-safe-done', 'fade'),
+      act.show('opt-st-safe-todo', 'rise'),
+      act.audio('opt-asset-alert', false),
+    ]),
+  ]);
+  interact(safeBtn, 'pressDown', [act.play('opt-st-safe-btn', safePressClip.id)]);
+  interact(safeBtn, 'pressUp', [act.stop('opt-st-safe-btn', safePressClip.id, true)]);
+
+  const safeCard = group(
+    [
+      panelBg('opt-st-safe-bg', '安全注意底板', 0, 0, 460, 188, 22),
+      t({ id: 'opt-st-safe-title', name: '安全注意标题', x: 16, y: 10, width: 280, height: 28, text: '安全注意事项（点击光点）', style: { fontSize: 18, fontWeight: 700, color: C.amber, valign: 'middle', wrap: false } }),
+      safeBtn,
+      spot('opt-st-hs-hot', '安全热点 · 防烫伤', 34, 48, '防烫伤', '点燃的蜡烛火焰温度很高：不要用手直接触碰火焰或烛身；用完及时熄灭蜡烛，并远离书本、窗帘等易燃物。', 'bottom', C.flame, 300),
+      spot('opt-st-hs-glass', '安全热点 · 防破碎', 178, 48, '防破碎', '凸透镜是玻璃元件：轻拿轻放，不要用手指触摸镜面；若不慎滑落，不要徒手捡拾碎片，立即报告老师。', 'bottom', C.cyan, 300),
+      spot('opt-st-hs-tilt', '安全热点 · 防倾倒', 322, 48, '防倾倒', '移动光屏或透镜前先松开底座固定旋钮，再沿导轨缓慢滑动，防止器材倾倒或相互碰撞。', 'bottom', C.amber, 300),
+      t({ id: 'opt-st-safe-hint', name: '安全自查提示', x: 16, y: 146, width: 428, height: 34, text: '点击「标记自查」逐项确认安全注意事项', style: { fontSize: 17, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false } }),
+      t({ id: 'opt-st-safe-done', name: '安全自查完成反馈（初始隐藏）', x: 16, y: 146, width: 428, height: 34, text: '安全自查已完成，可以开始限时实验', style: { fontSize: 17, fontWeight: 700, color: C.green, valign: 'middle', wrap: false }, visible: false }),
+      t({ id: 'opt-st-safe-todo', name: '安全自查待确认反馈（初始隐藏）', x: 16, y: 146, width: 428, height: 34, text: '再点一次可重新确认：防烫伤、防破碎、防倾倒', style: { fontSize: 17, fontWeight: 700, color: '#FFB347', valign: 'middle', wrap: false }, visible: false }),
+    ],
+    { id: 'opt-st-safe-card', name: '安全注意事项卡片', x: 640, y: 720, width: 460, height: 188 },
+  );
+
+  // 右侧：安全与步骤随堂小测（4 选项，写变量 step_quiz）
+  const quizNode = quiz({
+    id: 'opt-st-quiz', name: '实验安全与步骤随堂小测', x: 1120, y: 416, width: 680, height: 492,
+    prefix: '检测 · 安全与步骤',
+    question: '关于实验安全与器材整理，下列做法正确的是？',
+    options: [
+      { id: 'opt-st-q-opt-a', text: '用手触摸刚熄灭的烛芯判断温度', correct: false },
+      { id: 'opt-st-q-opt-b', text: '熄灭蜡烛、远离书本后再整理器材', correct: true },
+      { id: 'opt-st-q-opt-c', text: '把凸透镜放在桌沿，方便随时拿取', correct: false },
+      { id: 'opt-st-q-opt-d', text: '实验结束先收光屏，不必复位光具座', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'step_quiz',
+    explanation: '实验结束应先熄灭蜡烛并远离易燃物；透镜与光屏轻拿轻放，器材全部复位，防止烫伤、破碎与倾倒。',
+    correctText: '回答正确！安全规范与器材整理都要记牢。',
+    wrongText: '再想想：哪种做法既避免烫伤，又能保护器材？',
+    style: {
+      questionColor: C.text, textColor: '#E1ECFA', cardBg: C.panel, cardBorder: C.panelLine,
+      optionBg: '#142640', optionHoverBg: '#1B3354', accent: C.amber, correctColor: C.green, wrongColor: C.red,
+      fontSize: 20, questionSize: 24, radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 底部导航与提示音按钮
+  const prev = navPrev('opt-st-prev');
+  interact(prev, 'click', [act.prev()]);
+  const next = navNext('opt-st-next', '进入概念图', 326, 260);
+  interact(next, 'click', [act.next()]);
+  const nextPressClip = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(next, 'pressDown', [act.play('opt-st-next', nextPressClip.id)]);
+  interact(next, 'pressUp', [act.stop('opt-st-next', nextPressClip.id, true)]);
+  const hint = navHint('opt-st-navhint', 618, 880, '点击步骤条切换步骤；按 H 显示 / 隐藏欢迎提示，按 1 / 2 可跳页');
+  const audioBtn = btn({
+    id: 'opt-st-audio', name: '安全提醒音按钮', x: 1640, y: 930, width: 160, height: 64,
+    label: '提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { ...btnGhost, fontSize: 22 },
+  });
+  interact(audioBtn, 'click', [act.audio('opt-asset-alert', false)]);
+  interact(audioBtn, 'doubleClick', [act.audio('opt-asset-chime', false)]);
+  const welcome = tipCard('opt-st-welcome', '欢迎提示卡（初始隐藏）', 1340, 56, 280, 48, '先看步骤，再动手实验', C.cyan, 'sparkles');
+
+  add(p, kick, num, title, lead, slogan, stepNode, timerNode, sortNode, benchCard, safeCard, quizNode, prev, next, hint, audioBtn, welcome);
+
+  // 页面级交互：进入时重置步骤变量并自动弹出欢迎提示（wait 编排）；快捷键与空白处收起
+  interact(p, 'pageEnter', [
+    act.setVar('step_now', '0'),
+    act.setVar('step_order', '0'),
+    act.setVar('step_quiz', '0'),
+    act.setVar('safety_done', 'false'),
+    act.wait(500),
+    act.show('opt-st-welcome', 'rise'),
+  ]);
+  interact(p, 'keyDown', [act.goto('opt-inquiry')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('opt-data')], { key: '2' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('opt-st-welcome', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [
+    act.hide('opt-st-welcome', 'fade'),
+    act.hide('opt-st-safe-done', 'fade'),
+    act.hide('opt-st-safe-todo', 'fade'),
+    act.show('opt-st-safe-hint', 'fade'),
+    act.setVar('safety_done', 'false'),
+    act.stopAudio(),
+  ]);
+
+  animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
+  animate(num, 'fadeIn', { duration: 320 });
+  animate(title, 'riseIn', { duration: 460 });
+  animate(lead, 'fadeIn', { duration: 320 });
+  animate(slogan, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
+  animate(stepNode, 'slideInLeft', { duration: 520 });
+  animate(timerNode, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 420 });
+  animate(sortNode, 'riseIn', { duration: 420 });
+  animate(benchCard, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 420 });
+  animate(safeCard, 'riseIn', { duration: 400 });
+  animate(quizNode, 'slideInRight', { duration: 480 });
+  animate(prev, 'riseIn', { duration: 340 });
+  animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
+  animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
+  animate(audioBtn, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 320 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '动手之前先过三关：流程、顺序与安全。第一关看顶部步骤条，依次点击五步——共轴调节、选定焦距、放置蜡烛、移动光屏、记录成像；每点一步，上方的圆形标记与连接线会同步高亮，黄色对勾表示已完成。第二关在左侧拖拽排序：先共轴调节，再把蜡烛放在远处（u > 2f）并固定，然后前后移动光屏找到最清晰的像，改变物距再测两组，最后熄灭蜡烛、整理器材并复位光具座；点击「检查顺序」查看结果。第三关看中部的光具座装置图与 3 个安全热点：防烫伤、防破碎、防倾倒；点击「标记自查」按钮会切换变量 safety_done，并在「已完成」与「待确认」两种反馈之间切换，再次点击可重新确认。右侧是 180 秒限时计时器，点击开始即可计时，便于安排小组实验；下方 4 道安全小测点击选项即时判定。按 1 跳到核心探究、按 2 跳到数据与规律、按 H 显示 / 隐藏欢迎提示、按 F 进入全屏；点击空白处收起提示并复位安全自查状态。',
+    goal: '掌握凸透镜成像实验的五步流程与正确操作顺序，明确三项安全注意事项，并能用计时器控制小组实验节奏。',
+    points: [
+      '实验流程五步：共轴调节 → 选定焦距（f = 10 cm）→ 放置蜡烛 → 移动光屏找最清晰的像 → 记录成像性质与 u、v。',
+      '操作顺序：先共轴、再放蜡烛，找到清晰的像后再改变物距重复测量，最后整理器材、复位光具座。',
+      '安全规范：防烫伤（不触碰烛焰与烛身、远离易燃物）、防破碎（轻拿轻放透镜、不触摸镜面）、防倾倒（先松旋钮再滑动）。',
+      '限时实验：用 180 秒计时器控制节奏，先完成一组测量，再改变物距重复测量。',
+    ],
+    question: '如果先把光屏随便放好再点蜡烛，可能会遇到什么问题？',
+    answer: '像可能落在光屏之外或偏离光屏中央；应先共轴调节，再沿导轨移动光屏寻找最清晰的像，才能正确读出像距 v。',
+    operation: '点击步骤条任一步切换进度并写入 step_now；在左侧拖拽卡片完成排序后点击「检查顺序」写入 step_order；点击 3 个安全热点查看要点；点击「标记自查」切换 safety_done 并查看条件反馈；点击计时器的「开始」开启 180 秒倒计时；点击下方「提示音」播放安全提醒音，双击播放课堂提示音；按 H 显示 / 隐藏欢迎提示，按 1 / 2 跳页，按 F 进入全屏。',
+    transition: '流程与安全都清楚了，接下来用概念图认识主光轴、焦点与两个距离。',
+    board: '五步：共轴 → 定焦 → 放物 → 移屏 → 记录；安全：防烫、防碎、防倒',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 04 概念图
 function buildConceptsPage(): Page {
   const p = page(
     'opt-concepts', '概念图',
@@ -474,8 +1002,13 @@ function buildConceptsPage(): Page {
   );
 
   const kick = kicker('opt-c3-kicker', '概念建构 · CONCEPTS');
-  const num = pageNum('opt-c3-num', '03 / 08');
+  const num = pageNum('opt-c3-num', '04 / 11');
   const title = pageTitle('opt-c3-title', '认识主光轴、焦点与两个距离', 1500);
+  const lead = t({
+    id: 'opt-c3-lead', name: '页面引导语', x: 900, y: 134, width: 740, height: 38,
+    text: '先认准五个概念，再分清实像与虚像，最后显示辅助光路验证成像位置',
+    style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
 
   // 成像光路概念图（面板内相对坐标，f = 140px）
   const auxGroup = group(
@@ -552,6 +1085,12 @@ function buildConceptsPage(): Page {
     style: { background: '#1E6F78', hoverBackground: '#2A8F99', textColor: '#F2FFFD', fontSize: 20, fontWeight: 600, radius: 16, borderColor: C.cyan, borderWidth: 2, paddingX: 16 },
   });
   interact(toggleBtn, 'click', [act.toggle('opt-c3-aux', 'fade')]);
+  interact(toggleBtn, 'doubleClick', [act.audio('opt-asset-chime', false)]);
+  const togglePressClip = animate(toggleBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(toggleBtn, 'pressDown', [act.play('opt-c3-toggle-btn', togglePressClip.id)]);
+  interact(toggleBtn, 'pressUp', [act.stop('opt-c3-toggle-btn', togglePressClip.id, true)]);
+  interact(toggleBtn, 'hoverEnter', [act.show('opt-c3-toggle-tip', 'fade')]);
+  interact(toggleBtn, 'hoverLeave', [act.hide('opt-c3-toggle-tip', 'fade')]);
   const toggleCard = group(
     [
       panelBg('opt-c3-toggle-bg', '辅助光路底板', 0, 0, 364, 200, 22),
@@ -565,12 +1104,23 @@ function buildConceptsPage(): Page {
   interact(prev, 'click', [act.prev()]);
   const next = navNext('opt-c3-next', '进入核心探究', 326, 270);
   interact(next, 'click', [act.next()]);
-  const hint = navHint('opt-c3-navhint', 624, 780, '点击卡片翻面；试试显示 / 隐藏辅助光路');
+  const nextPressClip = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(next, 'hoverEnter', [act.show('opt-c3-next-tip', 'rise')]);
+  interact(next, 'hoverLeave', [act.hide('opt-c3-next-tip', 'fade')]);
+  interact(next, 'pressDown', [act.play('opt-c3-next', nextPressClip.id)]);
+  interact(next, 'pressUp', [act.stop('opt-c3-next', nextPressClip.id, true)]);
+  const nextTip = tipCard('opt-c3-next-tip', '翻页提示卡（初始隐藏）', 326, 882, 470, 44, '下一页：核心探究 · 滑块与自动判断区间', C.cyan, 'arrowRight');
+  const toggleTip = tipCard('opt-c3-toggle-tip', '辅助光路提示卡（初始隐藏）', 916, 884, 364, 40, '点击显隐辅助光路，双击播放提示音', C.cyan, 'eye');
+  const hint = navHint('opt-c3-navhint', 624, 780, '点击卡片翻面；试试显示 / 隐藏辅助光路；按 H 查看提示');
 
-  add(p, kick, num, title, diagramGroup, realFlip, virtualFlip, flipHint, explain, toggleCard, prev, next, hint);
+  add(p, kick, num, title, lead, diagramGroup, realFlip, virtualFlip, flipHint, explain, toggleCard, prev, next, hint, nextTip, toggleTip);
+  interact(p, 'keyDown', [act.toggle('opt-c3-next-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-c3-aux', 'fade'), act.hide('opt-c3-next-tip', 'fade'), act.hide('opt-c3-toggle-tip', 'fade'), act.stopAudio()]);
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
   animate(title, 'riseIn', { duration: 480 });
+  animate(lead, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 340 });
   animate(diagramGroup, 'slideInLeft', { duration: 560 });
   animate(realFlip, 'riseIn', { duration: 420 });
   animate(virtualFlip, 'riseIn', { startMode: 'withPrev', delay: 40, duration: 420 });
@@ -580,11 +1130,26 @@ function buildConceptsPage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
 
-  notes(p, '【约 3 分钟】先认识五个关键词：主光轴、焦点 F、二倍焦距 2F、物距 u 与像距 v。物距 u 是物到光心的距离，像距 v 是像到光心的距离，焦距 f 是焦点到光心的距离，本实验 f = 10 cm。点击两张翻转卡片对比实像与虚像：实像由实际光线相交而成，能被光屏承接且倒立；虚像由折射光线的反向延长线相交而成，光屏承接不到且正立。最后点击「显示 / 隐藏辅助光路」，观察三条特殊光线如何会聚成像。');
+  richNotes(p, {
+    minutes: 3,
+    script: '先认识五个关键词：主光轴、焦点 F、二倍焦距 2F、物距 u 与像距 v。物距 u 是物到光心的距离，像距 v 是像到光心的距离，焦距 f 是焦点到光心的距离，本实验 f = 10 cm，所以 2f = 20 cm。图中蜡烛在 2F 以外，像成在 F 与 2F 之间，是倒立、缩小的实像。点击两张翻转卡片对比实像与虚像：实像由实际光线相交而成，能被光屏承接且倒立；虚像由折射光线的反向延长线相交而成，光屏承接不到且正立。最后点击「显示 / 隐藏辅助光路」或双击该按钮播放提示音，观察三条特殊光线如何会聚成像；鼠标悬停在「进入核心探究」上会出现翻页提示。按 H 显示 / 隐藏翻页提示，按 F 进入全屏；点击空白处收起辅助光路与提示卡。',
+    goal: '建立主光轴、焦点、焦距、二倍焦距、物距与像距等基本概念，分清实像与虚像的判断标准。',
+    points: [
+      '主光轴是过透镜两个球面球心的直线，透镜的光心 O 在主光轴上；焦点到光心的距离叫焦距 f，本实验 f = 10 cm。',
+      '物距 u 是物体到光心的距离，像距 v 是像到光心的距离；图中蜡烛在 2F 以外，像落在 F 与 2F 之间。',
+      '实像由实际光线相交而成，能用光屏承接、总是倒立、与物异侧；虚像由反向延长线相交而成，不能用光屏承接、正立、与物同侧。',
+      '三条特殊光线：平行于主光轴的光线折射后过焦点，过光心的光线方向不变，过焦点的光线折射后平行于主光轴。',
+    ],
+    question: '同样能被眼睛看到，实像和虚像最根本的区别是什么？',
+    answer: '能否用光屏承接。实像是实际光线相交形成的，可以成在光屏上；虚像是折射光线的反向延长线相交形成的，光屏承接不到。',
+    operation: '点击图中 5 个光点查看概念说明；点击两张翻转卡片翻面；点击「显示 / 隐藏辅助光路」切换三条特殊光线，双击该按钮播放课堂提示音，按住它触发弹跳反馈；悬停「进入核心探究」显示翻页提示，按住触发弹跳、松开复位；按 H 显示 / 隐藏翻页提示，按 F 进入全屏；点击空白处隐藏辅助光路与提示卡。',
+    transition: '概念清楚了，我们进入核心探究：拖动滑块改变物距，看看像会怎样变化。',
+    board: '一倍焦距分虚实，二倍焦距分大小；实像异侧倒立，虚像同侧正立',
+  });
   return p;
 }
 
-// ---------------------------------------------------------------- 04 核心探究
+// ---------------------------------------------------------------- 05 核心探究
 interface CaseEntry {
   id: string;
   name: string;
@@ -650,8 +1215,13 @@ function buildInquiryPage(): Page {
   );
 
   const kick = kicker('opt-c4-kicker', '核心探究 · CORE INQUIRY');
-  const num = pageNum('opt-c4-num', '04 / 08');
+  const num = pageNum('opt-c4-num', '05 / 11');
   const title = pageTitle('opt-c4-title', '物距变了，像会怎样变化？', 1300);
+  const lead = t({
+    id: 'opt-c4-lead', name: '页面引导语', x: 800, y: 134, width: 860, height: 38,
+    text: '切换区间看光路，拖动滑块改变物距 u，再试试「自动判断」，看看区间与像的性质如何对应',
+    style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
 
   // 共享舞台：光具座、凸透镜、主光轴与 F / 2F 标记（无入场片段）
   const stageBg = group(
@@ -819,6 +1389,13 @@ function buildInquiryPage(): Page {
   ];
   interact(autoBtn, 'click', autoActions);
   animate(autoBtn, 'pop', { trigger: 'click', duration: 360 });
+  const autoPressClip = animate(autoBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(autoBtn, 'hoverEnter', [act.show('opt-c4-auto-tip', 'fade')]);
+  interact(autoBtn, 'hoverLeave', [act.hide('opt-c4-auto-tip', 'fade')]);
+  interact(autoBtn, 'pressDown', [act.play('opt-c4-auto', autoPressClip.id)]);
+  interact(autoBtn, 'pressUp', [act.stop('opt-c4-auto', autoPressClip.id, true)]);
+  interact(autoBtn, 'doubleClick', [act.audio('opt-asset-chime', false)]);
+  const autoTip = tipCard('opt-c4-auto-tip', '自动判断提示卡（初始隐藏）', 770, 288, 470, 56, '按 u 自动切换光路；双击可播放提示音', C.amber, 'target');
 
   const specialHint = group(
     [
@@ -836,7 +1413,7 @@ function buildInquiryPage(): Page {
       t({ id: 'opt-c4-panel-title', name: '控制面板标题', x: 100, y: 32, width: 380, height: 44, text: '拖动滑块，观察物距', style: { fontSize: 28, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.35, wrap: false } }),
       t({ id: 'opt-c4-value', name: '物距动态数值', x: 28, y: 100, width: 454, height: 72, text: '物距 u = {{u_cm}} cm', background: { type: 'linear', color: '#172B47', color2: '#12233B', angle: 145, opacity: 1 }, padding: 8, radius: 16, style: { fontSize: 42, fontWeight: 800, color: C.amber, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false } }),
       sliderNode,
-      t({ id: 'opt-c4-slider-hint', name: '滑块操作提示', x: 28, y: 320, width: 454, height: 36, text: '拖动滑块观察物距变化', style: { fontSize: 23, fontWeight: 600, color: C.cyan, valign: 'middle', wrap: false } }),
+      t({ id: 'opt-c4-slider-hint', name: '滑块操作提示', x: 28, y: 320, width: 454, height: 36, text: '拖动滑块观察物距变化，再点自动判断', style: { fontSize: 23, fontWeight: 600, color: C.cyan, valign: 'middle', wrap: false } }),
       t({ id: 'opt-c4-slider-note', name: '滑块说明', x: 28, y: 362, width: 454, height: 86, text: '滑块实时显示物距数值；上方 4 个区间按钮用于切换对应的光路图与成像性质。', style: { fontSize: 20, fontWeight: 400, color: C.textMuted, lineHeight: 1.6, wrap: true } }),
       t({ id: 'opt-c4-case-var', name: '当前区间动态文本', x: 28, y: 460, width: 454, height: 34, text: '当前区间：{{u_case}}', style: { fontSize: 22, fontWeight: 600, color: '#8FF0E4', valign: 'middle', wrap: false } }),
       autoBtn,
@@ -849,15 +1426,19 @@ function buildInquiryPage(): Page {
   interact(prev, 'click', [act.prev()]);
   const next = navNext('opt-c4-next', '查看数据与规律', 326, 270);
   interact(next, 'click', [act.next()]);
-  const hint = navHint('opt-c4-navhint', 624, 800, '先点区间按钮切换光路，再拖滑块并试试「自动判断」');
+  const hint = navHint('opt-c4-navhint', 624, 800, '先点区间按钮切换光路，再拖滑块并试试「自动判断」；按 H 隐藏提示');
 
-  add(p, stageBg, ...caseGroups, ...rangeButtons, controlPanel, prev, next, hint);
+  add(p, stageBg, lead, ...caseGroups, ...rangeButtons, controlPanel, autoTip, prev, next, hint);
 
   // 每次进入本页重置物距与区间变量，保证滑块初值与自动判断一致
   interact(p, 'pageEnter', [act.setVar('u_cm', '15'), act.setVar('u_case', 'u > 2f')]);
+  interact(p, 'keyDown', [act.toggle('opt-c4-auto-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-c4-auto-tip', 'fade'), act.hide('opt-c4-special', 'fade'), act.stopAudio()]);
 
   // 入场节奏：共享舞台淡入 → 四个区间按钮同拍出现 → 控制面板 → 底部导航，总时长约 1.9 秒
   animate(stageBg, 'zoomIn', { startMode: 'delay', delay: 0, duration: 480 });
+  animate(lead, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
   animate(rangeButtons[0], 'riseIn', { duration: 340 });
   for (let i = 1; i < rangeButtons.length; i += 1) {
     animate(rangeButtons[i], 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
@@ -867,11 +1448,26 @@ function buildInquiryPage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 360 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
 
-  notes(p, '【约 6 分钟 · 互动重点】先点 4 个区间按钮：u > 2f 成倒立缩小实像（照相机），u = 2f 成倒立等大实像，f < u < 2f 成倒立放大实像（投影仪），u < f 成正立放大虚像（放大镜）；每次切换只显示对应光路与结论卡。再拖动右侧滑块改变物距 u，动态文本会实时显示「物距 u = {{u_cm}} cm」；点击「按物距自动判断区间」会依据 u 自动切换到对应光路，当 u = 10 cm（u = f）时提示不成像。滑块用于演示物距数值变化，区间按钮负责切换成像光路，请引导学生把两者结合观察。');
+  richNotes(p, {
+    minutes: 6,
+    script: '互动重点：先点 4 个区间按钮：u > 2f 成倒立缩小实像（照相机），u = 2f 成倒立等大实像，f < u < 2f 成倒立放大实像（投影仪），u < f 成正立放大虚像（放大镜）；每次切换只显示对应光路与结论卡。再拖动右侧滑块改变物距 u，动态文本会实时显示「物距 u = {{u_cm}} cm」；点击「按物距自动判断区间」会依据 u 自动切换到对应光路，当 u = 10 cm（u = f）时提示不成像。滑块用于演示物距数值变化，区间按钮负责切换成像光路，请引导学生把两者结合观察。每一次切换后，请学生用「物距区间 → 像距范围 → 像的性质 → 生活应用」的句式复述结论。鼠标悬停在「按物距自动判断区间」上会显示提示卡，按住会触发弹跳动画，双击可播放提示音；按 H 显示 / 隐藏提示卡，按 F 进入全屏；点击空白画布可收起提示卡与不成像提示。',
+    goal: '通过切换区间、拖动滑块与条件分支自动判断，归纳凸透镜成像的虚实、大小、正倒与物距 u 的对应关系。',
+    points: [
+      'u > 2f 时成倒立、缩小的实像，f < v < 2f，应用是照相机；u = 2f 时成倒立、等大的实像，v = 2f，是放大与缩小的分界点。',
+      'f < u < 2f 时成倒立、放大的实像，v > 2f，应用是投影仪；u < f 时成正立、放大的虚像，像与物同侧，光屏承接不到。',
+      'u = f 时折射光线平行射出，不成像；u = f 是实像与虚像的分界点。',
+      '成实像时「物近像远像变大」：滑块显示的物距数值与自动判断结果要相互对照。',
+    ],
+    question: '把蜡烛从 30 cm 处慢慢靠近透镜到 15 cm 处，像的大小和像距怎样变化？',
+    answer: '像距变大，像由缩小变为放大；两者都是倒立的实像，说明成实像时物近像远像变大。',
+    operation: '点击 4 个区间按钮切换光路与结论卡（每次会写入 u_case 并隐藏 u = f 提示）；拖动「物距 u」滑块改变 u_cm，动态文本实时更新；点击「按物距自动判断区间」执行条件分支：u > 20 显示缩小实像，u = 20 显示等大实像，10 < u < 20 显示放大实像，u < 10 显示放大虚像，u = 10 弹出不成像提示；悬停自动判断按钮显示提示卡，按住触发弹跳、松开复位，双击播放提示音；按 H 显示 / 隐藏提示卡，按 F 进入全屏；进入页面会把 u_cm 重置为 15、u_case 重置为 u > 2f。',
+    transition: '多组物距对应多组数据，接下来到数据与规律页读表、看图、找规律。',
+    board: '一倍焦距分虚实，二倍焦距分大小；物近像远像变大',
+  });
   return p;
 }
 
-// ---------------------------------------------------------------- 05 数据与规律
+// ---------------------------------------------------------------- 06 数据与规律
 function buildDataPage(): Page {
   const p = page(
     'opt-data', '数据与规律',
@@ -880,8 +1476,13 @@ function buildDataPage(): Page {
   );
 
   const kick = kicker('opt-c5-kicker', '数据与规律 · DATA & RULES');
-  const num = pageNum('opt-c5-num', '05 / 08');
+  const num = pageNum('opt-c5-num', '06 / 11');
   const title = pageTitle('opt-c5-title', '数据与规律：物距变大，像距怎样变？', 1560);
+  const lead = t({
+    id: 'opt-c5-lead', name: '页面引导语', x: 1020, y: 136, width: 780, height: 40,
+    text: '示例数据 f = 10 cm：读表、看折线、找分界点，一起发现物距与像距的变化规律',
+    style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
 
   const chartNode = chart({
     id: 'opt-c5-chart', name: '物距与像距变化趋势折线图', x: 1020, y: 214, width: 780, height: 414,
@@ -945,26 +1546,52 @@ function buildDataPage(): Page {
     { id: 'opt-c5-formula-card', name: '成像公式与规律卡片', x: 120, y: 640, width: 860, height: 244 },
   );
 
+  // 规律洞察卡右上角的「显示交点提示」按钮
+  const tipBtn = btn({
+    id: 'opt-c5-tip-btn', name: '显示交点提示按钮', x: 566, y: 14, width: 190, height: 44,
+    label: '显示交点提示', icon: 'target', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: '#1E6F78', hoverBackground: '#2A8F99', textColor: '#F2FFFD', fontSize: 17, fontWeight: 600, radius: 12, borderColor: C.cyan, borderWidth: 2, paddingX: 10 },
+  });
   const insightCard = group(
     [
       panelBg('opt-c5-insight-bg', '规律洞察底板', 0, 0, 780, 240, 24),
       icon({ id: 'opt-c5-insight-icon', name: '规律洞察图标', x: 24, y: 14, width: 48, height: 48, icon: 'lightbulb', color: C.amber, strokeWidth: 2, background: { type: 'solid', color: '#223A5A' }, radius: 14 }),
       t({ id: 'opt-c5-insight-title', name: '规律洞察标题', x: 86, y: 18, width: 420, height: 38, text: '两条规律，一眼看懂', style: { fontSize: 28, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.35, wrap: false } }),
       t({ id: 'opt-c5-insight-body', name: '规律洞察正文', x: 26, y: 74, width: 728, height: 148, text: '① 物近像远像变大：成实像时，u 减小，v 增大，像变大。\n② u = 2f 是放大与缩小的分界点；u = f 是实像与虚像的分界点。\n③ 口诀：一倍焦距分虚实，二倍焦距分大小。', style: { fontSize: 21, fontWeight: 400, color: C.textSoft, lineHeight: 1.85, wrap: true } }),
+      tipBtn,
     ],
     { id: 'opt-c5-insight-card', name: '规律洞察卡片', x: 1020, y: 644, width: 780, height: 240 },
   );
+  interact(tipBtn, 'click', [act.toggle('opt-c5-intersect-tip', 'pop')]);
+  interact(tipBtn, 'doubleClick', [act.audio('opt-asset-chime', false)]);
+  const intersectTip = tipCard('opt-c5-intersect-tip', '交点提示卡（初始隐藏）', 1210, 330, 460, 108, '交点读数：u = v = 20 cm，即 u = 2f 时成倒立、等大的实像（v = 2f）。', C.amber, 'target');
 
   const prev = navPrev('opt-c5-prev');
   interact(prev, 'click', [act.prev()]);
-  const next = navNext('opt-c5-next', '走进生活应用', 326, 260);
+  const next = navNext('opt-c5-next', '误差分析与记录', 326, 290);
   interact(next, 'click', [act.next()]);
-  const hint = navHint('opt-c5-navhint', 612, 800, '读表看趋势：成实像时，物距 u 越小，像距 v 越大、像越大');
+  const nextPressClip = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(next, 'hoverEnter', [act.show('opt-c5-next-tip', 'rise')]);
+  interact(next, 'hoverLeave', [act.hide('opt-c5-next-tip', 'fade')]);
+  interact(next, 'pressDown', [act.play('opt-c5-next', nextPressClip.id)]);
+  interact(next, 'pressUp', [act.stop('opt-c5-next', nextPressClip.id, true)]);
+  const nextTip = tipCard('opt-c5-next-tip', '翻页提示卡（初始隐藏）', 326, 884, 470, 44, '下一页：误差分析与数据记录', C.cyan, 'arrowRight');
+  const audioBtn = btn({
+    id: 'opt-c5-audio', name: '提示音按钮', x: 1640, y: 930, width: 160, height: 64,
+    label: '提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { ...btnGhost, fontSize: 22 },
+  });
+  interact(audioBtn, 'click', [act.audio('opt-asset-chime', false)]);
+  const hint = navHint('opt-c5-navhint', 648, 780, '读表看趋势：成实像时，物距 u 越小，像距 v 越大、像越大；按 H 显示交点提示');
 
-  add(p, kick, num, title, chartNode, tableLabel, tableNode, tableNote, formulaCard, insightCard, prev, next, hint);
+  add(p, kick, num, title, lead, chartNode, tableLabel, tableNode, tableNote, formulaCard, insightCard, intersectTip, prev, next, nextTip, hint, audioBtn);
+  interact(p, 'keyDown', [act.toggle('opt-c5-intersect-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-c5-intersect-tip', 'fade'), act.hide('opt-c5-next-tip', 'fade'), act.stopAudio()]);
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
   animate(title, 'riseIn', { duration: 460 });
+  animate(lead, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 340 });
   animate(chartNode, 'chartReveal', { startMode: 'withPrev', delay: 80, duration: 900 });
   animate(tableLabel, 'fadeIn', { duration: 340 });
   animate(tableNode, 'slideInLeft', { duration: 500 });
@@ -974,12 +1601,241 @@ function buildDataPage(): Page {
   animate(prev, 'riseIn', { duration: 360 });
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 360 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
+  animate(audioBtn, 'fadeIn', { startMode: 'delay', delay: 950, duration: 320 });
 
-  notes(p, '【约 4 分钟】阅读表格中的 6 组实验记录（示例数据，f = 10 cm）：u 从 40 cm 减小到 12 cm 时，像距 v 从 13.3 cm 增大到 60 cm，像高比由 0.33 增大到 5.00，说明成实像时「物近像远像变大」。再看折线图：两条曲线在 u = v = 20 cm 处相交，这就是 2f 等大分界点。记住成实像时的公式 1/f = 1/u + 1/v，并特别提醒：u = f = 10 cm 时不成像，u < f 时成虚像且与物同侧。');
+  richNotes(p, {
+    minutes: 4,
+    script: '阅读表格中的 6 组实验记录（示例数据，f = 10 cm）：u 从 40 cm 减小到 12 cm 时，像距 v 从 13.3 cm 增大到 60 cm，像高比由 0.33 增大到 5.00，说明成实像时「物近像远像变大」。再看折线图：两条曲线在 u = v = 20 cm 处相交，这就是 2f 等大分界点。点击右下角「显示交点提示」或按 H 键，可以把交点读数单独标出来；双击该按钮播放提示音。记住成实像时的公式 1/f = 1/u + 1/v，并特别提醒：u = f = 10 cm 时不成像，u < f 时成虚像且与物同侧。表格中的数值按公式计算并取近似值，仅作教学示意，真实实验还要考虑读数误差。鼠标悬停「误差分析与记录」显示翻页提示，按住触发弹跳；按 F 进入全屏；点击空白画布收起提示卡。',
+    goal: '学会从数据表格与折线图中归纳成像规律，理解成像公式的适用条件及两个分界点。',
+    points: [
+      '成实像时物距 u 减小，像距 v 增大，像逐渐变大，即「物近像远像变大」；u = 40 cm 时 v = 13.3 cm，u = 15 cm 时 v = 30 cm。',
+      '折线图中两条曲线在 u = v = 20 cm 处相交，对应 u = 2f 成倒立、等大的实像，v = 2f。',
+      '成实像时可用 1/f = 1/u + 1/v 计算，本实验 f = 10 cm；u = f 不成像，u < f 成虚像且光屏承接不到。',
+      '表格数据为按公式计算的示例数据，用来观察变化趋势，不等于真实实验的精确测量值。',
+    ],
+    question: '从表中能否看出：物距 u 等于 2f 时，像距 v 有什么特别之处？',
+    answer: 'u = 20 cm 时 v = 20 cm，像高与物高之比为 1.00，成倒立、等大的实像，u = 2f 是放大与缩小的分界点。',
+    operation: '点击左下角「显示交点提示」切换图表上的交点读数卡，双击播放提示音；悬停「误差分析与记录」显示翻页提示，按住按钮触发弹跳、松开复位，点击进入第 7 页；点击右下角「提示音」播放内嵌 WAV，点击空白处停止音频；按 H 显示 / 隐藏交点提示，按 F 进入全屏。',
+    transition: '数据里有趋势，也有误差：下一页我们专门分析误差来源，并练习记录数据。',
+    board: '1/f = 1/u + 1/v；u = 2f 时 v = 2f；物近像远像变大',
+  });
   return p;
 }
 
-// ---------------------------------------------------------------- 06 生活应用
+// ---------------------------------------------------------------- 07 误差分析与数据记录
+function buildErrorPage(): Page {
+  const p = page(
+    'opt-error', '误差分析与数据记录',
+    { type: 'gradient', color: '#0C1628', color2: '#111C30', angle: 150 },
+    { type: 'wipe', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const kick = kicker('opt-er-kicker', '误差分析 · DATA & ERROR');
+  const num = pageNum('opt-er-num', '07 / 11');
+  const title = pageTitle('opt-er-title', '数据记录与误差分析：让结论更可靠', 1560);
+  const lead = t({
+    id: 'opt-er-lead', name: '页面引导语', x: 122, y: 194, width: 1200, height: 34,
+    text: '记录一组数据容易，说清误差才见真章：读表找规律，完成填空与连线，再翻开易错卡片，可点击「重置本页」重新练习',
+    style: { fontSize: 21, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
+  const slogan = t({
+    id: 'opt-er-slogan', name: '页面关键词标语', x: 950, y: 136, width: 370, height: 44,
+    text: '多次测量 · 取平均 · 找原因', style: { fontSize: 22, fontWeight: 600, color: C.amber, valign: 'middle', wrap: false },
+  });
+
+  // 左上：误差分析记录表（示例数据）
+  const tableLabel = t({
+    id: 'opt-er-table-label', name: '误差表标题', x: 120, y: 206, width: 600, height: 30,
+    text: '表 2 · 误差分析记录（示例数据）', style: { fontSize: 22, fontWeight: 600, color: C.cyan, valign: 'middle', wrap: false },
+  });
+  const tableHint = t({
+    id: 'opt-er-table-hint', name: '理论值提示文字', x: 600, y: 206, width: 340, height: 30,
+    text: '理论值按 1/u + 1/v = 1/f 计算', style: { fontSize: 17, fontWeight: 500, color: C.textMuted, align: 'right', valign: 'middle', wrap: false },
+  });
+  const tableNode = table({
+    id: 'opt-er-table', name: '误差分析记录表', x: 120, y: 240, width: 820, height: 272,
+    columns: ['测量次数', 'u/cm', 'v/cm', '像高/物高', '误差分析说明'],
+    rows: [
+      ['第 1 次', '30.0', '15.2', '0.51', '像最清晰处读数，偏大 0.2 cm'],
+      ['第 2 次', '30.0', '14.8', '0.49', '重复测量，偏小 0.2 cm'],
+      ['第 3 次', '20.0', '19.8', '0.99', '接近 2f，像边缘略模糊'],
+      ['第 4 次', '15.0', '30.6', '2.04', '像距大，读数误差被放大'],
+      ['平均值', '—', '15.0', '0.50', 'u = 30 cm 两次取平均：15.0 cm'],
+    ],
+    columnWeights: [0.95, 0.8, 0.8, 0.95, 2.6],
+    style: {
+      headerBg: '#1D3A5C', headerColor: C.amber, rowBg: '#0F1D32', altRowBg: '#132540',
+      borderColor: '#26405F', borderWidth: 1, textColor: '#E4EEFB', fontSize: 18, headerFontSize: 18,
+      paddingX: 12, rowHeight: 44, headerHeight: 48, radius: 16, align: 'center',
+    },
+    shadow: cardShadow,
+  });
+  const tableNote = t({
+    id: 'opt-er-table-note', name: '误差表说明', x: 122, y: 520, width: 820, height: 28,
+    text: '示例数据：f = 10 cm，同一物距重复测量取平均，可减小偶然误差；真实实验请如实记录。',
+    style: { fontSize: 18, fontWeight: 400, color: C.textMuted, valign: 'middle', wrap: false },
+  });
+
+  // 左下：结论填空（写变量 err_blank）
+  const fillNode = fillBlank({
+    id: 'opt-er-fill', name: '误差分析结论填空', x: 120, y: 556, width: 820, height: 350,
+    prefix: '结论填空 · 误差分析',
+    question: '多次测量取____可减小误差；读数偏差属于____误差。',
+    blanks: [
+      { id: 'opt-er-blank1', label: '第 1 空 · 多次测量取____', placeholder: '如：平均', answers: ['平均', '平均值', '均值', '平均数'], width: 170 },
+      { id: 'opt-er-blank2', label: '第 2 空 · 读数偏差属于____误差', placeholder: '如：偶然', answers: ['偶然', '随机', '偶然误差'], width: 170 },
+    ],
+    explanation: '多次测量取平均值可减小偶然误差；u = 30 cm 时 15.2 cm 与 14.8 cm 的平均值为 15.0 cm。',
+    correctText: '全部填对！误差分析的思路很清晰。',
+    wrongText: '还有空没填对：想想多次测量取什么，以及读数偏差属于哪类误差。',
+    variableName: 'err_blank',
+    style: {
+      questionColor: C.text, textColor: '#E4EEFB', cardBg: C.panel, cardBorder: C.panelLine,
+      inputBg: '#0A1628', inputBorder: '#3B5B86', focusColor: C.amber, accent: C.amber,
+      correctColor: C.green, wrongColor: C.red, fontSize: 19, questionSize: 23, radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右上：实验现象与可能原因连线配对（写变量 err_match）
+  const matchNode = matching({
+    id: 'opt-er-match', name: '误差现象与原因连线配对', x: 1020, y: 206, width: 780, height: 452,
+    prompt: '连线配对：把实验现象与可能原因连起来',
+    leftTitle: '实验现象', rightTitle: '可能原因',
+    pairs: [
+      { id: 'opt-er-pair-1', left: '像距读数忽大忽小', right: '光屏位置判断有偏差' },
+      { id: 'opt-er-pair-2', left: 'u 靠近 2f 时像略模糊', right: '像与光屏未完全重合' },
+      { id: 'opt-er-pair-3', left: '物距读成 30.5 cm', right: '视线未与刻度尺垂直' },
+      { id: 'opt-er-pair-4', left: 'u = 15 cm 时像距很大', right: '物距接近焦距，变化敏感' },
+    ],
+    shuffleRight: true, mode: 'click', variableName: 'err_match',
+    explanation: '读数偏差多来自光屏位置判断与视线角度；u 接近 f 时像距对物距变化更敏感，测量要更细心。',
+    correctText: '配对正确！误差来源分析得很到位。',
+    wrongText: '还有现象没找到原因，再想想它和哪一步操作有关。',
+    style: {
+      promptColor: C.text, textColor: C.text, cardBg: C.panel, cardBorder: C.panelLine,
+      activeColor: '#1E3A5E', correctColor: C.green, wrongColor: C.red, accent: C.amber,
+      fontSize: 18, radius: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：易错点翻转卡片
+  const flipNode = flip({
+    id: 'opt-er-flip', name: '易错点翻转卡 · 读数规范', x: 1020, y: 674, width: 496, height: 232, radius: 22,
+    titleSize: 24, bodySize: 18, hint: '点击翻面看规范做法', shadow: cardShadow,
+    front: { title: '易错点：读数时只看光屏中心？', body: '像最清晰的位置在哪里？\n读数前还要检查什么？\n点击翻面看规范做法。', background: '#13243D', color: C.text, accent: C.flameSoft },
+    back: { title: '规范做法：像最清晰 + 视线垂直', body: '移动光屏直到像边缘最清晰；\n视线与刻度尺垂直再读数；\n同一物距测 2~3 次取平均值。', background: '#3B2A1D', color: '#FFF6EC', accent: C.amber },
+  });
+
+  // 右下：数据记录进度卡（动态文本 + 累加变量 record_count + 分支反馈）
+  const progNode = progress({
+    id: 'opt-er-prog', name: '数据记录进度条', x: 16, y: 44, width: 228, height: 20,
+    value: 70, orientation: 'horizontal', trackColor: '#243A5A', fillColor: C.amber, fillColor2: C.flame,
+    radius: 10, showLabel: false, labelColor: C.text, fontSize: 16, labelPosition: 'right',
+  });
+  const recordText = t({
+    id: 'opt-er-record-text', name: '记录组数动态文本', x: 16, y: 72, width: 228, height: 34,
+    text: '已记录 {{record_count}} 组',
+    style: { fontSize: 20, fontWeight: 700, color: C.amber, align: 'center', valign: 'middle', wrap: false },
+  });
+  const recordBtn = btn({
+    id: 'opt-er-record-btn', name: '记录一组按钮', x: 16, y: 112, width: 228, height: 46,
+    label: '记录一组 +1', icon: 'plus', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: '#1E6F78', hoverBackground: '#2A8F99', textColor: '#F2FFFD', fontSize: 18, fontWeight: 600, radius: 14, borderColor: C.cyan, borderWidth: 2, paddingX: 14 },
+  });
+  const recordPressClip = animate(recordBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(recordBtn, 'click', [
+    act.addVar('record_count', '1'),
+    act.branch(when('record_count', 'gte', '4'), [
+      act.show('opt-er-record-done', 'pop'),
+      act.audio('opt-asset-success', false),
+    ], [
+      act.hide('opt-er-record-done', 'fade'),
+    ]),
+  ]);
+  interact(recordBtn, 'pressDown', [act.play('opt-er-record-btn', recordPressClip.id)]);
+  interact(recordBtn, 'pressUp', [act.stop('opt-er-record-btn', recordPressClip.id, true)]);
+  interact(recordText, 'doubleClick', [act.audio('opt-asset-success', false)]);
+  const recordPanel = group(
+    [
+      panelBg('opt-er-record-bg', '记录进度底板', 0, 0, 260, 232, 20),
+      t({ id: 'opt-er-record-title', name: '记录进度标题', x: 16, y: 10, width: 228, height: 28, text: '记录进度（示例）', style: { fontSize: 20, fontWeight: 700, color: C.text, valign: 'middle', wrap: false } }),
+      progNode,
+      recordText,
+      recordBtn,
+      t({ id: 'opt-er-record-done', name: '记录达标反馈（初始隐藏）', x: 16, y: 164, width: 228, height: 54, text: '已记录 4 组以上，可以开始分析误差了！', style: { fontSize: 15, fontWeight: 600, color: C.green, lineHeight: 1.45, valign: 'middle', wrap: true }, visible: false }),
+    ],
+    { id: 'opt-er-record', name: '记录进度卡片', x: 1540, y: 674, width: 260, height: 232 },
+  );
+
+  // 底部导航与重置按钮
+  const prev = navPrev('opt-er-prev');
+  interact(prev, 'click', [act.prev()]);
+  const next = navNext('opt-er-next', '走进生活应用', 326, 260);
+  interact(next, 'click', [act.next()]);
+  const resetBtn = btn({
+    id: 'opt-er-reset', name: '重置本页按钮', x: 1640, y: 930, width: 160, height: 64,
+    label: '重置本页', icon: 'refresh', iconPosition: 'left', hoverEffect: 'lift',
+    style: { ...btnGhost, fontSize: 20, paddingX: 16 },
+  });
+  interact(resetBtn, 'click', [act.setVar('record_count', '0'), act.setVar('err_blank', '0'), act.setVar('err_match', '0'), act.resetPage()]);
+  const hint = navHint('opt-er-navhint', 618, 840, '读表找误差 → 完成填空与连线 → 翻卡片记牢易错点；按 H 查看提示');
+  const welcome = tipCard('opt-er-welcome', '欢迎提示卡（初始隐藏）', 1340, 56, 280, 48, '记录数据，分析误差', C.amber, 'edit');
+
+  add(p, kick, num, title, lead, slogan, tableLabel, tableHint, tableNode, tableNote, fillNode, matchNode, flipNode, recordPanel, prev, next, hint, resetBtn, welcome);
+
+  // 页面级交互：进入时重置记录变量，延迟弹出欢迎提示；快捷键切换提示；空白处收起
+  interact(p, 'pageEnter', [
+    act.setVar('err_blank', '0'),
+    act.setVar('err_match', '0'),
+    act.setVar('record_count', '0'),
+    act.wait(450),
+    act.show('opt-er-welcome', 'rise'),
+  ]);
+  interact(p, 'keyDown', [act.toggle('opt-er-welcome', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-er-welcome', 'fade'), act.hide('opt-er-record-done', 'fade'), act.stopAudio()]);
+
+  animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
+  animate(num, 'fadeIn', { duration: 320 });
+  animate(title, 'riseIn', { duration: 460 });
+  animate(lead, 'fadeIn', { duration: 320 });
+  animate(slogan, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
+  animate(tableLabel, 'fadeIn', { duration: 340 });
+  animate(tableHint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
+  animate(tableNode, 'slideInLeft', { duration: 500 });
+  animate(tableNote, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
+  animate(fillNode, 'fadeIn', { duration: 420 });
+  animate(matchNode, 'slideInRight', { startMode: 'withPrev', delay: 0, duration: 500 });
+  animate(flipNode, 'riseIn', { duration: 420 });
+  animate(recordPanel, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 420 });
+  animate(progNode, 'barFill', { startMode: 'withPrev', delay: 0, duration: 1100 });
+  animate(prev, 'riseIn', { duration: 340 });
+  animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
+  animate(resetBtn, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
+  animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
+
+  richNotes(p, {
+    minutes: 3,
+    script: '先读表 2：物距 u = 30 cm 测了两次，像距分别是 15.2 cm 和 14.8 cm，一次偏大 0.2 cm、一次偏小 0.2 cm，取平均得到 15.0 cm，恰好等于按 1/f = 1/u + 1/v 算出的理论值。这说明误差不可避免，但可以通过多次测量取平均值来减小偶然误差。再看 u = 15 cm 的读数 30.6 cm：物距接近焦距时，像距很大，光屏位置的微小偏差会被放大，所以更要细心。接着完成左侧「结论填空」：多次测量取平均值可减小误差，读数偏差属于偶然误差；再把右侧 4 组「实验现象—可能原因」连起来，点击「检查配对」查看反馈。最后翻开易错卡片：读数时要让像边缘最清晰，视线与刻度尺垂直，同一物距测 2~3 次。右下角「记录一组 +1」按钮会累加变量 record_count 并更新动态文本，达到 4 组时弹出达标提示并播放答对反馈音；双击「已记录」文字也能播放提示音。按 H 显示 / 隐藏欢迎提示，按 F 进入全屏；点击「重置本页」清空作答变量并重建本页。',
+    goal: '理解实验误差的来源与减小方法，能规范记录数据、计算平均值，并把现象与原因对应起来。',
+    points: [
+      '偶然误差可通过多次测量取平均值来减小：u = 30 cm 时两次读数 15.2 cm 与 14.8 cm，平均为 15.0 cm。',
+      '读数偏差主要来自光屏位置判断与视线角度：像要最清晰，视线要与刻度尺垂直。',
+      'u 越接近焦距 f，像距对物距变化越敏感，读数误差会被放大，测量要更细心。',
+      '表格中的平均值为示例数据，真实实验应按记录单如实填写并注明测量次数。',
+    ],
+    question: '为什么同一物距要测 2~3 次并取平均值？',
+    answer: '每次读数都可能偏大或偏小，取平均值可以让偏大与偏小相互抵消，从而减小偶然误差，使结论更接近真实值。',
+    operation: '在「结论填空」输入两空后点「提交检查」写入 err_blank；在「连线配对」点击左右卡片完成 4 组配对，再点「检查配对」写入 err_match；点击「记录一组 +1」累加 record_count，达到 4 组后触发分支显示达标提示并播放答对反馈音；按住按钮触发弹跳、松开复位；双击「已记录」文字播放答对反馈音；点击「重置本页」重置变量并重建页面；按 H 显示 / 隐藏欢迎提示，按 F 进入全屏；进入页面会重置三个变量并在 450ms 后弹出欢迎提示。',
+    transition: '把误差说清楚，规律才站得住。接下来走进生活，看看三种镜头的应用。',
+    board: '多次测量取平均；像最清晰 + 视线垂直；u 近 f 时像距变化敏感',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 08 生活应用
 function buildApplicationsPage(): Page {
   const p = page(
     'opt-apps', '生活应用',
@@ -988,8 +1844,13 @@ function buildApplicationsPage(): Page {
   );
 
   const kick = kicker('opt-c6-kicker', '生活应用 · APPLICATIONS');
-  const num = pageNum('opt-c6-num', '06 / 08');
+  const num = pageNum('opt-c6-num', '08 / 11');
   const title = pageTitle('opt-c6-title', '生活中的凸透镜：三种镜头，三种像', 1560);
+  const lead = t({
+    id: 'opt-c6-lead', name: '页面引导语', x: 960, y: 134, width: 740, height: 38,
+    text: '切换标签比较三种应用，点击右侧光点认识相机结构，再说说各自的物距区间',
+    style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
 
   const tabsNode = tabs({
     id: 'opt-c6-tabs', name: '三种应用标签页', x: 120, y: 212, width: 1040, height: 440, layout: 'top', activeIndex: 0,
@@ -1073,28 +1934,385 @@ function buildApplicationsPage(): Page {
     { id: 'opt-c6-strip', name: '三句速记条', x: 120, y: 668, width: 1680, height: 212 },
   );
 
+  const stripTitle = strip.children.find((child) => child.id === 'opt-c6-strip-title');
+  if (stripTitle) interact(stripTitle, 'doubleClick', [act.audio('opt-asset-chime', false)]);
+
   const prev = navPrev('opt-c6-prev');
   interact(prev, 'click', [act.prev()]);
-  const next = navNext('opt-c6-next', '易错辨析与检测', 326, 290);
+  const next = navNext('opt-c6-next', '看见眼睛与眼镜', 326, 290);
   interact(next, 'click', [act.next()]);
-  const hint = navHint('opt-c6-navhint', 648, 760, '切换标签看三种应用，点击右侧光点认识相机部件');
+  const nextPressClip = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(next, 'hoverEnter', [act.show('opt-c6-next-tip', 'rise')]);
+  interact(next, 'hoverLeave', [act.hide('opt-c6-next-tip', 'fade')]);
+  interact(next, 'pressDown', [act.play('opt-c6-next', nextPressClip.id)]);
+  interact(next, 'pressUp', [act.stop('opt-c6-next', nextPressClip.id, true)]);
+  const nextTip = tipCard('opt-c6-next-tip', '翻页提示卡（初始隐藏）', 326, 884, 470, 44, '下一页：眼睛、眼镜与光学仪器', C.cyan, 'arrowRight');
+  const audioBtn = btn({
+    id: 'opt-c6-audio', name: '提示音按钮', x: 1640, y: 930, width: 160, height: 64,
+    label: '提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { ...btnGhost, fontSize: 22 },
+  });
+  interact(audioBtn, 'click', [act.audio('opt-asset-chime', false)]);
+  const hint = navHint('opt-c6-navhint', 648, 760, '切换标签看三种应用，点击右侧光点认识相机部件；按 H 查看翻页提示');
 
-  add(p, kick, num, title, tabsNode, cameraCard, strip, prev, next, hint);
+  add(p, kick, num, title, lead, tabsNode, cameraCard, strip, prev, next, hint, nextTip, audioBtn);
+  interact(p, 'keyDown', [act.toggle('opt-c6-next-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-c6-next-tip', 'fade'), act.stopAudio()]);
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
   animate(title, 'riseIn', { duration: 480 });
+  animate(lead, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 340 });
   animate(tabsNode, 'slideInLeft', { duration: 540 });
   animate(cameraCard, 'slideInRight', { startMode: 'withPrev', delay: 0, duration: 540 });
   animate(strip, 'riseIn', { duration: 440 });
   animate(prev, 'riseIn', { duration: 360 });
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 360 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
+  animate(audioBtn, 'fadeIn', { startMode: 'delay', delay: 950, duration: 320 });
 
-  notes(p, '【约 3 分钟】依次切换三个标签页：照相机对应 u > 2f，成倒立、缩小的实像，胶片相当于光屏；投影仪对应 f < u < 2f，成倒立、放大的实像，像距 v > 2f；放大镜对应 u < f，成正立、放大的虚像，像与物在透镜同侧。点击右侧照相机导览的 4 个热点，认识镜头（凸透镜）、胶片（感光元件）、快门和取景器，把物理规律与生活应用一一对应起来。最后带读速记口诀。');
+  richNotes(p, {
+    minutes: 3,
+    script: '依次切换三个标签页：照相机对应 u > 2f，成倒立、缩小的实像，胶片相当于光屏；投影仪对应 f < u < 2f，成倒立、放大的实像，像距 v > 2f；放大镜对应 u < f，成正立、放大的虚像，像与物在透镜同侧。点击右侧照相机导览的 4 个热点，认识镜头（凸透镜）、胶片（感光元件）、快门和取景器，把物理规律与生活应用一一对应起来。最后带读速记口诀「一倍焦距分虚实，二倍焦距分大小」，并回顾底部三张速记卡：照相机、投影仪、放大镜各自的物距区间与像的特点。双击「速记口诀」标题可播放课堂提示音；鼠标悬停「看见眼睛与眼镜」会显示翻页提示，按住按钮会触发弹跳、松开复位，点击进入第 9 页；按 H 显示 / 隐藏翻页提示，按 F 进入全屏；点击空白画布收起提示并停止音频。',
+    goal: '把成像规律与照相机、投影仪、放大镜三种生活应用对应起来，并认识照相机的主要部件。',
+    points: [
+      '照相机：u > 2f，成倒立、缩小的实像，f < v < 2f，胶片或感光元件相当于光屏。',
+      '投影仪：f < u < 2f，成倒立、放大的实像，v > 2f，屏幕在二倍焦距以外。',
+      '放大镜：u < f，成正立、放大的虚像，像与物在透镜同侧，光屏承接不到。',
+      '照相机由镜头（凸透镜）、胶片（感光元件）、快门和取景器等部件组成；取景器不参与成像。',
+    ],
+    question: '拍照时，如果想让画面里的物体更大一些，在物体仍位于二倍焦距以外的条件下应该怎样做？',
+    answer: '让物体靠近镜头一些（仍保持 u > 2f），同时增大镜头到胶片的距离，像会变大。',
+    operation: '点击三个标签切换应用说明；点击照相机导览的 4 个光点查看部件；双击「速记口诀」标题播放提示音；悬停「看见眼睛与眼镜」显示翻页提示，按住触发弹跳、松开复位，点击进入第 9 页；点击右下角「提示音」播放内嵌 WAV；按 H 显示 / 隐藏翻页提示，按 F 进入全屏；点击空白处收起提示并停止音频。',
+    transition: '三种镜头都离不开凸透镜，我们的眼睛也是这样一台精密的「相机」，接下来看看近视与远视如何矫正。',
+    board: '照相机 u > 2f 缩小实像；投影仪 f < u < 2f 放大实像；放大镜 u < f 放大虚像',
+  });
   return p;
 }
 
-// ---------------------------------------------------------------- 07 易错辨析与检测
+// ---------------------------------------------------------------- 09 眼睛、眼镜与光学仪器
+function buildEyePage(): Page {
+  const p = page(
+    'opt-eye', '眼睛、眼镜与光学仪器',
+    { type: 'gradient', color: '#0C1628', color2: '#111C30', angle: 155 },
+    { type: 'flip', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const kick = kicker('opt-ey-kicker', '眼睛与光学仪器 · EYES & OPTICS');
+  const num = pageNum('opt-ey-num', '09 / 11');
+  const title = pageTitle('opt-ey-title', '眼睛与眼镜：凸透镜的奇妙应用', 1500);
+  const lead = t({
+    id: 'opt-ey-lead', name: '页面引导语', x: 122, y: 194, width: 1200, height: 34,
+    text: '拖动滑块调节晶状体焦距，判断近视或远视；切换标签认识矫正方法、连线配对与光学仪器',
+    style: { fontSize: 21, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
+  const slogan = t({
+    id: 'opt-ey-slogan', name: '页面关键词标语', x: 900, y: 136, width: 420, height: 44,
+    text: '晶状体调节 · 透镜矫正 · 仪器应用', style: { fontSize: 22, fontWeight: 600, color: C.amber, valign: 'middle', wrap: false },
+  });
+
+  // 左上：内嵌眼睛与眼镜成像光路示意图（原创 SVG）
+  const eyeImg = img({
+    id: 'opt-ey-img', name: '眼睛与眼镜成像光路示意图', alt: '眼睛与眼镜成像光路示意图：左侧近视眼像落在视网膜前，用凹透镜矫正；右侧远视眼像落在视网膜后，用凸透镜矫正',
+    x: 16, y: 14, width: 558, height: 248, assetId: 'opt-asset-eye', fit: 'contain', radius: 12,
+    border: { color: '#2B4A73', width: 1, opacity: 1 },
+  });
+  const eyeCard = group(
+    [
+      panelBg('opt-ey-card-bg', '眼睛光路图底板', 0, 0, 590, 356, 22),
+      eyeImg,
+      t({ id: 'opt-ey-caption', name: '眼睛光路图图注', x: 16, y: 270, width: 558, height: 26, text: '图：近视与远视的成像光路及矫正（示意）', style: { fontSize: 17, fontWeight: 500, color: C.textMuted, align: 'center', valign: 'middle', wrap: false } }),
+      t({ id: 'opt-ey-legend', name: '眼睛光路图说明', x: 16, y: 298, width: 558, height: 52, text: '凹透镜先发散光线 → 矫正近视；凸透镜先会聚光线 → 矫正远视。眼镜、放大镜、照相机、投影仪都与凸透镜有关。', style: { fontSize: 16, fontWeight: 400, color: C.textSoft, lineHeight: 1.55, wrap: true } }),
+    ],
+    { id: 'opt-ey-card', name: '眼睛光路图卡片', x: 120, y: 204, width: 590, height: 356 },
+  );
+
+  // 左下：晶状体焦距滑块（变量 eye_focus）+ 动态文本 + 条件分支判断矫正类型
+  const sliderNode = slider({
+    id: 'opt-ey-slider', name: '晶状体焦距滑块', x: 20, y: 46, width: 330, height: 120,
+    label: '晶状体焦距 f', min: 7, max: 13, step: 0.5, value: 10, unit: 'cm', decimals: 1,
+    showValue: true, variableName: 'eye_focus', syncFromVariable: false,
+    trackColor: '#243A5A', fillColor: C.cyan, thumbColor: C.amber, textColor: C.text, fontSize: 20,
+  });
+  const valueText = t({
+    id: 'opt-ey-value', name: '晶状体焦距动态数值', x: 20, y: 170, width: 350, height: 38,
+    text: '晶状体焦距 f = {{eye_focus}} cm',
+    background: { type: 'linear', color: '#172B47', color2: '#12233B', angle: 145, opacity: 1 }, padding: 6, radius: 12,
+    style: { fontSize: 22, fontWeight: 800, color: C.amber, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const caseText = t({
+    id: 'opt-ey-case', name: '成像位置动态文本', x: 20, y: 212, width: 350, height: 40,
+    text: '成像位置：{{eye_case}}',
+    style: { fontSize: 19, fontWeight: 600, color: C.cyanLight, valign: 'middle', lineHeight: 1.4, wrap: true },
+  });
+  const applyBtn = btn({
+    id: 'opt-ey-apply', name: '判断矫正类型按钮', x: 384, y: 46, width: 186, height: 52,
+    label: '判断矫正类型', icon: 'target', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: '#1E6F78', hoverBackground: '#2A8F99', textColor: '#F2FFFD', fontSize: 19, fontWeight: 600, radius: 14, borderColor: C.cyan, borderWidth: 2, paddingX: 10 },
+  });
+  const applyPressClip = animate(applyBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  animate(applyBtn, 'pop', { trigger: 'click', duration: 360 });
+  interact(applyBtn, 'click', [
+    act.branch(when('eye_focus', 'lt', '9'), [
+      act.setVar('eye_case', '近视 · 像落在视网膜前'),
+      act.hide('opt-ey-normal', 'fade'),
+      act.hide('opt-ey-far', 'fade'),
+      act.show('opt-ey-near', 'pop'),
+    ], [
+      act.branch(when('eye_focus', 'gt', '11'), [
+        act.setVar('eye_case', '远视 · 像落在视网膜后'),
+        act.hide('opt-ey-normal', 'fade'),
+        act.hide('opt-ey-near', 'fade'),
+        act.show('opt-ey-far', 'pop'),
+      ], [
+        act.setVar('eye_case', '正常 · 像落在视网膜上'),
+        act.hide('opt-ey-near', 'fade'),
+        act.hide('opt-ey-far', 'fade'),
+        act.show('opt-ey-normal', 'pop'),
+      ]),
+    ]),
+  ]);
+  interact(applyBtn, 'hoverEnter', [act.show('opt-ey-tip', 'fade')]);
+  interact(applyBtn, 'hoverLeave', [act.hide('opt-ey-tip', 'fade')]);
+  interact(applyBtn, 'pressDown', [act.play('opt-ey-apply', applyPressClip.id)]);
+  interact(applyBtn, 'pressUp', [act.stop('opt-ey-apply', applyPressClip.id, true)]);
+  interact(caseText, 'doubleClick', [act.audio('opt-asset-success', false)]);
+
+  // 三枚结论徽章：正常 / 近视 / 远视（同一位置叠放，条件分支切换显隐）
+  const badgeBase = (id: string, label: string, bg: string, border: string, textColor: string, iconName: string, lines: string) =>
+    group(
+      [
+        shape('roundRect', { id: `${id}-bg`, name: '结论徽章底板', x: 0, y: 0, width: 186, height: 92, radius: 16, fill: { type: 'solid', color: bg }, stroke: { color: border, width: 1.5 } }),
+        icon({ id: `${id}-icon`, name: '结论徽章图标', x: 10, y: 10, width: 26, height: 26, icon: iconName, color: border, strokeWidth: 2.2 }),
+        t({ id: `${id}-text`, name: '结论徽章文字', x: 42, y: 8, width: 136, height: 76, text: lines, style: { fontSize: 15, fontWeight: 700, color: textColor, lineHeight: 1.5, valign: 'middle', wrap: true } }),
+      ],
+      { id, name: label, x: 384, y: 106, width: 186, height: 92, visible: false },
+    );
+  const badgeNormal = badgeBase('opt-ey-normal', '结论徽章 · 正常视力（初始隐藏）', '#123A2E', C.green, C.green, 'check', '正常视力\n像落在视网膜上');
+  const badgeNear = badgeBase('opt-ey-near', '结论徽章 · 近视（初始隐藏）', '#3A2A1A', C.amber, '#FFE2BC', 'warning', '近视\n需凹透镜矫正');
+  const badgeFar = badgeBase('opt-ey-far', '结论徽章 · 远视（初始隐藏）', '#12303A', C.cyan, C.cyanLight, 'eye', '远视\n需凸透镜矫正');
+
+  // 控制卡右侧音效按钮
+  const audioBtn = btn({
+    id: 'opt-ey-audio', name: '提示音按钮', x: 384, y: 210, width: 92, height: 44,
+    label: '提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: '#1A2D4A', hoverBackground: '#254169', textColor: C.text, fontSize: 16, fontWeight: 600, radius: 22, borderColor: '#3B5B86', borderWidth: 2, paddingX: 8 },
+  });
+  interact(audioBtn, 'click', [act.audio('opt-asset-chime', false)]);
+  const audioStopBtn = btn({
+    id: 'opt-ey-audio-stop', name: '停止提示音按钮', x: 484, y: 210, width: 86, height: 44,
+    label: '停止', icon: 'stop', iconPosition: 'left', hoverEffect: 'lift',
+    style: { background: '#1A2D4A', hoverBackground: '#254169', textColor: C.text, fontSize: 16, fontWeight: 600, radius: 22, borderColor: '#3B5B86', borderWidth: 2, paddingX: 8 },
+  });
+  interact(audioStopBtn, 'click', [act.stopAudio()]);
+
+  const ctrlCard = group(
+    [
+      panelBg('opt-ey-ctrl-bg', '焦距调节底板', 0, 0, 590, 330, 22),
+      t({ id: 'opt-ey-ctrl-title', name: '焦距调节标题', x: 20, y: 12, width: 420, height: 32, text: '调节晶状体焦距，判断矫正类型', style: { fontSize: 23, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.35, wrap: false } }),
+      sliderNode,
+      valueText,
+      caseText,
+      t({ id: 'opt-ey-hint', name: '焦距判定提示', x: 20, y: 254, width: 350, height: 72, text: 'f < 9 cm → 近视（像在视网膜前）；\nf > 11 cm → 远视（像在视网膜后）；\n9~11 cm → 正常。', style: { fontSize: 16, fontWeight: 400, color: C.textMuted, lineHeight: 1.55, wrap: true } }),
+      applyBtn,
+      badgeNormal,
+      badgeNear,
+      badgeFar,
+      audioBtn,
+      audioStopBtn,
+    ],
+    { id: 'opt-ey-ctrl', name: '晶状体焦距调节卡片', x: 120, y: 576, width: 590, height: 330 },
+  );
+
+  // 焦距调节操作提示（初始隐藏，悬停「判断矫正类型」或按 H 显示）
+  const eyeTip = group(
+    [
+      shape('roundRect', { id: 'opt-ey-tip-bg', name: '调节提示底板', x: 0, y: 0, width: 186, height: 56, radius: 12, fill: { type: 'solid', color: '#15283F' }, stroke: { color: C.cyan, width: 1.5 }, shadow: cardShadow }),
+      t({ id: 'opt-ey-tip-text', name: '调节提示文字', x: 10, y: 4, width: 166, height: 48, text: '拖滑块后点上方按钮，自动判断矫正类型', style: { fontSize: 14, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.45, wrap: true } }),
+    ],
+    { id: 'opt-ey-tip', name: '焦距调节提示（初始隐藏）', x: 504, y: 838, width: 186, height: 56, visible: false },
+  );
+
+  // 中上：三个矫正与应用标签页
+  const tabsNode = tabs({
+    id: 'opt-ey-tabs', name: '近视远视与光学仪器标签页', x: 730, y: 204, width: 560, height: 330, layout: 'top', activeIndex: 0,
+    items: [
+      {
+        id: 'opt-ey-tab-near', label: '近视与矫正', icon: 'eye',
+        title: '近视：像落在视网膜前',
+        body: '成因：晶状体太厚或眼球前后径过长，会聚能力过强。\n现象：看远处模糊，看近处较清楚。\n矫正：佩戴凹透镜，先让光线适度发散，再准确会聚到视网膜上。',
+      },
+      {
+        id: 'opt-ey-tab-far', label: '远视与矫正', icon: 'zoomIn',
+        title: '远视：像落在视网膜后',
+        body: '成因：晶状体太薄或眼球前后径过短，会聚能力不足。\n现象：看近处吃力，读写容易疲劳。\n矫正：佩戴凸透镜，先让光线预先会聚，帮助像落在视网膜上。',
+      },
+      {
+        id: 'opt-ey-tab-inst', label: '仪器中的透镜', icon: 'flask',
+        title: '光学仪器里的凸透镜',
+        body: '放大镜：u < f，成正立、放大的虚像。\n照相机：u > 2f，成倒立、缩小的实像。\n投影仪：f < u < 2f，成倒立、放大的实像；显微镜用两组透镜把像逐级放大。',
+      },
+    ],
+    style: {
+      accent: C.amber, cardBg: C.panel, cardBorder: C.panelLine, tabBg: '#152842',
+      activeTabColor: C.amber, tabColor: '#9DB3CE', titleColor: C.text, bodyColor: '#C9D9EC',
+      tabRadius: 12, cardRadius: 20, fontSize: 19, titleSize: 27, tabSize: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 中下：光学仪器与成像原理连线配对（写变量 eye_match）
+  const matchNode = matching({
+    id: 'opt-ey-match', name: '光学仪器与成像原理连线配对', x: 730, y: 550, width: 560, height: 356,
+    prompt: '连线配对：光学仪器与它的成像原理',
+    leftTitle: '光学仪器', rightTitle: '成像原理',
+    pairs: [
+      { id: 'opt-ey-pair-1', left: '放大镜', right: 'u < f，正立放大虚像' },
+      { id: 'opt-ey-pair-2', left: '照相机', right: 'u > 2f，倒立缩小实像' },
+      { id: 'opt-ey-pair-3', left: '投影仪', right: 'f<u<2f，倒立放大实像' },
+    ],
+    shuffleRight: true, mode: 'click', variableName: 'eye_match',
+    explanation: '放大镜、照相机、投影仪都是凸透镜的应用，物距范围不同，成像性质也不同。',
+    correctText: '配对正确！三种仪器的成像原理都对上了。',
+    wrongText: '还有仪器没配对正确，想想它的物距范围。',
+    style: {
+      promptColor: C.text, textColor: C.text, cardBg: C.panel, cardBorder: C.panelLine,
+      activeColor: '#1E3A5E', correctColor: C.green, wrongColor: C.red, accent: C.amber,
+      fontSize: 18, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右上：眼睛与眼镜检测题（3 选项，写变量 eye_quiz）
+  const quizNode = quiz({
+    id: 'opt-ey-quiz', name: '眼睛与眼镜检测题', x: 1310, y: 204, width: 490, height: 490,
+    prefix: '检测 · 眼睛与眼镜',
+    question: '近视眼应佩戴哪种透镜矫正？',
+    options: [
+      { id: 'opt-ey-q-opt-a', text: '凹透镜：先使光线发散', correct: true },
+      { id: 'opt-ey-q-opt-b', text: '凸透镜：先使光线会聚', correct: false },
+      { id: 'opt-ey-q-opt-c', text: '平面镜：只改变光路方向', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'eye_quiz',
+    explanation: '近视眼像落在视网膜前，凹透镜先使光线发散，再会聚到视网膜上。',
+    correctText: '回答正确！凹透镜能让近视眼重新看清远处。',
+    wrongText: '再想想：近视眼会聚过强，需要先让光线发散还是会聚？',
+    style: {
+      questionColor: C.text, textColor: '#E1ECFA', cardBg: C.panel, cardBorder: C.panelLine,
+      optionBg: '#142640', optionHoverBg: '#1B3354', accent: C.amber, correctColor: C.green, wrongColor: C.red,
+      fontSize: 20, questionSize: 24, radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：课后作业与返回按钮
+  const backBtn = btn({
+    id: 'opt-ey-back', name: '返回封面按钮', x: 18, y: 140, width: 150, height: 46,
+    label: '返回封面', icon: 'home', iconPosition: 'left', hoverEffect: 'lift',
+    style: { background: '#1A2D4A', hoverBackground: '#254169', textColor: C.text, fontSize: 17, fontWeight: 600, radius: 23, borderColor: '#3B5B86', borderWidth: 2, paddingX: 12 },
+  });
+  interact(backBtn, 'click', [act.goto('opt-cover')]);
+  const replayBtn = btn({
+    id: 'opt-ey-replay', name: '回到第 5 页再探究按钮', x: 178, y: 140, width: 294, height: 46,
+    label: '回到第 5 页再探究', icon: 'flask', iconPosition: 'left', hoverEffect: 'lift',
+    style: { ...btnCyan, fontSize: 17, radius: 23, paddingX: 12 },
+  });
+  interact(replayBtn, 'click', [act.goto('opt-inquiry')]);
+  const hwCard = group(
+    [
+      panelBg('opt-ey-hw-bg', '课后作业底板', 0, 0, 490, 196, 20),
+      icon({ id: 'opt-ey-hw-icon', name: '课后作业图标', x: 18, y: 10, width: 30, height: 30, icon: 'book', color: C.amber, strokeWidth: 2 }),
+      t({ id: 'opt-ey-hw-title', name: '课后作业标题', x: 56, y: 10, width: 220, height: 30, text: '课后作业', style: { fontSize: 22, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+      t({ id: 'opt-ey-hw-list', name: '课后作业清单', x: 18, y: 44, width: 454, height: 88, text: '① 整理 3 组 u、v 数据，算出像高与物高之比。\n② 画光路图解释：近视戴凹透镜、远视戴凸透镜的原因。\n③ 观察 2 种光学仪器，记录物距范围与成像特点。', style: { fontSize: 16, fontWeight: 400, color: C.textSoft, lineHeight: 1.7, wrap: true } }),
+      backBtn,
+      replayBtn,
+    ],
+    { id: 'opt-ey-hw', name: '课后作业与返回卡片', x: 1310, y: 710, width: 490, height: 196 },
+  );
+
+  // 底部导航与操作提示
+  const prev = navPrev('opt-ey-prev');
+  interact(prev, 'click', [act.prev()]);
+  const next = navNext('opt-ey-next', '进入易错辨析与检测', 326, 330);
+  interact(next, 'click', [act.next()]);
+  const hint = navHint('opt-ey-navhint', 688, 900, '拖动滑块并点击「判断矫正类型」；按 H 显示 / 隐藏操作提示，按 1 / 2 跳页');
+
+  add(p, kick, num, title, lead, slogan, eyeCard, tabsNode, ctrlCard, eyeTip, matchNode, quizNode, hwCard, prev, next, hint);
+
+  // 页面级交互：进入时重置变量，延迟弹出正常视力徽章；快捷键与空白处按当前焦距重新判定
+  interact(p, 'pageEnter', [
+    act.setVar('eye_focus', '10'),
+    act.setVar('eye_case', '正常 · 像落在视网膜上'),
+    act.setVar('eye_match', '0'),
+    act.setVar('eye_quiz', '0'),
+    act.hide('opt-ey-near', 'none'),
+    act.hide('opt-ey-far', 'none'),
+    act.hide('opt-ey-tip', 'none'),
+    act.wait(350),
+    act.show('opt-ey-normal', 'pop'),
+  ]);
+  interact(p, 'keyDown', [act.goto('opt-inquiry')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('opt-quiz')], { key: '2' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('opt-ey-tip', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [
+    act.hide('opt-ey-tip', 'fade'),
+    act.stopAudio(),
+    act.branch(when('eye_focus', 'lt', '9'), [
+      act.setVar('eye_case', '近视 · 像落在视网膜前'),
+      act.hide('opt-ey-normal', 'fade'),
+      act.hide('opt-ey-far', 'fade'),
+      act.show('opt-ey-near', 'fade'),
+    ], [
+      act.branch(when('eye_focus', 'gt', '11'), [
+        act.setVar('eye_case', '远视 · 像落在视网膜后'),
+        act.hide('opt-ey-normal', 'fade'),
+        act.hide('opt-ey-near', 'fade'),
+        act.show('opt-ey-far', 'fade'),
+      ], [
+        act.setVar('eye_case', '正常 · 像落在视网膜上'),
+        act.hide('opt-ey-near', 'fade'),
+        act.hide('opt-ey-far', 'fade'),
+        act.show('opt-ey-normal', 'fade'),
+      ]),
+    ]),
+  ]);
+
+  animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
+  animate(num, 'fadeIn', { duration: 320 });
+  animate(title, 'riseIn', { duration: 460 });
+  animate(lead, 'fadeIn', { duration: 320 });
+  animate(slogan, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
+  animate(eyeCard, 'slideInLeft', { duration: 520 });
+  animate(tabsNode, 'slideInRight', { startMode: 'withPrev', delay: 0, duration: 520 });
+  animate(ctrlCard, 'riseIn', { duration: 420 });
+  animate(matchNode, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 460 });
+  animate(quizNode, 'riseIn', { duration: 440 });
+  animate(hwCard, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 400 });
+  animate(prev, 'riseIn', { duration: 340 });
+  animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
+  animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 300 });
+
+  richNotes(p, {
+    minutes: 3,
+    script: '眼睛就像一台精密的照相机：角膜和晶状体相当于凸透镜，视网膜相当于光屏。先看左上角的光路图：左图近视眼的像落在视网膜前，用凹透镜先使光线发散再矫正；右图远视眼的像落在视网膜后，用凸透镜先使光线会聚再矫正。接着动手调一调：拖动「晶状体焦距 f」滑块，动态文本会实时显示「晶状体焦距 f = {{eye_focus}} cm」；点击「判断矫正类型」按钮，系统按条件分支判断：f < 9 cm 时像落在视网膜前，结论为近视并提示凹透镜；f > 11 cm 时为远视并提示凸透镜；9~11 cm 时为正常。鼠标悬停在按钮上会出现操作提示，按住会触发弹跳，双击「成像位置」文字可播放答对反馈音。然后切换三个标签页，比较近视与远视的成因、现象与矫正方法；在「连线配对」中把放大镜、照相机、投影仪与对应的成像原理连起来；完成右侧 3 选项检测题。最后布置课后作业：整理 3 组数据、画光路图解释近视矫正、观察 2 种光学仪器。按 H 显示 / 隐藏操作提示，按 1 回到核心探究、按 2 进入检测页，按 F 进入全屏；点击空白画布会按当前焦距重新判定并收起提示。',
+    goal: '理解眼睛的成像原理，能用凸透镜成像规律解释近视与远视的成因和矫正方法，并整理常见光学仪器的成像原理。',
+    points: [
+      '眼睛的晶状体相当于凸透镜，视网膜相当于光屏；正常视力时像落在视网膜上。',
+      '近视眼会聚过强，像落在视网膜前，需佩戴凹透镜先使光线发散；远视眼会聚不足，像落在视网膜后，需佩戴凸透镜先使光线会聚。',
+      '光学仪器：放大镜 u < f 成正立放大虚像；照相机 u > 2f 成倒立缩小实像；投影仪 f < u < 2f 成倒立放大实像。',
+      '调节焦距滑块：f < 9 cm 判为近视，f > 11 cm 判为远视，9~11 cm 判为正常。',
+    ],
+    question: '为什么近视眼要佩戴凹透镜，而不是凸透镜？',
+    answer: '近视眼的晶状体会聚能力过强，像落在视网膜前；凹透镜先让光线适度发散，再经晶状体会聚，像就能落在视网膜上。',
+    operation: '拖动「晶状体焦距 f」滑块写入 eye_focus，动态文本实时更新；点击「判断矫正类型」执行条件分支（< 9 近视、> 11 远视、其余正常），同时切换三枚结论徽章并写入 eye_case；悬停按钮显示操作提示，按住触发弹跳、松开复位，点击有弹跳反馈；双击「成像位置」文字播放答对反馈音；点击「提示音」播放内嵌 WAV，点击「停止」停止音频；切换 3 个标签页；在连线配对中完成 3 组配对写入 eye_match；完成检测题写入 eye_quiz；点击「返回封面」回到第 1 页，点击「回到第 5 页再探究」回到核心探究；按 1 / 2 跳页，按 H 显示 / 隐藏提示，按 F 进入全屏；点击空白处按当前焦距重新判定并收起提示。',
+    transition: '眼睛与仪器都讲清楚了，接下来完成易错辨析与随堂检测，检验一下学习成果。',
+    board: '近视：像在前 + 凹透镜；远视：像在后 + 凸透镜；放大镜 u < f，照相机 u > 2f，投影仪 f < u < 2f',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 10 易错辨析与检测
 function buildQuizPage(): Page {
   const p = page(
     'opt-quiz', '易错辨析与检测',
@@ -1103,8 +2321,13 @@ function buildQuizPage(): Page {
   );
 
   const kick = kicker('opt-c7-kicker', '易错辨析 · CHECK');
-  const num = pageNum('opt-c7-num', '07 / 08');
+  const num = pageNum('opt-c7-num', '10 / 11');
   const title = pageTitle('opt-c7-title', '易错辨析与随堂检测', 1300);
+  const lead = t({
+    id: 'opt-c7-lead', name: '页面引导语', x: 640, y: 132, width: 900, height: 36,
+    text: '先翻卡片辨析易错点，再完成填空与选择题，最后点「查看结果」看看掌握情况',
+    style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
 
   const blankNode = fillBlank({
     id: 'opt-c7-fill', name: '凸透镜成像规律填空', x: 120, y: 200, width: 860, height: 424,
@@ -1168,7 +2391,7 @@ function buildQuizPage(): Page {
   });
   okText.visible = false;
   const retryText = t({
-    id: 'opt-c7-retry', name: '待巩固反馈', x: 20, y: 104, width: 372, height: 30, text: '还有题需再想想，回看第 4、5 页。',
+    id: 'opt-c7-retry', name: '待巩固反馈', x: 20, y: 104, width: 372, height: 30, text: '还有题需再想想，回看第 5、6 页。',
     style: { fontSize: 20, fontWeight: 600, color: '#FFB347', valign: 'middle', wrap: false },
   });
   retryText.visible = false;
@@ -1192,6 +2415,12 @@ function buildQuizPage(): Page {
       act.show('opt-c7-retry', 'rise'),
     ]),
   ]);
+  const checkPressClip = animate(checkBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(checkBtn, 'hoverEnter', [act.show('opt-c7-check-tip', 'rise')]);
+  interact(checkBtn, 'hoverLeave', [act.hide('opt-c7-check-tip', 'fade')]);
+  interact(checkBtn, 'pressDown', [act.play('opt-c7-check', checkPressClip.id)]);
+  interact(checkBtn, 'pressUp', [act.stop('opt-c7-check', checkPressClip.id, true)]);
+  const checkTip = tipCard('opt-c7-check-tip', '查看结果提示卡（初始隐藏）', 120, 890, 860, 40, '点击「查看结果」按 quiz_score 与 blank_score 给出反馈；重置本页可清空变量', C.amber, 'info');
 
   const resultCard = group(
     [
@@ -1204,6 +2433,8 @@ function buildQuizPage(): Page {
     ],
     { id: 'opt-c7-result', name: '检测反馈卡片', x: 1390, y: 750, width: 410, height: 140 },
   );
+  const resultTitle = resultCard.children.find((child) => child.id === 'opt-c7-result-title');
+  if (resultTitle) interact(resultTitle, 'doubleClick', [act.audio('opt-asset-success', false)]);
 
   const prev = navPrev('opt-c7-prev');
   interact(prev, 'click', [act.prev()]);
@@ -1215,15 +2446,30 @@ function buildQuizPage(): Page {
     style: { ...btnGhost, fontSize: 23 },
   });
   interact(resetBtn, 'click', [act.setVar('quiz_score', '0'), act.setVar('blank_score', '0'), act.resetPage()]);
-  const hint = navHint('opt-c7-navhint', 606, 940, '先填两空并点「提交检查」，再答选择题，最后点「查看结果」');
+  const audioBtn = btn({
+    id: 'opt-c7-audio', name: '提示音按钮', x: 1380, y: 930, width: 160, height: 64,
+    label: '提示音', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: { ...btnGhost, fontSize: 22 },
+  });
+  interact(audioBtn, 'click', [act.audio('opt-asset-success', false)]);
+  const hint = navHint('opt-c7-navhint', 606, 760, '先填两空并点「提交检查」，再答选择题，最后点「查看结果」');
 
-  add(p, kick, num, title, quizNode, blankNode, flipNode, timerNode, resultCard, prev, next, resetBtn, hint);
+  add(p, kick, num, title, lead, quizNode, blankNode, flipNode, timerNode, resultCard, prev, next, resetBtn, audioBtn, hint, checkTip);
 
   // 进入本页时清空上一轮作答记录
   interact(p, 'pageEnter', [act.setVar('quiz_score', '0'), act.setVar('blank_score', '0')]);
+  interact(p, 'keyDown', [act.toggle('opt-c7-check-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [
+    act.hide('opt-c7-ok', 'fade'),
+    act.hide('opt-c7-retry', 'fade'),
+    act.hide('opt-c7-check-tip', 'fade'),
+    act.stopAudio(),
+  ]);
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 380 });
   animate(title, 'riseIn', { duration: 440 });
+  animate(lead, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
   animate(quizNode, 'slideInRight', { duration: 460 });
   animate(blankNode, 'fadeIn', { duration: 420 });
   animate(flipNode, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 400 });
@@ -1233,12 +2479,28 @@ function buildQuizPage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 320 });
   animate(resetBtn, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 320 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 280 });
+  animate(audioBtn, 'fadeIn', { startMode: 'delay', delay: 900, duration: 300 });
 
-  notes(p, '【约 4 分钟】先看左下角翻转卡片，辨析易错点：实像和虚像都能被眼睛看到，区别在于能否用光屏承接——实像由实际光线相交而成，虚像由反向延长线相交而成。然后完成左侧填空题（u > 2f 成倒立缩小实像；u < f 成正立放大虚像）和右侧选择题（投影仪物距 f < u < 2f），可点击计时器的「开始」开启 60 秒倒计时。两题完成后点击右侧「查看结果」，系统会按答题变量给出反馈；「重置本页」会清空作答变量并重置页面，便于重新检测。');
+  richNotes(p, {
+    minutes: 4,
+    script: '先看左下角翻转卡片，辨析易错点：实像和虚像都能被眼睛看到，区别在于能否用光屏承接——实像由实际光线相交而成，虚像由反向延长线相交而成。然后完成左侧填空题（u > 2f 成倒立缩小实像；u < f 成正立放大虚像）和右侧选择题（投影仪物距 f < u < 2f），可点击计时器的「开始」开启 60 秒倒计时。两题完成后点击右侧「查看结果」，系统会按答题变量给出反馈：选择题正确且填空全对时显示「两题全对」，否则提示回看第 5、6 页；「重置本页」会清空作答变量并重置页面，便于重新检测。鼠标悬停在「查看结果」上会显示提示卡，按住它触发弹跳、松开复位；双击「检测反馈」标题或点击右下角「提示音」可播放答对反馈音；按 H 显示 / 隐藏提示卡，按 F 进入全屏；点击空白画布收起反馈与提示并停止音频。',
+    goal: '辨析实像与虚像等易错点，检测对本课成像规律与投影仪物距条件的掌握情况。',
+    points: [
+      '实像与虚像都能被眼睛看到，判断标准是能否用光屏承接：实像能承接，虚像不能承接。',
+      'u > 2f 成倒立、缩小的实像；u < f 成正立、放大的虚像；投影仪要求 f < u < 2f。',
+      '「查看结果」按钮通过条件分支同时判断 quiz_score 与 blank_score：都正确显示全对反馈，否则提示回看第 5、6 页。',
+      '「重置本页」清空 quiz_score 与 blank_score 并重建页面，可重新作答。',
+    ],
+    question: '实像和虚像都能被眼睛看见，为什么说虚像不能成在光屏上？',
+    answer: '因为虚像不是实际光线相交形成的，而是折射光线的反向延长线相交形成的，光屏上没有实际光线会聚，所以承接不到。',
+    operation: '在「规律巩固」填空两空后点「提交检查」写入 blank_score；在右侧选择题中点击选项（即时判定）写入 quiz_score；点击计时器「开始」开启 60 秒倒计时；点击「查看结果」先 wait 再执行嵌套条件分支显示 ok 或 retry 反馈；悬停「查看结果」显示提示卡，按住触发弹跳、松开复位；双击「检测反馈」标题或点击「提示音」播放答对反馈音；点击「重置本页」清空变量并重置页面；按 H 显示 / 隐藏提示卡，按 F 进入全屏；点击空白处收起反馈并停止音频。',
+    transition: '检测完成后，我们一起用四张规律卡片和口诀做课堂小结。',
+    board: '实像能承接、倒立异侧；虚像不能承接、正立同侧；投影仪 f < u < 2f',
+  });
   return p;
 }
 
-// ---------------------------------------------------------------- 08 课堂小结
+// ---------------------------------------------------------------- 11 课堂小结
 function buildSummaryPage(): Page {
   const p = page(
     'opt-summary', '课堂小结',
@@ -1255,9 +2517,14 @@ function buildSummaryPage(): Page {
   const glowWarm = shape('ellipse', { id: 'opt-sm-glow-warm', name: '暖黄环境光晕', x: 80, y: 600, width: 480, height: 480, fill: { type: 'solid', color: C.amber, opacity: 0.05 }, filters: { blur: 12 } });
 
   const kick = kicker('opt-sm-kicker', '课堂小结 · SUMMARY', C.amber);
-  const num = pageNum('opt-sm-num', '08 / 08');
+  const num = pageNum('opt-sm-num', '11 / 11');
   const title = pageTitle('opt-sm-title', '三句话，记住凸透镜成像规律', 1500);
   title.style.fontSize = 56;
+  const lead = t({
+    id: 'opt-sm-lead', name: '页面引导语', x: 880, y: 132, width: 760, height: 40,
+    text: '对照四张卡片复述规律，再读口诀与关键数据，选一个课后任务继续探究',
+    style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
+  });
 
   // 四条规律卡片
   const rules = [
@@ -1280,6 +2547,7 @@ function buildSummaryPage(): Page {
       { id, name: `小结卡片 ${index + 1} · ${rule.title}`, x: 120 + index * 426, y: 222, width: 402, height: 280 },
     );
   });
+  ruleCards.forEach((card) => animate(card, 'hoverLift'));
 
   // 公式与口诀横幅
   const banner = group(
@@ -1331,24 +2599,36 @@ function buildSummaryPage(): Page {
   });
   interact(backBtn, 'click', [act.first()]);
   const replayBtn = btn({
-    id: 'opt-sm-replay', name: '回到第 4 页再探究按钮', x: 350, y: 930, width: 320, height: 64,
-    label: '回到第 4 页再探究', icon: 'flask', iconPosition: 'left', hoverEffect: 'lift',
+    id: 'opt-sm-replay', name: '回到第 5 页再探究按钮', x: 350, y: 930, width: 320, height: 64,
+    label: '回到第 5 页再探究', icon: 'flask', iconPosition: 'left', hoverEffect: 'lift',
     style: { ...btnCyan, fontSize: 24 },
   });
   interact(replayBtn, 'click', [act.goto('opt-inquiry')]);
+  const replayTip = tipCard('opt-sm-replay-tip', '再探究提示卡（初始隐藏）', 350, 884, 500, 42, '回到第 5 页核心探究，继续拖动滑块与自动判断', C.cyan, 'flask');
+  interact(replayBtn, 'hoverEnter', [act.show('opt-sm-replay-tip', 'rise')]);
+  interact(replayBtn, 'hoverLeave', [act.hide('opt-sm-replay-tip', 'fade')]);
   const restartBtn = btn({
     id: 'opt-sm-restart', name: '重新开始按钮', x: 694, y: 930, width: 230, height: 64,
     label: '重新开始', icon: 'rotate', iconPosition: 'left', hoverEffect: 'lift',
     style: { ...btnPrimary, fontSize: 24 },
   });
   interact(restartBtn, 'click', [act.restart()]);
-  const hint = navHint('opt-sm-navhint', 954, 760, '再探究回第 4 页；重新开始会重置变量回到封面');
+  const restartPressClip = animate(restartBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按压弹跳' });
+  interact(restartBtn, 'pressDown', [act.play('opt-sm-restart', restartPressClip.id)]);
+  interact(restartBtn, 'pressUp', [act.stop('opt-sm-restart', restartPressClip.id, true)]);
+  const bannerMain = banner.children.find((child) => child.id === 'opt-sm-banner-main');
+  if (bannerMain) interact(bannerMain, 'doubleClick', [act.audio('opt-asset-chime', false)]);
+  const hint = navHint('opt-sm-navhint', 954, 760, '再探究回第 5 页；重新开始会重置变量回到封面；按 H 查看提示');
 
-  add(p, confetti, glowCyan, glowWarm, kick, num, title, ...ruleCards, banner, ...counterGroups, backBtn, replayBtn, restartBtn, hint);
+  add(p, confetti, glowCyan, glowWarm, kick, num, title, lead, ...ruleCards, banner, ...counterGroups, backBtn, replayBtn, replayTip, restartBtn, hint);
+  interact(p, 'keyDown', [act.toggle('opt-sm-replay-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'backgroundClick', [act.hide('opt-sm-replay-tip', 'fade'), act.stopAudio()]);
 
   // 入场节奏：标题与四张规律卡片错峰出现，口诀与数字滚动并行，最后出现底部按钮，总时长约 2.9 秒
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 400 });
   animate(title, 'riseIn', { duration: 480 });
+  animate(lead, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 320 });
   animate(ruleCards[0], 'riseIn', { duration: 360 });
   for (let i = 1; i < ruleCards.length; i += 1) {
     animate(ruleCards[i], 'riseIn', { startMode: 'withPrev', delay: 60, duration: 360 });
@@ -1362,26 +2642,44 @@ function buildSummaryPage(): Page {
   animate(restartBtn, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 340 });
   animate(hint, 'fadeIn', { startMode: 'withPrev', delay: 0, duration: 280 });
 
-  notes(p, '【约 2 分钟】对照四张规律卡片复述：u > 2f 照相机成倒立缩小实像，u = 2f 是等大分界点，f < u < 2f 投影仪成倒立放大实像，u < f 放大镜成正立放大虚像。数字滚动巩固关键数据：f = 10 cm、2f = 20 cm、6 组示例数据和 3 类生活应用。带读口诀「一倍焦距分虚实，二倍焦距分大小；物近像远像变大」。需要再探究可点击「回到第 4 页再探究」，或点击「重新开始」重置变量回到封面；「回到封面」使用 gotoPage first。');
+  richNotes(p, {
+    minutes: 2,
+    script: '对照四张规律卡片复述：u > 2f 照相机成倒立缩小实像，u = 2f 是等大分界点，f < u < 2f 投影仪成倒立放大实像，u < f 放大镜成正立放大虚像。数字滚动巩固关键数据：f = 10 cm、2f = 20 cm、6 组示例数据和 3 类生活应用。带读口诀「一倍焦距分虚实，二倍焦距分大小；物近像远像变大」，并强调实像与物异侧、可用光屏承接，虚像与物同侧、光屏承接不到。需要再探究可点击「回到第 5 页再探究」（悬停会显示提示卡），或点击「重新开始」重置变量回到封面；「回到封面」使用 gotoPage first。双击横幅上的口诀文字可播放课堂提示音；按 H 显示 / 隐藏再探究提示，按 F 进入全屏；点击空白画布收起提示并停止音频。最后可以布置课后作业：整理数据、画近视矫正光路图、观察两种光学仪器。',
+    goal: '系统梳理凸透镜成像规律、关键数值与口诀，形成完整的知识结构，并明确课后巩固任务。',
+    points: [
+      '四条规律：u > 2f 倒立缩小实像（照相机）；u = 2f 倒立等大实像（分界点）；f < u < 2f 倒立放大实像（投影仪）；u < f 正立放大虚像（放大镜）。',
+      '关键数值：f = 10 cm、2f = 20 cm、6 组示例数据、3 类生活应用；成实像时可用 1/f = 1/u + 1/v。',
+      '口诀「一倍焦距分虚实，二倍焦距分大小；物近像远像变大」；实像异侧可承接，虚像同侧承接不到。',
+      '「重新开始」执行 restart，会重置全部变量回到第 1 页；「回到封面」使用 gotoPage first；「回到第 5 页再探究」跳回核心探究页。',
+    ],
+    question: '用一句话概括：物距 u 变化时，像的虚实、大小、正倒怎样变化？',
+    answer: '一倍焦距分虚实，二倍焦距分大小；成实像时物近像远像变大，u = f 不成像。',
+    operation: '点击「回到第 5 页再探究」跳回核心探究（悬停显示提示卡）；点击「重新开始」执行 restart 重置变量回封面（按住触发弹跳、松开复位）；点击「回到封面」执行 gotoPage first；双击口诀主句播放课堂提示音；按 H 显示 / 隐藏再探究提示，按 F 进入全屏；点击空白画布收起提示并停止音频；悬停四张规律卡片有上浮反馈。',
+    transition: '本课到此结束，请同学们整理实验记录单，下节课交流误差分析结果。',
+    board: '一倍焦距分虚实，二倍焦距分大小；物近像远像变大',
+  });
   return p;
 }
 
-/** 创建“探究凸透镜成像规律”教学课件模板项目（8 页，1920×1080） */
+/** 创建“探究凸透镜成像规律”教学课件模板项目（11 页，1920×1080） */
 export function createOpticsLensTemplate(): Project {
   const pages = [
     buildCoverPage(),
     buildApparatusPage(),
+    buildStepsPage(),
     buildConceptsPage(),
     buildInquiryPage(),
     buildDataPage(),
+    buildErrorPage(),
     buildApplicationsPage(),
+    buildEyePage(),
     buildQuizPage(),
     buildSummaryPage(),
   ];
 
   const project = makeProject({
     name: '探究凸透镜成像规律',
-    description: '初中物理光学互动课件：暗室光学风视觉，8 页覆盖光路图、器材热点、翻转卡片、滑块动态文本、条件分支、示例数据表格与折线图、生活应用标签页、填空与选择检测、数字滚动与彩带小结。',
+    description: '初中物理光学互动课件：暗室光学风视觉，11 页覆盖光路图、器材热点、实验步骤条与安全排序、翻转卡片、滑块动态文本、条件分支、示例数据表格与折线图、误差分析与连线配对、生活应用标签页、眼睛与眼镜矫正模拟、填空与选择检测、内嵌 SVG 图示与 WAV 提示音、数字滚动与彩带小结。',
     templateId: 'optics-lens',
     pages,
     variables: vars(
@@ -1389,7 +2687,25 @@ export function createOpticsLensTemplate(): Project {
       ['u_case', 'u > 2f'],
       ['quiz_score', '0'],
       ['blank_score', '0'],
+      ['step_now', '0'],
+      ['step_order', '0'],
+      ['step_quiz', '0'],
+      ['safety_done', 'false'],
+      ['record_count', '0'],
+      ['err_blank', '0'],
+      ['err_match', '0'],
+      ['eye_focus', '10'],
+      ['eye_case', '正常 · 像落在视网膜上'],
+      ['eye_match', '0'],
+      ['eye_quiz', '0'],
     ),
+    assets: [
+      svgAsset({ id: 'opt-asset-bench', name: '光具座实验装置示意图.svg', svg: BENCH_SVG }),
+      svgAsset({ id: 'opt-asset-eye', name: '眼睛与眼镜成像光路示意图.svg', svg: EYE_SVG }),
+      chimeAsset({ id: 'opt-asset-chime', name: '课堂提示音.wav', variant: 'chime' }),
+      chimeAsset({ id: 'opt-asset-success', name: '答对反馈音.wav', variant: 'success' }),
+      chimeAsset({ id: 'opt-asset-alert', name: '安全提醒音.wav', variant: 'alert' }),
+    ],
   });
 
   return project;

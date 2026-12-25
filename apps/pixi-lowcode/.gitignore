@@ -1,2 +1,12 @@
 # 导出 HTML 使用的独立播放运行时由构建脚本生成，不入库。
 public/runtime/
+
+# 开发服务本地文件存储目录与桌面端打包输出。
+/.pixi-data/
+/exe-dist/
+
+# Playwright 端到端测试输出。
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

@@ -5,6 +5,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
+import { vFieldLabels } from '@/lib/fieldLabels';
 import SegInput from '@/components/ui/SegInput.vue';
 import SelectInput from '@/components/ui/SelectInput.vue';
 import ToggleInput from '@/components/ui/ToggleInput.vue';
@@ -19,7 +21,7 @@ const store = useEditorStore();
 const toast = useToastStore();
 
 /** 导入目标支持的图表类型 */
-type ImportChartType = 'bar' | 'hbar' | 'line' | 'area' | 'radar' | 'scatter';
+type ImportChartType = 'bar' | 'hbar' | 'line' | 'area' | 'pie' | 'donut' | 'radar' | 'scatter';
 /** 分隔符选择：自动探测或指定一种 */
 type DelimiterChoice = ',' | '\t' | ';' | 'auto';
 /** 无可选目标时的新建输出类型 */
@@ -57,6 +59,8 @@ const CHART_TYPE_OPTIONS: { value: ImportChartType; label: string }[] = [
   { value: 'hbar', label: '条形图' },
   { value: 'line', label: '折线图' },
   { value: 'area', label: '面积图' },
+  { value: 'pie', label: '饼图' },
+  { value: 'donut', label: '环形图' },
   { value: 'radar', label: '雷达图' },
   { value: 'scatter', label: '散点图' },
 ];
@@ -80,7 +84,16 @@ const maskDownOnSelf = ref(false);
 
 /** 判断图表类型是否属于导入支持的六种类型 */
 function isImportChartType(type: ChartType): type is ImportChartType {
-  return type === 'bar' || type === 'hbar' || type === 'line' || type === 'area' || type === 'radar' || type === 'scatter';
+  return (
+    type === 'bar' ||
+    type === 'hbar' ||
+    type === 'line' ||
+    type === 'area' ||
+    type === 'pie' ||
+    type === 'donut' ||
+    type === 'radar' ||
+    type === 'scatter'
+  );
 }
 
 /** 根据 store.dataImportTargetId 在当前页定位导入目标节点（支持分组内节点） */
@@ -288,7 +301,7 @@ onBeforeUnmount(() => {
 <template>
   <!-- 数据导入弹窗：通过 Teleport 挂载到 body，覆盖整个编辑器 -->
   <Teleport to="body">
-    <div class="modal-mask import-mask" @mousedown="onMaskDown" @click="onMaskClick">
+    <div v-modal-focus class="modal-mask import-mask" @mousedown="onMaskDown" @click="onMaskClick">
       <div class="modal-card import-modal" role="dialog" aria-modal="true" aria-label="导入数据">
         <!-- 标题区：说明支持的数据来源 -->
         <div class="modal-head">
@@ -301,7 +314,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="modal-body import-body">
+        <div v-field-labels class="modal-body import-body">
           <!-- 数据来源：多行粘贴文本框与本地文件读取 -->
           <section class="import-section">
             <div class="import-title"><span>数据来源</span></div>

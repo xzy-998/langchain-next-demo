@@ -276,7 +276,7 @@ describe('defaults 节点与项目默认工厂', () => {
     assert.ok(quiz.options.every((item) => item.id.startsWith('opt_')));
     const correct = quiz.options.filter((item) => item.correct);
     assert.equal(correct.length, 1);
-    assert.equal(correct[0].text, '叶绿体');
+    assert.equal(correct[0].text, '选项 B');
     assert.equal(quiz.multi, false);
     assert.equal(quiz.checkMode, 'instant');
     assert.equal(quiz.style.accent, DEFAULT_ACCENT);

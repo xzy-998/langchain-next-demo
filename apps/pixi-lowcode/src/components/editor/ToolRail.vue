@@ -24,8 +24,15 @@ const uploading = ref(false);
 const flyoutEl = ref<HTMLDivElement | null>(null);
 const railEl = ref<HTMLDivElement | null>(null);
 
-/** 切换飞层：再次点击同一按钮时收起 */
+// ---------------- 我的组件 ----------------
+const componentName = ref('');
+const deletingComponentId = ref<string | null>(null);
+/** 当前是否有可保存为组件的顶层选中元素 */
+const canSaveComponent = computed(() => store.selectedTopLevelNodes.length > 0);
+
+/** 切换飞层：再次点击同一按钮时收起，并重置组件删除确认状态 */
 function toggleFlyout(key: FlyoutKey): void {
+  deletingComponentId.value = null;
   openFlyout.value = openFlyout.value === key ? null : key;
 }
 
@@ -34,6 +41,53 @@ function insertNode(node: SceneNode, message?: string): void {
   store.addNodeAtViewportCenter(node);
   openFlyout.value = null;
   if (message) toast.success(message);
+}
+
+/** 把当前选中的顶层元素保存为可复用组件，成功后清空名称输入 */
+function saveCurrentSelectionAsComponent(): void {
+  if (!canSaveComponent.value) {
+    toast.warn('请先在画布上选择至少一个顶层元素');
+    return;
+  }
+  const record = store.saveSelectionAsComponent(componentName.value);
+  if (record) {
+    componentName.value = '';
+    deletingComponentId.value = null;
+  }
+}
+
+/** 把已保存组件插入当前页并关闭飞出面板 */
+function insertComponent(id: string): void {
+  const ids = store.insertSavedComponent(id);
+  if (ids && ids.length > 0) {
+    openFlyout.value = null;
+    deletingComponentId.value = null;
+  }
+}
+
+/** 把内置示例组件插入当前页并关闭飞出面板 */
+function insertBuiltinPreset(id: string): void {
+  const ids = store.insertBuiltinComponent(id);
+  if (ids && ids.length > 0) {
+    openFlyout.value = null;
+    deletingComponentId.value = null;
+  }
+}
+
+/** 删除组件：首次点击进入待确认状态，再次点击才真正删除 */
+function onDeleteComponent(id: string): void {
+  if (deletingComponentId.value !== id) {
+    deletingComponentId.value = id;
+    return;
+  }
+  deletingComponentId.value = null;
+  store.deleteSavedComponentById(id);
+  toast.success('已删除组件');
+}
+
+/** 鼠标移出组件行时取消待确认删除状态 */
+function cancelDeleteComponent(id: string): void {
+  if (deletingComponentId.value === id) deletingComponentId.value = null;
 }
 
 // ---------------- 文字预设 ----------------
@@ -227,7 +281,7 @@ const componentItems: { type: NodeType; label: string; hint: string; icon: strin
   {
     type: 'chart',
     label: '数据图表',
-    hint: '柱状、条形、折线、面积、饼图、环形图',
+    hint: '柱状、条形、折线、面积、饼图、环形图、雷达图、散点图',
     icon: 'chartBar',
     create: () =>
       createNode('chart', {
@@ -386,10 +440,14 @@ function onDocPointerDown(event: PointerEvent): void {
   const target = event.target as Node;
   if (flyoutEl.value?.contains(target) || railEl.value?.contains(target)) return;
   openFlyout.value = null;
+  deletingComponentId.value = null;
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && openFlyout.value) openFlyout.value = null;
+  if (event.key === 'Escape' && openFlyout.value) {
+    openFlyout.value = null;
+    deletingComponentId.value = null;
+  }
 }
 
 onMounted(() => {
@@ -514,7 +572,103 @@ onBeforeUnmount(() => {
             <UiIcon name="close" :size="15" />
           </button>
         </div>
-        <div class="flyout-body">
+        <div class="flyout-body comp-flyout-body">
+          <!-- 我的组件：保存当前选中并复用 -->
+          <div class="saved-comp-block">
+            <div class="flyout-section-head">
+              <span class="flyout-section-title">我的组件</span>
+              <em>{{ store.savedComponents.length }} 个</em>
+            </div>
+            <input
+              v-model="componentName"
+              class="input input-sm comp-name-input"
+              type="text"
+              maxlength="30"
+              placeholder="组件名称（可选）"
+              aria-label="组件名称"
+              :disabled="!canSaveComponent"
+              @keydown.enter.prevent="saveCurrentSelectionAsComponent"
+            />
+            <button
+              type="button"
+              class="btn btn-primary btn-sm comp-save-btn"
+              :disabled="!canSaveComponent"
+              :title="canSaveComponent ? '将当前选中的顶层元素保存为可复用组件' : '请先在画布上选择至少一个顶层元素'"
+              @click="saveCurrentSelectionAsComponent"
+            >
+              <UiIcon name="save" :size="14" />
+              <span>保存选中为组件</span>
+            </button>
+            <div v-if="!canSaveComponent" class="comp-save-hint">先在画布上选中元素再保存，支持单个元素或多个元素组合。</div>
+            <!-- 内置示例组件：无需保存即可一键插入，带入场动画与可点击交互 -->
+            <div class="flyout-section-head preset-section-head">
+              <span class="flyout-section-title">示例组件</span>
+              <em>{{ store.builtinComponents.length }} 个 · 可直接插入</em>
+            </div>
+            <ul class="builtin-comp-list">
+              <li v-for="preset in store.builtinComponents" :key="preset.id" class="builtin-comp-row" :title="preset.description">
+                <span class="builtin-comp-main">
+                  <strong>{{ preset.name }}</strong>
+                  <em>{{ preset.description }}</em>
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-sm builtin-comp-insert"
+                  :title="`插入示例组件「${preset.name}」到当前页`"
+                  :aria-label="`插入示例组件「${preset.name}」`"
+                  @click="insertBuiltinPreset(preset.id)"
+                >
+                  <UiIcon name="plus" :size="13" />
+                  <span>插入</span>
+                </button>
+              </li>
+            </ul>
+            <div class="flyout-section-head preset-section-head saved-preset-head">
+              <span class="flyout-section-title">已保存组件</span>
+              <em>{{ store.savedComponents.length }} 个</em>
+            </div>
+            <div v-if="store.savedComponents.length === 0" class="saved-comp-empty">
+              还没有保存的组件。选中画布元素后点击上方按钮，即可保存并在这里一键插入，保留动画与交互。
+            </div>
+            <ul v-else class="saved-comp-list">
+              <li
+                v-for="item in store.savedComponents"
+                :key="item.id"
+                class="saved-comp-row"
+                @mouseleave="cancelDeleteComponent(item.id)"
+              >
+                <span class="saved-comp-main">
+                  <strong :title="item.name">{{ item.name }}</strong>
+                  <em>{{ Math.round(item.width) }} × {{ Math.round(item.height) }}</em>
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-sm saved-comp-insert"
+                  :title="`插入组件「${item.name}」到当前页`"
+                  @click="insertComponent(item.id)"
+                >
+                  <UiIcon name="plus" :size="13" />
+                  <span>插入</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm saved-comp-delete"
+                  :class="{ 'is-confirm': deletingComponentId === item.id }"
+                  :title="deletingComponentId === item.id ? '再次点击确认删除' : '删除组件'"
+                  :aria-label="deletingComponentId === item.id ? `确认删除组件 ${item.name}` : `删除组件 ${item.name}`"
+                  @click="onDeleteComponent(item.id)"
+                >
+                  <UiIcon :name="deletingComponentId === item.id ? 'check' : 'trash'" :size="13" />
+                  <span v-if="deletingComponentId === item.id">确认删除</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+          <!-- 内置交互组件 -->
+          <div class="flyout-section-head comp-builtin-head">
+            <span class="flyout-section-title">内置组件</span>
+            <em>{{ componentItems.length }} 个</em>
+          </div>
           <button v-for="item in componentItems" :key="item.type" type="button" class="comp-row" @click="insertNode(item.create())">
             <span class="comp-icon">
               <UiIcon :name="item.icon" :size="18" />
@@ -732,12 +886,12 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
 }
 .sample-body {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--muted);
 }
 .sample-caption {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--faint);
 }
@@ -872,6 +1026,207 @@ onBeforeUnmount(() => {
   text-align: center;
   color: var(--muted);
   font-size: 12px;
+}
+/* 我的组件区块 */
+.comp-flyout-body {
+  padding-top: 8px;
+}
+.saved-comp-block {
+  margin-bottom: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.flyout-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 6px;
+}
+.flyout-section-head em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.flyout-section-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.comp-name-input {
+  margin-bottom: 6px;
+}
+.comp-save-btn {
+  width: 100%;
+}
+.comp-save-btn .ui-icon {
+  margin-right: 4px;
+}
+.comp-save-hint {
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+.saved-comp-empty {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--paper-2);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.preset-section-head {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+.saved-preset-head {
+  margin-top: 8px;
+}
+.builtin-comp-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.builtin-comp-row {
+  display: flex;
+  align-items: center;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #f7faf8;
+}
+.builtin-comp-row + .builtin-comp-row {
+  margin-top: 4px;
+}
+.builtin-comp-row:hover {
+  border-color: var(--line);
+  background: #fff;
+}
+.builtin-comp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin-right: 6px;
+}
+.builtin-comp-main strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.builtin-comp-main em {
+  margin-top: 1px;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.builtin-comp-insert {
+  flex: none;
+  height: 26px;
+  padding: 0 7px;
+  background: #fff;
+  font-size: 11px;
+}
+.builtin-comp-insert .ui-icon {
+  margin-right: 2px;
+}
+.saved-comp-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.saved-comp-row {
+  display: flex;
+  align-items: center;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--paper);
+}
+.saved-comp-row + .saved-comp-row {
+  margin-top: 4px;
+}
+.saved-comp-row:hover {
+  border-color: var(--line);
+  background: #fff;
+}
+.saved-comp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin-right: 6px;
+}
+.saved-comp-main strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-comp-main em {
+  margin-top: 1px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+}
+.saved-comp-insert {
+  flex: none;
+  height: 26px;
+  padding: 0 7px;
+  background: #fff;
+  font-size: 11px;
+}
+.saved-comp-insert .ui-icon {
+  margin-right: 2px;
+}
+.saved-comp-delete {
+  flex: none;
+  min-width: 28px;
+  height: 26px;
+  margin-left: 4px;
+  padding: 0 6px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.saved-comp-delete:hover {
+  background: var(--danger-soft);
+  border-color: #edc4be;
+  color: var(--danger);
+}
+.saved-comp-delete.is-confirm {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  font-size: 11px;
+}
+.saved-comp-delete.is-confirm:hover {
+  background: var(--danger);
+}
+.saved-comp-delete .ui-icon {
+  margin: 0;
+}
+.saved-comp-delete span {
+  margin-left: 3px;
+}
+.comp-builtin-head {
+  padding-top: 2px;
+  padding-bottom: 4px;
 }
 .upload-drop {
   width: 100%;

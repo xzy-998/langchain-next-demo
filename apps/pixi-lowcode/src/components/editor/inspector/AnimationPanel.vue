@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
  * 动画面板：为选中节点添加预设动画、管理片段列表、编辑片段触发方式/时长/缓动/循环，
- * 并逐关键帧编辑可动画属性；支持在画布上单独预览某个片段。
+ * 通过关键帧时间线拖拽或方向键调整关键帧时间并预览缓动曲线，支持在画布上单独预览某个片段。
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
 import NumberInput from '@/components/ui/NumberInput.vue';
 import SegInput from '@/components/ui/SegInput.vue';
 import SelectInput from '@/components/ui/SelectInput.vue';
 import TextInput from '@/components/ui/TextInput.vue';
 import ToggleInput from '@/components/ui/ToggleInput.vue';
+import EasingCurve from './EasingCurve.vue';
 import { EASING_OPTIONS } from '@/shared/animation';
 import {
   ANIMATABLE_PROPERTY_META,
@@ -19,7 +20,7 @@ import {
   type AnimationPreset,
   type PresetGroup,
 } from '@/shared/animationPresets';
-import type { AnimationClip, AnimationProps, AnimationTrigger, EasingName, SceneNode } from '@/shared/types';
+import type { AnimationClip, AnimationProps, AnimationTrigger, EasingName, Keyframe, SceneNode } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
 
 const props = defineProps<{ node: SceneNode }>();
@@ -46,6 +47,26 @@ watch(
   () => {
     if (selectedClipId.value && !clips.value.some((clip) => clip.id === selectedClipId.value)) {
       selectedClipId.value = clips.value[0]?.id ?? null;
+    }
+  },
+);
+
+// 关键帧时间线：当前选中的关键帧（按对象引用追踪，排序后仍可对应）与拖动状态
+const selectedKf = ref<Keyframe | null>(null);
+const kfLaneEl = ref<HTMLDivElement | null>(null);
+const kfDragging = ref(false);
+const kfKeys = new WeakMap<Keyframe, number>();
+let kfKeySeed = 0;
+
+/** 关键帧时间线刻度：比例与百分比标签 */
+const KF_TICKS = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({ ratio, percent: Math.round(ratio * 100) }));
+
+/** 切换片段或撤销/重做替换文档后，校正关键帧选中引用 */
+watch(
+  () => [selectedClip.value, selectedClip.value?.keyframes] as const,
+  ([clip]) => {
+    if (!clip || !selectedKf.value || !clip.keyframes.includes(selectedKf.value)) {
+      selectedKf.value = null;
     }
   },
 );
@@ -174,10 +195,14 @@ function addKeyframe(): void {
 }
 
 function removeKeyframe(kfIndex: number): void {
-  patchClip('删除关键帧', (clip) => {
-    if (clip.keyframes.length <= 2) return;
-    clip.keyframes.splice(kfIndex, 1);
+  const clip = selectedClip.value;
+  patchClip('删除关键帧', (target) => {
+    if (target.keyframes.length <= 2) return;
+    target.keyframes.splice(kfIndex, 1);
   }, false);
+  if (clip && selectedKf.value && !clip.keyframes.includes(selectedKf.value)) {
+    selectedKf.value = null;
+  }
 }
 
 function setKeyframeTime(kfIndex: number, time: number): void {
@@ -188,6 +213,220 @@ function setKeyframeTime(kfIndex: number, time: number): void {
     clip.keyframes.sort((a, b) => a.time - b.time);
   });
 }
+
+// ---------------- 关键帧时间线拖拽与键盘微调 ----------------
+
+interface KfDragSession {
+  frame: Keyframe;
+  clip: AnimationClip;
+  laneWidth: number;
+  startClientX: number;
+  startTime: number;
+  started: boolean;
+}
+
+let kfDrag: KfDragSession | null = null;
+let suppressLaneClickUntil = 0;
+
+/** 关键帧按时间升序整理（与导入校验一致） */
+function sortKeyframes(clip: AnimationClip): void {
+  clip.keyframes.sort((a, b) => a.time - b.time);
+}
+
+/** 为关键帧生成稳定的渲染键，排序后保持 DOM 与焦点对应 */
+function kfKey(frame: Keyframe): number {
+  let key = kfKeys.get(frame);
+  if (key === undefined) {
+    kfKeySeed += 1;
+    key = kfKeySeed;
+    kfKeys.set(frame, key);
+  }
+  return key;
+}
+
+/** 当前关键帧是否被选中 */
+function isSelectedKf(frame: Keyframe): boolean {
+  return selectedKf.value === frame;
+}
+
+/** 选中关键帧并同步高亮标记与属性卡片 */
+function selectKeyframe(frame: Keyframe): void {
+  selectedKf.value = frame;
+}
+
+/** 关键帧标记的无障碍描述：序号、归一化时间与毫秒 */
+function markerAria(frame: Keyframe, index: number, clip: AnimationClip): string {
+  return `关键帧 ${index + 1}，时间 ${frame.time.toFixed(2)}，${Math.round(frame.time * clip.duration)} 毫秒`;
+}
+
+/** 关键帧标记的悬停提示 */
+function markerTitle(frame: Keyframe, clip: AnimationClip): string {
+  return `时间 ${Math.round(frame.time * 100)}%（${Math.round(frame.time * clip.duration)}ms）· 拖动或方向键调整，Delete 删除`;
+}
+
+/** 阻止拖动关键帧时选中文字 */
+function preventKfSelect(event: Event): void {
+  event.preventDefault();
+}
+
+/** 清理关键帧拖动的窗口监听 */
+function cleanupKfDrag(): void {
+  window.removeEventListener('pointermove', onMarkerPointerMove);
+  window.removeEventListener('pointerup', onMarkerPointerUp);
+  window.removeEventListener('pointercancel', onMarkerPointerCancel);
+  window.removeEventListener('selectstart', preventKfSelect);
+  kfDrag = null;
+  kfDragging.value = false;
+}
+
+/** 标记按下：选中关键帧并准备水平拖动 */
+function onMarkerPointerDown(event: PointerEvent, frame: Keyframe): void {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  const clip = selectedClip.value;
+  const lane = kfLaneEl.value;
+  if (!clip || !lane || !clip.keyframes.includes(frame)) return;
+  event.stopPropagation();
+  event.preventDefault();
+  selectedKf.value = frame;
+  (event.currentTarget as HTMLElement).focus();
+  suppressLaneClickUntil = Date.now() + 400;
+  kfDrag = {
+    frame,
+    clip,
+    laneWidth: Math.max(1, lane.clientWidth || lane.getBoundingClientRect().width || 300),
+    startClientX: event.clientX,
+    startTime: frame.time,
+    started: false,
+  };
+  kfDragging.value = false;
+  window.addEventListener('pointermove', onMarkerPointerMove);
+  window.addEventListener('pointerup', onMarkerPointerUp);
+  window.addEventListener('pointercancel', onMarkerPointerCancel);
+  window.addEventListener('selectstart', preventKfSelect);
+}
+
+/** 拖动标记：实时修改关键帧归一化时间，夹在 0~1 */
+function onMarkerPointerMove(event: PointerEvent): void {
+  const drag = kfDrag;
+  if (!drag) return;
+  const dx = event.clientX - drag.startClientX;
+  if (!drag.started) {
+    if (Math.abs(dx) < 3) return;
+    if (!drag.clip.keyframes.includes(drag.frame)) return;
+    drag.started = true;
+    kfDragging.value = true;
+    store.beginGesture('拖动调整关键帧时间');
+  }
+  const laneWidth = Math.max(1, drag.laneWidth);
+  const next = Math.max(0, Math.min(1, drag.startTime + dx / laneWidth));
+  drag.frame.time = Math.round(next * 100) / 100;
+}
+
+/** 松开标记：按时间排序并记录一步撤销 */
+function onMarkerPointerUp(): void {
+  const drag = kfDrag;
+  if (!drag) return;
+  suppressLaneClickUntil = Date.now() + 400;
+  if (drag.started) {
+    sortKeyframes(drag.clip);
+    store.endGesture();
+  }
+  cleanupKfDrag();
+}
+
+/** 取消标记拖动：恢复拖动前文档 */
+function onMarkerPointerCancel(): void {
+  const drag = kfDrag;
+  suppressLaneClickUntil = Date.now() + 400;
+  cleanupKfDrag();
+  if (drag?.started) {
+    store.cancelGesture();
+    selectedKf.value = null;
+  }
+}
+
+/** 关键帧标记键盘操作：方向键微调时间、Delete/Backspace 删除关键帧，并阻止按键冒泡触发画布快捷键 */
+function onMarkerKeydown(event: KeyboardEvent, frame: Keyframe): void {
+  const clip = selectedClip.value;
+  if (!clip) return;
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault();
+    event.stopPropagation();
+    const index = clip.keyframes.indexOf(frame);
+    if (index >= 0) removeKeyframe(index);
+    return;
+  }
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+    event.stopPropagation();
+    return;
+  }
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  event.stopPropagation();
+  const step = event.shiftKey ? 0.05 : 0.01;
+  const delta = event.key === 'ArrowLeft' ? -step : step;
+  const next = Math.round(Math.max(0, Math.min(1, frame.time + delta)) * 100) / 100;
+  if (next === frame.time) return;
+  selectedKf.value = frame;
+  store.updateClip(
+    props.node.id,
+    clip.id,
+    '微调关键帧时间',
+    (target) => {
+      const index = target.keyframes.indexOf(frame);
+      if (index < 0) return;
+      target.keyframes[index].time = next;
+      sortKeyframes(target);
+    },
+    { coalesce: true },
+  );
+}
+
+/** 在时间线空白处按下时解除上一次拖动遗留的点击抑制 */
+function onLanePointerDown(event: PointerEvent): void {
+  if (!(event.target as HTMLElement).closest('.kf-marker')) suppressLaneClickUntil = 0;
+}
+
+/** 点击时间线空白处按位置添加关键帧（复制最近关键帧属性，上限 12 帧） */
+function onLaneClick(event: MouseEvent): void {
+  if (Date.now() < suppressLaneClickUntil) return;
+  const lane = kfLaneEl.value;
+  const clip = selectedClip.value;
+  if (!lane || !clip) return;
+  if ((event.target as HTMLElement).closest('.kf-marker')) return;
+  if (clip.keyframes.length >= 12) return;
+  const rect = lane.getBoundingClientRect();
+  const hasLayout = lane.clientWidth > 0;
+  const trackWidth = hasLayout ? lane.clientWidth : Math.max(1, rect.width || 300);
+  const offsetX = hasLayout ? lane.clientLeft : 0;
+  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left - offsetX) / trackWidth));
+  const time = Math.round(ratio * 100) / 100;
+  const existing = clip.keyframes.find((frame) => Math.abs(frame.time - time) < 0.01);
+  if (existing) {
+    selectedKf.value = existing;
+    return;
+  }
+  patchClip(
+    '添加关键帧',
+    (target) => {
+      if (target.keyframes.length >= 12) return;
+      const nearest = [...target.keyframes].sort(
+        (a, b) => Math.abs(a.time - time) - Math.abs(b.time - time),
+      )[0];
+      target.keyframes.push({ time, props: nearest ? { ...nearest.props } : {} });
+      sortKeyframes(target);
+    },
+    false,
+  );
+  selectedKf.value = selectedClip.value?.keyframes.find((frame) => frame.time === time) ?? null;
+}
+
+// 组件卸载时清理未结束的关键帧拖动
+onBeforeUnmount(() => {
+  const drag = kfDrag;
+  cleanupKfDrag();
+  if (drag?.started) store.cancelGesture();
+});
 
 function addProp(kfIndex: number, key: string): void {
   if (!key) return;
@@ -348,13 +587,15 @@ function availableProps(clip: AnimationClip, kfIndex: number): { key: keyof Anim
           </div>
           <div class="field">
             <div class="field-label"><span>单次时长</span></div>
-            <NumberInput :model-value="selectedClip.duration" :min="40" :max="60000" :step="50" suffix="ms" @update:model-value="(v) => patchClip('修改时长', (clip) => { clip.duration = Math.max(40, Math.round(v)); })" />
+            <NumberInput :model-value="selectedClip.duration" :min="40" :max="120000" :step="50" suffix="ms" @update:model-value="(v) => patchClip('修改时长', (clip) => { clip.duration = Math.max(40, Math.round(v)); })" />
           </div>
         </div>
 
         <div class="field insp-row-space">
           <div class="field-label"><span>缓动曲线</span></div>
           <SelectInput :model-value="selectedClip.easing" :options="easingOptions" @update:model-value="(v) => patchClip('修改缓动', (clip) => { clip.easing = v as EasingName; }, false)" />
+          <!-- 缓动曲线预览：随所选缓动实时更新 -->
+          <EasingCurve :easing="selectedClip.easing" class="easing-preview" />
         </div>
 
         <div class="field-grid insp-row-space">
@@ -386,7 +627,60 @@ function availableProps(clip: AnimationClip, kfIndex: number): { key: keyof Anim
         </div>
         <div class="kf-hint">时间 0 为片段起点、1 为终点；每个属性在相邻关键帧之间按缓动插值。</div>
 
-        <div v-for="(frame, kfIndex) in selectedClip.keyframes" :key="kfIndex" class="kf-card">
+        <!-- 关键帧时间线：拖动标记或方向键微调时间，点击空白处添加关键帧 -->
+        <div class="kf-timeline" role="group" aria-label="关键帧时间线">
+          <div class="kf-timeline-head">
+            <span class="kf-timeline-title">关键帧时间线</span>
+            <span class="kf-timeline-tip">拖动或方向键 · 点空白添加</span>
+          </div>
+          <div class="kf-track">
+            <div class="kf-ruler" aria-hidden="true">
+              <span
+                v-for="tick in KF_TICKS"
+                :key="tick.ratio"
+                class="kf-tick"
+                :class="{ 'is-first': tick.ratio === 0, 'is-last': tick.ratio === 1 }"
+                :style="{ left: `${tick.ratio * 100}%` }"
+              >
+                <span class="kf-tick-pct">{{ tick.percent }}%</span>
+                <span class="kf-tick-ms">{{ Math.round(tick.ratio * selectedClip.duration) }}ms</span>
+              </span>
+            </div>
+            <div ref="kfLaneEl" class="kf-lane" @pointerdown="onLanePointerDown" @click="onLaneClick">
+              <span
+                v-for="tick in KF_TICKS"
+                :key="tick.ratio"
+                class="kf-lane-grid"
+                :style="{ left: `${tick.ratio * 100}%` }"
+              ></span>
+              <span class="kf-lane-base"></span>
+              <button
+                v-for="(frame, kfIndex) in selectedClip.keyframes"
+                :key="kfKey(frame)"
+                type="button"
+                class="kf-marker"
+                :class="{ 'is-active': isSelectedKf(frame), 'is-dragging': kfDragging && isSelectedKf(frame) }"
+                :style="{ left: `${frame.time * 100}%` }"
+                :aria-label="markerAria(frame, kfIndex, selectedClip)"
+                :aria-pressed="isSelectedKf(frame)"
+                :title="markerTitle(frame, selectedClip)"
+                @pointerdown="onMarkerPointerDown($event, frame)"
+                @click.stop="selectKeyframe(frame)"
+                @keydown="onMarkerKeydown($event, frame)"
+              >
+                <span class="kf-marker-dot"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div
+          v-for="(frame, kfIndex) in selectedClip.keyframes"
+          :key="kfKey(frame)"
+          class="kf-card"
+          :class="{ 'is-active': isSelectedKf(frame) }"
+          @click="selectKeyframe(frame)"
+        >
           <div class="kf-card-head">
             <span class="kf-index">关键帧 {{ kfIndex + 1 }}</span>
             <div class="kf-time">
@@ -546,7 +840,7 @@ function availableProps(clip: AnimationClip, kfIndex: number): { key: keyof Anim
 }
 .preset-btn-meta {
   margin-top: 1px;
-  font-size: 10px;
+  font-size: 11px;
   font-family: var(--font-mono);
   color: var(--faint);
 }
@@ -709,6 +1003,9 @@ function availableProps(clip: AnimationClip, kfIndex: number): { key: keyof Anim
 .insp-row-space {
   margin-top: 8px;
 }
+.easing-preview {
+  margin-top: 6px;
+}
 .toggle-inline {
   display: flex;
   align-items: center;
@@ -745,6 +1042,157 @@ function availableProps(clip: AnimationClip, kfIndex: number): { key: keyof Anim
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--paper);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.kf-card.is-active {
+  border-color: var(--pine-3);
+  background: #f4faf8;
+  box-shadow: 0 0 0 2px rgba(29, 92, 84, 0.12);
+}
+.kf-timeline {
+  margin-top: 10px;
+  padding: 8px 8px 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  user-select: none;
+}
+.kf-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.kf-timeline-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.kf-timeline-tip {
+  font-size: 9.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.kf-track {
+  margin: 0 8px;
+}
+.kf-ruler {
+  position: relative;
+  height: 23px;
+  margin-bottom: 4px;
+}
+.kf-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: var(--font-mono);
+  color: var(--faint);
+  white-space: nowrap;
+  pointer-events: none;
+  line-height: 1.25;
+}
+.kf-tick-pct {
+  font-size: 11px;
+  color: var(--muted);
+}
+.kf-tick-ms {
+  font-size: 8.5px;
+  color: var(--faint);
+}
+.kf-tick.is-first {
+  transform: none;
+  align-items: flex-start;
+}
+.kf-tick.is-last {
+  transform: translateX(-100%);
+  align-items: flex-end;
+}
+.kf-lane {
+  position: relative;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.kf-lane-grid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-soft);
+  pointer-events: none;
+}
+.kf-lane-base {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  margin-top: -0.5px;
+  background: var(--line-soft);
+  pointer-events: none;
+}
+.kf-marker {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  z-index: 1;
+}
+.kf-marker::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: rgba(29, 92, 84, 0.22);
+}
+.kf-marker:active,
+.kf-marker.is-dragging {
+  cursor: grabbing;
+}
+.kf-marker-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pine-3);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--pine-3), 0 1px 3px rgba(0, 0, 0, 0.18);
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+.kf-marker:hover .kf-marker-dot {
+  transform: scale(1.15);
+}
+.kf-marker:focus-visible {
+  outline: none;
+}
+.kf-marker:focus-visible .kf-marker-dot {
+  box-shadow: 0 0 0 3px rgba(244, 183, 64, 0.55), 0 0 0 1px var(--pine-3);
+}
+.kf-marker.is-active {
+  z-index: 2;
+}
+.kf-marker.is-active .kf-marker-dot {
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--pine-3), 0 1px 4px rgba(0, 0, 0, 0.22);
+  transform: scale(1.2);
 }
 .kf-card-head {
   display: flex;

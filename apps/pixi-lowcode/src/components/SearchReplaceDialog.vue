@@ -5,6 +5,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
 import type { TextMatch } from '@/shared/search';
 import { useEditorStore } from '@/stores/editor';
 import { useToastStore } from '@/stores/toast';
@@ -242,7 +243,7 @@ onBeforeUnmount(() => {
 <template>
   <!-- 查找替换弹窗：通过 Teleport 挂载到 body，覆盖整个编辑器 -->
   <Teleport to="body">
-    <div class="modal-mask search-mask" @mousedown="onMaskDown" @click="onMaskClick">
+    <div v-modal-focus class="modal-mask search-mask" @mousedown="onMaskDown" @click="onMaskClick">
       <div class="modal-card search-modal" role="dialog" aria-modal="true" aria-label="查找与替换">
         <!-- 标题区：关闭按钮与功能说明 -->
         <div class="modal-head">

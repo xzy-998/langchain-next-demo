@@ -10,6 +10,7 @@ import SelectInput from '@/components/ui/SelectInput.vue';
 import TextInput from '@/components/ui/TextInput.vue';
 import ToggleInput from '@/components/ui/ToggleInput.vue';
 import { EASING_OPTIONS } from '@/shared/animation';
+import { TRANSITION_OPTIONS } from '@/shared/transitionOptions';
 import type { NarrationConfig, Page, PageBackground, PageTransition, TransitionType } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
 
@@ -25,21 +26,7 @@ function apply(label: string, fn: (p: Page) => void, coalesce = true): void {
   }, { coalesce });
 }
 
-const transitionOptions: { value: TransitionType; label: string }[] = [
-  { value: 'fade', label: '淡入淡出' },
-  { value: 'slideLeft', label: '向左滑动' },
-  { value: 'slideRight', label: '向右滑动' },
-  { value: 'slideUp', label: '向上滑动' },
-  { value: 'slideDown', label: '向下滑动' },
-  { value: 'push', label: '推入' },
-  { value: 'zoom', label: '缩放' },
-  { value: 'flip', label: '翻转' },
-  { value: 'wipe', label: '擦除' },
-  { value: 'circle', label: '圆形展开' },
-  { value: 'blinds', label: '百叶窗' },
-  { value: 'cube', label: '立方翻转' },
-  { value: 'none', label: '无过渡' },
-];
+const transitionOptions = TRANSITION_OPTIONS;
 
 const easingOptions = computed(() => EASING_OPTIONS.map((item) => ({ value: item.id, label: item.label })));
 
@@ -226,7 +213,7 @@ const enterDurationHint = computed(() => {
       <div class="insp-section-title">演讲者备注</div>
       <div class="insp-section-body">
         <TextInput :model-value="page.notes" multiline placeholder="写下这一页的讲解要点、时间提示或提问设计…" @update:model-value="(v) => apply('编辑页面备注', (p) => { p.notes = v; })" />
-        <div class="field-hint">备注不会显示在画布上；在导出选项中开启「显示备注」后，播放时可按 N 或点击备注按钮查看。</div>
+        <div class="field-hint">备注不会显示在画布上；在导出选项中开启「包含演讲者备注」后，播放时可按 N 或点击备注按钮查看。</div>
       </div>
     </section>
 

@@ -6,7 +6,9 @@
 import { computed } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
 import { NODE_TYPE_LABELS } from '@/shared/defaults';
+import { nodeDisplayName } from '@/shared/nodeLabel';
 import type { AlignMode } from '@/lib/geometry';
+import { vFieldLabels } from '@/lib/fieldLabels';
 import { useEditorStore, type InspectorTab } from '@/stores/editor';
 import AnimationPanel from './inspector/AnimationPanel.vue';
 import InteractionEditor from './inspector/InteractionEditor.vue';
@@ -50,6 +52,12 @@ function distribute(axis: 'h' | 'v'): void {
   store.distributeSelected(axis);
 }
 
+/** 把当前多选的顶层元素保存为可复用组件 */
+function saveAsComponent(): void {
+  if (store.selectedTopLevelNodes.length === 0) return;
+  store.saveSelectionAsComponent();
+}
+
 const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.type === 'group'));
 </script>
 
@@ -70,7 +78,7 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
           <button type="button" class="insp-tab" :class="{ 'is-active': tab === 'interaction' }" role="tab" @click="setTab('interaction')">页面交互</button>
         </div>
       </div>
-      <div class="insp-body">
+      <div v-field-labels class="insp-body">
         <template v-if="store.currentPage">
           <PagePropsEditor v-if="tab !== 'interaction'" />
           <InteractionEditor v-else :target="store.currentPage" kind="page" />
@@ -86,11 +94,11 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
           <span class="insp-type-badge is-multi"><UiIcon name="group" :size="14" /></span>
           <div class="insp-head-text">
             <strong>已选择 {{ store.selectedNodes.length }} 个元素</strong>
-            <em class="ellipsis">{{ store.selectedNodes.map((item) => item.name).slice(0, 4).join('、') }}{{ store.selectedNodes.length > 4 ? ' 等' : '' }}</em>
+            <em class="ellipsis">{{ store.selectedNodes.map((item) => nodeDisplayName(item)).slice(0, 4).join('、') }}{{ store.selectedNodes.length > 4 ? ' 等' : '' }}</em>
           </div>
         </div>
       </div>
-      <div class="insp-body">
+      <div v-field-labels class="insp-body">
         <section class="insp-section">
           <div class="insp-section-title">对齐</div>
           <div class="insp-section-body">
@@ -135,6 +143,12 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
               </button>
             </div>
             <div class="insp-btn-row insp-row-space">
+              <button type="button" class="btn btn-sm" :disabled="store.selectedTopLevelNodes.length === 0" title="把当前选中的顶层元素保存到「我的组件」，可在左侧组件面板一键插入" @click="saveAsComponent">
+                <UiIcon name="components" :size="15" />
+                <span>存为组件</span>
+              </button>
+            </div>
+            <div class="insp-btn-row insp-row-space">
               <button type="button" class="btn btn-sm" @click="store.duplicateSelected()">
                 <UiIcon name="duplicate" :size="15" />
                 <span>创建副本</span>
@@ -144,7 +158,7 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
                 <span>删除所选</span>
               </button>
             </div>
-            <div class="field-hint">方向键可微调位置（按住 Shift 步长更大）；Ctrl+C / Ctrl+V 可跨页面复制粘贴。</div>
+            <div class="field-hint">方向键可微调位置（按住 Shift 步长更大）；Ctrl+C / Ctrl+V 可跨页面复制粘贴，也可存为组件在左侧组件面板复用。</div>
           </div>
         </section>
       </div>
@@ -156,8 +170,8 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
         <div class="insp-head-main">
           <span class="insp-type-badge"><UiIcon :name="node.type === 'text' ? 'text' : node.type === 'shape' ? 'shapes' : node.type === 'image' ? 'image' : node.type === 'chart' ? 'chartBar' : node.type === 'table' ? 'grid' : node.type === 'group' ? 'group' : node.type === 'button' ? 'cursor' : node.type === 'effect' ? 'sparkles' : 'components'" :size="14" /></span>
           <div class="insp-head-text">
-            <strong class="ellipsis">{{ node.name }}</strong>
-            <em class="ellipsis">{{ NODE_TYPE_LABELS[node.type] }}<template v-if="node.type === 'shape'"> · 形状</template><template v-if="node.type === 'group'"> · 分组</template></em>
+            <strong class="ellipsis" :title="nodeDisplayName(node)">{{ nodeDisplayName(node) }}</strong>
+            <em class="ellipsis">{{ NODE_TYPE_LABELS[node.type] }}</em>
           </div>
         </div>
         <div class="insp-tabs" role="tablist">
@@ -170,7 +184,7 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
           </button>
         </div>
       </div>
-      <div class="insp-body">
+      <div v-field-labels class="insp-body">
         <template v-if="tab === 'animation'">
           <AnimationPanel :node="node" />
         </template>
@@ -275,7 +289,7 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
   margin-left: 4px;
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   height: 16px;
   min-width: 16px;
   padding: 0 4px;

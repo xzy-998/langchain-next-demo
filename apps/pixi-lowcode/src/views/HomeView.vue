@@ -4,25 +4,37 @@
  * 支持新建空白项目、从模板创建、导入 JSON 项目以及项目复制/导出/删除。
  */
 
-import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import HelpDialog from '@/components/HelpDialog.vue';
 import PageThumbSvg from '@/components/PageThumbSvg.vue';
+import StorageDialog from '@/components/StorageDialog.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
 import { flattenNodes } from '@/shared/animation';
-import { createProject, DEFAULT_EXPORT_OPTIONS } from '@/shared/defaults';
+import { createProject, DEFAULT_EXPORT_OPTIONS, NODE_TYPE_LABELS } from '@/shared/defaults';
 import { formatBytes, formatRelativeTime } from '@/shared/format';
-import type { Project as ProjectType } from '@/shared/types';
+import type { NodeType, Project as ProjectType } from '@/shared/types';
 import { downloadHtmlFile, exportProjectHtml } from '@/lib/exportProject';
-import { projectThumb } from '@/lib/thumb';
+import { getStorageInfo } from '@/lib/storage';
+import { pageThumb, projectThumb, type PageThumb } from '@/lib/thumb';
 import { useProjectsStore } from '@/stores/projects';
 import { useToastStore } from '@/stores/toast';
-import { PROJECT_TEMPLATES, type ProjectTemplateMeta, type TemplateCategory } from '@/templates';
+import { createProjectFromTemplateId } from '@/templates/loaders';
+import { PROJECT_TEMPLATE_METAS } from '@/templates/meta';
+import type { TemplateCategory, TemplateLevel, TemplateMeta } from '@/templates/types';
 
 const router = useRouter();
+const route = useRoute();
 const projectsStore = useProjectsStore();
 const toast = useToastStore();
 
 const categoryFilter = ref<'全部' | TemplateCategory>('全部');
+const levelFilter = ref<'全部' | TemplateLevel>('全部');
+const searchQuery = ref('');
+const showHelp = ref(false);
+/** 数据存储弹窗显隐 */
+const showStorage = ref(false);
 const creatingId = ref<string | null>(null);
 const exportingId = ref<string | null>(null);
 const importing = ref(false);
@@ -30,14 +42,178 @@ const importInput = ref<HTMLInputElement | null>(null);
 const pendingDelete = ref<ProjectType | null>(null);
 const deleting = ref(false);
 const dragOver = ref(false);
+/** 文件拖入计数：dragenter/dragleave 在子元素间成对冒泡触发，用计数维护覆盖层避免光标移动时闪烁 */
+let dragDepth = 0;
 
 const categories: ('全部' | TemplateCategory)[] = ['全部', '教学课件', '功能演示', '内容汇报'];
+const levels: ('全部' | TemplateLevel)[] = ['全部', '小学', '初中', '高中', '通用', '职场'];
 
-/** 按分类筛选模板 */
-const visibleTemplates = computed<ProjectTemplateMeta[]>(() => {
-  if (categoryFilter.value === '全部') return PROJECT_TEMPLATES;
-  return PROJECT_TEMPLATES.filter((item) => item.category === categoryFilter.value);
+/** 按分类、学段与关键词筛选模板；关键词同时匹配标题、简介、学段、学科、系列与标签 */
+const visibleTemplates = computed<TemplateMeta[]>(() => {
+  const keyword = searchQuery.value.trim().toLowerCase();
+  return PROJECT_TEMPLATE_METAS.filter((item) => {
+    if (categoryFilter.value !== '全部' && item.category !== categoryFilter.value) return false;
+    if (levelFilter.value !== '全部' && item.level !== levelFilter.value) return false;
+    if (!keyword) return true;
+    const haystack = [item.title, item.description, item.stage ?? '', item.subject ?? '', item.series ?? '', item.category, ...item.tags]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(keyword);
+  });
 });
+
+/** 当前是否存在任一筛选条件，用于显示清空按钮与结果提示 */
+const hasActiveFilter = computed(
+  () => categoryFilter.value !== '全部' || levelFilter.value !== '全部' || searchQuery.value.trim() !== '',
+);
+
+/** 清空分类、学段与搜索条件，恢复显示全部模板 */
+function clearFilters(): void {
+  categoryFilter.value = '全部';
+  levelFilter.value = '全部';
+  searchQuery.value = '';
+}
+
+// ---------------- 模板详情预览 ----------------
+const detailMeta = ref<TemplateMeta | null>(null);
+const detailProject = ref<ProjectType | null>(null);
+const detailLoading = ref(false);
+const detailError = ref('');
+const detailPageIndex = ref(0);
+/** 递增的请求编号：快速切换模板详情时丢弃过期加载结果 */
+const detailRequestId = ref(0);
+
+interface DetailPageItem {
+  id: string;
+  name: string;
+  thumb: PageThumb;
+  nodeCount: number;
+}
+
+/** 详情弹窗的页面缩略图列表 */
+const detailPages = computed<DetailPageItem[]>(() => {
+  const project = detailProject.value;
+  if (!project) return [];
+  return project.pages.map((page) => ({
+    id: page.id,
+    name: page.name,
+    thumb: pageThumb(page, project),
+    nodeCount: flattenNodes(page.nodes).length,
+  }));
+});
+
+/** 当前选中的预览页 */
+const detailActivePage = computed<DetailPageItem | null>(() => detailPages.value[detailPageIndex.value] ?? null);
+
+interface DetailStats {
+  pages: number;
+  nodes: number;
+  interactions: number;
+  animations: number;
+  types: number;
+  typeList: string[];
+  assets: number;
+  notesChars: number;
+}
+
+/** 详情弹窗的模板统计：页数、元素、互动点、动画片段、节点类型与素材 */
+const detailStats = computed<DetailStats | null>(() => {
+  const project = detailProject.value;
+  if (!project) return null;
+  let nodes = 0;
+  let interactions = 0;
+  let animations = 0;
+  let notesChars = 0;
+  const types = new Set<NodeType>();
+  for (const page of project.pages) {
+    notesChars += page.notes.length;
+    interactions += page.interactions.length;
+    for (const node of flattenNodes(page.nodes)) {
+      nodes += 1;
+      types.add(node.type);
+      interactions += node.interactions.length;
+      animations += node.animations.length;
+    }
+  }
+  return {
+    pages: project.pages.length,
+    nodes,
+    interactions,
+    animations,
+    types: types.size,
+    typeList: [...types].map((type) => NODE_TYPE_LABELS[type] ?? type),
+    assets: project.assets.length,
+    notesChars,
+  };
+});
+
+/** 打开模板详情弹窗并按需加载模板项目，生成逐页缩略图与统计 */
+async function openTemplateDetail(template: TemplateMeta): Promise<void> {
+  detailMeta.value = template;
+  detailProject.value = null;
+  detailError.value = '';
+  detailPageIndex.value = 0;
+  detailLoading.value = true;
+  const requestId = detailRequestId.value + 1;
+  detailRequestId.value = requestId;
+  try {
+    const project = await createProjectFromTemplateId(template.id);
+    if (requestId !== detailRequestId.value) return;
+    if (!project) throw new Error('未找到模板实现');
+    detailProject.value = project;
+  } catch (error) {
+    if (requestId !== detailRequestId.value) return;
+    detailError.value = error instanceof Error ? error.message : '模板加载失败';
+  } finally {
+    if (requestId === detailRequestId.value) detailLoading.value = false;
+  }
+}
+
+/** 关闭模板详情弹窗并作废进行中的加载请求 */
+function closeTemplateDetail(): void {
+  detailRequestId.value += 1;
+  detailMeta.value = null;
+  detailProject.value = null;
+  detailLoading.value = false;
+  detailError.value = '';
+}
+
+/** 切换到上一页/下一页预览缩略图 */
+function stepDetailPage(delta: number): void {
+  const total = detailPages.value.length;
+  if (total === 0) return;
+  detailPageIndex.value = Math.max(0, Math.min(total - 1, detailPageIndex.value + delta));
+}
+
+/** 详情弹窗或删除确认弹窗打开时按 Esc 关闭；删除进行中不响应 Esc */
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return;
+  if (detailMeta.value) {
+    event.stopPropagation();
+    closeTemplateDetail();
+    return;
+  }
+  if (pendingDelete.value && !deleting.value) {
+    event.stopPropagation();
+    pendingDelete.value = null;
+  }
+}
+
+/** 模板详情缩略图标签栏方向键切换：左右循环、Home/End 跳到首尾，并同步移动焦点 */
+function onThumbKeydown(event: KeyboardEvent): void {
+  const total = detailPages.value.length;
+  if (total === 0) return;
+  let next = detailPageIndex.value;
+  if (event.key === 'ArrowRight') next = (next + 1) % total;
+  else if (event.key === 'ArrowLeft') next = (next - 1 + total) % total;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = total - 1;
+  else return;
+  event.preventDefault();
+  detailPageIndex.value = next;
+  const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('.tpl-thumb-btn');
+  buttons[next]?.focus();
+}
 
 interface ProjectCardData {
   project: ProjectType;
@@ -56,6 +232,14 @@ const projectCards = computed<ProjectCardData[]>(() =>
   })),
 );
 
+/** 当前存储位置文案：桌面端与开发模式为本地数据目录，纯浏览器访问为浏览器本地存储 */
+const storageLocationLabel = computed(() => {
+  const kind = getStorageInfo().kind;
+  if (kind === 'desktop') return '本机数据目录';
+  if (kind === 'dev-file') return '项目内的 .pixi-data 目录';
+  return '浏览器本地存储';
+});
+
 /** 模板分类对应的徽标样式类 */
 function categoryClass(category: TemplateCategory): string {
   if (category === '教学课件') return 'cat-lesson';
@@ -64,7 +248,7 @@ function categoryClass(category: TemplateCategory): string {
 }
 
 /** 模板封面渐变色样式 */
-function templateCoverStyle(template: ProjectTemplateMeta): Record<string, string> {
+function templateCoverStyle(template: TemplateMeta): Record<string, string> {
   return {
     background: `linear-gradient(135deg, ${template.accent} 0%, ${template.accent} 46%, ${template.accent2} 150%)`,
   };
@@ -87,13 +271,16 @@ async function createBlank(): Promise<void> {
 }
 
 /** 由模板创建项目并打开编辑器 */
-async function useTemplate(template: ProjectTemplateMeta): Promise<void> {
+async function useTemplate(template: TemplateMeta): Promise<void> {
   if (creatingId.value) return;
   creatingId.value = template.id;
   try {
-    const project = template.create();
+    // 按需加载模板构建函数，避免首页一次性加载全部模板代码
+    const project = await createProjectFromTemplateId(template.id);
+    if (!project) throw new Error('未找到模板实现');
     await projectsStore.saveNewProject(project);
     toast.success(`已基于「${template.title}」创建项目`);
+    closeTemplateDetail();
     openProject(project.id);
   } catch (error) {
     toast.error(`创建模板项目失败：${error instanceof Error ? error.message : '未知错误'}`);
@@ -124,8 +311,23 @@ async function handleImportFile(event: Event): Promise<void> {
   }
 }
 
+/** 拖入文件进入页面：仅响应携带文件的拖拽，累加进入计数并显示覆盖层 */
+function onDragEnter(event: DragEvent): void {
+  if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes('Files')) return;
+  dragDepth += 1;
+  dragOver.value = true;
+}
+
+/** 文件拖离页面：递减进入计数，计数归零才收起覆盖层 */
+function onDragLeave(): void {
+  if (!dragOver.value) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dragOver.value = false;
+}
+
 /** 拖放 JSON 文件到页面时导入 */
 async function handleDropFile(event: DragEvent): Promise<void> {
+  dragDepth = 0;
   dragOver.value = false;
   const file = event.dataTransfer?.files?.[0];
   if (!file) return;
@@ -164,7 +366,7 @@ async function quickExportHtml(project: ProjectType): Promise<void> {
     const result = await exportProjectHtml(project, {
       ...DEFAULT_EXPORT_OPTIONS,
       title: project.name || '未命名演示',
-      includeNotes: true,
+      includeNotes: false,
     });
     downloadHtmlFile(result.html, project.name || '未命名演示');
     toast.success(`已导出 HTML（${formatBytes(result.bytes)}），双击即可离线播放`);
@@ -198,8 +400,28 @@ function scrollToSection(id: string): void {
 
 defineExpose({ createBlank });
 
+/** 任意首页弹窗打开时锁定背景页面滚动，避免滚轮穿透滚动遮罩后的首页 */
+const anyModalOpen = computed(() => Boolean(detailMeta.value || showHelp.value || showStorage.value || pendingDelete.value));
+watch(anyModalOpen, (open) => {
+  document.body.style.overflow = open ? 'hidden' : '';
+});
+
 onMounted(() => {
-  void projectsStore.refresh();
+  window.addEventListener('keydown', onGlobalKeydown);
+  // 从编辑器返回并携带 #projects 锚点时，等项目列表加载完成后再滚动定位，避免列表高度变化导致定位偏移
+  void projectsStore.refresh().then(async () => {
+    await nextTick();
+    if (route.hash !== '#projects') return;
+    window.requestAnimationFrame(() => {
+      document.getElementById('projects')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
+  document.body.style.overflow = '';
+  detailRequestId.value += 1;
 });
 </script>
 
@@ -207,8 +429,9 @@ onMounted(() => {
   <div
     class="home"
     :class="{ 'is-dragover': dragOver }"
-    @dragover.prevent="dragOver = true"
-    @dragleave.prevent="dragOver = false"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
     @drop.prevent="handleDropFile"
   >
     <header class="home-nav">
@@ -223,6 +446,10 @@ onMounted(() => {
         <nav class="home-nav-links">
           <a href="#templates" @click.prevent="scrollToSection('templates')">模板库</a>
           <a href="#projects" @click.prevent="scrollToSection('projects')">我的项目</a>
+          <!-- 数据存储入口：查看保存位置、占用空间与更换目录 -->
+          <button type="button" class="nav-link-btn" @click="showStorage = true">数据存储</button>
+          <!-- 使用帮助入口：打开应用内帮助中心 -->
+          <button type="button" class="nav-link-btn" @click="showHelp = true">使用帮助</button>
         </nav>
         <div class="home-nav-actions">
           <button type="button" class="btn" :disabled="importing" @click="pickImportFile">
@@ -265,7 +492,8 @@ onMounted(() => {
           </div>
           <div class="hero-facts">
             <span class="hero-fact"><i></i>WebGL 渲染与动画引擎</span>
-            <span class="hero-fact"><i></i>21 类交互节点</span>
+            <span class="hero-fact"><i></i>20 套内置模板</span>
+            <span class="hero-fact"><i></i>21 类节点组件</span>
             <span class="hero-fact"><i></i>48 种动画预设</span>
             <span class="hero-fact"><i></i>单文件离线导出</span>
           </div>
@@ -321,28 +549,72 @@ onMounted(() => {
 
     <main class="home-main">
       <section id="templates" class="section">
-        <div class="section-head">
+        <div class="section-head templates-head">
           <div>
             <h2 class="section-title">从模板开始</h2>
-            <p class="section-sub">十二套完整示例，覆盖理科课堂、人文社科、产品演示、流程培训与数据汇报，打开后可直接替换内容与数据。</p>
+            <p class="section-sub" aria-live="polite">
+              {{ PROJECT_TEMPLATE_METAS.length }} 套完整示例，当前显示 {{ visibleTemplates.length }} 套；覆盖小学到高中课堂、产品演示、流程培训与数据汇报，每套均含逐页讲稿、互动组件与内嵌素材。
+            </p>
           </div>
-          <div class="filter-chips">
-            <button
-              v-for="category in categories"
-              :key="category"
-              type="button"
-              class="filter-chip"
-              :class="{ 'is-active': categoryFilter === category }"
-              @click="categoryFilter = category"
-            >
-              {{ category }}
-            </button>
+          <!-- 模板搜索与分类、学段筛选 -->
+          <div class="template-tools">
+            <label class="template-search">
+              <UiIcon name="search" :size="15" />
+              <input v-model="searchQuery" type="search" placeholder="搜索模板、学科或互动组件…" aria-label="搜索模板" />
+            </label>
+            <div class="filter-row">
+              <span class="filter-label">分类</span>
+              <div class="filter-chips" role="group" aria-label="按分类筛选模板">
+                <button
+                  v-for="category in categories"
+                  :key="category"
+                  type="button"
+                  class="filter-chip"
+                  :class="{ 'is-active': categoryFilter === category }"
+                  :aria-pressed="categoryFilter === category"
+                  @click="categoryFilter = category"
+                >
+                  {{ category }}
+                </button>
+              </div>
+            </div>
+            <div class="filter-row">
+              <span class="filter-label">学段</span>
+              <div class="filter-chips level-chips" role="group" aria-label="按学段筛选模板">
+                <button
+                  v-for="level in levels"
+                  :key="level"
+                  type="button"
+                  class="filter-chip"
+                  :class="{ 'is-active': levelFilter === level }"
+                  :aria-pressed="levelFilter === level"
+                  @click="levelFilter = level"
+                >
+                  {{ level }}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="template-grid">
+        <div v-if="hasActiveFilter" class="filter-result-row">
+          <span>筛选结果：{{ visibleTemplates.length }} 套模板<template v-if="searchQuery.trim()">，关键词「{{ searchQuery.trim() }}」</template></span>
+          <button type="button" class="btn btn-sm" @click="clearFilters">
+            <UiIcon name="close" :size="13" />
+            <span>清空筛选</span>
+          </button>
+        </div>
+
+        <div v-if="visibleTemplates.length === 0" class="template-empty">
+          <UiIcon name="search" :size="28" />
+          <strong>没有找到匹配的模板</strong>
+          <p>换一个关键词，或清空筛选条件查看全部 {{ PROJECT_TEMPLATE_METAS.length }} 套模板。</p>
+          <button type="button" class="btn btn-primary btn-sm" @click="clearFilters">清空筛选</button>
+        </div>
+
+        <div v-else class="template-grid">
           <article v-for="tpl in visibleTemplates" :key="tpl.id" class="tpl-card">
-            <button type="button" class="tpl-cover" :style="templateCoverStyle(tpl)" @click="useTemplate(tpl)">
+            <div class="tpl-cover" :style="templateCoverStyle(tpl)" role="img" :aria-label="`${tpl.title} 模板封面`">
               <span class="tpl-cover-kicker">{{ tpl.coverKicker }}</span>
               <span class="tpl-cover-title">{{ tpl.coverTitle }}</span>
               <span class="tpl-cover-deco deco-1"></span>
@@ -352,25 +624,48 @@ onMounted(() => {
                 <span class="tpl-cover-badge">{{ tpl.category }}</span>
                 <span class="tpl-cover-pages">{{ tpl.pages }} 页</span>
               </span>
-              <span class="tpl-cover-cta">
+              <span class="tpl-cover-cta" aria-hidden="true">
                 <UiIcon name="arrowRight" :size="16" />
               </span>
-            </button>
+            </div>
             <div class="tpl-body">
               <div class="tpl-title-row">
                 <h3 class="tpl-title">{{ tpl.title }}</h3>
                 <span class="badge" :class="categoryClass(tpl.category)">{{ tpl.category }}</span>
               </div>
+              <p v-if="tpl.stage || tpl.level" class="tpl-stage">
+                <span v-if="tpl.subject" class="tpl-subject">{{ tpl.subject }}</span>
+                <template v-if="tpl.stage">{{ tpl.stage }}</template>
+                <template v-if="tpl.durationMin"> · 约 {{ tpl.durationMin }} 分钟</template>
+              </p>
+              <p v-if="tpl.series" class="tpl-series">同系列 · {{ tpl.series }}</p>
               <p class="tpl-desc">{{ tpl.description }}</p>
               <div class="tpl-tags">
                 <span v-for="tag in tpl.tags" :key="tag" class="tpl-tag">{{ tag }}</span>
               </div>
               <div class="tpl-foot">
-                <span class="tpl-pages-note">{{ tpl.pages }} 页 · 可直接编辑</span>
-                <button type="button" class="btn btn-dark btn-sm" :disabled="creatingId === tpl.id" @click="useTemplate(tpl)">
-                  <UiIcon name="sparkles" :size="14" />
-                  <span>{{ creatingId === tpl.id ? '创建中…' : '使用此模板' }}</span>
-                </button>
+                <span class="tpl-pages-note">{{ tpl.pages }} 页 · 含互动与讲稿</span>
+                <div class="tpl-foot-actions">
+                  <button
+                    type="button"
+                    class="btn btn-sm tpl-detail-btn"
+                    :aria-label="`查看「${tpl.title}」模板详情`"
+                    @click="openTemplateDetail(tpl)"
+                  >
+                    <UiIcon name="eye" :size="14" />
+                    <span>预览详情</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-dark btn-sm"
+                    :disabled="creatingId === tpl.id"
+                    :aria-label="`使用「${tpl.title}」模板新建项目`"
+                    @click="useTemplate(tpl)"
+                  >
+                    <UiIcon name="sparkles" :size="14" />
+                    <span>{{ creatingId === tpl.id ? '创建中…' : '使用此模板' }}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </article>
@@ -382,7 +677,7 @@ onMounted(() => {
           <div>
             <h2 class="section-title">我的项目</h2>
             <p class="section-sub">
-              项目自动保存在当前浏览器本地，共 {{ projectCards.length }} 个；可随时导出 JSON 备份或独立 HTML。
+              项目自动保存在{{ storageLocationLabel }}，共 {{ projectCards.length }} 个；可随时导出 JSON 备份或独立 HTML。
             </p>
           </div>
           <div class="section-head-actions">
@@ -473,7 +768,14 @@ onMounted(() => {
     <footer class="home-foot">
       <div class="home-foot-inner">
         <span class="foot-brand">帧演工坊 · Pixi 交互演示工坊</span>
-        <span class="foot-note">内容与素材仅保存在本机浏览器；导出的 HTML 完全离线，可自由分发与嵌入。</span>
+        <div class="foot-side">
+          <span class="foot-note">内容与素材保存在{{ storageLocationLabel }}，不会上传云端；导出的 HTML 完全离线，可自由分发与嵌入。</span>
+          <!-- 页脚入口：窄屏隐藏顶部导航链接时仍可打开数据存储与使用帮助 -->
+          <div class="foot-links">
+            <button type="button" class="foot-link-btn" @click="showStorage = true">数据存储</button>
+            <button type="button" class="foot-link-btn" @click="showHelp = true">使用帮助</button>
+          </div>
+        </div>
       </div>
     </footer>
 
@@ -485,15 +787,149 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- 隐藏文件选择框：由“导入项目”按钮触发点击，不进入键盘 Tab 序列 -->
     <input
       ref="importInput"
       type="file"
       class="sr-only"
+      tabindex="-1"
+      aria-hidden="true"
       accept=".json,application/json"
       @change="handleImportFile"
     />
 
-    <div v-if="pendingDelete" class="modal-mask" @click.self="pendingDelete = null">
+    <!-- 模板详情弹窗：逐页缩略图预览、组件与互动统计 -->
+    <div v-if="detailMeta" v-modal-focus class="modal-mask" @click.self="closeTemplateDetail">
+      <div class="modal-card tpl-detail-modal" role="dialog" aria-modal="true" :aria-label="`${detailMeta.title} 模板详情`">
+        <div class="modal-head tpl-detail-head">
+          <div class="tpl-detail-head-main">
+            <div class="tpl-detail-kicker">
+              {{ detailMeta.category }}
+              <template v-if="detailMeta.stage"> · {{ detailMeta.stage }}</template>
+              <template v-if="detailMeta.series"> · {{ detailMeta.series }}系列</template>
+              <template v-if="detailMeta.durationMin"> · 约 {{ detailMeta.durationMin }} 分钟</template>
+            </div>
+            <div class="modal-title">{{ detailMeta.title }}</div>
+            <div class="tpl-detail-tags">
+              <span v-for="tag in detailMeta.tags" :key="tag" class="tpl-tag">{{ tag }}</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-icon" aria-label="关闭模板详情" @click="closeTemplateDetail">
+            <UiIcon name="close" :size="18" />
+          </button>
+        </div>
+
+        <div class="modal-body tpl-detail-body">
+          <div v-if="detailLoading" class="tpl-detail-state">
+            <span class="spinner"></span>
+            <span>正在加载模板页面预览…</span>
+          </div>
+          <div v-else-if="detailError" class="tpl-detail-state is-error">
+            <UiIcon name="warning" :size="22" />
+            <strong>模板预览加载失败</strong>
+            <span>{{ detailError }}</span>
+            <button type="button" class="btn btn-sm" @click="openTemplateDetail(detailMeta)">重新加载</button>
+          </div>
+          <template v-else-if="detailProject && detailStats">
+            <!-- 左侧：当前页大图与逐页缩略图 -->
+            <div class="tpl-detail-preview">
+              <div id="tpl-detail-stage-panel" class="tpl-detail-stage" role="tabpanel" :aria-label="`模板第 ${detailPageIndex + 1} 页预览`">
+                <PageThumbSvg v-if="detailActivePage" :thumb="detailActivePage.thumb" />
+                <span v-if="detailActivePage" class="tpl-detail-stage-node">{{ detailActivePage.nodeCount }} 个元素</span>
+              </div>
+              <div class="tpl-detail-stage-bar">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  :disabled="detailPageIndex === 0"
+                  aria-label="上一页缩略图"
+                  @click="stepDetailPage(-1)"
+                >
+                  <UiIcon name="arrowLeft" :size="16" />
+                </button>
+                <span class="tpl-detail-page-name">
+                  <strong>{{ detailActivePage?.name }}</strong>
+                  <em>第 {{ detailPageIndex + 1 }} / {{ detailPages.length }} 页</em>
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon btn-sm"
+                  :disabled="detailPageIndex >= detailPages.length - 1"
+                  aria-label="下一页缩略图"
+                  @click="stepDetailPage(1)"
+                >
+                  <UiIcon name="arrowRight" :size="16" />
+                </button>
+              </div>
+              <div class="tpl-detail-thumbs" role="tablist" aria-label="模板页面缩略图" @keydown="onThumbKeydown">
+                <button
+                  v-for="(pg, idx) in detailPages"
+                  :key="pg.id"
+                  type="button"
+                  class="tpl-thumb-btn"
+                  :class="{ 'is-active': idx === detailPageIndex }"
+                  role="tab"
+                  :aria-selected="idx === detailPageIndex"
+                  aria-controls="tpl-detail-stage-panel"
+                  :tabindex="idx === detailPageIndex ? 0 : -1"
+                  :title="pg.name"
+                  :aria-label="`第 ${idx + 1} 页：${pg.name}`"
+                  @click="detailPageIndex = idx"
+                >
+                  <span class="tpl-thumb-frame"><PageThumbSvg :thumb="pg.thumb" /></span>
+                  <span class="tpl-thumb-no">{{ idx + 1 }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 右侧：模板简介、统计与组件构成 -->
+            <aside class="tpl-detail-side">
+              <p class="tpl-detail-desc">{{ detailMeta.description }}</p>
+              <div class="tpl-stats-grid">
+                <div class="tpl-stat"><strong>{{ detailStats.pages }}</strong><span>页面</span></div>
+                <div class="tpl-stat"><strong>{{ detailStats.nodes }}</strong><span>可编辑元素</span></div>
+                <div class="tpl-stat"><strong>{{ detailStats.interactions }}</strong><span>互动点</span></div>
+                <div class="tpl-stat"><strong>{{ detailStats.animations }}</strong><span>动画片段</span></div>
+                <div class="tpl-stat"><strong>{{ detailStats.types }}</strong><span>节点类型</span></div>
+                <div class="tpl-stat"><strong>{{ detailStats.assets }}</strong><span>内嵌素材</span></div>
+              </div>
+              <div class="tpl-detail-block">
+                <h4>组件构成</h4>
+                <div class="tpl-type-chips">
+                  <span v-for="label in detailStats.typeList" :key="label" class="tpl-type-chip">{{ label }}</span>
+                </div>
+              </div>
+              <div class="tpl-detail-block">
+                <h4>打开后你可以</h4>
+                <ul class="tpl-detail-uses">
+                  <li>逐页修改文字、图表、题目与交互配置，或直接替换为真实内容。</li>
+                  <li>使用内嵌的 SVG 图示与提示音，导出单个 HTML 即可离线播放。</li>
+                  <li v-if="detailMeta.durationMin">参考每页结构化演讲者备注，按约 {{ detailMeta.durationMin }} 分钟组织课堂或汇报。</li>
+                  <li>基于 {{ detailStats.pages }} 页内容与 {{ detailStats.interactions }} 个互动点继续扩展自己的版本。</li>
+                </ul>
+              </div>
+            </aside>
+          </template>
+        </div>
+
+        <div class="modal-foot tpl-detail-foot">
+          <span class="tpl-detail-foot-note">创建后会完整复制模板到「我的项目」，可自由编辑与导出。</span>
+          <div class="tpl-detail-foot-actions">
+            <button type="button" class="btn" @click="closeTemplateDetail">关闭</button>
+            <button type="button" class="btn btn-primary" :disabled="creatingId === detailMeta.id" @click="useTemplate(detailMeta)">
+              <UiIcon name="sparkles" :size="15" />
+              <span>{{ creatingId === detailMeta.id ? '创建中…' : '使用此模板' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <HelpDialog v-if="showHelp" @close="showHelp = false" />
+    <!-- 数据存储弹窗：展示当前存储后端、数据目录与占用统计 -->
+    <StorageDialog v-if="showStorage" @close="showStorage = false" />
+
+    <div v-if="pendingDelete" v-modal-focus class="modal-mask" @click.self="pendingDelete = null">
       <div class="modal-card delete-modal" role="dialog" aria-modal="true" aria-label="删除项目确认">
         <div class="modal-head">
           <div>
@@ -622,6 +1058,10 @@ onMounted(() => {
   display: flex;
   align-items: center;
 }
+/* 深色导航栏上的按钮使用金色焦点环，保证与深色背景的对比度 */
+.home-nav .btn:focus-visible {
+  outline-color: var(--gold);
+}
 .home-nav-actions .btn + .btn {
   margin-left: 10px;
 }
@@ -683,11 +1123,12 @@ onMounted(() => {
 .hero-title {
   margin-top: 22px;
   font-family: var(--font-display);
-  font-size: 58px;
+  font-size: clamp(34px, 4.4vw, 58px);
   font-weight: 700;
   line-height: 1.22;
   letter-spacing: 0.01em;
   color: #f6faf8;
+  text-wrap: balance;
 }
 .hero-title-mark {
   color: var(--gold);
@@ -789,7 +1230,7 @@ onMounted(() => {
   margin-top: 8px;
   display: flex;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   color: rgba(234, 244, 242, 0.45);
 }
 .mini-axis span {
@@ -837,7 +1278,7 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
+  font-size: 11px;
   margin-right: 7px;
   color: #3e514d;
 }
@@ -888,7 +1329,7 @@ onMounted(() => {
 }
 .mini-frame-label {
   margin-left: 8px;
-  font-size: 10px;
+  font-size: 11px;
   color: #6b7e79;
   flex: 1;
   overflow: hidden;
@@ -897,7 +1338,7 @@ onMounted(() => {
 }
 .mini-timecode {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: #1d5c54;
   background: rgba(95, 211, 196, 0.22);
   padding: 2px 6px;
@@ -1112,7 +1553,7 @@ onMounted(() => {
   border: none;
   padding: 22px 24px;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   color: #fff;
   overflow: hidden;
 }
@@ -1230,6 +1671,13 @@ onMounted(() => {
   line-height: 1.45;
   padding-right: 10px;
 }
+.tpl-stage {
+  margin-top: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pine-3);
+  letter-spacing: 0.02em;
+}
 .tpl-desc {
   margin-top: 8px;
   font-size: 12.5px;
@@ -1260,6 +1708,7 @@ onMounted(() => {
   border-top: 1px solid var(--line-soft);
 }
 .tpl-pages-note {
+  margin-right: 10px;
   font-size: 11.5px;
   color: var(--faint);
 }
@@ -1413,6 +1862,10 @@ onMounted(() => {
 .proj-thumb:hover :deep(.page-thumb-svg) {
   transform: scale(1.03);
 }
+.proj-thumb:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -4px;
+}
 .proj-thumb-pages {
   position: absolute;
   left: 10px;
@@ -1534,11 +1987,47 @@ onMounted(() => {
 .foot-brand {
   font-weight: 600;
   color: var(--text-2);
+  flex: none;
+  margin-right: 16px;
 }
+.foot-side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.foot-note {
+  margin-right: 14px;
+}
+.foot-links {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.foot-link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  margin-left: 14px;
+  color: var(--pine-3, #2b7a70);
+  font-size: 12px;
+  cursor: pointer;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+.foot-link-btn:hover {
+  color: var(--pine);
+  border-bottom-color: var(--pine);
+}
+/* 拖放覆盖层不拦截指针事件，避免光标移入覆盖层后反复触发 dragenter/dragleave */
 .drop-overlay {
   position: fixed;
   inset: 0;
   z-index: 7000;
+  pointer-events: none;
   background: rgba(11, 27, 31, 0.72);
   display: flex;
   align-items: center;
@@ -1578,11 +2067,442 @@ onMounted(() => {
   color: var(--text);
 }
 
+/* ---------------- 模板筛选、详情与帮助入口 ---------------- */
+.nav-link-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 6px 2px;
+  margin-right: 0;
+  color: rgba(234, 244, 242, 0.78);
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+.nav-link-btn:hover {
+  color: #fff;
+  border-bottom-color: var(--gold);
+}
+.home-nav-links .nav-link-btn + .nav-link-btn {
+  margin-left: 24px;
+}
+.templates-head {
+  align-items: flex-start;
+}
+.template-tools {
+  flex: none;
+  width: 560px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.template-search {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--muted);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.template-search:focus-within {
+  border-color: var(--pine-3);
+  box-shadow: 0 0 0 3px rgba(29, 92, 84, 0.22);
+}
+.template-search input {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text);
+}
+.filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  margin-top: 7px;
+}
+.filter-label {
+  flex: none;
+  margin-right: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.filter-row .filter-chips {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+.filter-row .filter-chip {
+  height: 28px;
+  padding: 0 12px;
+  margin-left: 6px;
+  font-size: 12px;
+}
+.filter-row .filter-chip:first-child {
+  margin-left: 0;
+}
+.filter-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -6px 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.filter-result-row .btn .ui-icon {
+  margin-right: 4px;
+}
+.template-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 52px 20px;
+  border: 1px dashed var(--line);
+  border-radius: 16px;
+  background: #fff;
+  color: var(--muted);
+  text-align: center;
+}
+.template-empty .ui-icon {
+  color: var(--faint);
+}
+.template-empty strong {
+  margin-top: 12px;
+  font-size: 15px;
+  color: var(--text);
+}
+.template-empty p {
+  margin: 6px 0 14px;
+  font-size: 12.5px;
+}
+.tpl-subject {
+  display: inline-block;
+  padding: 1px 6px;
+  margin-right: 6px;
+  border-radius: 5px;
+  background: rgba(29, 92, 84, 0.1);
+  color: var(--pine);
+  font-size: 10.5px;
+}
+.tpl-series {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #8a6a2a;
+}
+.tpl-foot-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.tpl-foot-actions .btn + .btn {
+  margin-left: 6px;
+}
+.tpl-detail-btn {
+  background: #fff;
+  padding-left: 9px;
+  padding-right: 10px;
+}
+.tpl-detail-btn .ui-icon {
+  margin-right: 4px;
+}
+
+/* 模板详情弹窗：加高并用单层滚动承载全部内容，缩略图每行 7 个、两行展示全部页面 */
+.tpl-detail-modal {
+  max-width: 1120px;
+  width: 100%;
+  height: min(820px, calc(100vh - 32px));
+}
+.tpl-detail-head {
+  align-items: flex-start;
+  padding: 16px 22px 14px;
+}
+.tpl-detail-head-main {
+  min-width: 0;
+  padding-right: 16px;
+}
+.tpl-detail-kicker {
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pine);
+  letter-spacing: 0.02em;
+}
+.tpl-detail-head .modal-title {
+  font-size: 19px;
+  line-height: 1.35;
+}
+.tpl-detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.tpl-detail-body {
+  display: flex;
+  align-items: flex-start;
+  padding: 16px 22px 18px;
+}
+.tpl-detail-preview {
+  flex: 1;
+  min-width: 0;
+  margin-right: 22px;
+}
+.tpl-detail-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #edf2ee;
+  box-shadow: 0 14px 32px rgba(14, 27, 28, 0.12);
+}
+.tpl-detail-stage :deep(.page-thumb-svg) {
+  width: 100%;
+  height: 100%;
+}
+.tpl-detail-stage-node {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(8, 20, 19, 0.66);
+  color: #fff;
+  font-size: 11px;
+}
+.tpl-detail-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.tpl-detail-page-name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+.tpl-detail-page-name strong {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tpl-detail-page-name em {
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+}
+.tpl-detail-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 10px -4px 0;
+}
+.tpl-thumb-btn {
+  position: relative;
+  width: calc(14.2857% - 8px);
+  margin: 4px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+.tpl-thumb-btn:focus-visible {
+  outline-color: var(--pine-3);
+}
+.tpl-thumb-btn:hover {
+  border-color: #b7cbc4;
+  transform: translateY(-1px);
+}
+.tpl-thumb-btn.is-active {
+  border-color: var(--pine);
+}
+.tpl-thumb-frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+}
+.tpl-thumb-btn :deep(.page-thumb-svg) {
+  width: 100%;
+  height: 100%;
+}
+.tpl-thumb-no {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgba(8, 20, 19, 0.7);
+  color: #fff;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tpl-detail-side {
+  flex: none;
+  width: 340px;
+}
+.tpl-detail-desc {
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--text-2);
+}
+.tpl-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 12px -4px 0;
+}
+.tpl-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 4px;
+  padding: 10px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.tpl-stat strong {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--pine);
+  font-family: var(--font-mono);
+  line-height: 1.2;
+}
+.tpl-stat span {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.tpl-detail-block {
+  margin-top: 16px;
+}
+.tpl-detail-block h4 {
+  position: relative;
+  margin-bottom: 8px;
+  padding-left: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.tpl-detail-block h4::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+.tpl-type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -3px;
+}
+.tpl-type-chip {
+  margin: 3px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--paper-2);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.tpl-detail-uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tpl-detail-uses li {
+  position: relative;
+  padding-left: 12px;
+  margin-bottom: 5px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.tpl-detail-uses li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.tpl-detail-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+  padding: 70px 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tpl-detail-state .spinner {
+  margin-bottom: 12px;
+}
+.tpl-detail-state strong {
+  margin-bottom: 4px;
+  font-size: 14px;
+  color: var(--text);
+}
+.tpl-detail-state.is-error .ui-icon {
+  margin-bottom: 8px;
+  color: #c2452d;
+}
+.tpl-detail-state .btn {
+  margin-top: 12px;
+}
+.tpl-detail-foot {
+  justify-content: space-between;
+}
+.tpl-detail-foot-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tpl-detail-foot-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 1120px) {
-  .hero-title {
-    font-size: 46px;
-  }
   .hero-visual {
     transform: scale(0.88);
     transform-origin: right center;
@@ -1591,8 +2511,52 @@ onMounted(() => {
   .proj-card {
     width: calc(50% - 20px);
   }
+  .template-tools {
+    width: 480px;
+  }
+}
+@media (max-width: 900px) {
+  .templates-head {
+    flex-direction: column;
+  }
+  .template-tools {
+    width: 100%;
+    align-items: flex-start;
+    margin-top: 14px;
+  }
+  .filter-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .filter-row .filter-chips {
+    justify-content: flex-start;
+  }
+  .tpl-detail-body {
+    flex-direction: column;
+  }
+  .tpl-detail-preview {
+    width: 100%;
+    margin-right: 0;
+    margin-bottom: 16px;
+  }
+  .tpl-detail-side {
+    width: 100%;
+  }
+  .tpl-detail-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tpl-detail-foot-note {
+    margin-bottom: 10px;
+  }
+  .tpl-detail-foot-actions {
+    justify-content: flex-end;
+  }
 }
 @media (max-width: 860px) {
+  .hero-title {
+    font-size: clamp(32px, 6.8vw, 46px);
+  }
   .home-nav-links,
   .brand-sub {
     display: none;
@@ -1609,7 +2573,28 @@ onMounted(() => {
     width: 100%;
     margin-top: 30px;
     transform: scale(0.9);
-    transform-origin: left top;
+    transform-origin: center top;
+  }
+  /* 窄屏页脚入口增大点击高度，满足触屏操作 */
+  .foot-link-btn {
+    min-height: 44px;
+    padding: 0 6px;
+    margin-left: 8px;
+  }
+  /* 窄屏项目卡片图标按钮增大点击区域 */
+  .proj-actions .btn-icon.btn-sm {
+    width: 36px;
+    height: 36px;
+  }
+  /* 窄屏模板卡片底部说明与按钮分行排列，避免文字贴住按钮 */
+  .tpl-foot {
+    flex-wrap: wrap;
+  }
+  .tpl-pages-note {
+    margin: 0 10px 8px 0;
+  }
+  .tpl-foot-actions {
+    flex-wrap: wrap;
   }
   .home-main,
   .home-nav-inner,

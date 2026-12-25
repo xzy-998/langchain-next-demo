@@ -4,6 +4,7 @@
  * 递归进入分组子节点；替换基于深拷贝，不直接修改传入的页面数组。
  */
 
+import { nodeDisplayName } from './nodeLabel';
 import type { Page, SceneNode } from './types';
 
 /** 单条文本命中结果 */
@@ -34,6 +35,8 @@ export interface SearchTextOptions {
 }
 
 export interface ReplaceTextOptions extends SearchTextOptions {
+  /** 仅替换指定字段中起始位置为 start 的那一处命中（用于“替换当前”） */
+  start?: number;
   /** 最多替换次数，默认全部替换 */
   limit?: number;
   /** 仅替换指定页面索引 */
@@ -110,7 +113,7 @@ function pushNodeField(
     pageId: ctx.pageId,
     pageName: ctx.pageName,
     nodeId: node.id,
-    nodeName: node.name,
+    nodeName: nodeDisplayName(node),
     field,
     fieldLabel,
     getValue,
@@ -514,6 +517,11 @@ export function replaceProjectText(
     if (!value) continue;
     let positions = findOccurrences(value, trimmed, caseSensitive);
     if (positions.length === 0) continue;
+    // 指定 start 时只替换该位置的命中，避免“替换当前”总是改同一字段的第一处
+    if (options?.start !== undefined) {
+      if (!positions.includes(options.start)) continue;
+      positions = [options.start];
+    }
     if (positions.length > remaining) positions = positions.slice(0, remaining);
 
     // 从后往前按切片拼接，保证同一字段多次命中时前面的索引不被影响，

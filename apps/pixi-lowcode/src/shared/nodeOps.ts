@@ -292,6 +292,23 @@ export function groupSelection(nodes: SceneNode[], ids: string[]): { nodes: Scen
   return { nodes: remaining, group };
 }
 
+/** 按宽高比例缩放分组内子节点（含嵌套分组）：用于拖拽分组缩放手柄时同步更新内部布局 */
+export function scaleGroupChildren(children: SceneNode[], sx: number, sy: number): SceneNode[] {
+  return children.map((child) => {
+    const next = {
+      ...child,
+      x: Math.round(child.x * sx * 100) / 100,
+      y: Math.round(child.y * sy * 100) / 100,
+      width: Math.max(8, Math.round(child.width * sx)),
+      height: Math.max(8, Math.round(child.height * sy)),
+    } as SceneNode;
+    if (next.type === 'group' && child.type === 'group') {
+      next.children = scaleGroupChildren(child.children, sx, sy);
+    }
+    return next;
+  });
+}
+
 /** 解散分组：把子节点按分组当前缩放、旋转、透明度换算回页面绝对坐标 */
 export function ungroupNode(nodes: SceneNode[], groupId: string): SceneNode[] {
   const result: SceneNode[] = [];
@@ -345,6 +362,132 @@ export function removeNode(nodes: SceneNode[], id: string): SceneNode[] {
 /** 统计页面内的节点总数（含分组子节点） */
 export function countNodes(nodes: SceneNode[]): number {
   return flattenNodes(nodes).length;
+}
+
+// ---------------- 分组世界坐标换算 ----------------
+
+/** 二维仿射矩阵 [a, b, c, d, e, f]，把局部坐标映射到页面坐标 */
+type Affine = [number, number, number, number, number, number];
+
+const IDENTITY_AFFINE: Affine = [1, 0, 0, 1, 0, 0];
+
+/** 组合两个仿射矩阵：先应用 right，再应用 left */
+function multiplyAffine(left: Affine, right: Affine): Affine {
+  return [
+    left[0] * right[0] + left[2] * right[1],
+    left[1] * right[0] + left[3] * right[1],
+    left[0] * right[2] + left[2] * right[3],
+    left[1] * right[2] + left[3] * right[3],
+    left[0] * right[4] + left[2] * right[5] + left[4],
+    left[1] * right[4] + left[3] * right[5] + left[5],
+  ];
+}
+
+/** 把点按仿射矩阵变换到页面坐标 */
+function applyAffine(matrix: Affine, x: number, y: number): { x: number; y: number } {
+  return {
+    x: matrix[0] * x + matrix[2] * y + matrix[4],
+    y: matrix[1] * x + matrix[3] * y + matrix[5],
+  };
+}
+
+/** 分组局部坐标到父坐标的仿射矩阵：以分组中心为支点应用缩放与旋转，再平移到分组位置 */
+function groupAffine(group: GroupNode): Affine {
+  const rad = (group.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const sx = group.scaleX || 1;
+  const sy = group.scaleY || 1;
+  const cx = group.width / 2;
+  const cy = group.height / 2;
+  const a = cos * sx;
+  const b = sin * sx;
+  const c = -sin * sy;
+  const d = cos * sy;
+  return [a, b, c, d, group.x + cx - (a * cx + c * cy), group.y + cy - (b * cx + d * cy)];
+}
+
+export interface WorldNodeRect {
+  node: SceneNode;
+  /** 页面绝对坐标下的左上角与宽高（含分组偏移、缩放与旋转后的包围盒） */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 含祖先分组叠加后的累计不透明度 */
+  opacity: number;
+}
+
+/**
+ * 深度遍历页面节点并计算每个可见节点的世界坐标矩形，供缩略图等需要真实位置的功能使用。
+ * 隐藏的分组及其子节点会被跳过，旋转后的子节点取轴对齐包围盒。
+ */
+export function collectWorldNodeRects(
+  nodes: SceneNode[],
+  parent: Affine = IDENTITY_AFFINE,
+  parentOpacity = 1,
+): WorldNodeRect[] {
+  const result: WorldNodeRect[] = [];
+  for (const node of nodes) {
+    if (!node.visible) continue;
+    const corners = [
+      applyAffine(parent, node.x, node.y),
+      applyAffine(parent, node.x + node.width, node.y),
+      applyAffine(parent, node.x + node.width, node.y + node.height),
+      applyAffine(parent, node.x, node.y + node.height),
+    ];
+    const minX = Math.min(...corners.map((point) => point.x));
+    const minY = Math.min(...corners.map((point) => point.y));
+    const maxX = Math.max(...corners.map((point) => point.x));
+    const maxY = Math.max(...corners.map((point) => point.y));
+    const opacity = parentOpacity * (node.opacity ?? 1);
+    result.push({ node, x: minX, y: minY, width: maxX - minX, height: maxY - minY, opacity });
+    if (node.type === 'group') {
+      result.push(...collectWorldNodeRects(node.children, multiplyAffine(parent, groupAffine(node)), opacity));
+    }
+  }
+  return result;
+}
+
+export interface NodeWorldPlacement {
+  /** 节点中心在页面坐标中的位置 */
+  centerX: number;
+  centerY: number;
+  /** 应用祖先分组缩放后的宽高 */
+  width: number;
+  height: number;
+  /** 祖先分组旋转与节点自身旋转叠加后的角度（度） */
+  rotation: number;
+}
+
+/**
+ * 计算任意节点的世界坐标位置与尺寸，用于分组内文字的行内编辑等场景。
+ * 节点不存在时返回 null。
+ */
+export function resolveNodeWorldPlacement(nodes: SceneNode[], id: string): NodeWorldPlacement | null {
+  const walk = (list: SceneNode[], parent: Affine): NodeWorldPlacement | null => {
+    for (const node of list) {
+      if (node.id === id) {
+        const center = applyAffine(parent, node.x + node.width / 2, node.y + node.height / 2);
+        const scaleX = Math.hypot(parent[0], parent[1]) || 1;
+        const scaleY = Math.hypot(parent[2], parent[3]) || 1;
+        const parentRotation = (Math.atan2(parent[1], parent[0]) * 180) / Math.PI;
+        return {
+          centerX: center.x,
+          centerY: center.y,
+          width: node.width * scaleX,
+          height: node.height * scaleY,
+          rotation: node.rotation + parentRotation,
+        };
+      }
+      if (node.type === 'group') {
+        const found = walk(node.children, multiplyAffine(parent, groupAffine(node)));
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return walk(nodes, IDENTITY_AFFINE);
 }
 
 /** 生成用于条件判断与动作目标的扁平节点选项 */

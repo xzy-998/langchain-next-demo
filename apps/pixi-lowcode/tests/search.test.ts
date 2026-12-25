@@ -420,6 +420,25 @@ test('replaceProjectText 按 pageIndex、nodeId 与 field 限定替换范围', (
   assert.equal(byPageField.pages[0].notes, '关键词备注');
 });
 
+test('replaceProjectText 指定 start 时只替换该位置的命中', () => {
+  const node = createNode('text', { id: 't1', name: '标题', text: '项目 项目 项目' });
+  const pages = [makePage('p1', '页', [node])];
+  const matches = searchProjectText(pages, '项目');
+  assert.equal(matches.length, 3);
+
+  const third = replaceProjectText(pages, '项目', '方案', { start: matches[2].start, limit: 1, nodeId: 't1', field: 'text' });
+  assert.equal(third.count, 1);
+  assert.equal((third.pages[0].nodes[0] as typeof node).text, '项目 项目 方案');
+
+  const middle = replaceProjectText(pages, '项目', '方案', { start: matches[1].start, limit: 1, nodeId: 't1', field: 'text' });
+  assert.equal(middle.count, 1);
+  assert.equal((middle.pages[0].nodes[0] as typeof node).text, '项目 方案 项目');
+
+  const stale = replaceProjectText(pages, '项目', '方案', { start: 1, limit: 1, nodeId: 't1', field: 'text' });
+  assert.equal(stale.count, 0);
+  assert.equal((stale.pages[0].nodes[0] as typeof node).text, '项目 项目 项目');
+});
+
 test('replaceProjectText 支持页面级字段与 nodeId 空字符串过滤', () => {
   const node = createNode('text', { id: 'n1', text: '旧词正文' });
   const pages = [makePage('p1', '旧词标题', [node], '旧词备注')];

@@ -303,6 +303,8 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
       currentBackground = nextBackground;
       drawBackground();
     }
+    // 悬停与按压会改变内容偏移、缩放或底色，渲染循环可能已静止，需主动请求重绘
+    ctx.requestRender();
   };
 
   if (!ctx.editorMode) {
@@ -528,9 +530,19 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
     });
     if (node.pulse) {
       view.tick = (dtMs: number) => {
+        // 减少动效偏好下保持静态光圈，不运行扩散脉冲
+        if (ctx.reducedMotion?.()) {
+          if (elapsed > 0) {
+            elapsed = 0;
+            drawStaticRings();
+          }
+          return;
+        }
         elapsed += dtMs;
         drawPulse();
       };
+      /** 未开启减少动效时脉冲持续运行，播放器需保持逐帧渲染 */
+      view.isBusy = () => !ctx.reducedMotion?.();
     }
   }
 
@@ -645,13 +657,36 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
     view.root.hitArea = hitAreaFor(node);
     view.root.on('pointertap', () => {
       if (flipping) return;
+      // 减少动效偏好下直接切换正反面，不播放 3D 翻转过程
+      if (ctx.reducedMotion?.()) {
+        flipped = !flipped;
+        targetFlipped = flipped;
+        flipping = false;
+        flipper.scale.x = 1;
+        syncFaces();
+        // 页面静止时渲染循环已暂停，主动请求重绘让正反面切换立即呈现
+        ctx.requestRender();
+        return;
+      }
       flipping = true;
       swapped = false;
       flipTime = 0;
       targetFlipped = !flipped;
+      // 唤醒渲染循环并立即重绘首帧，避免闲置后首次点击无响应
+      ctx.requestRender();
     });
     view.tick = (dtMs: number) => {
       if (!flipping) return;
+      if (ctx.reducedMotion?.()) {
+        // 偏好在中途开启时直接完成翻转，避免停在半翻状态
+        flipping = false;
+        swapped = true;
+        flipped = targetFlipped;
+        flipTime = halfDuration * 2;
+        flipper.scale.x = 1;
+        syncFaces();
+        return;
+      }
       flipTime += dtMs;
       const half = halfDuration;
       if (flipTime < half) {
@@ -672,6 +707,8 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
         syncFaces();
       }
     };
+    /** 仅在翻牌过程中需要逐帧推进 */
+    view.isBusy = () => flipping;
     view.onEnter = () => {
       flipping = false;
       flipped = false;

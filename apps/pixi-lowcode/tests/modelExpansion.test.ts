@@ -245,7 +245,7 @@ test('六种扩展节点经项目规范化后保留关键字段且幂等', () =>
   assert.equal(blank.id, 'fill-1');
   assert.equal(blank.variableName, 'quiz');
   assert.equal(blank.blanks.length, 3);
-  assert.deepEqual(blank.blanks[0].answers, ['叶绿体']);
+  assert.deepEqual(blank.blanks[0].answers, ['答案一']);
 
   assert.equal(sortable.id, 'sort-1');
   assert.equal(sortable.variableName, 'order');

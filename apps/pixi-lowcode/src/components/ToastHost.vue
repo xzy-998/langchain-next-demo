@@ -21,7 +21,7 @@ const toast = useToastStore();
 <style scoped>
 .toast-host {
   position: fixed;
-  top: 18px;
+  top: 64px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 9000;
@@ -29,6 +29,8 @@ const toast = useToastStore();
   flex-direction: column;
   align-items: center;
   pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 32px);
 }
 .toast-item {
   pointer-events: auto;
@@ -36,14 +38,14 @@ const toast = useToastStore();
   align-items: center;
   margin-top: 8px;
   padding: 10px 16px 10px 14px;
-  border-radius: 999px;
+  border-radius: 12px;
   background: #102422;
   color: #f2f7f5;
   font-size: 13px;
   line-height: 1.4;
   box-shadow: 0 10px 30px rgba(8, 20, 19, 0.28);
   cursor: pointer;
-  max-width: 520px;
+  max-width: min(520px, calc(100vw - 32px));
 }
 .toast-mark {
   width: 8px;
@@ -61,4 +63,14 @@ const toast = useToastStore();
 .toast-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
 .toast-enter-from,
 .toast-leave-to { opacity: 0; transform: translateY(-8px); }
+@media (max-width: 640px) {
+  .toast-host {
+    top: 58px;
+    width: calc(100vw - 24px);
+    max-width: none;
+  }
+  .toast-item {
+    max-width: 100%;
+  }
+}
 </style>

@@ -43,8 +43,8 @@ body {
   --line-soft: #eaf0ec;
   --text: #16211f;
   --text-2: #3e514d;
-  --muted: #6b7e79;
-  --faint: #96a8a3;
+  --muted: #52635f;
+  --faint: #60736d;
   --danger: #d64535;
   --danger-soft: #fdecea;
   --ok: #1e9e72;
@@ -128,7 +128,7 @@ a {
   transform: translateY(1px);
 }
 .btn:focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--pine-3);
   outline-offset: 2px;
 }
 .btn:disabled {
@@ -621,4 +621,39 @@ a {
 .insp-link-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* ---------------- 无障碍增强 ---------------- */
+
+/* 键盘导航时显示清晰焦点环，鼠标点击不出现 */
+:where(button, a[href], input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--gold-deep);
+  outline-offset: 2px;
+}
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--pine-3);
+  outline-offset: 1px;
+}
+.btn-dark:focus-visible,
+.btn-on-dark:focus-visible {
+  outline-color: var(--gold);
+}
+
+/* 尊重系统减少动态效果设置：缩短动画/过渡时长并关闭平滑滚动，不隐藏内容 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
 }

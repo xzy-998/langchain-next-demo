@@ -1,16 +1,20 @@
 /**
  * 内置模板：丝绸之路：一条路，连接东西方
- * 历史课堂互动课件（9 页）。视觉语言：敦煌沙色与卷轴风——
+ * 历史课堂互动课件（11 页）。视觉语言：敦煌沙色与卷轴风——
  * 沙金 #E8D5B5 铺底、赭石 #8C4A2F 作印、青绿 #2A7F86 点睛，
  * 封面与小结用落日渐变与层叠沙丘，内容页用卷轴卡片、印章标签与古风衬线标题。
  * 页面结构：封面 → 缘起（翻转卡 + 热点）→ 核心路线图（地图热点 + 标签页）→
+ * 张骞通西域与丝路开拓（出使历程步骤条 + 路线热点 + 驼队图示 + 翻转故事卡 + 排序 + 填空 + 计时器）→
  * 历史时间轴（步骤条 + 可展开事件卡）→ 交流清单（表格 + 翻转卡）→
  * 人物群像（人物翻转卡 + 连线配对）→ 丝路意义（数字滚动 + 雷达图 + 打字机）→
- * 随堂检测（选择题 + 60 秒计时器 + 拖拽排序 + 动态文本与条件分支）→ 课堂小结（彩带 + 回顾）。
+ * 随堂检测（选择题 + 60 秒计时器 + 拖拽排序 + 动态文本与条件分支）→
+ * 文明互鉴与今日丝路（学习进度 + 物产配对 + 贸易量滑块与条件分支 + 选择题 + 古今对比表格 + 讨论与分层作业）→
+ * 课堂小结（彩带 + 回顾）。全模板内置 2 张原创 SVG 图示与 2 段古风 WAV 提示音。
  */
 
 import { SERIF_FONT } from '@/shared/palette';
 import type { Action, ButtonNode, Page, Project, TextAlign, TextNode, VerticalAlign } from '@/shared/types';
+import { chimeAsset, svgAsset } from './assets';
 import {
   act,
   add,
@@ -18,17 +22,21 @@ import {
   btn,
   chart,
   effect,
+  fillBlank,
   flip,
   group,
   hotspot,
   icon,
+  img,
   interact,
   makeProject,
   matching,
-  notes,
   page,
+  progress,
   quiz,
+  richNotes,
   shape,
+  slider,
   sortable,
   stepper,
   t,
@@ -167,9 +175,9 @@ function kicker(id: string, text: string, color: string = C.ochre): TextNode {
   });
 }
 
-/** 右上角页码 */
+/** 右上角页码（统一按“两位页码 / 11”显示） */
 function pageNum(id: string, current: number, dark = false): TextNode {
-  const label = `0${current} / 09`;
+  const label = `${String(current).padStart(2, '0')} / 11`;
   return txt(id, `页码 ${label}`, {
     x: 1600, y: 66, w: 200, h: 40, text: label, size: 21, weight: 600,
     color: dark ? C.onDarkMuted : C.muted, align: 'right', valign: 'middle',
@@ -330,6 +338,43 @@ function badge(id: string, name: string, x: number, y: number, size: number, ico
   });
 }
 
+/** 右上角任务/口诀提示条：初始隐藏，由按钮、快捷键或页面交互显示 */
+function tipToast(id: string, name: string, text: string, x = 1240, y = 120, w = 560, h = 64) {
+  return group(
+    [
+      shape('roundRect', {
+        id: `${id}-bg`, name: `${name}底板`, x: 0, y: 0, width: w, height: h, radius: 18,
+        fill: { type: 'linear', color: C.ochre, color2: C.ochreSoft, angle: 120, opacity: 0.97 },
+        stroke: { color: C.goldBright, width: 1.5, opacity: 0.85 },
+        shadow: darkShadow,
+      }),
+      icon({ id: `${id}-icon`, name: `${name}图标`, x: 16, y: (h - 32) / 2, width: 32, height: 32, icon: 'lightbulb', color: C.goldBright, strokeWidth: 2.1 }),
+      txt(`${id}-text`, `${name}文字`, {
+        x: 58, y: 6, w: w - 74, h: h - 12, text, size: 18, weight: 600, color: C.onDark, valign: 'middle', lh: 1.4, wrap: true,
+      }),
+    ],
+    { id, name, x, y, width: w, height: h, visible: false },
+  );
+}
+
+/** 贴近按钮或图示的小提示条：初始隐藏，由悬停、按住或快捷键显示 */
+function miniTip(id: string, name: string, text: string, x: number, y: number, w: number, h = 48) {
+  return group(
+    [
+      shape('roundRect', {
+        id: `${id}-bg`, name: `${name}底板`, x: 0, y: 0, width: w, height: h, radius: 14,
+        fill: { type: 'solid', color: C.ochreDeep, opacity: 0.94 },
+        stroke: { color: C.goldBright, width: 1.5, opacity: 0.8 },
+        shadow: { enabled: true, color: '#1C0D07', blur: 20, offsetX: 0, offsetY: 6, opacity: 0.3 },
+      }),
+      txt(`${id}-text`, `${name}文字`, {
+        x: 14, y: 4, w: w - 28, h: h - 8, text, size: 17, weight: 600, color: C.onDark, valign: 'middle', lh: 1.35, wrap: true,
+      }),
+    ],
+    { id, name, x, y, width: w, height: h, visible: false },
+  );
+}
+
 // ================================================================ 01 封面
 function buildCoverPage(): Page {
   const p = page(
@@ -452,17 +497,28 @@ function buildCoverPage(): Page {
       fontSize: 30, fontWeight: 700, radius: 39, borderColor: C.goldBright, borderWidth: 0, paddingX: 32,
     },
   });
-  interact(start, 'click', [act.next()]);
+  const startPulse = animate(start, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+  interact(start, 'click', [act.audio('asset-silk-gong', false), act.next()]);
+  interact(start, 'hoverEnter', [act.show('silk-cv-start-tip', 'fade')]);
+  interact(start, 'hoverLeave', [act.hide('silk-cv-start-tip', 'fade')]);
+  interact(start, 'pressDown', [act.show('silk-cv-start-tip', 'zoom'), act.play('cv-start', startPulse.id)]);
+  interact(start, 'pressUp', [act.hide('silk-cv-start-tip', 'fade'), act.stop('cv-start', startPulse.id, true)]);
   const hint = txt('cv-hint', '操作提示', {
-    x: 450, y: 740, w: 420, h: 38, text: '点击「启程」· 共 9 页', size: 20, color: C.onDarkMuted,
+    x: 450, y: 740, w: 420, h: 38, text: '点击「启程」· 共 11 页', size: 20, color: C.onDarkMuted,
     valign: 'middle', lh: 1.4, wrap: false,
   });
   const num = pageNum('cv-num', 1, true);
+  const cvMeta = txt('silk-cv-meta', '课程信息', {
+    x: 138, y: 672, w: 700, h: 40, text: '敦煌沙色 · 卷轴风 · 共 11 页 · 含原创图示与古风提示音',
+    size: 19, color: C.onDarkMuted, valign: 'middle', lh: 1.4, wrap: false,
+  });
+  const dblToast = tipToast('silk-cv-dbl-toast', '封面提示 · 双击标题', '古风锣声已响 · 双击「丝绸之路」标题可再次聆听，按 H 键切换本提示。');
+  const startTip = miniTip('silk-cv-start-tip', '启程提示', '点击「启程」进入第 2 页：缘起 · 凿空西域', 450, 804, 460, 46);
 
   add(
     p, halo, sun, sunRing, duneFar, duneMid, duneLeft, duneRight,
     ...segs, ...dots, labelChangan, labelRome,
-    k, rule, title, sub, desc, seal, start, hint, num,
+    k, rule, title, sub, desc, seal, start, hint, num, cvMeta, dblToast, startTip,
   );
 
   // 入场：落日先亮起，路线分段绘制，其余元素按显式延时依次出现
@@ -482,10 +538,32 @@ function buildCoverPage(): Page {
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 0, duration: 520 });
   animate(num, 'fadeIn', { startMode: 'delay', delay: 820, duration: 520 });
 
-  notes(
-    p,
-    '【开场约 1 分钟】同学们好！先看画面：落日下的沙丘上，一条金色路线从长安一路向西延伸到罗马。丝绸之路并不是一条固定的“公路”，而是连接东西方的多条陆上与海上通道的总称，也是物产、技术与文明交流的网络。本课共 9 页，大约 20 分钟。请一位同学说说：看到“丝绸之路”四个字，你最先想到什么？随后点击「启程」进入下一页。',
-  );
+  interact(title, 'doubleClick', [act.audio('asset-silk-gong', false), act.toggle('silk-cv-dbl-toast', 'pop')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-cv-dbl-toast', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [
+    act.hide('silk-cv-dbl-toast', 'fade'),
+    act.hide('silk-cv-start-tip', 'fade'),
+    act.stopAudio(),
+  ]);
+
+  richNotes(p, {
+    minutes: 1,
+    opening: true,
+    script: '同学们好！先看画面：落日下的沙丘上，一条金色路线从长安一路向西延伸到罗马。丝绸之路并不是一条固定的“公路”，而是连接东西方的多条陆上与海上通道的总称，也是物产、技术与文明交流的网络。本课共 11 页，大约 27 分钟。请一位同学说说：看到“丝绸之路”四个字，你最先想到什么？随后点击「启程」进入下一页。',
+    goal: '用落日、沙丘与商路画面建立“丝绸之路是连接东西方的交流网络”的初步印象，激发学习兴趣。',
+    points: [
+      '丝绸之路不是一条固定的道路，而是陆上与海上多条通道的总称。',
+      '主干线从长安出发，经河西走廊、西域、中亚与西亚，通向地中海。',
+      '这条路上流动的不只有丝绸，还有物产、技术与文明。',
+      '本课共 11 页，依次学习缘起、路线、张骞、时间轴、交流、人物、意义、检测、互鉴与小结。',
+    ],
+    question: '看到“丝绸之路”四个字，你最先想到什么？',
+    answer: '引导学生说出丝绸、骆驼、沙漠、敦煌、长安、张骞等关键词，教师顺势指出这条路也是文明交流的网络。',
+    operation: '点击「启程」进入下一页；鼠标移到按钮上会出现启程提示，双击「丝绸之路」标题或按 H 键可再次听到古风锣声，按 F 键进入全屏，点击空白画布收起提示。',
+    transition: '带着“为什么会有这条路”的疑问，进入第 2 页「缘起：凿空西域」。',
+    board: '板书：丝绸之路 = 陆上通道 + 海上通道 + 草原通道，以物产、技术与文明交流为纽带。',
+  });
   return p;
 }
 
@@ -663,14 +741,21 @@ function buildOriginPage(): Page {
     { id: 'or-takeaway', name: '一句话结论条', x: 700, y: 774, width: 1080, height: 72 },
   );
 
-  // 底部导航
+  // 底部导航与隐藏提示
   const prev = prevNav('or-prev', [act.prev()]);
   const next = nextNav('or-next', '走上丝路', [act.next()]);
-  const hint = footerHint('or-hint', '先翻看张骞卡片，再点热点了解时代背景');
+  const hint = footerHint('or-hint', '先翻看张骞卡片，再点热点了解时代背景；双击知识卡或按 H 键看补充知识');
+  const extraNote = tipToast('silk-or-extra-note', '补充知识 · 持节不失', '小知识：张骞出使十三年，被匈奴扣留仍始终持汉节不失。');
+  const nextTip = miniTip('silk-or-next-tip', '下一页提示', '下一站：第 3 页 核心路线图 · 先看三条丝路', 1390, 856, 410, 46);
+  const bottomNote = txt('silk-or-bottom-note', '张骞出使小结', {
+    x: 120, y: 858, w: 540, h: 40, text: '张骞两次出使西域，为丝绸之路的开通奠定了基础。',
+    size: 17, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+  });
 
   add(
     p, decoSun, decoDune, k, num, title, leadText,
     zhangqianFlip, knowledge, ...causeCards, contextBand, takeaway, prev, next, hint,
+    bottomNote, extraNote, nextTip,
   );
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
@@ -688,10 +773,36 @@ function buildOriginPage(): Page {
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
   [hsEmperor, hsXiongnu, hsWest].forEach((hs) => animate(hs, 'pop', { trigger: 'click', startMode: 'delay', delay: 0, duration: 420 }));
 
-  notes(
-    p,
-    '【约 3 分钟】先翻看左侧「张骞 · 凿空之旅」卡片，了解他两次出使西域的经历与“凿空”的含义，并顺带说明“丝绸之路”一名由李希霍芬在 1877 年提出。再读右侧三条出使原因：抗击匈奴、联络诸国、了解西域，归纳出“军事安全 + 外交联盟 + 通道探索”的动机。依次点击三个热点，补充汉武帝、匈奴与西域的时代背景；最后用底部一句话点明：张骞出使始于军事与外交，却意外打开了东西方交流的大门。',
-  );
+  const orNextPulse = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+  interact(knowledge, 'doubleClick', [act.audio('asset-silk-chime', false), act.toggle('silk-or-extra-note', 'pop')]);
+  interact(next, 'hoverEnter', [act.show('silk-or-next-tip', 'fade')]);
+  interact(next, 'hoverLeave', [act.hide('silk-or-next-tip', 'fade')]);
+  interact(next, 'pressDown', [act.play('or-next', orNextPulse.id)]);
+  interact(next, 'pressUp', [act.stop('or-next', orNextPulse.id, true)]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-or-extra-note', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [
+    act.hide('silk-or-extra-note', 'fade'),
+    act.hide('silk-or-next-tip', 'fade'),
+    act.stopAudio(),
+  ]);
+
+  richNotes(p, {
+    minutes: 3,
+    script: '先翻看左侧「张骞 · 凿空之旅」卡片，了解他两次出使西域的经历与“凿空”的含义，并顺带说明“丝绸之路”一名由李希霍芬在 1877 年提出。再读右侧三条出使原因：抗击匈奴、联络诸国、了解西域，归纳出“军事安全 + 外交联盟 + 通道探索”的动机。依次点击三个热点，补充汉武帝、匈奴与西域的时代背景；双击左侧知识卡还能看到“持节不失”的补充知识。最后用底部一句话点明：张骞出使始于军事与外交，却意外打开了东西方交流的大门。',
+    goal: '理解汉武帝时期开辟通往西域道路的时代背景与三重动机，认识张骞出使的历史起点。',
+    points: [
+      '匈奴控制河西走廊与西域，威胁汉朝边境，是汉朝经营西域必须面对的力量。',
+      '汉武帝派张骞出使西域，最初目的是联络大月氏共击匈奴。',
+      '“丝绸之路”一名由德国地理学家李希霍芬在 1877 年提出。',
+      '张骞出使始于军事与外交，却意外打开了东西方交流的大门。',
+    ],
+    question: '汉武帝为什么要派张骞出使西域？请至少说出两条原因。',
+    answer: '一是抗击匈奴、解除边患；二是联络大月氏等力量夹击匈奴；三是了解西域、寻找通往西域的道路、打通东西方交往的门户。',
+    operation: '点击左侧翻转卡看正反面；依次点击背景带上的三个热点；双击「小知识」卡片或按 H 键可切换补充知识；鼠标移到「走上丝路」上会看到下一页提示，按住按钮会触发脉冲反馈；按 F 键全屏，点击空白画布收起提示。',
+    transition: '明确了出使的缘由，接下来在地图上走一遍从长安到罗马的丝路主干道。',
+    board: '板书：出使动机 = 抗击匈奴 + 联络诸国 + 了解西域。',
+  });
   return p;
 }
 
@@ -756,15 +867,17 @@ function buildRoutePage(): Page {
     size: 20, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
   });
 
+  const mapTitle = txt('rt-map-title', '地图标题', {
+    x: 32, y: 20, w: 580, h: 48, text: '陆上丝绸之路示意（非比例地图）', serif: true, size: 28, weight: 700,
+    color: C.ochreDark, lh: 1.35, wrap: false,
+  });
+
   const mapGroup = group(
     [
       panel({ id: 'rt-map-bg', name: '地图底板', x: 0, y: 0, w: 1060, h: 600, radius: 28, fill: '#FCF4E4', fill2: '#F2E3C8', angle: 150, stroke: '#D9C29B' }),
       shape('ellipse', { id: 'rt-map-deco-1', name: '地图装饰沙丘', x: 28, y: 470, width: 280, height: 92, fill: { type: 'solid', color: '#E9D6B4', opacity: 0.55 } }),
       shape('ellipse', { id: 'rt-map-deco-2', name: '地图装饰沙丘', x: 700, y: 480, width: 310, height: 96, fill: { type: 'solid', color: '#E9D6B4', opacity: 0.55 } }),
-      txt('rt-map-title', '地图标题', {
-        x: 32, y: 20, w: 580, h: 48, text: '陆上丝绸之路示意（非比例地图）', serif: true, size: 28, weight: 700,
-        color: C.ochreDark, lh: 1.35, wrap: false,
-      }),
+      mapTitle,
       txt('rt-map-hint', '地图操作提示', {
         x: 620, y: 22, w: 408, h: 38, text: '点击城市热点看朝代 · 地位 · 物产', size: 20, color: C.muted,
         align: 'right', valign: 'middle', lh: 1.4, wrap: false,
@@ -818,10 +931,15 @@ function buildRoutePage(): Page {
   });
 
   const prev = prevNav('rt-prev', [act.prev()]);
-  const next = nextNav('rt-next', '看时间轴', [act.next()]);
-  const hint = footerHint('rt-hint', '点击城市热点看说明，切换右侧标签比较三条丝路');
+  const next = nextNav('rt-next', '走进张骞', [act.next()]);
+  const hint = footerHint('rt-hint', '点击城市热点看说明，切换右侧标签比较三条丝路；双击地图标题或按 H 键看口诀');
+  const cheatSheet = tipToast('silk-rt-cheat-sheet', '三条丝路口诀', '口诀：陆上走绿洲 · 海上借季风 · 草原过游牧；三条通道相互补充，织成交流网络。');
+  const bottomNote = txt('silk-rt-bottom-note', '三条丝路小结', {
+    x: 120, y: 864, w: 1680, h: 40, text: '三条丝路口诀：陆上走绿洲，海上借季风，草原过游牧；它们共同织成东西方交流的网络。',
+    size: 19, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+  });
 
-  add(p, k, num, title, leadText, mapGroup, routeTabs, prev, next, hint);
+  add(p, k, num, title, leadText, mapGroup, routeTabs, prev, next, hint, bottomNote, cheatSheet);
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
@@ -839,14 +957,362 @@ function buildRoutePage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 4 分钟】先沿地图从长安出发，依次点击长安、敦煌、撒马尔罕、巴格达、罗马五个热点，了解各城市的朝代、地位与物产；强调这是一幅教学示意地图，城市位置与里程未按真实比例绘制。再切换右侧三个标签，比较陆上、海上与草原三条丝路的路线、贸易与特点。可以追问：为什么敦煌会成为“咽喉”？引导学生说出河西走廊西端、分南北两道、补给与佛教艺术交汇等原因。最后提醒学生：丝绸之路是多条通道组成的网络，而不是一条唯一的道路。',
-  );
+  interact(mapTitle, 'doubleClick', [act.audio('asset-silk-gong', false), act.toggle('silk-rt-cheat-sheet', 'pop')]);
+  interact(next, 'hoverEnter', [act.show('silk-rt-cheat-sheet', 'fade')]);
+  interact(next, 'hoverLeave', [act.hide('silk-rt-cheat-sheet', 'fade')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-rt-cheat-sheet', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-rt-cheat-sheet', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 3,
+    script: '先沿地图从长安出发，依次点击长安、敦煌、撒马尔罕、巴格达、罗马五个热点，了解各城市的朝代、地位与物产；强调这是一幅教学示意地图，城市位置与里程未按真实比例绘制。再切换右侧三个标签，比较陆上、海上与草原三条丝路的路线、贸易与特点。可以追问：为什么敦煌会成为“咽喉”？引导学生说出河西走廊西端、分南北两道、补给与佛教艺术交汇等原因。最后提醒学生：丝绸之路是多条通道组成的网络，而不是一条唯一的道路。',
+    goal: '在地图上建立从长安到罗马的空间概念，理解陆上、海上与草原三条丝路共同构成交流网络。',
+    points: [
+      '陆上丝路以长安为起点，经河西走廊、西域、中亚、西亚到达地中海。',
+      '敦煌是河西走廊西端的咽喉，商队在此补给并分南北两道。',
+      '海上丝路借助季风与造船技术，宋元时期走向鼎盛。',
+      '草原丝路是游牧民族常用的通道，与绿洲道、海上道相互补充。',
+    ],
+    question: '为什么敦煌会成为丝绸之路上的“咽喉”？',
+    answer: '敦煌位于河西走廊西端，是玉门关与阳关的门户，商队在此补给休整，并由此分南北两道绕过塔克拉玛干沙漠，佛教艺术也沿此传入。',
+    operation: '点击地图五个城市热点查看朝代、地位与物产；切换右侧「陆上丝路 / 海上丝路 / 草原丝路」标签比较三条路线；双击地图标题或按 H 键可显示三条丝路口诀；鼠标移到「走进张骞」也会显示口诀；按 F 键全屏，点击空白画布收起口诀。',
+    transition: '路是怎么走通的？下一站进入第 4 页，跟随张骞的出使历程寻找答案。',
+    board: '板书：陆上走绿洲 · 海上借季风 · 草原过游牧。',
+  });
   return p;
 }
 
-// ================================================================ 04 历史时间轴
+// ================================================================ 04 张骞通西域
+function buildZhangqianPage(): Page {
+  const p = page(
+    'silk-zhangqian',
+    '张骞通西域与丝路开拓',
+    { type: 'gradient', color: '#F7EFDD', color2: '#EAD8B7', angle: 160 },
+    { type: 'wipe', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const k = kicker('silk-zq-kicker', '出使西域 · ZHANG QIAN');
+  const num = pageNum('silk-zq-num', 4);
+  const title = pageTitle('silk-zq-title', '张骞通西域与丝路开拓');
+  const leadText = lead('silk-zq-lead', '沿出使历程读故事，点击地图热点与时间轴，完成事件排序和关键人物地名填空。');
+
+  // 顶部：出使历程步骤条
+  const expeditionStepper = stepper({
+    id: 'silk-zq-stepper',
+    name: '张骞出使历程步骤条',
+    x: 120,
+    y: 248,
+    width: 1680,
+    height: 136,
+    orientation: 'horizontal',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'silk_step2',
+    steps: [
+      { id: 'silk-zq-step-1', title: '前 138 年 · 初使西域', desc: '奉汉武帝之命从长安出发', icon: 'send' },
+      { id: 'silk-zq-step-2', title: '被扣匈奴', desc: '扣留十余年，持节不失', icon: 'lock' },
+      { id: 'silk-zq-step-3', title: '前 126 年 · 归汉复命', desc: '带回见闻，司马迁称“凿空”', icon: 'flag' },
+      { id: 'silk-zq-step-4', title: '前 119 年 · 再使乌孙', desc: '副使分赴大宛、大月氏等国', icon: 'users' },
+      { id: 'silk-zq-step-5', title: '前 60 年 · 西域都护', desc: '西域正式归属中央政权', icon: 'shield' },
+    ],
+    style: {
+      accent: C.ochre, doneColor: C.teal, lineColor: '#D7BE96', titleColor: C.ink, descColor: C.body,
+      cardBg: C.cream, borderColor: C.rule, titleSize: 19, descSize: 15, radius: 14,
+    },
+    shadow: cardShadow,
+  });
+
+  // 左列：出使路线热点图
+  const mapPoints: Pt[] = [[66, 104], [170, 148], [268, 122], [348, 142]];
+  const mapArrows = [
+    routeArrow('silk-zq-route-1', '出使路线段 · 长安至匈奴', mapPoints[0], mapPoints[1], C.ochre, 4),
+    routeArrow('silk-zq-route-2', '出使路线段 · 匈奴至大宛', mapPoints[1], mapPoints[2], C.ochre, 4),
+    routeArrow('silk-zq-route-3', '出使路线段 · 大宛至大月氏', mapPoints[2], mapPoints[3], C.ochre, 4),
+  ];
+  const hsChangan = infoHotspot({
+    id: 'silk-zq-hs-changan', name: '热点 · 长安起点', cx: mapPoints[0][0], cy: mapPoints[0][1], size: 38,
+    label: '长安', color: '#B5402B', labelPosition: 'bottom', tipWidth: 300,
+    tip: '【起点 · 前 138 年】张骞奉汉武帝之命从长安出发，带着联络大月氏共击匈奴的使命西行。',
+  });
+  const hsXiongnu = infoHotspot({
+    id: 'silk-zq-hs-xiongnu', name: '热点 · 匈奴扣留', cx: mapPoints[1][0], cy: mapPoints[1][1], size: 38,
+    label: '匈奴', color: '#D97A3A', labelPosition: 'bottom', tipWidth: 300,
+    tip: '【被扣十余年】张骞途经匈奴控制区被扣留，单于令人看守并令其娶妻，但他始终持汉节不失。',
+  });
+  const hsDayuan = infoHotspot({
+    id: 'silk-zq-hs-dayuan', name: '热点 · 大宛', cx: mapPoints[2][0], cy: mapPoints[2][1], size: 38,
+    label: '大宛', color: C.teal, labelPosition: 'top', tipWidth: 300,
+    tip: '【辗转抵达】张骞逃出后抵达大宛，大宛王派向导送他经康居前往大月氏。',
+  });
+  const hsYuezhi = infoHotspot({
+    id: 'silk-zq-hs-yuezhi', name: '热点 · 大月氏', cx: mapPoints[3][0], cy: mapPoints[3][1], size: 38,
+    label: '大月氏', color: '#B8841F', labelPosition: 'bottom', tipWidth: 300,
+    tip: '【目的地】大月氏西迁已久、安居乐业，不愿再与匈奴为敌；张骞虽未结盟，却带回西域的详细见闻。',
+  });
+  const mapGroup = group(
+    [
+      panel({ id: 'silk-zq-map-bg', name: '出使路线底板', x: 0, y: 0, w: 405, h: 256, radius: 24, fill: '#FCF4E4', fill2: '#F2E3C8', angle: 150, stroke: '#D9C29B' }),
+      txt('silk-zq-map-title', '出使路线标题', {
+        x: 20, y: 10, w: 365, h: 34, text: '张骞出使路线 · 点击圆点', serif: true, size: 23, weight: 700,
+        color: C.ochreDark, lh: 1.35, wrap: false,
+      }),
+      ...mapArrows,
+      hsChangan, hsXiongnu, hsDayuan, hsYuezhi,
+      txt('silk-zq-map-note', '出使路线说明', {
+        x: 20, y: 216, w: 365, h: 28, text: '教学示意 · 圆点位置非真实比例', size: 16, color: C.muted,
+        valign: 'middle', lh: 1.4, wrap: false,
+      }),
+    ],
+    { id: 'silk-zq-map', name: '张骞出使路线热点图', x: 120, y: 398, width: 405, height: 256 },
+  );
+
+  // 左列下方：60 秒挑战计时器、提示音与驼队动画开关
+  const challengeTimer = timer({
+    id: 'silk-zq-timer', name: '排序挑战 60 秒倒计时', x: 120, y: 666, width: 405, height: 136,
+    mode: 'countdown', duration: 60, autoStart: false, showControls: true, finishedText: '时间到！请检查排序',
+    style: { color: C.ink, bg: C.cream, borderColor: C.rule, accent: C.ochre, fontSize: 44, radius: 22 },
+    shadow: cardShadow,
+  });
+  const soundBtn = btn({
+    id: 'silk-zq-sound-btn', name: '播放古风锣声按钮', x: 120, y: 808, width: 192, height: 50,
+    label: '听古风锣声', icon: 'music', iconPosition: 'left', hoverEffect: 'glow',
+    style: {
+      background: C.ochre, hoverBackground: C.ochreSoft, textColor: C.onDark,
+      fontSize: 20, fontWeight: 700, radius: 25, borderColor: C.ochre, borderWidth: 0, paddingX: 16,
+    },
+  });
+  const caravanBtn = btn({
+    id: 'silk-zq-caravan-btn', name: '驼队动画开关按钮', x: 326, y: 808, width: 199, height: 50,
+    label: '驼队动画', icon: 'play', iconPosition: 'left', hoverEffect: 'glow',
+    style: {
+      background: C.teal, hoverBackground: '#359AA0', textColor: C.onDark,
+      fontSize: 20, fontWeight: 700, radius: 25, borderColor: C.teal, borderWidth: 0, paddingX: 16,
+    },
+  });
+  const animState = txt('silk-zq-anim-state', '驼队动画状态', {
+    x: 120, y: 860, w: 405, h: 26, text: '驼队行进：{{silk_caravan_state}}', size: 17, color: C.muted,
+    valign: 'middle', lh: 1.4, wrap: false,
+  });
+
+  // 第二列：关键人物与地名填空
+  const zqFill = fillBlank({
+    id: 'silk-zq-fill', name: '张骞出使关键人物与地名填空', x: 545, y: 398, width: 405, height: 440,
+    prefix: '关键人物与地名 · 填空',
+    question: '公元前 138 年，____ 出使西域；公元前 60 年，设立 ____。',
+    blanks: [
+      { id: 'silk-zq-blank-1', label: '第 1 空 · 出使西域的使者是____', placeholder: '填人名', answers: ['张骞'], width: 140 },
+      { id: 'silk-zq-blank-2', label: '第 2 空 · 前 60 年设立的机构是____', placeholder: '填机构', answers: ['西域都护', '西域都护府'], width: 160 },
+    ],
+    explanation: '公元前 138 年张骞出使西域，司马迁称其“凿空”；公元前 60 年西域都护设立，西域正式归属中央政权。',
+    correctText: '全部填对！张骞与西域都护都记牢了。',
+    wrongText: '还有空没填对，回到步骤条与地图里找找线索。',
+    variableName: 'silk_blank',
+    style: {
+      questionColor: C.ink, textColor: C.ink, cardBg: C.cream, cardBorder: C.rule,
+      inputBg: '#F6EAD4', inputBorder: '#C9AE84', focusColor: C.ochre, accent: C.ochre,
+      correctColor: '#1F8067', wrongColor: '#B3452E', fontSize: 18, questionSize: 24, radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 第三列：驼队插画与故事翻转卡
+  const caravanImg = img({
+    id: 'silk-zq-caravan-img', name: '丝路驼队与路线示意图',
+    alt: '丝路驼队与路线示意图：长安、敦煌、撒马尔罕、罗马四座城市沿金色商路依次相连，三峰骆驼驮着丝绸在沙丘间向西行进',
+    x: 970, y: 398, width: 405, height: 230, assetId: 'asset-silk-caravan', fit: 'contain', radius: 20,
+    border: { color: '#FFFFFF', width: 0, opacity: 1 },
+    shadow: cardShadow,
+  });
+  const zqFlip = flip({
+    id: 'silk-zq-flip', name: '翻转卡片 · 张骞凿空西域', x: 970, y: 640, width: 405, height: 250,
+    radius: 24, titleSize: 25, bodySize: 17, hint: '点击翻面',
+    front: {
+      title: '凿空 · 张骞的故事',
+      body: '前 138 年，张骞奉命出使西域。\n被匈奴扣留十余年，持节不失。\n点击翻面，看这趟旅程的收获。',
+      background: C.cream, color: C.ink, accent: C.ochre,
+    },
+    back: {
+      title: '归汉复命 · 凿空西域',
+      body: '带回西域山川、物产与城邦见闻。\n司马迁称其“凿空”，意为开通未知之路。\n此后汉与西域使者、商旅往来日频。',
+      background: C.ochre, color: C.onDark, accent: C.goldBright,
+    },
+    shadow: cardShadow,
+  });
+
+  // 第四列：大事排序
+  const zqSort = sortable({
+    id: 'silk-zq-sort', name: '拖拽排序 · 张骞出使与丝路开拓大事', x: 1395, y: 398, width: 405, height: 492,
+    prompt: '按时间先后，把张骞出使与丝路开拓的事件排好',
+    items: [
+      { id: 'silk-zq-sort-1', text: '前 138 年 · 张骞初使西域' },
+      { id: 'silk-zq-sort-2', text: '前 126 年 · 张骞归汉复命' },
+      { id: 'silk-zq-sort-3', text: '前 119 年 · 张骞再使乌孙' },
+      { id: 'silk-zq-sort-4', text: '前 60 年 · 西域都护设立' },
+    ],
+    correctOrder: ['silk-zq-sort-1', 'silk-zq-sort-2', 'silk-zq-sort-3', 'silk-zq-sort-4'],
+    orientation: 'vertical', shuffle: true, variableName: 'silk_sort2',
+    explanation: '按时间：初使西域（前 138）→ 归汉复命（前 126）→ 再使乌孙（前 119）→ 西域都护（前 60）。',
+    correctText: '排序正确！你已理清张骞出使的时间线。',
+    wrongText: '顺序还不对，先比较四个事件的年份再调整。',
+    style: {
+      promptColor: C.ink, itemBg: C.cream, itemBorder: C.rule, itemTextColor: C.ink,
+      activeBg: '#F3E4C8', activeBorder: C.ochre, correctColor: '#1F8067', wrongColor: '#B3452E',
+      accent: C.teal, fontSize: 18, radius: 14,
+    },
+    shadow: cardShadow,
+  });
+
+  const prev = prevNav('silk-zq-prev', [act.prev()]);
+  const next = nextNav('silk-zq-next', '看历史长卷', [act.next()]);
+  const hint = footerHint('silk-zq-hint', '先读步骤条与地图，再完成排序与填空，最后点击「看历史长卷」；按 H 键看任务提示');
+  const fillHint = txt('silk-zq-fill-hint', '填空与排序提示', {
+    x: 545, y: 846, w: 405, h: 40, text: '提示：排序与填空可独立作答，按 H 键看任务提示。',
+    size: 16, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+  });
+
+  // 隐藏提示与故事锦囊
+  const enterTip = tipToast('silk-zq-enter-tip', '本页任务提示', '本页任务：读步骤条 → 点地图 → 排事件 → 填人物地名；双击驼队插画或按 1 键看故事锦囊。');
+  const storyClose = btn({
+    id: 'silk-zq-story-close', name: '收起故事按钮', x: 28, y: 210, width: 160, height: 44,
+    label: '收起故事', icon: 'arrowUp', iconPosition: 'left', hoverEffect: 'lift',
+    style: {
+      background: C.goldBright, hoverBackground: '#FFD995', textColor: '#3A1C12',
+      fontSize: 19, fontWeight: 700, radius: 22, borderColor: C.goldBright, borderWidth: 0, paddingX: 18,
+    },
+  });
+  const storyTip = group(
+    [
+      shape('roundRect', {
+        id: 'silk-zq-story-tip-bg', name: '故事锦囊底板', x: 0, y: 0, width: 630, height: 272, radius: 24,
+        fill: { type: 'linear', color: '#4A291A', color2: '#3A1F14', angle: 140, opacity: 0.98 },
+        stroke: { color: '#B98454', width: 1.5, opacity: 0.95 },
+        shadow: darkShadow,
+      }),
+      shape('rect', { id: 'silk-zq-story-tip-bar', name: '故事锦囊强调条', x: 26, y: 24, width: 6, height: 38, radius: 3, fill: { type: 'solid', color: C.goldBright } }),
+      txt('silk-zq-story-tip-title', '故事锦囊标题', {
+        x: 46, y: 18, w: 550, h: 48, text: '驼队小故事 · 持节不失', serif: true, size: 28, weight: 700,
+        color: C.onDark, lh: 1.35, wrap: false,
+      }),
+      txt('silk-zq-story-tip-body', '故事锦囊正文', {
+        x: 28, y: 74, w: 574, h: 128,
+        text: '张骞在匈奴被扣十余年，娶妻生子却始终手持汉节。后来他逃出匈奴，经大宛、康居抵达大月氏；此行虽未结成同盟，却把西域的山川、物产与道路带回长安，后世称其“凿空”。',
+        size: 20, color: C.onDarkSoft, lh: 1.6, wrap: true,
+      }),
+      storyClose,
+    ],
+    { id: 'silk-zq-story-tip', name: '故事锦囊 · 持节不失', x: 540, y: 420, width: 630, height: 272, visible: false },
+  );
+  const soundTip = miniTip('silk-zq-sound-tip', '锣声说明', '古风锣声：点击播放内嵌提示音，点空白停止', 120, 746, 405);
+  const pressTip = miniTip('silk-zq-press-tip', '动画开关说明', '按住：播放驼队循环动画；松开即暂停复位', 120, 746, 405);
+  const imgTip = miniTip('silk-zq-img-tip', '骆驼小知识', '小知识：骆驼耐旱耐沙，被称作“沙漠之舟”', 970, 574, 405);
+
+  add(
+    p, k, num, title, leadText, expeditionStepper,
+    mapGroup, challengeTimer, soundBtn, caravanBtn, animState,
+    zqFill, fillHint, caravanImg, zqFlip, zqSort,
+    prev, next, hint,
+    enterTip, storyTip, soundTip, pressTip, imgTip,
+  );
+
+  animate(k, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
+  animate(leadText, 'fadeIn', { startMode: 'delay', delay: 140, duration: 480 });
+  animate(num, 'fadeIn', { startMode: 'delay', delay: 150, duration: 480 });
+  animate(expeditionStepper, 'riseIn', { startMode: 'delay', delay: 180, duration: 600 });
+  animate(mapGroup, 'zoomIn', { startMode: 'delay', delay: 300, duration: 600 });
+  animate(challengeTimer, 'riseIn', { startMode: 'delay', delay: 420, duration: 540 });
+  animate(soundBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 480 });
+  animate(caravanBtn, 'riseIn', { startMode: 'delay', delay: 520, duration: 480 });
+  animate(animState, 'fadeIn', { startMode: 'delay', delay: 560, duration: 480 });
+  animate(zqFill, 'riseIn', { startMode: 'delay', delay: 360, duration: 600 });
+  animate(caravanImg, 'slideInRight', { startMode: 'delay', delay: 400, duration: 620 });
+  animate(zqFlip, 'riseIn', { startMode: 'delay', delay: 500, duration: 560 });
+  animate(zqFlip, 'hoverLift', { trigger: 'hover' });
+  animate(zqSort, 'slideInRight', { startMode: 'delay', delay: 460, duration: 640 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 760, duration: 520 });
+  animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
+  animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
+  [hsChangan, hsXiongnu, hsDayuan, hsYuezhi].forEach((hs) =>
+    animate(hs, 'pop', { trigger: 'click', startMode: 'delay', delay: 0, duration: 420 }),
+  );
+
+  // 驼队循环动画与按钮脉冲使用 manual 片段，由动作播放与停止
+  const caravanFloat = animate(caravanImg, 'float', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 2600 });
+  const caravanPulse = animate(caravanBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+
+  interact(storyClose, 'click', [act.hide('silk-zq-story-tip', 'fade')]);
+  interact(soundBtn, 'click', [act.audio('asset-silk-gong', false)]);
+  interact(soundBtn, 'hoverEnter', [act.show('silk-zq-sound-tip', 'fade')]);
+  interact(soundBtn, 'hoverLeave', [act.hide('silk-zq-sound-tip', 'fade')]);
+  interact(caravanBtn, 'click', [
+    act.toggleVar('silk_caravan'),
+    act.branch(
+      when('silk_caravan', 'eq', 'true'),
+      [
+        act.setVar('silk_caravan_state', '行进中'),
+        act.play('silk-zq-caravan-img', caravanFloat.id),
+        act.audio('asset-silk-chime', false),
+      ],
+      [
+        act.setVar('silk_caravan_state', '已暂停'),
+        act.stop('silk-zq-caravan-img', caravanFloat.id, true),
+      ],
+    ),
+  ]);
+  interact(caravanBtn, 'pressDown', [
+    act.show('silk-zq-press-tip', 'zoom'),
+    act.play('silk-zq-caravan-btn', caravanPulse.id),
+    act.audio('asset-silk-chime', false),
+  ]);
+  interact(caravanBtn, 'pressUp', [
+    act.hide('silk-zq-press-tip', 'fade'),
+    act.stop('silk-zq-caravan-btn', caravanPulse.id, true),
+  ]);
+  interact(caravanImg, 'doubleClick', [act.audio('asset-silk-gong', false), act.toggle('silk-zq-story-tip', 'pop')]);
+  interact(caravanImg, 'hoverEnter', [act.show('silk-zq-img-tip', 'fade')]);
+  interact(caravanImg, 'hoverLeave', [act.hide('silk-zq-img-tip', 'fade')]);
+
+  interact(p, 'pageEnter', [
+    act.setVar('silk_expedition', '0'),
+    act.setVar('silk_caravan', 'false'),
+    act.setVar('silk_caravan_state', '未开启'),
+    act.wait(600),
+    act.show('silk-zq-enter-tip', 'rise'),
+  ]);
+  interact(p, 'pageLeave', [act.setVar('silk_expedition', 'done')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-zq-enter-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.toggle('silk-zq-story-tip', 'pop')], { key: '1' });
+  interact(p, 'backgroundClick', [
+    act.hide('silk-zq-story-tip', 'fade'),
+    act.hide('silk-zq-sound-tip', 'fade'),
+    act.hide('silk-zq-press-tip', 'fade'),
+    act.hide('silk-zq-img-tip', 'fade'),
+    act.hide('silk-zq-enter-tip', 'fade'),
+    act.stopAudio(),
+  ]);
+
+  richNotes(p, {
+    minutes: 3,
+    script: '先从上方的出使历程步骤条读起：公元前 138 年张骞奉汉武帝之命初使西域，途中被匈奴扣留十余年，却始终持节不失；公元前 126 年归汉复命，带回对西域的详细见闻，司马迁称之为“凿空”；公元前 119 年再使乌孙，副使分赴大宛、大月氏等国；公元前 60 年西域都护设立，西域正式归属中央政权，丝绸之路随之走向繁荣。接着点击左下角路线图上的四个热点，了解长安、匈奴、大宛与大月氏的经历；再双击右侧驼队插画或按数字键 1，打开“持节不失”的故事锦囊。完成后拖动右上事件卡按时间排序，并在中间填空卡中写出张骞与西域都护；可点倒计时器开展 60 秒挑战。',
+    goal: '借助步骤条、地图热点与故事卡，梳理张骞两次出使西域的历程，理解“凿空”与西域都护设立的意义。',
+    points: [
+      '公元前 138 年张骞初使西域，历尽艰险，前后十三年。',
+      '“凿空”指开通了汉朝通往西域的道路，此后使者与商旅往来日频。',
+      '公元前 119 年再使乌孙，副使分赴大宛、大月氏等国。',
+      '公元前 60 年西域都护设立，标志西域正式归属中央政权。',
+    ],
+    question: '为什么司马迁把张骞出使西域称为“凿空”？',
+    answer: '因为张骞第一次打通了汉朝与西域之间的正式联系，带回了西域的山川、物产与城邦信息，让此前未知的西方世界变得清晰，为丝绸之路的开通奠定了基础。',
+    operation: '点击步骤条切换节点；点击地图圆点看热点说明；双击驼队插画或按 1 键打开故事锦囊；点「听古风锣声」播放提示音，点「驼队动画」或按住它控制循环动画；右侧排序与中间填空可独立作答；按 F 键全屏、按 H 键切换任务提示，点击空白画布收起所有提示。',
+    transition: '张骞的凿空只是起点，接下来沿第 5 页「历史时间轴」纵览两千年丝路。',
+    board: '板书：前 138 初使 → 前 126 归汉 → 前 119 再使 → 前 60 西域都护。',
+  });
+  return p;
+}
+
+// ================================================================ 05 历史时间轴
 interface TimelineEvent {
   key: string;
   year: string;
@@ -874,7 +1340,7 @@ function buildTimelinePage(): Page {
   });
 
   const k = kicker('tl-kicker', '历史长卷 · TIMELINE');
-  const num = pageNum('tl-num', 4);
+  const num = pageNum('tl-num', 5);
   const title = pageTitle('tl-title', '两千年丝路：时间轴上的七个瞬间');
   const leadText = lead('tl-lead', '沿时间轴快速了解七个节点，再点击下方事件卡的「展开详情」，看关键事件的来龙去脉。');
 
@@ -1045,9 +1511,15 @@ function buildTimelinePage(): Page {
 
   const prev = prevNav('tl-prev', [act.prev()]);
   const next = nextNav('tl-next', '看交流清单', [act.next()]);
-  const hint = footerHint('tl-hint', '沿步骤条看节点，点击「展开详情」展开三张事件卡');
+  const hint = footerHint('tl-hint', '沿步骤条看节点，点击「展开详情」展开三张事件卡；双击标题或按 H 键看时间轴口诀');
+  const tlCheat = tipToast('silk-tl-cheat-sheet', '时间轴口诀', '口诀：凿空·都护·班超·玄奘·海路·波罗·申遗；前 60 年西域都护设立，西域正式归属中央。');
+  const summaryNote = txt('silk-tl-summary-note', '时间轴小结', {
+    x: 120, y: 844, w: 1680, h: 48,
+    text: '时间轴提示：前 60 年西域都护设立，西域正式归属中央政权；2014 年“丝绸之路：长安—天山廊道的路网”列入世界遗产。',
+    size: 20, color: C.body, valign: 'middle', lh: 1.5, wrap: false,
+  });
 
-  add(p, decoRing, k, num, title, leadText, timelineStepper, ...frontCards, ...detailCards, prev, next, hint);
+  add(p, decoRing, k, num, title, leadText, timelineStepper, ...frontCards, ...detailCards, prev, next, hint, summaryNote, tlCheat);
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
@@ -1061,14 +1533,31 @@ function buildTimelinePage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 3 分钟】沿横向时间轴快速梳理七个节点：张骞出使西域、西域都护设立、班超经营西域、玄奘西行、宋元海路、马可·波罗来华、2014 年联合申遗。请学生先观察步骤条的图标与年份，再说说哪一步标志着西域正式纳入汉朝管辖（公元前 60 年西域都护设立）。随后点击下方三张事件卡的「展开详情」，重点讲张骞、玄奘、马可·波罗三人的贡献；读完后点击「收起详情」回到摘要卡。时间轴步骤可点击，方便课堂快速定位。',
-  );
+  interact(title, 'doubleClick', [act.audio('asset-silk-chime', false), act.toggle('silk-tl-cheat-sheet', 'pop')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-tl-cheat-sheet', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-tl-cheat-sheet', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 2,
+    script: '沿横向时间轴快速梳理七个节点：张骞出使西域、西域都护设立、班超经营西域、玄奘西行、宋元海路、马可·波罗来华、2014 年联合申遗。请学生先观察步骤条的图标与年份，再说说哪一步标志着西域正式纳入汉朝管辖（公元前 60 年西域都护设立）。随后点击下方三张事件卡的「展开详情」，重点讲张骞、玄奘、马可·波罗三人的贡献；读完后点击「收起详情」回到摘要卡。时间轴步骤可点击，方便课堂快速定位。',
+    goal: '沿时间轴把握丝绸之路两千余年的发展脉络，知道西域都护、玄奘西行、马可·波罗与联合申遗等关键节点。',
+    points: [
+      '公元前 60 年西域都护设立，西域正式归属中央政权。',
+      '东汉班超经营西域三十余年，派甘英出使大秦。',
+      '唐代玄奘西行求法，口述《大唐西域记》。',
+      '2014 年“丝绸之路：长安—天山廊道的路网”列入世界遗产。',
+    ],
+    question: '哪一步标志着西域正式纳入汉朝管辖？它出现在哪一年？',
+    answer: '公元前 60 年西域都护设立，标志着西域正式归属中央政权。',
+    operation: '点击时间轴步骤条可切换节点；点击三张事件卡的「展开详情」查看详情，点「收起详情」返回；双击页面标题或按 H 键可显示时间轴口诀；按 F 键全屏，点击空白画布收起口诀。',
+    transition: '了解了丝路的千年脉络，接下来看看丝绸之路上到底交换了哪些物产。',
+    board: '板书：凿空（前 138）→ 都护（前 60）→ 班超（东汉）→ 玄奘（唐）→ 海路（宋元）→ 波罗（元）→ 申遗（2014）。',
+  });
   return p;
 }
 
-// ================================================================ 05 交流清单
+// ================================================================ 06 交流清单
 function buildExchangePage(): Page {
   const p = page(
     'silk-exchange',
@@ -1078,7 +1567,7 @@ function buildExchangePage(): Page {
   );
 
   const k = kicker('ex-kicker', '交流清单 · EXCHANGE');
-  const num = pageNum('ex-num', 5);
+  const num = pageNum('ex-num', 6);
   const title = pageTitle('ex-title', '东来西往：丝路上交换了什么？');
   const leadText = lead('ex-lead', '看表格对比双向流动的物产，点击右侧翻转卡总结“交流不是单行道”。');
 
@@ -1208,9 +1697,14 @@ function buildExchangePage(): Page {
 
   const prev = prevNav('ex-prev', [act.prev()]);
   const next = nextNav('ex-next', '看人物群像', [act.next()]);
-  const hint = footerHint('ex-hint', '先读表格，再翻卡片与对照下方的“物产之外”');
+  const hint = footerHint('ex-hint', '先读表格，再翻卡片与对照下方的“物产之外”；双击表格或按 H 键看双向交流提示');
+  const exToast = tipToast('silk-ex-tip-toast', '双向交流提示', '交流不是单行道：丝绸、瓷器、茶叶、造纸术西传；香料、玻璃、良马、乐舞东来，宗教与科技也沿途传播。');
+  const mnemonic = txt('silk-ex-mnemonic', '双向交流口诀', {
+    x: 120, y: 864, w: 1680, h: 40, text: '记忆口诀：东去丝绸瓷器茶与纸，西来香料玻璃马和舞；宗教、艺术与科技也同行。',
+    size: 19, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+  });
 
-  add(p, k, num, title, leadText, exchangeTable, tableNote, beyondBand, influenceFlip, flowCard, prev, next, hint);
+  add(p, k, num, title, leadText, exchangeTable, tableNote, beyondBand, influenceFlip, flowCard, prev, next, hint, mnemonic, exToast);
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
@@ -1226,14 +1720,33 @@ function buildExchangePage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 3 分钟】先读表格：东方输出以丝绸、瓷器、茶叶、造纸术为代表，西方传入包括香料、玻璃、良马与乐舞；提醒学生表格是教学归纳，真实往来常常是双向并存的。点击右侧翻转卡核对“交流不是单行道”，再看下方三个小板块：宗教东传、乐舞交融、造纸术西传。可以追问：如果没有丝绸之路，我们今天的生活会缺少什么？引导学生从饮食、服饰、艺术与书写等角度举例。',
-  );
+  interact(exchangeTable, 'doubleClick', [act.audio('asset-silk-chime', false), act.toggle('silk-ex-tip-toast', 'pop')]);
+  interact(next, 'hoverEnter', [act.show('silk-ex-tip-toast', 'fade')]);
+  interact(next, 'hoverLeave', [act.hide('silk-ex-tip-toast', 'fade')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-ex-tip-toast', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-ex-tip-toast', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 2,
+    script: '先读表格：东方输出以丝绸、瓷器、茶叶、造纸术为代表，西方传入包括香料、玻璃、良马与乐舞；提醒学生表格是教学归纳，真实往来常常是双向并存的。点击右侧翻转卡核对“交流不是单行道”，再看下方三个小板块：宗教东传、乐舞交融、造纸术西传。可以追问：如果没有丝绸之路，我们今天的生活会缺少什么？引导学生从饮食、服饰、艺术与书写等角度举例。',
+    goal: '通过表格与翻转卡认识丝路上物产、技术与文化的双向流动，打破“丝绸只是从东方流向西方”的单向印象。',
+    points: [
+      '东方输出：丝绸、瓷器、茶叶与造纸术；造纸术经中亚传向欧洲。',
+      '西方传入：香料、玻璃、良马与乐舞，丰富了汉唐的日常生活。',
+      '物产之外，宗教、艺术与科技也沿途传播，佛教经西域传入中国。',
+      '表格为教学归纳，真实往来往往双向并存。',
+    ],
+    question: '如果没有丝绸之路，我们今天的生活会缺少什么？',
+    answer: '例如饮食中会缺少葡萄、胡萝卜与多种香料；服饰与器物中会缺少丝绸与玻璃器皿；艺术中会缺少胡旋舞、琵琶等乐舞；书写上造纸术的传播也会不同。',
+    operation: '先读左侧表格与表格说明；点击右侧翻转卡查看“交流不是单行道”；双击表格或按 H 键显示双向交流提示；鼠标移到「看人物群像」也会显示提示；按 F 键全屏，点击空白画布收起提示。',
+    transition: '物产与文化交流的背后，是一代代行者。接下来认识丝路上的四位人物。',
+    board: '板书：东 → 西：丝绸 · 瓷器 · 茶叶 · 造纸术；西 → 东：香料 · 玻璃 · 良马 · 乐舞。',
+  });
   return p;
 }
 
-// ================================================================ 06 人物群像
+// ================================================================ 07 人物群像
 function buildPeoplePage(): Page {
   const p = page(
     'silk-people',
@@ -1243,7 +1756,7 @@ function buildPeoplePage(): Page {
   );
 
   const k = kicker('pp-kicker', '人物群像 · PEOPLE');
-  const num = pageNum('pp-num', 6);
+  const num = pageNum('pp-num', 7);
   const title = pageTitle('pp-title', '丝路上的四位行者');
   const leadText = lead('pp-lead', '点击人物卡翻面读故事，再把右侧人物与主要事迹一一连线配对。');
 
@@ -1345,9 +1858,14 @@ function buildPeoplePage(): Page {
 
   const prev = prevNav('pp-prev', [act.prev()]);
   const next = nextNav('pp-next', '看丝路意义', [act.next()]);
-  const hint = footerHint('pp-hint', '翻开人物卡读故事，再把人物与事迹配对');
+  const hint = footerHint('pp-hint', '翻开人物卡读故事，再把人物与事迹配对；双击标题或按 H 键看提示');
+  const ppToast = tipToast('silk-pp-tip-toast', '人物群像提示', '先翻人物卡读故事，再把人物与主要事迹一一连线配对；配对结果会写入变量 silk_match。');
+  const keywords = txt('silk-pp-keywords', '人物关键词', {
+    x: 360, y: 876, w: 1120, h: 30, text: '人物关键词：张骞凿空 · 班超经营 · 玄奘求法 · 波罗行纪',
+    size: 18, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+  });
 
-  add(p, k, num, title, leadText, ...personCards, personMatch, prev, next, hint);
+  add(p, k, num, title, leadText, ...personCards, personMatch, prev, next, hint, keywords, ppToast);
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
@@ -1362,14 +1880,33 @@ function buildPeoplePage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 3 分钟】请学生依次点击四张人物卡翻面，读出每个人物的时代、事迹与关键词：张骞凿空西域、班超经营西域三十余年并派甘英出使大秦、玄奘西行天竺求法并口述《大唐西域记》、马可·波罗来华游历并留下《马可·波罗行纪》。再完成右侧连线配对，把人物与主要事迹一一对应；配对结果会写入变量 silk_match，方便课堂检查。最后请两位同学各用一句话介绍一位人物，其他同学补充。',
-  );
+  interact(title, 'doubleClick', [act.audio('asset-silk-gong', false), act.toggle('silk-pp-tip-toast', 'pop')]);
+  interact(next, 'hoverEnter', [act.show('silk-pp-tip-toast', 'fade')]);
+  interact(next, 'hoverLeave', [act.hide('silk-pp-tip-toast', 'fade')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-pp-tip-toast', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-pp-tip-toast', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 2,
+    script: '请学生依次点击四张人物卡翻面，读出每个人物的时代、事迹与关键词：张骞凿空西域、班超经营西域三十余年并派甘英出使大秦、玄奘西行天竺求法并口述《大唐西域记》、马可·波罗来华游历并留下《马可·波罗行纪》。再完成右侧连线配对，把人物与主要事迹一一对应；配对结果会写入变量 silk_match，方便课堂检查。最后请两位同学各用一句话介绍一位人物，其他同学补充。',
+    goal: '认识丝路上四位代表人物的时代与贡献，理解个人行动在文明交流中的作用。',
+    points: [
+      '张骞：两次出使西域，被称为“凿空”。',
+      '班超：投笔从戎，经营西域三十余年，派甘英出使大秦。',
+      '玄奘：西行天竺求法，往返十七年，口述《大唐西域记》。',
+      '马可·波罗：元代来华游历十七年，留下东方行纪。',
+    ],
+    question: '四位人物中，谁的行动让你印象最深？为什么？',
+    answer: '开放回答，引导学生结合人物所处的时代、遇到的困难与对丝路交流的贡献来说明理由。',
+    operation: '依次点击四张人物卡翻面阅读；在右侧「丝路人物 / 主要事迹」配对区先点左侧人物再点右侧事迹，完成后点检查；双击页面标题或按 H 键显示提示；按 F 键全屏，点击空白画布收起提示。',
+    transition: '这些行者让丝路保持活力。接下来从经济、文化、科技与外交四个维度总结丝路的意义。',
+    board: '板书：张骞凿空 · 班超经营 · 玄奘求法 · 波罗行纪。',
+  });
   return p;
 }
 
-// ================================================================ 07 丝路意义
+// ================================================================ 08 丝路意义
 function buildMeaningPage(): Page {
   const p = page(
     'silk-meaning',
@@ -1388,7 +1925,7 @@ function buildMeaningPage(): Page {
   });
 
   const k = kicker('mn-kicker', '丝路意义 · WHY IT MATTERS');
-  const num = pageNum('mn-num', 7);
+  const num = pageNum('mn-num', 8);
   const title = pageTitle('mn-title', '一条商路，如何改变世界？');
   const leadText = lead('mn-lead', '下面的数字与雷达图均为概数或教学示意，用来帮助理解丝路的规模与影响。', C.muted);
 
@@ -1518,9 +2055,14 @@ function buildMeaningPage(): Page {
 
   const prev = prevNav('mn-prev', [act.prev()]);
   const next = nextNav('mn-next', '进入随堂检测', [act.next()]);
-  const hint = footerHint('mn-hint', '数字与雷达图均为概数或教学示意，重点在理解丝路的四重影响');
+  const hint = footerHint('mn-hint', '数字与雷达图均为概数或教学示意，重点在理解丝路的四重影响；按 H 键看读图口诀');
+  const mnToast = tipToast('silk-mn-tip-toast', '读图提示', '读图口诀：先看峰值，再比差距，最后联系史实解释；数字与雷达图均为教学示意，不是精确统计。');
+  const chartNote = txt('silk-mn-chart-note', '读图提示说明', {
+    x: 780, y: 870, w: 1020, h: 36, text: '读图提示：数字与雷达图均为教学示意，重点在理解经济、文化、科技、外交四重影响。',
+    size: 18, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+  });
 
-  add(p, decoCircle, decoDune, k, num, title, leadText, ...statCards, radar, ...impactCards, quoteBand, quoteText, prev, next, hint);
+  add(p, decoCircle, decoDune, k, num, title, leadText, ...statCards, radar, ...impactCards, quoteBand, quoteText, prev, next, hint, chartNote, mnToast);
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
@@ -1538,14 +2080,34 @@ function buildMeaningPage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 4 分钟】先看三张数字卡：丝路主干线东西跨度约 7000 公里、从张骞出使至今约 2000 余年、沿线连通数十个政权与城邦——这些数字均为概数、教学示意，不是精确统计。再看左侧雷达图，它用四维交流强度示意汉代与唐宋在经济贸易、文化交流、科技传播、外交往来上的不同侧重，同样为教学示意数据。接着读右侧四条影响卡片，归纳经济、文化、科技与外交四个层面，最后齐读底部金句。还可以补充：1877 年德国地理学家李希霍芬在《中国》中首次提出“丝绸之路”这一名称。',
-  );
+  const mnNextPulse = animate(next, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+  interact(statCards[0], 'doubleClick', [act.audio('asset-silk-gong', false), act.toggle('silk-mn-tip-toast', 'pop')]);
+  interact(next, 'pressDown', [act.play('mn-next', mnNextPulse.id)]);
+  interact(next, 'pressUp', [act.stop('mn-next', mnNextPulse.id, true)]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-mn-tip-toast', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-mn-tip-toast', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 3,
+    script: '先看三张数字卡：丝路主干线东西跨度约 7000 公里、从张骞出使至今约 2000 余年、沿线连通数十个政权与城邦——这些数字均为概数、教学示意，不是精确统计。再看左侧雷达图，它用四维交流强度示意汉代与唐宋在经济贸易、文化交流、科技传播、外交往来上的不同侧重，同样为教学示意数据。接着读右侧四条影响卡片，归纳经济、文化、科技与外交四个层面，最后齐读底部金句。还可以补充：1877 年德国地理学家李希霍芬在《中国》中首次提出“丝绸之路”这一名称。',
+    goal: '从经济贸易、文化交流、科技传播、外交往来四个维度理解丝绸之路对东西方文明的深远影响。',
+    points: [
+      '丝路主干线东西跨度约 7000 公里，沿线连通数十个政权与城邦（概数）。',
+      '经济上沿线绿洲城市因商路而繁荣，丝绸、瓷器、香料与良马往来不绝。',
+      '文化上佛教、祆教、景教与伊斯兰教沿路传播，音乐舞蹈绘画相互影响。',
+      '科技上造纸术西传，印度数学与天文知识经阿拉伯传向欧洲。',
+    ],
+    question: '雷达图中，汉代与唐宋在哪个维度的侧重最不同？请结合史实说一说。',
+    answer: '唐宋在文化交流与科技传播上的示意值更高，可从唐代玄奘西行、胡旋舞流行、宋元海路繁荣、造纸术西传等史实说明；汉代则在开辟通道与外交往来上起步更突出。强调图中数据为教学示意。',
+    operation: '先看数字滚动卡片；观察左侧四维雷达图；读右侧四张影响卡；双击第一张数字卡或按 H 键显示读图口诀；按住「进入随堂检测」会触发按钮脉冲；按 F 键全屏，点击空白画布收起提示。',
+    transition: '学到这里，检验一下收获吧——进入第 9 页「随堂检测」。',
+    board: '板书：丝路意义 = 经济贸易 + 文化交流 + 科技传播 + 外交往来。',
+  });
   return p;
 }
 
-// ================================================================ 08 随堂检测
+// ================================================================ 09 随堂检测
 function buildQuizPage(): Page {
   const p = page(
     'silk-quiz',
@@ -1555,7 +2117,7 @@ function buildQuizPage(): Page {
   );
 
   const k = kicker('qz-kicker', '随堂检测 · QUICK CHECK');
-  const num = pageNum('qz-num', 8);
+  const num = pageNum('qz-num', 9);
   const title = pageTitle('qz-title', '随堂检测：走完丝路，检验收获');
   const leadText = lead('qz-lead', '完成左侧选择题与右侧排序题，再点击「生成学习报告」汇总本页作答；计时器可辅助限时练习。');
 
@@ -1716,10 +2278,16 @@ function buildQuizPage(): Page {
   });
 
   const prev = prevNav('qz-prev', [act.prev()]);
-  const next = nextNav('qz-next', '查看课堂小结', [act.next()]);
-  const hint = footerHint('qz-hint', '完成后点击「查看课堂小结」，回顾本课四条收获');
+  const next = nextNav('qz-next', '看文明互鉴', [act.next()]);
+  const hint = footerHint('qz-hint', '完成后点击「看文明互鉴」，继续今日丝路的学习；双击空白可收起提示，按 H 键看答题技巧');
+  const qzToast = tipToast('silk-qz-tip-toast', '答题技巧提示', '答题技巧：先看题干里的时间词，再排除朝代不符的选项；排序题先找最早与最晚的事件。');
+  const studyTip = txt('silk-qz-study-tip', '作答小贴士', {
+    x: 1376, y: 806, w: 424, h: 86,
+    text: '作答小贴士：选择题先看时间词，排序题先确定最早与最晚的事件；点「生成学习报告」会先等待 500 毫秒，再按结果分支给出反馈。',
+    size: 18, color: C.muted, lh: 1.55, wrap: true,
+  });
 
-  add(p, k, num, title, leadText, quizNode, orderNode, quizTimer, reportCard, reportBtn, resetBtn, sideHint, prev, next, hint);
+  add(p, k, num, title, leadText, quizNode, orderNode, quizTimer, reportCard, reportBtn, resetBtn, sideHint, studyTip, prev, next, hint, qzToast);
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
@@ -1736,14 +2304,381 @@ function buildQuizPage(): Page {
   animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 4 分钟】请学生独立完成左侧选择题与中间排序题，可点击右上角计时器开始 60 秒倒计时。选择题答案为 A：公元前 138 年张骞出使西域，司马迁称之为“凿空”，为丝绸之路开通奠定基础；若选 B、C、D，要提醒学生注意事件发生的时代。排序题正确顺序为：张骞出使西域（前 138 年）→ 西域都护设立（前 60 年）→ 玄奘西行求法（629 年）→ 马可·波罗来华（1275 年）。完成后点击「生成学习报告」，系统会先等待 500 毫秒，再用条件分支根据答题结果给出反馈；点「重置本页作答」可清空变量并重新开始。',
-  );
+  const reportPulse = animate(reportBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+  interact(reportBtn, 'hoverEnter', [act.show('silk-qz-tip-toast', 'fade')]);
+  interact(reportBtn, 'hoverLeave', [act.hide('silk-qz-tip-toast', 'fade')]);
+  interact(reportBtn, 'pressDown', [act.play('qz-report-btn', reportPulse.id)]);
+  interact(reportBtn, 'pressUp', [act.stop('qz-report-btn', reportPulse.id, true)]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-qz-tip-toast', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-qz-tip-toast', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 3,
+    script: '请学生独立完成左侧选择题与中间排序题，可点击右上角计时器开始 60 秒倒计时。选择题答案为 A：公元前 138 年张骞出使西域，司马迁称之为“凿空”，为丝绸之路开通奠定基础；若选 B、C、D，要提醒学生注意事件发生的时代。排序题正确顺序为：张骞出使西域（前 138 年）→ 西域都护设立（前 60 年）→ 玄奘西行求法（629 年）→ 马可·波罗来华（1275 年）。完成后点击「生成学习报告」，系统会先等待 500 毫秒，再用条件分支根据答题结果给出反馈；点「重置本页作答」可清空变量并重新开始。',
+    goal: '检测对本课核心知识的掌握情况，能准确判断丝路开通的关键事件并梳理大事年表顺序。',
+    points: [
+      '丝绸之路开通的基础是张骞出使西域，司马迁称其“凿空”。',
+      '大事年表顺序：张骞出使（前 138）→ 西域都护（前 60）→ 玄奘西行（629）→ 马可·波罗来华（1275）。',
+      '学习报告使用 wait 等待与条件分支，按选择题结果给出不同反馈。',
+      '重置本页作答会清空变量并重建本页，便于重新检测。',
+    ],
+    question: '为丝绸之路的开通奠定基础的是哪一事件？为什么？',
+    answer: '张骞出使西域。他打通了汉朝与西域的联系，带回西域见闻，此后使者与商旅往来日益频繁，丝绸之路逐渐开通。',
+    operation: '完成左侧选择题（即时判分）与中间拖拽排序；点右上角计时器开始 60 秒倒计时；点「生成学习报告」查看分支反馈；点「重置本页作答」清空变量并重置；鼠标移到「生成学习报告」或按 H 键显示答题技巧；按住按钮会触发脉冲；按 F 键全屏，点击空白画布收起提示。',
+    transition: '检测完成，带着已经掌握的知识，进入第 10 页看看丝路如何走向今天。',
+    board: '板书：前 138 张骞凿空 → 前 60 西域都护 → 629 玄奘西行 → 1275 波罗来华。',
+  });
   return p;
 }
 
-// ================================================================ 09 课堂小结
+// ================================================================ 10 文明互鉴与今日丝路
+function buildCivilizationPage(): Page {
+  const p = page(
+    'silk-civilization',
+    '文明互鉴与今日丝路',
+    { type: 'gradient', color: '#F8F0DF', color2: '#EDDDBF', angle: 160 },
+    { type: 'push', duration: 500, easing: 'easeInOutCubic' },
+  );
+
+  const k = kicker('silk-civ-kicker', '文明互鉴 · TODAY & TOMORROW');
+  const num = pageNum('silk-civ-num', 10);
+  const title = pageTitle('silk-civ-title', '文明互鉴：从驼铃古道到今日丝路');
+  const leadText = lead('silk-civ-lead', '拖动贸易量滑块，完成物产连线与检测，再用表格对比古今丝路，谈谈文明互鉴。');
+
+  // 第一列：长安与罗马图示、学习进度、讨论与分层作业
+  const civImage = img({
+    id: 'silk-civ-image', name: '长安与罗马物产交流示意图',
+    alt: '长安与罗马物产交流示意图：左侧长安城楼与右侧罗马斗兽场之间，丝绸、瓷器、造纸术西传，香料、玻璃、良马、乐舞东来，中央印章写着文明互鉴',
+    x: 120, y: 246, width: 405, height: 180, assetId: 'asset-silk-cities', fit: 'contain', radius: 20,
+    border: { color: '#FFFFFF', width: 0, opacity: 1 },
+    shadow: cardShadow,
+  });
+  const imageCaption = txt('silk-civ-image-caption', '图示说明', {
+    x: 120, y: 430, w: 405, h: 22, text: '长安与罗马 · 物产与技术的双向流动',
+    size: 16, color: C.muted, valign: 'middle', lh: 1.35, wrap: false,
+  });
+  const progressNode = progress({
+    id: 'silk-civ-progress', name: '本页学习进度条', x: 20, y: 54, width: 365, height: 24, value: 85,
+    orientation: 'horizontal', trackColor: C.track, fillColor: C.ochre, fillColor2: C.gold, radius: 12,
+    showLabel: true, labelColor: C.ink, fontSize: 16, labelPosition: 'right',
+  });
+  const progressCard = group(
+    [
+      panel({ id: 'silk-civ-progress-bg', name: '学习进度底板', x: 0, y: 0, w: 405, h: 118, radius: 22 }),
+      badge('silk-civ-progress-icon', '进度图标', 20, 10, 32, 'target', C.ochre, '#F4E3D2', 10),
+      txt('silk-civ-progress-title', '学习进度标题', {
+        x: 60, y: 10, w: 150, h: 34, text: '学习进度', size: 22, weight: 700, color: C.ink, valign: 'middle', lh: 1.35, wrap: false,
+      }),
+      txt('silk-civ-points', '知识打卡动态文本', {
+        x: 200, y: 12, w: 185, h: 30, text: '知识打卡：{{silk_points}} 次', size: 18, weight: 600, color: C.ochreDark,
+        align: 'right', valign: 'middle', lh: 1.4, wrap: false,
+      }),
+      progressNode,
+      txt('silk-civ-progress-note', '进度说明', {
+        x: 20, y: 84, w: 365, h: 26, text: '完成本页四项任务 · 进度条自动填充', size: 16, color: C.muted, valign: 'middle', lh: 1.4, wrap: false,
+      }),
+    ],
+    { id: 'silk-civ-progress-card', name: '学习进度卡片', x: 120, y: 458, width: 405, height: 118 },
+  );
+  const pointBtn = btn({
+    id: 'silk-civ-point-btn', name: '知识打卡按钮', x: 20, y: 248, width: 170, height: 44,
+    label: '知识打卡 +1', icon: 'star', iconPosition: 'left', hoverEffect: 'lift',
+    style: {
+      background: C.ochre, hoverBackground: C.ochreSoft, textColor: C.onDark,
+      fontSize: 18, fontWeight: 700, radius: 22, borderColor: C.ochre, borderWidth: 0, paddingX: 14,
+    },
+  });
+  const backBtn = btn({
+    id: 'silk-civ-back-btn', name: '回到路线图按钮', x: 202, y: 248, width: 183, height: 44,
+    label: '回到路线图', icon: 'back', iconPosition: 'left', hoverEffect: 'lift',
+    style: {
+      background: C.cream, hoverBackground: '#F2E4CC', textColor: C.ochreDark,
+      fontSize: 18, fontWeight: 600, radius: 22, borderColor: '#C9AE84', borderWidth: 2, paddingX: 12,
+    },
+  });
+  const discussCard = group(
+    [
+      panel({ id: 'silk-civ-discuss-bg', name: '讨论与作业底板', x: 0, y: 0, w: 405, h: 306, radius: 24 }),
+      badge('silk-civ-discuss-icon', '讨论图标', 20, 12, 36, 'message', C.teal, C.tealPale, 11),
+      txt('silk-civ-discuss-title', '讨论与作业标题', {
+        x: 66, y: 12, w: 310, h: 36, text: '讨论与分层作业', size: 23, weight: 700, color: C.ink, valign: 'middle', lh: 1.35, wrap: false,
+      }),
+      txt('silk-civ-discuss-text', '讨论题', {
+        x: 20, y: 54, w: 365, h: 60, text: '讨论：如果没有丝绸之路，我们今天的生活会缺少什么？',
+        size: 19, weight: 600, color: C.tealDark, lh: 1.5, wrap: true,
+      }),
+      txt('silk-civ-hw-title', '分层作业标题', {
+        x: 20, y: 118, w: 365, h: 28, text: '分层作业', size: 19, weight: 700, color: C.ochre, lh: 1.4, wrap: false,
+      }),
+      txt('silk-civ-hw-1', '基础作业', {
+        x: 20, y: 148, w: 365, h: 26, text: '基础：整理 3 种物产沿丝路传播的路线。', size: 17, color: C.body, lh: 1.4, wrap: false,
+      }),
+      txt('silk-civ-hw-2', '提升作业', {
+        x: 20, y: 176, w: 365, h: 26, text: '提升：比较古代丝路与中欧班列的不同。', size: 17, color: C.body, lh: 1.4, wrap: false,
+      }),
+      txt('silk-civ-hw-3', '拓展作业', {
+        x: 20, y: 204, w: 365, h: 26, text: '拓展：为“一带一路”写一句宣传语。', size: 17, color: C.body, lh: 1.4, wrap: false,
+      }),
+      pointBtn, backBtn,
+    ],
+    { id: 'silk-civ-discuss', name: '讨论与分层作业卡片', x: 120, y: 584, width: 405, height: 306 },
+  );
+
+  // 第二列：物产与产地配对
+  const civMatch = matching({
+    id: 'silk-civ-match', name: '物产与产地连线配对', x: 545, y: 246, width: 405, height: 644,
+    prompt: '连一连：把物产与主要产地配对',
+    leftTitle: '物产', rightTitle: '产地',
+    pairs: [
+      { id: 'silk-civ-pair-1', left: '丝绸', right: '中国 · 长安' },
+      { id: 'silk-civ-pair-2', left: '葡萄与苜蓿', right: '西域 · 大宛' },
+      { id: 'silk-civ-pair-3', left: '香料', right: '南亚与东南亚' },
+      { id: 'silk-civ-pair-4', left: '玻璃器皿', right: '地中海 · 罗马' },
+    ],
+    shuffleRight: true, mode: 'click', variableName: 'silk_match2',
+    explanation: '丝绸产自中国；葡萄与苜蓿来自西域；香料多来自南亚与东南亚；玻璃器皿是地中海地区的特产。',
+    correctText: '配对正确！物产与产地一一对应。',
+    wrongText: '还有配对不对，想想它们最早来自哪里。',
+    style: {
+      promptColor: C.ink, textColor: C.ink, cardBg: C.cream, cardBorder: C.rule,
+      activeColor: '#F2E2C6', correctColor: '#1F8067', wrongColor: '#B3452E', accent: C.teal,
+      fontSize: 18, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  // 第三列：检测选择题与反馈按钮
+  const civQuiz = quiz({
+    id: 'silk-civ-quiz', name: '文明互鉴选择题 · 一带一路倡议', x: 970, y: 246, width: 405, height: 580,
+    prefix: '文明互鉴 · 检测',
+    question: '共建“一带一路”倡议大约在哪一年提出？',
+    options: [
+      { id: 'silk-civ-opt-a', text: '2013 年', correct: true },
+      { id: 'silk-civ-opt-b', text: '1949 年', correct: false },
+      { id: 'silk-civ-opt-c', text: '1978 年', correct: false },
+      { id: 'silk-civ-opt-d', text: '2001 年', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'silk_quiz2',
+    explanation: '2013 年提出共建“一带一路”倡议，秉持共商、共建、共享原则。',
+    correctText: '回答正确！2013 年提出共建“一带一路”倡议。',
+    wrongText: '再想一想：这一倡议提出于 21 世纪 10 年代。',
+    style: {
+      questionColor: C.ink, textColor: C.ink, cardBg: C.cream, cardBorder: C.rule,
+      optionBg: '#F6EAD4', optionHoverBg: '#EFDFC2', accent: C.ochre,
+      correctColor: '#1F8067', wrongColor: '#B3452E', fontSize: 21, questionSize: 26, radius: 20,
+    },
+    shadow: cardShadow,
+  });
+  const checkBtn = btn({
+    id: 'silk-civ-check-btn', name: '查看检测反馈按钮', x: 970, y: 836, width: 405, height: 46,
+    label: '查看检测反馈', icon: 'target', iconPosition: 'left', hoverEffect: 'glow',
+    style: {
+      background: C.teal, hoverBackground: '#359AA0', textColor: C.onDark,
+      fontSize: 20, fontWeight: 700, radius: 23, borderColor: C.teal, borderWidth: 0, paddingX: 20,
+    },
+  });
+
+  // 第四列：古今对比表格与贸易量滑块卡
+  const civTable = table({
+    id: 'silk-civ-table', name: '古今丝路对比表格', x: 1395, y: 246, width: 405, height: 300,
+    columns: ['维度', '古代丝路', '今日丝路'],
+    rows: [
+      ['交通', '驼队与驿站', '中欧班列·海运'],
+      ['货物', '丝绸·瓷器·香料', '机电与农产品'],
+      ['交流', '宗教·艺术·科技', '经贸·教育与科技'],
+      ['机制', '西域都护·市舶', '共建“一带一路”'],
+      ['精神', '开放包容', '共商共建共享'],
+    ],
+    columnWeights: [0.72, 1.32, 1.45],
+    style: {
+      headerBg: C.ochre, headerColor: C.onDark, rowBg: C.cream, altRowBg: C.creamAlt,
+      borderColor: '#DCC6A2', borderWidth: 1.5, textColor: C.ink,
+      fontSize: 15, headerFontSize: 17, paddingX: 10, rowHeight: 51, headerHeight: 44,
+      radius: 18, align: 'left',
+    },
+    shadow: cardShadow,
+  });
+
+  const tradeSlider = slider({
+    id: 'silk-civ-slider', name: '年度贸易量滑块', x: 20, y: 50, width: 365, height: 104,
+    label: '年度贸易量', min: 0, max: 100, step: 5, value: 40, unit: '万吨', decimals: 0,
+    showValue: true, variableName: 'silk_trade', syncFromVariable: true,
+    trackColor: C.track, fillColor: C.ochre, thumbColor: C.gold, textColor: C.ink, fontSize: 19,
+  });
+  const tradeReadout = txt('silk-civ-readout', '贸易量动态读数', {
+    x: 20, y: 160, w: 365, h: 30, text: '当前贸易量：{{silk_trade}} 万吨', size: 22, weight: 700, color: C.tealDark,
+    valign: 'middle', lh: 1.35, wrap: false,
+  });
+  const tradeLevel = txt('silk-civ-trade-level', '运输方式建议动态文本', {
+    x: 20, y: 196, w: 365, h: 74,
+    text: '{{silk_trade_level|拖动滑块后点击「判断运输方式」，查看运输建议。}}',
+    size: 18, color: C.body, lh: 1.5, wrap: true,
+  });
+  const tradeBtn = btn({
+    id: 'silk-civ-trade-btn', name: '判断运输方式按钮', x: 20, y: 278, width: 365, height: 44,
+    label: '判断运输方式', icon: 'send', iconPosition: 'left', hoverEffect: 'glow',
+    style: {
+      background: C.ochre, hoverBackground: C.ochreSoft, textColor: C.onDark,
+      fontSize: 20, fontWeight: 700, radius: 22, borderColor: C.ochre, borderWidth: 0, paddingX: 18,
+    },
+  });
+  const tradeCard = group(
+    [
+      panel({ id: 'silk-civ-trade-bg', name: '贸易量模拟底板', x: 0, y: 0, w: 405, h: 332, radius: 24 }),
+      txt('silk-civ-trade-title', '贸易量模拟标题', {
+        x: 20, y: 12, w: 365, h: 34, text: '贸易量模拟 · 拖动滑块', size: 23, weight: 700, color: C.ink, lh: 1.35, wrap: false,
+      }),
+      tradeSlider,
+      tradeReadout,
+      tradeLevel,
+      tradeBtn,
+    ],
+    { id: 'silk-civ-trade-card', name: '贸易量模拟卡片', x: 1395, y: 558, width: 405, height: 332 },
+  );
+
+  const prev = prevNav('silk-civ-prev', [act.prev()]);
+  const next = nextNav('silk-civ-next', '查看课堂小结', [act.next()]);
+  const hint = footerHint('silk-civ-hint', '拖滑块看建议，完成连线与检测后点击「查看课堂小结」；按 H 键看提示，按 1 / 2 可跳页');
+
+  // 隐藏提示与检测反馈
+  const enterTip = tipToast('silk-civ-enter-tip', '本页任务提示', '本页任务：看图示 → 拖滑块 → 连线 → 做检测 → 填表格；按 1 / 2 可跳页，按 H 键看提示。');
+  const feedbackToast = group(
+    [
+      shape('roundRect', {
+        id: 'silk-civ-feedback-bg', name: '检测反馈底板', x: 0, y: 0, width: 560, height: 76, radius: 18,
+        fill: { type: 'linear', color: C.tealDark, color2: C.teal, angle: 120, opacity: 0.97 },
+        stroke: { color: C.goldBright, width: 1.5, opacity: 0.85 },
+        shadow: darkShadow,
+      }),
+      icon({ id: 'silk-civ-feedback-icon', name: '检测反馈图标', x: 16, y: 22, width: 32, height: 32, icon: 'lightbulb', color: C.goldBright, strokeWidth: 2.1 }),
+      txt('silk-civ-feedback-text', '检测反馈动态文本', {
+        x: 60, y: 8, w: 484, h: 60, text: '{{civ_feedback}}', size: 19, weight: 600, color: C.onDark, valign: 'middle', lh: 1.45, wrap: true,
+      }),
+    ],
+    { id: 'silk-civ-feedback-toast', name: '检测反馈提示条', x: 1240, y: 116, width: 560, height: 76, visible: false },
+  );
+  const tradeTip = miniTip('silk-civ-trade-tip', '滑块提示', '提示：先拖滑块，再点按钮按贸易量给建议', 1395, 490, 405);
+
+  add(
+    p, k, num, title, leadText,
+    civImage, imageCaption, progressCard, discussCard,
+    civMatch, civQuiz, checkBtn,
+    civTable, tradeCard,
+    prev, next, hint,
+    enterTip, feedbackToast, tradeTip,
+  );
+
+  animate(k, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 620 });
+  animate(leadText, 'fadeIn', { startMode: 'delay', delay: 140, duration: 480 });
+  animate(num, 'fadeIn', { startMode: 'delay', delay: 150, duration: 480 });
+  animate(civImage, 'zoomIn', { startMode: 'delay', delay: 180, duration: 600 });
+  animate(progressCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(progressNode, 'barFill', { startMode: 'delay', delay: 560, duration: 1200 });
+  animate(discussCard, 'riseIn', { startMode: 'delay', delay: 380, duration: 560 });
+  animate(civMatch, 'slideInLeft', { startMode: 'delay', delay: 260, duration: 640 });
+  animate(civQuiz, 'zoomIn', { startMode: 'delay', delay: 360, duration: 620 });
+  animate(checkBtn, 'riseIn', { startMode: 'delay', delay: 620, duration: 480 });
+  animate(civTable, 'slideInRight', { startMode: 'delay', delay: 300, duration: 640 });
+  animate(tradeCard, 'riseIn', { startMode: 'delay', delay: 460, duration: 560 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 780, duration: 520 });
+  animate(next, 'riseIn', { startMode: 'withPrev', delay: 0, duration: 520 });
+  animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
+
+  const tradePulse = animate(tradeBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+  interact(tradeBtn, 'click', [
+    act.setVar('silk_trade_level', '正在判断运输方式…'),
+    act.wait(300),
+    act.branch(
+      when('silk_trade', 'gte', '60'),
+      [
+        act.setVar('silk_trade_level', '贸易量较大：适合班列与海运联运，运量大、成本更低。'),
+        act.audio('asset-silk-chime', false),
+      ],
+      [
+        act.setVar('silk_trade_level', '贸易量较小：驼队或小型商队即可承担，调度更灵活。'),
+        act.audio('asset-silk-gong', false),
+      ],
+    ),
+  ]);
+  interact(tradeBtn, 'hoverEnter', [act.show('silk-civ-trade-tip', 'fade')]);
+  interact(tradeBtn, 'hoverLeave', [act.hide('silk-civ-trade-tip', 'fade')]);
+  interact(tradeBtn, 'pressDown', [act.play('silk-civ-trade-btn', tradePulse.id)]);
+  interact(tradeBtn, 'pressUp', [act.stop('silk-civ-trade-btn', tradePulse.id, true)]);
+
+  interact(checkBtn, 'click', [
+    act.hide('silk-civ-enter-tip', 'fade'),
+    act.setVar('civ_feedback', '正在读取你的作答…'),
+    act.wait(250),
+    act.branch(
+      when('silk_quiz2', 'eq', 'correct'),
+      [
+        act.setVar('civ_feedback', '回答正确！共建“一带一路”倡议于 2013 年提出，秉持共商、共建、共享原则。'),
+        act.audio('asset-silk-chime', false),
+        act.show('silk-civ-feedback-toast', 'pop'),
+      ],
+      [
+        act.branch(
+          when('silk_quiz2', 'eq', 'wrong'),
+          [
+            act.setVar('civ_feedback', '再想一想：倡议提出于 2013 年，可从“丝绸之路经济带”与“21 世纪海上丝绸之路”记起。'),
+            act.audio('asset-silk-gong', false),
+            act.show('silk-civ-feedback-toast', 'pop'),
+          ],
+          [
+            act.setVar('civ_feedback', '还没有作答：请先完成上方选择题，再点击「查看检测反馈」。'),
+            act.show('silk-civ-feedback-toast', 'rise'),
+          ],
+        ),
+      ],
+    ),
+  ]);
+  interact(pointBtn, 'click', [act.addVar('silk_points', '1'), act.audio('asset-silk-chime', false)]);
+  interact(backBtn, 'click', [act.goto('silk-route')]);
+  interact(civImage, 'doubleClick', [act.audio('asset-silk-gong', false), act.toggle('silk-civ-enter-tip', 'pop')]);
+
+  interact(p, 'pageEnter', [
+    act.hide('silk-civ-feedback-toast', 'none'),
+    act.setVar('silk_quiz2', ''),
+    act.setVar('silk_trade', '40'),
+    act.setVar('silk_trade_level', ''),
+    act.setVar('civ_feedback', ''),
+    act.wait(400),
+    act.show('silk-civ-enter-tip', 'rise'),
+  ]);
+  interact(p, 'pageLeave', [act.setVar('silk_civ_done', 'yes')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.hide('silk-civ-feedback-toast', 'fade'), act.toggle('silk-civ-enter-tip', 'fade')], { key: 'h' });
+  interact(p, 'keyDown', [act.goto('silk-route')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('silk-summary')], { key: '2' });
+  interact(p, 'backgroundClick', [
+    act.hide('silk-civ-enter-tip', 'fade'),
+    act.hide('silk-civ-feedback-toast', 'fade'),
+    act.hide('silk-civ-trade-tip', 'fade'),
+    act.stopAudio(),
+  ]);
+
+  richNotes(p, {
+    minutes: 3,
+    script: '先看左上角图示：一边是长安城楼，一边是罗马斗兽场，中间的“文明互鉴”印章提醒我们，丝绸、瓷器、造纸术西传，香料、玻璃、良马与乐舞东来。左侧学习进度条与“知识打卡”记录课堂完成度。接着拖动“年度贸易量”滑块，动态文本会实时显示数值；点击「判断运输方式」，系统用条件分支按贸易量给出班列海运或驼队的建议。中间把丝绸、葡萄与苜蓿、香料、玻璃器皿与产地一一连线；右侧选择题检测“一带一路”倡议提出的时间（2013 年），完成后点「查看检测反馈」查看分支反馈。再用右上表格对比古今丝路在交通、货物、交流、机制与精神上的不同。最后组织讨论：如果没有丝绸之路，我们今天的生活会缺少什么？并布置分层作业，需要回看路线图时点击「回到路线图」或按数字键 1，按数字键 2 可直接进入课堂小结。',
+    goal: '从物产交流走向文明互鉴，认识古代丝路与今日“一带一路”的联系，并在对比、检测与讨论中形成自己的理解。',
+    points: [
+      '丝绸、瓷器、茶叶与造纸术西传；香料、玻璃、良马与乐舞东来，交流是双向的。',
+      '拖动滑块观察贸易量变化，运输方式会随规模不同而变化。',
+      '2013 年提出共建“一带一路”倡议，秉持共商、共建、共享原则。',
+      '古今丝路在交通、货物、交流、机制与精神上一脉相承又各有发展。',
+    ],
+    question: '如果没有丝绸之路，我们今天的生活会缺少什么？',
+    answer: '可以从饮食（葡萄、香料、胡萝卜等）、服饰与器物（玻璃器皿、丝绸）、艺术（胡旋舞、琵琶）以及书写（造纸术西传）等角度举例，说明交流让生活更丰富。',
+    operation: '拖动滑块后点「判断运输方式」；点「知识打卡 +1」累计打卡次数；完成连线与选择题后点「查看检测反馈」；点「回到路线图」返回第 3 页；按 F 键全屏，按 H 键切换任务提示，按 1 / 2 键快速跳页，点击空白画布收起提示并停止声音。',
+    transition: '带着对文明互鉴的理解，进入第 11 页「课堂小结」，用四句话收束全课。',
+    board: '板书：物产双向流动 + 技术西传 + 文化互鉴 = 文明因交流而多彩，因互鉴而丰富。',
+  });
+  return p;
+}
+
+// ================================================================ 11 课堂小结
 function buildSummaryPage(): Page {
   const p = page(
     'silk-summary',
@@ -1777,7 +2712,7 @@ function buildSummaryPage(): Page {
     x: 120, y: 66, w: 760, h: 40, text: '课堂小结 · TAKEAWAYS', size: 21, weight: 700,
     color: C.goldBright, ls: 4, valign: 'middle', lh: 1.3, wrap: false,
   });
-  const num = pageNum('sm-num', 9, true);
+  const num = pageNum('sm-num', 11, true);
   const title = txt('sm-title', '页面标题', {
     x: 120, y: 112, w: 1440, h: 82, text: '一条路，连接东西方', serif: true, size: 56, weight: 800,
     color: C.onDark, lh: 1.24, wrap: false,
@@ -1882,10 +2817,17 @@ function buildSummaryPage(): Page {
     x: 1040, y: 918, w: 760, h: 36, text: '「再走一遍」回到第 3 页路线图 · 「回到封面」返回第 1 页',
     size: 20, color: C.onDarkMuted, valign: 'middle', lh: 1.4, wrap: false,
   });
+  const returnBadge = tipToast('silk-sm-return-badge', '打卡成功提示', '你已完成第 10 页文明互鉴任务，打卡成功！按 H 键可切换本提示。');
+  const recap = txt('silk-sm-recap', '学习路线回顾', {
+    x: 240, y: 846, w: 1440, h: 44,
+    text: '学习路线回顾：缘起 → 路线 → 张骞 → 时间轴 → 交流 → 人物 → 意义 → 检测 → 互鉴 → 小结',
+    size: 19, color: C.onDarkMuted, align: 'center', valign: 'middle', lh: 1.4, wrap: false,
+  });
 
   add(
     p, confetti, decoSun, decoDuneFar, decoDuneNear,
-    k, num, title, leadText, ...summaryCards, quote, taskBand, replay, backCover, restart, hint,
+    k, num, title, leadText, ...summaryCards, quote, taskBand, recap, replay, backCover, restart, hint,
+    returnBadge,
   );
 
   animate(k, 'riseIn', { startMode: 'delay', delay: 0 });
@@ -1900,30 +2842,223 @@ function buildSummaryPage(): Page {
   animate(restart, 'zoomIn', { startMode: 'delay', delay: 820, duration: 540 });
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 520 });
 
-  notes(
-    p,
-    '【约 2 分钟】对照四张卡片收束全课：丝路是贯通东西的商路，交流是双向奔赴的，文明因互鉴而丰富，2014 年“丝绸之路：长安—天山廊道的路网”列入世界遗产，更说明它是一份活着的文化遗产。请学生合上笔记，用一句话复述“丝绸之路为什么重要”。最后布置课后小任务：任选一种物产，查一查它怎样沿丝绸之路传播，下节课分享。「再走一遍」回到第 3 页路线图，「回到封面」回到第 1 页，「重新开始」会重置变量并从封面重新放映。',
-  );
+  const replayPulse = animate(replay, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+  interact(replay, 'pressDown', [act.play('sm-replay', replayPulse.id)]);
+  interact(replay, 'pressUp', [act.stop('sm-replay', replayPulse.id, true)]);
+  interact(quote, 'doubleClick', [act.audio('asset-silk-gong', false)]);
+  interact(p, 'pageEnter', [act.show('silk-sm-return-badge', 'pop')], { condition: when('silk_civ_done', 'eq', 'yes') });
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('silk-sm-return-badge', 'fade')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide('silk-sm-return-badge', 'fade'), act.stopAudio()]);
+
+  richNotes(p, {
+    minutes: 2,
+    script: '对照四张卡片收束全课：丝路是贯通东西的商路，交流是双向奔赴的，文明因互鉴而丰富，2014 年“丝绸之路：长安—天山廊道的路网”列入世界遗产，更说明它是一份活着的文化遗产。请学生合上笔记，用一句话复述“丝绸之路为什么重要”。最后布置课后小任务：任选一种物产，查一查它怎样沿丝绸之路传播，下节课分享。「再走一遍」回到第 3 页路线图，「回到封面」回到第 1 页，「重新开始」会重置变量并从封面重新放映。如果学生完成了第 10 页文明互鉴任务，进入本页还会出现打卡成功提示。',
+    goal: '回顾全课四条核心收获，用一句话概括丝绸之路的历史意义，并明确课后任务。',
+    points: [
+      '丝路是贯通东西的商路，绿洲、草原与海洋共同织成交通网络。',
+      '交流双向奔赴：物产、技术与宗教艺术相互影响。',
+      '2014 年“丝绸之路：长安—天山廊道的路网”列入世界遗产。',
+      '丝路精神延续至今，与“一带一路”倡议一脉相承。',
+    ],
+    question: '合上笔记，用一句话说说“丝绸之路为什么重要”。',
+    answer: '开放答案，例如：它让东西方的物产、技术与文明彼此相遇，推动了沿线城市与文化的繁荣，也留下了今天仍在延续的交流网络。',
+    operation: '「再走一遍」回到第 3 页路线图；「回到封面」返回第 1 页；「重新开始」重置变量并从封面重新放映；双击金句可听古风锣声，按住「再走一遍」会触发脉冲；按 F 键全屏，按 H 键切换打卡提示，点击空白画布收起提示。',
+    transition: '课后请完成小任务：任选一种物产，查一查它沿丝路传播的故事，下节课分享。',
+    board: '板书：贯通东西的商路 · 双向奔赴的交流 · 文明互鉴的走廊 · 活着的文化遗产。',
+  });
   return p;
 }
 
-/** 创建“丝绸之路：一条路，连接东西方”互动课件模板项目（9 页，1920×1080） */
+// ---------------------------------------------------------------- 内嵌 SVG 素材（原创图示）
+/** 骆驼剪影：驼峰、长颈与驮包，用于丝路驼队插画 */
+function camelMark(x: number, y: number, scale: number, load: boolean): string {
+  const pack = load
+    ? '<rect x="18" y="7" width="22" height="15" rx="4" fill="#D9A94E" stroke="#8C4A2F" stroke-width="1.6"/>'
+      + '<rect x="42" y="10" width="14" height="12" rx="3" fill="#2A7F86" stroke="#1E6268" stroke-width="1.6"/>'
+      + '<path d="M18 14h22M29 7v15" stroke="#8C4A2F" stroke-width="1.2" fill="none"/>'
+    : '';
+  return `<g transform="translate(${x} ${y}) scale(${scale})">`
+    + '<ellipse cx="32" cy="28" rx="22" ry="11" fill="#6B3320"/>'
+    + '<path d="M12 26 Q 16 4 26 20 Q 32 4 42 22 Z" fill="#6B3320"/>'
+    + '<path d="M46 26 Q 56 22 58 12 Q 60 4 68 6 Q 74 8 72 14 Q 68 18 66 26 Q 64 36 54 38 L 46 36 Z" fill="#6B3320"/>'
+    + '<path d="M67 5 L 71 0 L 74 7 Z" fill="#6B3320"/>'
+    + '<rect x="16" y="30" width="5" height="24" rx="2.5" fill="#5A2A18"/>'
+    + '<rect x="26" y="30" width="5" height="24" rx="2.5" fill="#5A2A18"/>'
+    + '<rect x="38" y="30" width="5" height="24" rx="2.5" fill="#5A2A18"/>'
+    + '<rect x="47" y="30" width="5" height="24" rx="2.5" fill="#5A2A18"/>'
+    + '<path d="M10 24 Q 3 30 5 41" stroke="#5A2A18" stroke-width="3" fill="none" stroke-linecap="round"/>'
+    + pack
+    + '</g>';
+}
+
+/** 牵驼人剪影 */
+function camelDriverMark(x: number, y: number, scale: number): string {
+  return `<g transform="translate(${x} ${y}) scale(${scale})">`
+    + '<circle cx="14" cy="8" r="6" fill="#4A2416"/>'
+    + '<path d="M8 16 Q 14 12 20 16 L 22 40 L 6 40 Z" fill="#4A2416"/>'
+    + '<path d="M20 20 L 32 8" stroke="#4A2416" stroke-width="3" stroke-linecap="round"/>'
+    + '<rect x="8" y="40" width="5" height="14" rx="2" fill="#3E1E13"/>'
+    + '<rect x="15" y="40" width="5" height="14" rx="2" fill="#3E1E13"/>'
+    + '</g>';
+}
+
+/** 原创 SVG 图示一：丝路驼队与路线示意图（viewBox 800×460） */
+function buildCaravanSvg(): string {
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="800" height="460" font-family="Microsoft YaHei, PingFang SC, sans-serif">',
+    '<defs>',
+    '<linearGradient id="cvSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF1D9"/><stop offset="0.55" stop-color="#F3DDB4"/><stop offset="1" stop-color="#E4BE85"/></linearGradient>',
+    '<linearGradient id="cvSun" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FCE3AE"/><stop offset="1" stop-color="#E88A3C"/></linearGradient>',
+    '<linearGradient id="cvDuneMid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C98A55"/><stop offset="1" stop-color="#B0703F"/></linearGradient>',
+    '</defs>',
+    '<rect width="800" height="460" fill="url(#cvSky)"/>',
+    '<circle cx="596" cy="88" r="74" fill="#F0A35A" opacity="0.22"/>',
+    '<circle cx="596" cy="88" r="46" fill="url(#cvSun)" stroke="#FCE3AE" stroke-width="3"/>',
+    '<circle cx="596" cy="88" r="60" fill="none" stroke="#D9A94E" stroke-width="2" opacity="0.5"/>',
+    '<text x="36" y="54" font-size="30" font-weight="700" fill="#5A2A18">丝绸之路 · 驼队西行</text>',
+    '<text x="36" y="84" font-size="18" fill="#8A5A38">沙漠之舟 · 昼夜兼程</text>',
+    // 路线（虚线）与四座城市
+    '<path d="M 70 210 C 170 160, 250 142, 330 168 S 460 224, 560 190 S 680 150, 742 168" fill="none" stroke="#8C4A2F" stroke-width="5" stroke-linecap="round" stroke-dasharray="12 9"/>',
+    '<polygon points="742,168 724,157 728,177" fill="#8C4A2F"/>',
+    '<circle cx="70" cy="210" r="9" fill="#B5402B" stroke="#FFF7E8" stroke-width="2.5"/>',
+    '<circle cx="330" cy="168" r="8" fill="#D97A3A" stroke="#FFF7E8" stroke-width="2.5"/>',
+    '<circle cx="560" cy="190" r="8" fill="#2A7F86" stroke="#FFF7E8" stroke-width="2.5"/>',
+    '<circle cx="742" cy="168" r="9" fill="#7A3B2E" stroke="#FFF7E8" stroke-width="2.5"/>',
+    '<text x="70" y="246" text-anchor="middle" font-size="24" font-weight="700" fill="#4E2A18">长安</text>',
+    '<text x="70" y="270" text-anchor="middle" font-size="16" fill="#8A5A38">起点</text>',
+    '<text x="330" y="140" text-anchor="middle" font-size="24" font-weight="700" fill="#4E2A18">敦煌</text>',
+    '<text x="330" y="120" text-anchor="middle" font-size="16" fill="#8A5A38">咽喉</text>',
+    '<text x="560" y="228" text-anchor="middle" font-size="24" font-weight="700" fill="#4E2A18">撒马尔罕</text>',
+    '<text x="560" y="252" text-anchor="middle" font-size="16" fill="#8A5A38">中转</text>',
+    '<text x="742" y="142" text-anchor="end" font-size="24" font-weight="700" fill="#4E2A18">罗马</text>',
+    '<text x="742" y="122" text-anchor="end" font-size="16" fill="#8A5A38">终点</text>',
+    // 层叠沙丘
+    '<path d="M0 306 C 140 254, 260 274, 380 296 S 620 252, 800 300 L800 460 L0 460 Z" fill="#D9A467" opacity="0.92"/>',
+    '<path d="M0 340 C 160 306, 320 322, 470 350 S 690 318, 800 346 L800 460 L0 460 Z" fill="url(#cvDuneMid)"/>',
+    // 驼队与牵驼人
+    camelDriverMark(398, 306, 0.92),
+    camelMark(146, 288, 1.0, true),
+    camelMark(244, 298, 0.86, false),
+    camelMark(320, 306, 0.74, true),
+    // 前景沙丘与说明
+    '<path d="M0 402 C 160 374, 340 388, 520 406 S 700 386, 800 402 L800 460 L0 460 Z" fill="#8C4A2F"/>',
+    '<text x="36" y="440" font-size="17" fill="#F6E7CF" opacity="0.92">教学示意 · 非真实比例地图 · 驼队自长安西行</text>',
+    '</svg>',
+  ].join('');
+}
+
+/** 长安与罗马物产标签（SVG 小药丸） */
+function cityPill(x: number, y: number, label: string, dotColor: string): string {
+  return `<rect x="${x}" y="${y}" width="120" height="28" rx="14" fill="#FFFFFF" stroke="#D9C4A0" stroke-width="1.5"/>`
+    + `<circle cx="${x + 14}" cy="${y + 14}" r="5" fill="${dotColor}"/>`
+    + `<text x="${x + 26}" y="${y + 20}" font-size="17" font-weight="600" fill="#4E3D2E">${label}</text>`;
+}
+
+/** 罗马斗兽场拱门 */
+function colosseumArch(x: number): string {
+  return `<path d="M${x} 230 V198 Q${x} 182 ${x + 18} 182 Q${x + 36} 182 ${x + 36} 198 V230 Z" fill="#6B3320"/>`;
+}
+
+/** 原创 SVG 图示二：长安与罗马物产交流示意图（viewBox 860×420） */
+function buildCitiesSvg(): string {
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 420" width="860" height="420" font-family="Microsoft YaHei, PingFang SC, sans-serif">',
+    '<defs>',
+    '<linearGradient id="ctSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FCF6E6"/><stop offset="1" stop-color="#EFDDB8"/></linearGradient>',
+    '<linearGradient id="ctRoof" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9A4A2C"/><stop offset="1" stop-color="#6E3320"/></linearGradient>',
+    '</defs>',
+    '<rect width="860" height="420" fill="url(#ctSky)"/>',
+    '<circle cx="430" cy="360" r="170" fill="#E8D5B5" opacity="0.28"/>',
+    '<text x="430" y="46" text-anchor="middle" font-size="28" font-weight="700" fill="#5A2A18">长安与罗马 · 丝路物产双向流动</text>',
+    // 左：长安城楼
+    '<ellipse cx="156" cy="234" rx="112" ry="11" fill="#D9C4A0" opacity="0.55"/>',
+    '<rect x="58" y="180" width="196" height="52" rx="4" fill="#B5402B"/>',
+    '<rect x="66" y="170" width="16" height="10" rx="2" fill="#B5402B"/>',
+    '<rect x="98" y="170" width="16" height="10" rx="2" fill="#B5402B"/>',
+    '<rect x="130" y="170" width="16" height="10" rx="2" fill="#B5402B"/>',
+    '<rect x="162" y="170" width="16" height="10" rx="2" fill="#B5402B"/>',
+    '<rect x="194" y="170" width="16" height="10" rx="2" fill="#B5402B"/>',
+    '<rect x="226" y="170" width="16" height="10" rx="2" fill="#B5402B"/>',
+    '<path d="M138 232 V208 Q138 196 156 196 Q174 196 174 208 V232 Z" fill="#5A2416"/>',
+    '<rect x="102" y="146" width="108" height="34" rx="3" fill="#A44A2F"/>',
+    '<rect x="114" y="152" width="6" height="24" rx="2" fill="#7A3A22"/>',
+    '<rect x="138" y="152" width="6" height="24" rx="2" fill="#7A3A22"/>',
+    '<rect x="168" y="152" width="6" height="24" rx="2" fill="#7A3A22"/>',
+    '<rect x="192" y="152" width="6" height="24" rx="2" fill="#7A3A22"/>',
+    '<polygon points="92,148 220,148 196,116 116,116" fill="url(#ctRoof)"/>',
+    '<rect x="116" y="111" width="80" height="6" rx="3" fill="#D9A94E"/>',
+    '<rect x="132" y="86" width="48" height="26" rx="2" fill="#A44A2F"/>',
+    '<polygon points="122,88 190,88 172,64 140,64" fill="url(#ctRoof)"/>',
+    '<rect x="140" y="59" width="32" height="6" rx="3" fill="#D9A94E"/>',
+    '<line x1="156" y1="60" x2="156" y2="42" stroke="#8C4A2F" stroke-width="2.5"/>',
+    '<path d="M156 42 L180 49 L156 56 Z" fill="#B5402B"/>',
+    '<circle cx="108" cy="188" r="5" fill="#D9A94E"/>',
+    '<circle cx="204" cy="188" r="5" fill="#D9A94E"/>',
+    '<text x="156" y="278" text-anchor="middle" font-size="24" font-weight="700" fill="#5A2A18">长安 · 东方起点</text>',
+    cityPill(44, 300, '丝绸', '#8C4A2F'),
+    cityPill(170, 300, '瓷器', '#2A7F86'),
+    cityPill(44, 338, '茶叶', '#4F7A3A'),
+    cityPill(170, 338, '造纸术', '#B8841F'),
+    // 右：罗马斗兽场
+    '<ellipse cx="704" cy="234" rx="112" ry="11" fill="#D9C4A0" opacity="0.55"/>',
+    '<rect x="604" y="142" width="200" height="88" rx="10" fill="#E8C79A" stroke="#8C4A2F" stroke-width="3"/>',
+    '<rect x="598" y="130" width="212" height="14" rx="6" fill="#C98D5A" stroke="#8C4A2F" stroke-width="2"/>',
+    '<rect x="626" y="152" width="24" height="16" rx="6" fill="#B97845"/>',
+    '<rect x="672" y="152" width="24" height="16" rx="6" fill="#B97845"/>',
+    '<rect x="718" y="152" width="24" height="16" rx="6" fill="#B97845"/>',
+    '<rect x="764" y="152" width="24" height="16" rx="6" fill="#B97845"/>',
+    colosseumArch(620), colosseumArch(666), colosseumArch(712), colosseumArch(758),
+    '<rect x="657" y="176" width="6" height="54" rx="2" fill="#C98D5A"/>',
+    '<rect x="703" y="176" width="6" height="54" rx="2" fill="#C98D5A"/>',
+    '<rect x="749" y="176" width="6" height="54" rx="2" fill="#C98D5A"/>',
+    '<text x="704" y="278" text-anchor="middle" font-size="24" font-weight="700" fill="#5A2A18">罗马 · 地中海终点</text>',
+    cityPill(560, 300, '香料', '#D97A3A'),
+    cityPill(686, 300, '玻璃', '#5BA8A8'),
+    cityPill(560, 338, '良马', '#8C4A2F'),
+    cityPill(686, 338, '乐舞', '#B5402B'),
+    // 中间：双向箭头与文明互鉴印章
+    '<text x="430" y="106" text-anchor="middle" font-size="21" font-weight="700" fill="#8C4A2F">东 → 西</text>',
+    '<text x="430" y="130" text-anchor="middle" font-size="17" fill="#6B3320">丝绸 · 瓷器 · 造纸术</text>',
+    '<path d="M300 152 H552" stroke="#B5402B" stroke-width="6" stroke-linecap="round"/>',
+    '<polygon points="552,142 572,152 552,162" fill="#B5402B"/>',
+    '<circle cx="430" cy="208" r="36" fill="#B5402B" stroke="#D9A94E" stroke-width="3"/>',
+    '<circle cx="430" cy="208" r="28" fill="none" stroke="#FBE9C8" stroke-width="1.5" opacity="0.6"/>',
+    '<text x="430" y="214" text-anchor="middle" font-size="16" font-weight="700" fill="#FBE9C8">文明互鉴</text>',
+    '<path d="M560 266 H308" stroke="#2A7F86" stroke-width="6" stroke-linecap="round"/>',
+    '<polygon points="308,256 288,266 308,276" fill="#2A7F86"/>',
+    '<text x="430" y="292" text-anchor="middle" font-size="16" fill="#1E6268">西 → 东：香料 · 玻璃 · 良马 · 乐舞</text>',
+    '<text x="430" y="400" text-anchor="middle" font-size="17" fill="#6F5C48">教学示意图 · 物产与技术在丝绸之路上双向流动</text>',
+    '</svg>',
+  ].join('');
+}
+
+/** 创建“丝绸之路：一条路，连接东西方”互动课件模板项目（11 页，1920×1080） */
 export function createSilkRoadTemplate(): Project {
   const pages: Page[] = [
     buildCoverPage(),
     buildOriginPage(),
     buildRoutePage(),
+    buildZhangqianPage(),
     buildTimelinePage(),
     buildExchangePage(),
     buildPeoplePage(),
     buildMeaningPage(),
     buildQuizPage(),
+    buildCivilizationPage(),
     buildSummaryPage(),
+  ];
+
+  const assets = [
+    svgAsset({ id: 'asset-silk-caravan', name: '丝路驼队与路线示意图.svg', svg: buildCaravanSvg(), width: 800, height: 460 }),
+    svgAsset({ id: 'asset-silk-cities', name: '长安与罗马物产交流示意图.svg', svg: buildCitiesSvg(), width: 860, height: 420 }),
+    chimeAsset({ id: 'asset-silk-gong', name: '古风开场锣声.wav', variant: 'gong' }),
+    chimeAsset({ id: 'asset-silk-chime', name: '丝路提示音.wav', variant: 'chime' }),
   ];
 
   return makeProject({
     name: '丝绸之路：一条路，连接东西方',
-    description: '历史课堂互动课件：9 页覆盖缘起、路线图、时间轴、交流清单、人物群像、丝路意义与随堂检测，采用敦煌沙色卷轴风，适合课堂投影互动。',
+    description: '初中历史丝绸之路互动课件：11 页覆盖缘起、核心路线图、张骞通西域与丝路开拓、历史时间轴、交流清单、人物群像、丝路意义、随堂检测与文明互鉴等；采用敦煌沙色卷轴风，内置丝路驼队与长安—罗马 SVG 图示、古风 WAV 提示音、四维对比雷达图、滑块、填空、排序、配对与条件分支，适合课堂投影互动。',
     templateId: 'silk-road',
     pages,
     variables: vars(
@@ -1932,6 +3067,20 @@ export function createSilkRoadTemplate(): Project {
       ['silk_quiz1', ''],
       ['silk_order', ''],
       ['silk_report', ''],
+      ['silk_step2', '0'],
+      ['silk_expedition', '0'],
+      ['silk_caravan', 'false'],
+      ['silk_caravan_state', '未开启'],
+      ['silk_blank', '0'],
+      ['silk_sort2', '0'],
+      ['silk_trade', '40'],
+      ['silk_trade_level', ''],
+      ['silk_match2', '0'],
+      ['silk_quiz2', ''],
+      ['civ_feedback', ''],
+      ['silk_points', '0'],
+      ['silk_civ_done', 'no'],
     ),
+    assets,
   });
 }

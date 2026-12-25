@@ -1109,7 +1109,7 @@ test('选择题与标签页子项去重、默认项与样式限制规范化', ()
   assert.equal(quizDefault.style.questionSize, 26);
   assert.equal(quizDefault.style.radius, 14);
   assert.equal(quizDefault.options.length, 4);
-  assert.deepEqual(quizDefault.options.map((option) => option.text), ['线粒体', '叶绿体', '细胞核', '液泡']);
+  assert.deepEqual(quizDefault.options.map((option) => option.text), ['选项 A', '选项 B', '选项 C', '选项 D']);
   assert.equal(new Set(quizDefault.options.map((option) => option.id)).size, 4);
 
   const [customTabs, defaultTabs] = normalizeNodes([

@@ -4,12 +4,15 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
+import { vFieldLabels } from '@/lib/fieldLabels';
 import NumberInput from '@/components/ui/NumberInput.vue';
 import SegInput from '@/components/ui/SegInput.vue';
 import SelectInput from '@/components/ui/SelectInput.vue';
 import TextInput from '@/components/ui/TextInput.vue';
 import { EASING_OPTIONS } from '@/shared/animation';
 import { CANVAS_PRESETS } from '@/shared/defaults';
+import { TRANSITION_OPTIONS } from '@/shared/transitionOptions';
 import type { TransitionType } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
 import { useToastStore } from '@/stores/toast';
@@ -24,20 +27,29 @@ const heightDraft = ref(store.project?.canvas.height ?? 1080);
 const project = computed(() => store.project);
 const canvasDirty = computed(() => !!project.value && (widthDraft.value !== project.value.canvas.width || heightDraft.value !== project.value.canvas.height));
 
-const transitionOptions: { value: TransitionType; label: string }[] = [
-  { value: 'fade', label: '淡入淡出' },
-  { value: 'slideLeft', label: '向左滑动' },
-  { value: 'slideRight', label: '向右滑动' },
-  { value: 'slideUp', label: '向上滑动' },
-  { value: 'slideDown', label: '向下滑动' },
-  { value: 'push', label: '推入' },
-  { value: 'zoom', label: '缩放' },
-  { value: 'flip', label: '翻转' },
-  { value: 'wipe', label: '擦除' },
-  { value: 'none', label: '无过渡' },
-];
+const transitionOptions = TRANSITION_OPTIONS;
 
 const easingOptions = computed(() => EASING_OPTIONS.map((item) => ({ value: item.id, label: item.label })));
+
+/** 变量输入框重置序号：名称被拒绝（空、重名或含非法字符）时递增以强制恢复显示值 */
+const variableInputEpoch = ref(0);
+
+/** 提交变量名修改：先校验空名与重名，非法输入重置输入框，合法时同步重命名引用 */
+function onVariableNameInput(variableId: string, value: string): void {
+  const p = project.value;
+  if (!p) return;
+  const cleaned = value.trim().replace(/[^\w\u4e00-\u9fa5]/g, '_');
+  const current = p.variables.find((item) => item.id === variableId);
+  if (!current) return;
+  if (!cleaned || p.variables.some((item) => item.id !== variableId && item.name === cleaned)) {
+    if (cleaned && p.variables.some((item) => item.id !== variableId && item.name === cleaned)) toast.warn('变量名已存在，请换一个名称');
+    else if (!cleaned) toast.warn('变量名不能为空');
+    variableInputEpoch.value += 1;
+    return;
+  }
+  if (cleaned !== value) variableInputEpoch.value += 1;
+  store.updateVariable(variableId, 'name', cleaned);
+}
 
 /** 匹配当前草稿尺寸的预设 ID */
 function isPresetActive(width: number, height: number): boolean {
@@ -84,7 +96,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="project" class="modal-mask" @click.self="emit('close')">
+  <div v-if="project" v-modal-focus class="modal-mask" @click.self="emit('close')">
     <div class="modal-card settings-modal" role="dialog" aria-modal="true" aria-label="项目设置">
       <div class="modal-head">
         <div>
@@ -96,7 +108,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div class="modal-body settings-body">
+      <div v-field-labels class="modal-body settings-body">
         <section class="settings-section">
           <h3 class="settings-title">项目信息</h3>
           <div class="field">
@@ -177,14 +189,14 @@ onBeforeUnmount(() => {
               <span></span>
             </div>
             <div v-for="variable in project.variables" :key="variable.id" class="var-row">
-              <TextInput :model-value="variable.name" placeholder="变量名" :maxlength="30" @update:model-value="(v) => store.updateVariable(variable.id, 'name', v)" />
-              <TextInput :model-value="variable.initial" placeholder="如 0 或 true" :maxlength="40" @update:model-value="(v) => store.updateVariable(variable.id, 'initial', v)" />
+              <TextInput :key="`${variable.id}-${variableInputEpoch}`" :model-value="variable.name" placeholder="变量名" aria-label="变量名" :maxlength="30" @update:model-value="(v) => onVariableNameInput(variable.id, v)" />
+              <TextInput :model-value="variable.initial" placeholder="如 0 或 true" aria-label="变量初始值" :maxlength="40" @update:model-value="(v) => store.updateVariable(variable.id, 'initial', v)" />
               <button type="button" class="var-remove" title="删除变量" aria-label="删除变量" @click="store.removeVariable(variable.id)">
                 <UiIcon name="trash" :size="14" />
               </button>
             </div>
           </div>
-          <div class="field-hint">变量名只允许中英文、数字与下划线；重命名为已存在的变量名会被忽略。重置演示时会恢复为初始值。</div>
+          <div class="field-hint">变量名只允许中英文、数字与下划线；重命名时会同步更新条件、分支、动作、题型绑定与动态文本中的引用；重命名为已存在的变量名会被忽略。重置演示时会恢复为初始值。</div>
         </section>
       </div>
 

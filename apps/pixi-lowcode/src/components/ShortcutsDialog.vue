@@ -4,6 +4,7 @@
  */
 import { onBeforeUnmount, onMounted } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
 
 const emit = defineEmits<{ (e: 'close'): void }>();
 
@@ -32,7 +33,7 @@ const groups: { title: string; items: { keys: string[]; desc: string }[] }[] = [
       { keys: ['['], desc: '下移一层（Shift+[ 置于底层）' },
       { keys: ['Ctrl', 'G'], desc: '把多个顶层节点编组' },
       { keys: ['Ctrl', 'Shift', 'G'], desc: '取消编组' },
-      { keys: ['Shift', '拖动'], desc: '拖动时忽略吸附参考线（或按住 Alt）' },
+      { keys: ['Alt', '拖动'], desc: '暂时忽略吸附参考线（也可关闭底栏吸附开关）' },
       { keys: ['Shift', '旋转'], desc: '旋转时吸附到 15° 整数倍' },
       { keys: ['Shift', '缩放手柄'], desc: '等比缩放（保持宽高比）' },
     ],
@@ -57,8 +58,8 @@ const groups: { title: string; items: { keys: string[]; desc: string }[] }[] = [
       { keys: ['Ctrl', 'Enter'], desc: '打开演示预览' },
       { keys: ['Ctrl', 'E'], desc: '打开导出 HTML 弹窗' },
       { keys: ['?'], desc: '打开本快捷键说明' },
+      { keys: ['F1'], desc: '打开使用帮助中心' },
       { keys: ['F'], desc: '预览时切换全屏' },
-      { keys: ['N'], desc: '预览时显示 / 隐藏演讲者备注' },
     ],
   },
   {
@@ -69,11 +70,20 @@ const groups: { title: string; items: { keys: string[]; desc: string }[] }[] = [
       { keys: ['Home', 'End'], desc: '跳到第一页 / 最后一页' },
       { keys: ['F'], desc: '切换全屏' },
       { keys: ['N'], desc: '显示 / 隐藏演讲者备注（需导出时开启）' },
-      { keys: ['Esc'], desc: '关闭目录 / 备注，或退出预览' },
+      { keys: ['P'], desc: '打开演讲者视图（备注、计时与下一页预览）' },
+      { keys: ['A'], desc: '打开 / 关闭标注与激光笔工具条' },
+      { keys: ['L'], desc: '直接使用激光笔' },
+      { keys: ['B'], desc: '黑屏 / 恢复画面' },
+      { keys: ['W'], desc: '白屏 / 恢复画面' },
+      { keys: ['Ctrl', 'Z'], desc: '标注时撤销最后一笔' },
+      { keys: ['Esc'], desc: '关闭标注 / 目录 / 备注，或退出预览' },
       { keys: ['左右滑动'], desc: '触屏设备上滑动翻页' },
     ],
   },
 ];
+
+/** 按内容量把快捷键分组均衡拆分到三列显示，避免长列表被弹窗底部裁切 */
+const columns = [groups.slice(0, 2), groups.slice(2, 4), groups.slice(4)];
 
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
@@ -92,7 +102,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="modal-mask" @click.self="emit('close')">
+  <div v-modal-focus class="modal-mask" @click.self="emit('close')">
     <div class="modal-card shortcuts-modal" role="dialog" aria-modal="true" aria-label="快捷键说明">
       <div class="modal-head">
         <div>
@@ -104,17 +114,19 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="modal-body shortcuts-body">
-        <div v-for="group in groups" :key="group.title" class="shortcut-group">
-          <h3 class="shortcut-group-title">{{ group.title }}</h3>
-          <div class="shortcut-list">
-            <div v-for="item in group.items" :key="item.desc" class="shortcut-row">
-              <span class="shortcut-desc">{{ item.desc }}</span>
-              <span class="shortcut-keys">
-                <template v-for="(key, index) in item.keys" :key="index">
-                  <span v-if="index > 0" class="shortcut-plus">+</span>
-                  <kbd class="kbd">{{ key }}</kbd>
-                </template>
-              </span>
+        <div v-for="(column, columnIndex) in columns" :key="columnIndex" class="shortcut-col">
+          <div v-for="group in column" :key="group.title" class="shortcut-group">
+            <h3 class="shortcut-group-title">{{ group.title }}</h3>
+            <div class="shortcut-list">
+              <div v-for="item in group.items" :key="item.desc" class="shortcut-row">
+                <span class="shortcut-desc">{{ item.desc }}</span>
+                <span class="shortcut-keys">
+                  <template v-for="(key, index) in item.keys" :key="index">
+                    <span v-if="index > 0" class="shortcut-plus">+</span>
+                    <kbd class="kbd">{{ key }}</kbd>
+                  </template>
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -128,16 +140,25 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .shortcuts-modal {
-  max-width: 760px;
+  max-width: 1040px;
   width: 100%;
 }
 .shortcuts-body {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 26px;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: start;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.shortcut-col + .shortcut-col {
+  border-left: 1px solid var(--line-soft);
+  padding-left: 20px;
 }
 .shortcut-group {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+}
+.shortcut-group:last-child {
+  margin-bottom: 0;
 }
 .shortcut-group-title {
   margin-bottom: 8px;
@@ -152,7 +173,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 30px;
+  min-height: 28px;
   font-size: 12.5px;
   color: var(--text-2);
 }
@@ -170,9 +191,13 @@ onBeforeUnmount(() => {
   color: var(--faint);
   font-size: 11px;
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .shortcuts-body {
-    grid-template-columns: 1fr;
+    display: block;
+  }
+  .shortcut-col + .shortcut-col {
+    border-left: none;
+    padding-left: 0;
   }
 }
 </style>

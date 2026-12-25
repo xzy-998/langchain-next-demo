@@ -261,8 +261,16 @@ export function createEffectView(node: EffectNode, ctx: SceneBuildContext): Node
     }
   };
 
+  const prefersStill = (): boolean => !!ctx.reducedMotion?.();
+
   view.tick = (dtMs: number) => {
     if (!running) return;
+    if (prefersStill()) {
+      running = false;
+      particles.length = 0;
+      graphics.clear();
+      return;
+    }
     const dt = Math.min(60, Math.max(0, dtMs)) / 1000;
     for (let index = particles.length - 1; index >= 0; index -= 1) {
       const particle = particles[index];
@@ -281,8 +289,10 @@ export function createEffectView(node: EffectNode, ctx: SceneBuildContext): Node
       graphics.clear();
     }
   };
+  /** 粒子运行期间需要逐帧更新 */
+  view.isBusy = () => running;
 
-  if (node.autoPlay) {
+  if (node.autoPlay && !prefersStill()) {
     emit();
   }
 
@@ -290,13 +300,13 @@ export function createEffectView(node: EffectNode, ctx: SceneBuildContext): Node
     particles.length = 0;
     running = false;
     graphics.clear();
-    if (node.autoPlay) emit();
+    if (node.autoPlay && !prefersStill()) emit();
   };
   view.onLeave = () => {
     running = false;
   };
   view.restart = () => {
-    emit();
+    if (!prefersStill()) emit();
   };
 
   return view;

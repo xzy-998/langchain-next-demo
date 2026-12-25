@@ -5,20 +5,30 @@
   "description": "基于 PixiJS 的交互式演示低代码创作平台，支持教学课件、功能演示与内容汇报，并可导出独立 HTML",
   "private": true,
   "license": "UNLICENSED",
+  "author": "langchain-next-demo",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/build-runtime.mjs --if-changed && vite",
     "build": "node scripts/build-runtime.mjs && vue-tsc --noEmit && vite build",
     "build:runtime": "node scripts/build-runtime.mjs",
+    "icon": "node scripts/generate-icon.mjs",
     "preview": "vite preview",
-    "test": "node --no-warnings --import ./tests/register-alias.mjs --test tests/*.test.ts"
+    "electron:dev": "node scripts/electron-dev.mjs",
+    "electron:build": "node scripts/electron-build.mjs",
+    "test": "node --no-warnings --import ./tests/register-alias.mjs --test tests/*.test.ts",
+    "test:e2e": "playwright test"
   },
   "scriptDescriptions": {
-    "dev": "按需构建 PixiJS 播放运行时并启动可视化编辑器开发服务器",
+    "dev": "按需构建 PixiJS 播放运行时并启动可视化编辑器开发服务器（项目数据写入 .pixi-data 本地目录）",
     "build": "构建独立播放运行时、执行类型检查并打包编辑器生产文件",
     "build:runtime": "只构建导出 HTML 使用的独立播放运行时脚本",
+    "icon": "重新生成桌面端与网页使用的应用图标（build/icon.png、build/icon.ico、public/favicon.png）",
     "preview": "本地预览编辑器生产构建结果",
-    "test": "运行动画求值、项目校验与 HTML 导出等纯逻辑测试"
+    "electron:dev": "按需构建运行时、重新生成应用图标并启动开发服务器与 Electron 桌面窗口，数据读写本地数据目录",
+    "electron:build": "先执行生产构建并重新生成应用图标，再用 electron-builder 输出桌面端安装包到 exe-dist",
+    "test": "运行动画求值、项目校验、文件存储与 HTML 导出等纯逻辑测试",
+    "test:e2e": "用 Playwright 运行端到端回归测试（自动以 e2e 模式启动 33090 开发服务器）"
   },
   "dependencies": {
     "pinia": "^3.0.1",
@@ -27,6 +37,7 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.10.0",
     "@vitejs/plugin-vue": "^5.2.1",
     "typescript": "^5.7.2",

@@ -212,6 +212,9 @@ export function createTabsView(node: TabsNode, ctx: SceneBuildContext): NodeView
           activeIndex = index;
           renderTabs();
           buildContent(true);
+          ctx.hooks?.requestAccessibleRefresh?.();
+          // 切换后内容层从透明开始淡入，唤醒可能已暂停的渲染循环推进过渡
+          ctx.requestRender();
         });
       }
       tabLayer.addChild(tab);
@@ -223,6 +226,21 @@ export function createTabsView(node: TabsNode, ctx: SceneBuildContext): NodeView
   renderTabs();
   buildContent(false);
 
+  /** 生成当前标签状态下的读屏文本，反映当前选中的标签内容 */
+  view.accessibleText = (): string[] => {
+    const texts: string[] = [];
+    for (const item of items) {
+      const label = item.label || item.title;
+      if (label) texts.push(label);
+    }
+    const active = items[activeIndex];
+    if (active) {
+      if (active.title) texts.push(active.title);
+      if (active.body) texts.push(active.body);
+    }
+    return texts;
+  };
+
   view.tick = (dtMs: number) => {
     if (tweenProgress < 1) {
       tweenProgress = Math.min(1, tweenProgress + dtMs / 190);
@@ -231,6 +249,8 @@ export function createTabsView(node: TabsNode, ctx: SceneBuildContext): NodeView
       contentLayer.y = contentBaseY + 12 * (1 - eased);
     }
   };
+  /** 切换内容后的淡入位移过渡期间需要逐帧更新 */
+  view.isBusy = () => tweenProgress < 1;
 
   if (!ctx.editorMode) {
     view.onEnter = () => {

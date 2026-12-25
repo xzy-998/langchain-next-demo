@@ -7,11 +7,14 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import DataImportDialog from '@/components/DataImportDialog.vue';
 import ExportDialog from '@/components/ExportDialog.vue';
+import HelpDialog from '@/components/HelpDialog.vue';
 import PreviewModal from '@/components/PreviewModal.vue';
 import ProjectSettingsDialog from '@/components/ProjectSettingsDialog.vue';
 import SearchReplaceDialog from '@/components/SearchReplaceDialog.vue';
 import ShortcutsDialog from '@/components/ShortcutsDialog.vue';
+import TemplateCustomizeDialog from '@/components/TemplateCustomizeDialog.vue';
 import UiIcon from '@/components/UiIcon.vue';
+import VersionHistoryDialog from '@/components/VersionHistoryDialog.vue';
 import CanvasStage from '@/components/editor/CanvasStage.vue';
 import EditorHeader from '@/components/editor/EditorHeader.vue';
 import InspectorPanel from '@/components/editor/InspectorPanel.vue';
@@ -21,6 +24,7 @@ import ToolRail from '@/components/editor/ToolRail.vue';
 import { useEditorStore } from '@/stores/editor';
 import { useProjectsStore } from '@/stores/projects';
 import { useToastStore } from '@/stores/toast';
+import { registerFlushTask } from '@/lib/flushRegistry';
 
 const route = useRoute();
 const router = useRouter();
@@ -30,6 +34,13 @@ const toast = useToastStore();
 
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const errorMessage = ref('');
+
+/** 桌面宽屏断点：跨越断点时同步左右面板的默认收起状态 */
+const DESKTOP_QUERY = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1101px)') : null;
+/** 桌面端关闭/刷新前落盘任务的注销函数 */
+let flushTaskDispose: (() => void) | null = null;
+/** 媒体查询监听清理函数 */
+let desktopQueryCleanup: (() => void) | null = null;
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -53,7 +64,7 @@ function zoomBy(factor: number): void {
 /** 对选中的顶层节点执行层级调整 */
 function reorderSelected(action: 'front' | 'back' | 'forward' | 'backward'): void {
   const ids = editorStore.selectedTopLevelNodes.map((node) => node.id);
-  for (const id of ids) editorStore.reorderNode(id, action);
+  editorStore.reorderNodes(ids, action);
 }
 
 function openPreview(): void {
@@ -73,9 +84,7 @@ function onKeyDown(event: KeyboardEvent): void {
   const lower = key.toLowerCase();
 
   // 弹窗打开时不处理全局快捷键（弹窗内部自行处理 Esc 等）
-  if (editorStore.showPreview || editorStore.showExport || editorStore.showSettings || editorStore.showShortcuts) return;
-  // 查找替换、数据导入弹窗打开时阻止画布快捷键，按键交由弹窗自行处理
-  if (editorStore.showSearch || editorStore.showDataImport) return;
+  if (editorStore.isModalOpen) return;
 
   // Ctrl/Cmd+F 打开查找替换；画布内文字编辑状态不拦截，避免打断输入
   if (mod && lower === 'f' && !editorStore.editingTextId) {
@@ -186,15 +195,17 @@ function onKeyDown(event: KeyboardEvent): void {
       return;
     }
     case ']':
+    case '}':
       if (editorStore.selectedTopLevelNodes.length > 0) {
         event.preventDefault();
-        reorderSelected(event.shiftKey ? 'front' : 'forward');
+        reorderSelected(event.shiftKey || key === '}' ? 'front' : 'forward');
       }
       return;
     case '[':
+    case '{':
       if (editorStore.selectedTopLevelNodes.length > 0) {
         event.preventDefault();
-        reorderSelected(event.shiftKey ? 'back' : 'backward');
+        reorderSelected(event.shiftKey || key === '{' ? 'back' : 'backward');
       }
       return;
     case 'Enter': {
@@ -208,6 +219,10 @@ function onKeyDown(event: KeyboardEvent): void {
     case '?':
       event.preventDefault();
       editorStore.showShortcuts = true;
+      return;
+    case 'F1':
+      event.preventDefault();
+      editorStore.showHelp = true;
       return;
     default:
       return;
@@ -240,14 +255,30 @@ async function load(): Promise<void> {
   }
 }
 
+/** 返回首页项目库，定位到「我的项目」区 */
 function goHome(): void {
-  void router.push({ name: 'home' });
+  void router.push({ name: 'home', hash: '#projects' });
 }
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('beforeunload', onBeforeUnload);
   document.addEventListener('visibilitychange', onVisibilityChange);
+  // 窄屏首次打开时收起侧栏，把空间让给画布
+  if (window.innerWidth <= 1100) editorStore.inspectorCollapsed = true;
+  if (window.innerWidth <= 900) editorStore.leftCollapsed = true;
+  const onBreakpoint = (event: MediaQueryListEvent): void => {
+    if (!event.matches) {
+      // 离开桌面宽屏时恢复默认收起状态，避免抽屉遮挡画布
+      editorStore.inspectorCollapsed = true;
+    } else {
+      editorStore.inspectorCollapsed = false;
+    }
+  };
+  DESKTOP_QUERY?.addEventListener('change', onBreakpoint);
+  desktopQueryCleanup = () => DESKTOP_QUERY?.removeEventListener('change', onBreakpoint);
+  // 桌面端窗口关闭或刷新时，主进程通过落盘握手触发编辑内容立即保存
+  flushTaskDispose = registerFlushTask(() => editorStore.flushSave());
   void load();
 });
 
@@ -255,6 +286,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('beforeunload', onBeforeUnload);
   document.removeEventListener('visibilitychange', onVisibilityChange);
+  desktopQueryCleanup?.();
+  desktopQueryCleanup = null;
+  flushTaskDispose?.();
+  flushTaskDispose = null;
   void editorStore.flushSave();
   editorStore.unloadProject();
 });
@@ -264,20 +299,25 @@ onBeforeUnmount(() => {
   <div class="editor-view">
     <template v-if="status === 'ready' && editorStore.project">
       <EditorHeader />
-      <div class="editor-main">
+      <div class="editor-main" :class="{ 'is-inspector-open': !editorStore.inspectorCollapsed }">
         <ToolRail />
         <LeftPanel />
         <div class="editor-center">
           <CanvasStage />
           <TimelinePanel v-if="editorStore.timelineOpen" />
         </div>
-        <InspectorPanel />
+        <!-- 属性面板：窄屏默认收起为抽屉，桌面端可通过顶栏按钮收起以扩大画布 -->
+        <InspectorPanel v-if="!editorStore.inspectorCollapsed" />
       </div>
 
       <PreviewModal v-if="editorStore.showPreview" @close="editorStore.showPreview = false" />
       <ExportDialog v-if="editorStore.showExport" @close="editorStore.showExport = false" />
       <ProjectSettingsDialog v-if="editorStore.showSettings" @close="editorStore.showSettings = false" />
       <ShortcutsDialog v-if="editorStore.showShortcuts" @close="editorStore.showShortcuts = false" />
+      <HelpDialog v-if="editorStore.showHelp" @close="editorStore.showHelp = false" />
+      <!-- 历史版本与备份、模板快速改造弹窗 -->
+      <VersionHistoryDialog v-if="editorStore.showHistory" @close="editorStore.showHistory = false" />
+      <TemplateCustomizeDialog v-if="editorStore.showCustomize" @close="editorStore.showCustomize = false" />
       <!-- 查找替换与数据导入弹窗：显隐由 store 管理，关闭时同步回写 -->
       <SearchReplaceDialog v-if="editorStore.showSearch" @close="editorStore.closeSearch()" />
       <DataImportDialog v-if="editorStore.showDataImport" @close="editorStore.closeDataImport()" />
@@ -321,6 +361,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   overflow: hidden;
+  position: relative;
 }
 .editor-center {
   flex: 1;
@@ -377,5 +418,29 @@ onBeforeUnmount(() => {
 }
 .state-actions .ui-icon {
   margin-right: 6px;
+}
+/* 窄屏适配：属性面板以抽屉覆盖在右侧，不挤压画布 */
+@media (max-width: 1100px) {
+  .editor-main :deep(.inspector) {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 26;
+    box-shadow: -12px 0 32px rgba(8, 20, 19, 0.24);
+  }
+  .editor-main:not(.is-inspector-open) :deep(.inspector) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .editor-main :deep(.left-panel:not(.is-collapsed)) {
+    position: absolute;
+    top: 0;
+    left: 44px;
+    bottom: 0;
+    z-index: 24;
+    box-shadow: 12px 0 32px rgba(8, 20, 19, 0.24);
+  }
 }
 </style>

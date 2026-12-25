@@ -10,6 +10,7 @@ import PageLayoutPicker from '@/components/editor/PageLayoutPicker.vue';
 import { formatBytes } from '@/shared/format';
 import { createId } from '@/shared/ids';
 import { createNode } from '@/shared/defaults';
+import { nodeDisplayName } from '@/shared/nodeLabel';
 import { pageThumb } from '@/lib/thumb';
 import type { Asset, GroupNode, Page, SceneNode } from '@/shared/types';
 import { useEditorStore, type LeftTab } from '@/stores/editor';
@@ -29,19 +30,18 @@ const audioInput = ref<HTMLInputElement | null>(null);
 const collapsedGroups = ref<Set<string>>(new Set());
 const uploading = ref(false);
 const playingId = ref<string | null>(null);
-const layoutPickerOpen = ref(false);
 let previewAudio: HTMLAudioElement | null = null;
 
 // ---------------- 页面新建入口 ----------------
 
 /** 打开版式选择弹窗（新建页面或插入版式） */
 function openLayoutPicker(): void {
-  layoutPickerOpen.value = true;
+  store.showLayoutPicker = true;
 }
 
 /** 关闭版式选择弹窗 */
 function closeLayoutPicker(): void {
-  layoutPickerOpen.value = false;
+  store.showLayoutPicker = false;
 }
 
 // ---------------- 页面缩略图 ----------------
@@ -101,22 +101,44 @@ const LAYER_ICONS: Record<SceneNode['type'], string> = {
   matching: 'link',
 };
 
-/** 深度优先展开图层，顶层节点按绘制顺序倒序（顶层在最上） */
+/** 图层搜索关键词：支持按图层名称与文本内容筛选 */
+const layerQuery = ref('');
+const normalizedLayerQuery = computed(() => layerQuery.value.trim().toLowerCase());
+
+/** 深度优先展开图层，顶层节点按绘制顺序倒序（顶层在最上）；有关键词时只保留匹配节点并忽略分组折叠 */
 const layerRows = computed<LayerRow[]>(() => {
   const nodes = store.currentPage?.nodes ?? [];
+  const keyword = normalizedLayerQuery.value;
   const rows: LayerRow[] = [];
+  const matches = (node: SceneNode): boolean => {
+    if (!keyword) return true;
+    if (layerLabel(node).toLowerCase().includes(keyword)) return true;
+    if (node.type === 'text' && node.text.toLowerCase().includes(keyword)) return true;
+    return false;
+  };
   const walk = (list: SceneNode[], depth: number): void => {
     for (let index = list.length - 1; index >= 0; index -= 1) {
       const node = list[index];
       const isGroup = node.type === 'group';
-      const collapsed = collapsedGroups.value.has(node.id);
-      rows.push({ node, depth, isTop: depth === 0, hasChildren: isGroup && (node as GroupNode).children.length > 0, collapsed });
-      if (isGroup && !collapsed) walk((node as GroupNode).children, depth + 1);
+      const children = isGroup ? (node as GroupNode).children : [];
+      if (keyword && !matches(node)) {
+        // 分组本身不匹配时继续向下查找匹配的子节点，子节点保留缩进层级
+        if (children.length > 0) walk(children, depth + 1);
+        continue;
+      }
+      const collapsed = keyword ? false : collapsedGroups.value.has(node.id);
+      rows.push({ node, depth, isTop: depth === 0, hasChildren: children.length > 0, collapsed });
+      if (children.length > 0 && !collapsed) walk(children, depth + 1);
     }
   };
   walk(nodes, 0);
   return rows;
 });
+
+/** 图层行展示名称：自定义名称原样显示，默认名称按节点内容补充摘要 */
+function layerLabel(node: SceneNode): string {
+  return nodeDisplayName(node);
+}
 
 function toggleGroup(id: string): void {
   const next = new Set(collapsedGroups.value);
@@ -125,12 +147,57 @@ function toggleGroup(id: string): void {
   collapsedGroups.value = next;
 }
 
+/** 图层列表容器引用：用于键盘上下移动焦点 */
+const layerListEl = ref<HTMLDivElement | null>(null);
+
 /** 图层行点击：单选或 Shift 追加选择 */
 function onLayerClick(node: SceneNode, event: MouseEvent): void {
   if (event.shiftKey || event.ctrlKey || event.metaKey) {
     store.select([node.id], 'add');
   } else {
     store.select([node.id], 'replace');
+  }
+}
+
+/** 将键盘焦点移动到指定图层行 */
+function focusLayerRow(index: number): void {
+  const total = layerRows.value.length;
+  if (total === 0) return;
+  const target = Math.max(0, Math.min(total - 1, index));
+  layerListEl.value?.querySelector<HTMLElement>(`[data-layer-index="${target}"]`)?.focus();
+}
+
+/** 图层行键盘操作：Enter/空格选中，上下移动焦点，左右折叠/展开分组 */
+function onLayerKeydown(event: KeyboardEvent, row: LayerRow, rowIndex: number): void {
+  if (event.target !== event.currentTarget) return;
+  switch (event.key) {
+    case 'Enter':
+    case ' ':
+      event.preventDefault();
+      store.select([row.node.id], event.shiftKey ? 'toggle' : 'replace');
+      break;
+    case 'ArrowDown':
+      event.preventDefault();
+      focusLayerRow(rowIndex + 1);
+      break;
+    case 'ArrowUp':
+      event.preventDefault();
+      focusLayerRow(rowIndex - 1);
+      break;
+    case 'ArrowRight':
+      if (row.hasChildren && row.collapsed) {
+        event.preventDefault();
+        toggleGroup(row.node.id);
+      }
+      break;
+    case 'ArrowLeft':
+      if (row.hasChildren && !row.collapsed) {
+        event.preventDefault();
+        toggleGroup(row.node.id);
+      }
+      break;
+    default:
+      break;
   }
 }
 
@@ -249,6 +316,18 @@ function onAssetDragStart(event: DragEvent, asset: Asset): void {
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
 }
 
+/** 点击图片素材缩略图在列表上方放大预览，再次点击收起；音频缩略图点击试听 */
+const previewAssetId = ref<string | null>(null);
+const previewAsset = computed<Asset | null>(() => sortedAssets.value.find((item) => item.id === previewAssetId.value) ?? null);
+
+function onAssetThumbClick(asset: Asset): void {
+  if (asset.kind === 'audio') {
+    previewAudioAsset(asset);
+    return;
+  }
+  previewAssetId.value = previewAssetId.value === asset.id ? null : asset.id;
+}
+
 /** 点击图片素材直接放到画布中央 */
 function placeImage(asset: Asset): void {
   if (asset.kind !== 'image') return;
@@ -296,6 +375,7 @@ function deleteAsset(asset: Asset): void {
     toast.warn('该素材正被页面或节点引用，删除后相关引用会被清理');
   }
   store.removeAsset(asset.id);
+  if (previewAssetId.value === asset.id) previewAssetId.value = null;
   if (playingId.value === asset.id) {
     previewAudio?.pause();
     playingId.value = null;
@@ -394,15 +474,37 @@ onBeforeUnmount(() => {
 
       <!-- 图层列表 -->
       <div v-else-if="store.leftTab === 'layers'" class="panel-body panel-body-flush">
-        <div class="layers-tip">上方为更靠前的图层，点击选中，Shift 可多选。</div>
-        <div class="layer-list">
+        <!-- 图层搜索：按名称或文本内容筛选，清空后恢复完整图层树 -->
+        <div class="layer-search">
+          <UiIcon name="search" :size="14" />
+          <input
+            v-model="layerQuery"
+            type="search"
+            class="layer-search-input"
+            placeholder="搜索图层名称或文字"
+            aria-label="搜索图层"
+            spellcheck="false"
+          />
+          <button v-if="layerQuery" type="button" class="layer-search-clear" title="清空搜索" aria-label="清空搜索" @click="layerQuery = ''">
+            <UiIcon name="close" :size="12" />
+          </button>
+        </div>
+        <div class="layers-tip">上方为更靠前的图层，点击选中，Shift 可多选；聚焦后可用方向键切换，左右键折叠分组。</div>
+        <div ref="layerListEl" class="layer-list" role="tree" aria-label="图层列表">
           <div
-            v-for="row in layerRows"
+            v-for="(row, rowIndex) in layerRows"
             :key="row.node.id"
             class="layer-row"
+            role="treeitem"
+            tabindex="0"
+            :aria-selected="store.selectedIds.includes(row.node.id)"
+            :aria-expanded="row.hasChildren ? !row.collapsed : undefined"
+            :aria-level="row.depth + 1"
+            :data-layer-index="rowIndex"
             :class="{ 'is-selected': store.selectedIds.includes(row.node.id), 'is-hidden-node': !row.node.visible, 'is-locked': row.node.locked }"
             :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
             @click="onLayerClick(row.node, $event)"
+            @keydown="onLayerKeydown($event, row, rowIndex)"
           >
             <button
               v-if="row.hasChildren"
@@ -415,7 +517,7 @@ onBeforeUnmount(() => {
             </button>
             <span v-else class="layer-caret-space"></span>
             <UiIcon class="layer-type-icon" :name="LAYER_ICONS[row.node.type]" :size="14" />
-            <span class="layer-name ellipsis" :title="row.node.name">{{ row.node.name }}</span>
+            <span class="layer-name ellipsis" :title="layerLabel(row.node)">{{ layerLabel(row.node) }}</span>
             <span class="layer-ops" @click.stop>
               <button
                 type="button"
@@ -452,8 +554,14 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <div v-if="layerRows.length === 0" class="empty-state">
-            <strong>本页暂无元素</strong>
-            从最左侧工具栏添加文字、形状或组件
+            <template v-if="normalizedLayerQuery">
+              <strong>没有匹配的图层</strong>
+              换个关键词试试，或清空搜索框查看全部图层
+            </template>
+            <template v-else>
+              <strong>本页暂无元素</strong>
+              从最左侧工具栏添加文字、形状或组件
+            </template>
           </div>
         </div>
       </div>
@@ -470,6 +578,16 @@ onBeforeUnmount(() => {
             <span>上传音频</span>
           </button>
         </div>
+        <!-- 素材预览：点击图片缩略图放大查看，音频缩略图点击试听 -->
+        <div v-if="previewAsset && previewAsset.kind === 'image'" class="asset-preview">
+          <img :src="previewAsset.dataUrl" :alt="previewAsset.name" />
+          <div class="asset-preview-bar">
+            <span class="ellipsis">{{ previewAsset.name }}<template v-if="previewAsset.width && previewAsset.height"> · {{ previewAsset.width }}×{{ previewAsset.height }}</template></span>
+            <button type="button" title="关闭预览" aria-label="关闭预览" @click="previewAssetId = null">
+              <UiIcon name="close" :size="13" />
+            </button>
+          </div>
+        </div>
         <div v-if="sortedAssets.length === 0" class="empty-state">
           <strong>还没有素材</strong>
           上传的图片与音频会内嵌在项目里，可在此拖入画布或用于旁白与交互音效。
@@ -479,13 +597,22 @@ onBeforeUnmount(() => {
             v-for="asset in sortedAssets"
             :key="asset.id"
             class="asset-item"
-            :class="{ 'is-audio': asset.kind === 'audio' }"
+            :class="{ 'is-audio': asset.kind === 'audio', 'is-previewing': previewAssetId === asset.id }"
             :draggable="asset.kind === 'image'"
             @dragstart="onAssetDragStart($event, asset)"
           >
-            <div class="asset-thumb">
+            <div
+              class="asset-thumb"
+              role="button"
+              tabindex="0"
+              :title="asset.kind === 'image' ? '点击放大预览' : '点击试听'"
+              :aria-label="asset.kind === 'image' ? `预览图片素材 ${asset.name}` : `试听音频素材 ${asset.name}`"
+              @click="onAssetThumbClick(asset)"
+              @keydown.enter.prevent="onAssetThumbClick(asset)"
+              @keydown.space.prevent="onAssetThumbClick(asset)"
+            >
               <img v-if="asset.kind === 'image'" :src="asset.dataUrl" :alt="asset.name" draggable="false" />
-              <UiIcon v-else name="music" :size="20" />
+              <UiIcon v-else :name="playingId === asset.id ? 'stop' : 'music'" :size="20" />
             </div>
             <div class="asset-info">
               <div class="asset-name ellipsis" :title="asset.name">{{ asset.name }}</div>
@@ -532,7 +659,7 @@ onBeforeUnmount(() => {
     <input ref="imageInput" type="file" class="sr-only" accept="image/*" multiple @change="onImageUpload" />
     <input ref="audioInput" type="file" class="sr-only" accept="audio/*" multiple @change="onAudioUpload" />
     <!-- 版式选择弹窗：新建页面或向当前页插入版式 -->
-    <PageLayoutPicker :open="layoutPickerOpen" @close="closeLayoutPicker" />
+    <PageLayoutPicker :open="store.showLayoutPicker" @close="closeLayoutPicker" />
   </aside>
 </template>
 
@@ -584,7 +711,7 @@ onBeforeUnmount(() => {
   margin-left: 4px;
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--faint);
 }
 .panel-tab:hover {
@@ -681,7 +808,7 @@ onBeforeUnmount(() => {
   background: rgba(11, 20, 21, 0.7);
   color: #f2f7f5;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   display: inline-flex;
   align-items: center;
 }
@@ -756,6 +883,59 @@ onBeforeUnmount(() => {
   background: var(--danger-soft);
   color: var(--danger);
 }
+/* 图层搜索框 */
+.layer-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin: 8px 10px 0;
+  padding: 0 8px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--faint);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.layer-search:focus-within {
+  border-color: var(--pine-3);
+  box-shadow: 0 0 0 2px rgba(29, 92, 84, 0.16);
+}
+.layer-search .ui-icon {
+  flex: none;
+  margin-right: 6px;
+}
+.layer-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--text);
+}
+.layer-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+.layer-search-clear {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.layer-search-clear:hover {
+  background: var(--paper-2);
+  color: var(--text);
+}
 .layers-tip {
   padding: 8px 12px;
   font-size: 11px;
@@ -771,11 +951,18 @@ onBeforeUnmount(() => {
 .layer-row {
   display: flex;
   align-items: center;
-  height: 32px;
+  height: 34px;
   padding-right: 6px;
   cursor: pointer;
   border-left: 2px solid transparent;
   user-select: none;
+}
+.layer-row:focus-visible {
+  outline: 2px solid var(--gold-deep);
+  outline-offset: -2px;
+}
+.layer-row:focus-within .layer-ops {
+  display: inline-flex;
 }
 .layer-row:hover {
   background: var(--paper-2);
@@ -833,10 +1020,10 @@ onBeforeUnmount(() => {
   display: inline-flex;
 }
 .layer-ops button {
-  width: 20px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border: none;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted);
   display: inline-flex;
@@ -860,6 +1047,52 @@ onBeforeUnmount(() => {
 .asset-upload-btn + .asset-upload-btn {
   margin-left: 6px;
 }
+/* 素材预览面板：点击缩略图后在列表上方放大显示 */
+.asset-preview {
+  flex: none;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0f2624;
+  overflow: hidden;
+}
+.asset-preview img {
+  display: block;
+  width: 100%;
+  max-height: 170px;
+  object-fit: contain;
+  background: #0b1c1a;
+}
+.asset-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 6px 5px 9px;
+  font-size: 11px;
+  color: #d5e6e2;
+}
+.asset-preview-bar span {
+  min-width: 0;
+  margin-right: 8px;
+}
+.asset-preview-bar button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #b9d3cd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.asset-preview-bar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
 .asset-list {
   flex: 1;
   min-height: 0;
@@ -873,12 +1106,17 @@ onBeforeUnmount(() => {
   border-radius: 9px;
   background: #fff;
   cursor: grab;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 .asset-item:active {
   cursor: grabbing;
 }
 .asset-item.is-audio {
   cursor: default;
+}
+.asset-item.is-previewing {
+  border-color: var(--pine-3);
+  box-shadow: 0 0 0 2px rgba(29, 92, 84, 0.14);
 }
 .asset-thumb {
   width: 64px;
@@ -892,6 +1130,16 @@ onBeforeUnmount(() => {
   justify-content: center;
   overflow: hidden;
   color: var(--pine-3);
+  cursor: pointer;
+  padding: 0;
+  transition: box-shadow 0.14s ease;
+}
+.asset-thumb:hover {
+  box-shadow: 0 0 0 2px rgba(29, 92, 84, 0.22);
+}
+.asset-thumb:focus-visible {
+  outline: 2px solid var(--pine-3);
+  outline-offset: 1px;
 }
 .asset-thumb img {
   width: 100%;

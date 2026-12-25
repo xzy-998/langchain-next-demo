@@ -1,5 +1,6 @@
 /**
- * 内置页面版式：封面、议程目录、双栏对比、三步时间线、随堂测验、数据看板、课堂小结与结束页。
+ * 内置页面版式（16 套）：封面、议程目录、双栏对比、三步时间线、随堂测验、数据看板、课堂小结、结束页，
+ * 以及图文案例、金句引用、活动任务、现场投票、讲师介绍、章节过渡、数据来源、互动讨论。
  * 版式节点按 1920×1080 设计，再按目标画布宽高比例缩放，适配 1280×720 等不同尺寸且不超出画布。
  */
 
@@ -7,7 +8,7 @@ import { createClipFromPreset } from '@/shared/animationPresets';
 import { createNode, createShapeNode } from '@/shared/defaults';
 import type { OverrideOf } from '@/shared/defaults';
 import { createId } from '@/shared/ids';
-import { CHART_PALETTE } from '@/shared/palette';
+import { CHART_PALETTE, SERIF_FONT } from '@/shared/palette';
 import type {
   ButtonNode,
   ButtonStyle,
@@ -25,10 +26,10 @@ export interface PageLayoutMeta {
   id: string;
   name: string;
   description: string;
-  category: '基础' | '教学' | '汇报';
+  category: '基础' | '教学' | '汇报' | '互动';
 }
 
-/** 内置页面版式列表（共 8 套） */
+/** 内置页面版式列表（共 16 套） */
 export const PAGE_LAYOUTS: PageLayoutMeta[] = [
   {
     id: 'cover',
@@ -77,6 +78,54 @@ export const PAGE_LAYOUTS: PageLayoutMeta[] = [
     name: '结束页',
     description: '深色致谢页，包含重新开始按钮与联系方式占位',
     category: '基础',
+  },
+  {
+    id: 'case',
+    name: '图文案例',
+    description: '左侧主视觉配图卡，右侧三条案例洞察与行动按钮，适合客户故事与项目复盘',
+    category: '汇报',
+  },
+  {
+    id: 'quote',
+    name: '金句引用',
+    description: '深色沉浸背景配超大引文与作者署名，适合章节开篇或观点强调',
+    category: '基础',
+  },
+  {
+    id: 'activity',
+    name: '活动任务',
+    description: '顶部任务横幅搭配三张分组任务卡与成果提交区，适合课堂小组活动',
+    category: '教学',
+  },
+  {
+    id: 'poll',
+    name: '现场投票',
+    description: '四个选项卡片带示例占比条与字母序号，适合现场举手或扫码投票展示',
+    category: '互动',
+  },
+  {
+    id: 'speaker',
+    name: '讲师介绍',
+    description: '左侧深色头像名片，右侧个人简介、三项资历卡片与联系方式',
+    category: '汇报',
+  },
+  {
+    id: 'divider',
+    name: '章节过渡',
+    description: '超大章节编号配分章进度条，适合长课件或汇报的章节切换',
+    category: '基础',
+  },
+  {
+    id: 'sources',
+    name: '数据来源',
+    description: '三张来源卡片加统计口径说明区，适合调研报告附注数据出处',
+    category: '汇报',
+  },
+  {
+    id: 'discussion',
+    name: '互动讨论',
+    description: '中央讨论问题卡配正反观点双栏、讨论规则与开始按钮，适合课堂辩论',
+    category: '教学',
   },
 ];
 
@@ -963,6 +1012,1014 @@ function buildEnding(frame: LayoutFrame): SceneNode[] {
   return nodes;
 }
 
+// ---------------------------------------------------------------- 图文案例
+function buildCase(frame: LayoutFrame): SceneNode[] {
+  const accentBar = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 84, w: 10, h: 76 },
+    '标题装饰条',
+    { type: 'solid', color: '#1D5C54', color2: '#1D5C54', angle: 0, opacity: 1 },
+    { radius: 5 },
+  );
+  const title = makeText(frame, { x: 154, y: 72, w: 900, h: 72 }, '页面标题', '图文案例', 56, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(
+    frame,
+    { x: 156, y: 146, w: 1100, h: 40 },
+    '页面副标题',
+    '用一个真实场景讲清问题、做法与结果',
+    26,
+    '#5B6B67',
+    { fontWeight: 400 },
+  );
+
+  // 左侧主视觉卡片：渐变背景 + 大图标 + 图片说明占位
+  const visual = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 218, w: 760, h: 736 },
+    '案例主视觉卡片',
+    { type: 'linear', color: '#17594F', color2: '#2F8F7F', angle: 140, opacity: 1 },
+    {
+      radius: 32,
+      stroke: { color: '#3FA391', width: 1.5, opacity: 0.6 },
+      shadow: { enabled: true, color: '#0F352F', blur: 30, offsetX: 0, offsetY: 16, opacity: 0.18 },
+    },
+  );
+  const visualRing = makeShape(
+    frame,
+    'ellipse',
+    { x: 360, y: 300, w: 280, h: 280 },
+    '主视觉圆环装饰',
+    { type: 'none', color: '#F4B740', color2: '#F4B740', angle: 0, opacity: 0 },
+    { stroke: { color: '#F4B740', width: 2, opacity: 0.4 } },
+  );
+  const visualIcon = makeIcon(frame, { x: 420, y: 360, w: 160, h: 160 }, '案例主视觉图标', 'briefcase', '#F4B740', {
+    strokeWidth: 1.8,
+  });
+  const visualTag = makeText(
+    frame,
+    { x: 176, y: 252, w: 300, h: 44 },
+    '主视觉标签',
+    '客户案例 · 零售行业',
+    22,
+    '#D4F0E8',
+    { fontWeight: 600, letterSpacing: 2 },
+  );
+  const visualCaption = makeText(
+    frame,
+    { x: 180, y: 660, w: 640, h: 200 },
+    '主视觉说明',
+    '在这里替换为项目截图或配图\n配图下方保留一句图片说明，帮助观众快速理解画面重点',
+    28,
+    '#F2FBF7',
+    { fontWeight: 500, lineHeight: 1.7 },
+  );
+
+  // 右侧三条案例洞察
+  const insights = [
+    { no: '01', title: '业务挑战', desc: '一句话描述客户遇到的核心问题与背景', color: '#E4572E', bg: '#FFF1EA' },
+    { no: '02', title: '解决方案', desc: '概括采取的关键动作、方法与协作方式', color: '#1D5C54', bg: '#EAF2EF' },
+    { no: '03', title: '交付结果', desc: '用一到两个量化指标说明最终成效', color: '#B7791F', bg: '#FDF3D9' },
+  ];
+  const nodes: SceneNode[] = [accentBar, title, subtitle, visual, visualRing, visualIcon, visualTag, visualCaption];
+  insights.forEach((item, index) => {
+    const cardY = 218 + index * 210;
+    const card = makeShape(
+      frame,
+      'roundRect',
+      { x: 920, y: cardY, w: 880, h: 180 },
+      `案例洞察卡片 ${item.no}`,
+      { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 1 },
+      {
+        radius: 24,
+        stroke: { color: '#E1EAE7', width: 1.5, opacity: 1 },
+        shadow: { enabled: true, color: '#14532D', blur: 20, offsetX: 0, offsetY: 8, opacity: 0.07 },
+      },
+    );
+    const badge = makeShape(
+      frame,
+      'roundRect',
+      { x: 952, y: cardY + 40, w: 100, h: 100 },
+      `案例序号底块 ${item.no}`,
+      { type: 'solid', color: item.bg, color2: item.bg, angle: 0, opacity: 1 },
+      { radius: 22 },
+    );
+    const no = makeText(
+      frame,
+      { x: 952, y: cardY + 40, w: 100, h: 100 },
+      `案例序号 ${item.no}`,
+      item.no,
+      34,
+      item.color,
+      { fontWeight: 800, align: 'center', valign: 'middle' },
+    );
+    const content = makeText(
+      frame,
+      { x: 1084, y: cardY + 30, w: 680, h: 120 },
+      `案例洞察文字 ${item.no}`,
+      `${item.title}\n${item.desc}`,
+      28,
+      '#16211F',
+      { fontWeight: 600, lineHeight: 1.7, valign: 'middle' },
+    );
+    nodes.push(card, badge, no, content);
+  });
+
+  const cta = makeButton(
+    frame,
+    { x: 1460, y: 872, w: 340, h: 76 },
+    '查看详情按钮',
+    '查看完整案例',
+    {
+      background: '#1D5C54',
+      hoverBackground: '#26786D',
+      textColor: '#FFFFFF',
+      fontSize: 26,
+      fontWeight: 600,
+      radius: 38,
+      borderColor: '#1D5C54',
+      paddingX: 32,
+    },
+    { icon: 'arrowRight', iconPosition: 'right', hoverEffect: 'lift' },
+  );
+  nodes.push(cta);
+
+  appendEnterAnimations(nodes, [
+    'wipeIn', 'riseIn', 'fadeIn',
+    'fadeIn', null, 'zoomIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn',
+    'zoomIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 金句引用
+function buildQuote(frame: LayoutFrame): SceneNode[] {
+  const bg = makeShape(
+    frame,
+    'rect',
+    { x: 0, y: 0, w: 1920, h: 1080 },
+    '深色背景',
+    { type: 'linear', color: '#10231F', color2: '#1D3B35', angle: 145, opacity: 1 },
+  );
+  const glow = makeShape(
+    frame,
+    'ellipse',
+    { x: 1180, y: -140, w: 780, h: 780 },
+    '暖色光晕装饰',
+    { type: 'linear', color: '#F4B740', color2: '#E4572E', angle: 135, opacity: 0.14 },
+  );
+  const ring = makeShape(
+    frame,
+    'ellipse',
+    { x: 120, y: 620, w: 360, h: 360 },
+    '圆环装饰',
+    { type: 'none', color: '#5FD3C4', color2: '#5FD3C4', angle: 0, opacity: 0 },
+    { stroke: { color: '#5FD3C4', width: 2, opacity: 0.28 } },
+  );
+  const mark = makeText(
+    frame,
+    { x: 170, y: 90, w: 320, h: 340 },
+    '引号装饰',
+    '“',
+    280,
+    '#F4B740',
+    { fontWeight: 800, fontFamily: SERIF_FONT, align: 'center', valign: 'middle' },
+    { opacity: 0.32 },
+  );
+  const quote = makeText(
+    frame,
+    { x: 300, y: 268, w: 1320, h: 400 },
+    '金句正文',
+    '把复杂的内容讲简单，\n把重要的观点讲动人。',
+    68,
+    '#F7FAF8',
+    { fontWeight: 700, lineHeight: 1.5, fontFamily: SERIF_FONT, align: 'left', valign: 'middle' },
+  );
+  const divider = makeShape(
+    frame,
+    'roundRect',
+    { x: 304, y: 706, w: 96, h: 6 },
+    '署名分隔线',
+    { type: 'solid', color: '#F4B740', color2: '#F4B740', angle: 0, opacity: 1 },
+    { radius: 3 },
+  );
+  const author = makeText(frame, { x: 304, y: 742, w: 900, h: 58 }, '引用作者', '—— 引用作者 / 职位', 30, '#C9D8D4', { fontWeight: 600, valign: 'middle' });
+  const source = makeText(frame, { x: 304, y: 806, w: 900, h: 44 }, '出处说明', '出处：《书名或演讲名称》', 24, '#9FB8B0', { fontWeight: 400, valign: 'middle' });
+  const star = makeIcon(frame, { x: 1580, y: 836, w: 64, h: 64 }, '星形装饰', 'star', '#F4B740', { strokeWidth: 1.6, opacity: 0.72 });
+  const sparkle = makeIcon(frame, { x: 1450, y: 250, w: 76, h: 76 }, '星光装饰', 'sparkles', '#5FD3C4', { strokeWidth: 1.6, opacity: 0.7 });
+
+  const nodes: SceneNode[] = [bg, glow, ring, mark, quote, divider, author, source, star, sparkle];
+  appendEnterAnimations(nodes, [
+    null, null, null, 'fadeIn', 'riseIn', 'wipeIn', 'fadeIn', 'fadeIn', 'zoomIn', 'zoomIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 活动任务
+function buildActivity(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 900, h: 76 }, '页面标题', '课堂活动', 56, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(
+    frame,
+    { x: 122, y: 150, w: 1100, h: 40 },
+    '页面副标题',
+    '明确任务、分工与时间，让每位同学都有事可做',
+    26,
+    '#5B6B67',
+    { fontWeight: 400 },
+  );
+
+  // 顶部任务横幅
+  const banner = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 212, w: 1680, h: 146 },
+    '活动任务横幅',
+    { type: 'linear', color: '#17594F', color2: '#2B8475', angle: 120, opacity: 1 },
+    { radius: 28, shadow: { enabled: true, color: '#0F352F', blur: 24, offsetX: 0, offsetY: 10, opacity: 0.16 } },
+  );
+  const bannerIcon = makeIcon(frame, { x: 164, y: 250, w: 72, h: 72 }, '活动图标', 'users', '#F4B740', { strokeWidth: 1.8 });
+  const bannerTitle = makeText(
+    frame,
+    { x: 264, y: 230, w: 1460, h: 56 },
+    '活动主题',
+    '小组合作：用 5 分钟完成一次观点碰撞',
+    36,
+    '#F7FAF8',
+    { fontWeight: 700, valign: 'middle' },
+  );
+  const bannerDesc = makeText(
+    frame,
+    { x: 264, y: 286, w: 1460, h: 46 },
+    '活动说明',
+    '四人一组，阅读材料后围绕核心问题讨论，并在白板上写下小组结论。',
+    24,
+    '#CFE9E1',
+    { fontWeight: 400, valign: 'middle' },
+  );
+
+  const tasks = [
+    { no: '01', title: '明确任务', desc: '读题并圈出关键词\n确认小组要解决的问题', time: '1 分钟', icon: 'target', color: '#1D5C54', bg: '#EAF2EF' },
+    { no: '02', title: '分工讨论', desc: '记录员、发言人、计时员\n每人至少贡献一条观点', time: '3 分钟', icon: 'message', color: '#B7791F', bg: '#FDF3D9' },
+    { no: '03', title: '展示成果', desc: '小组代表用 1 分钟汇报\n其他小组补充或提问', time: '1 分钟', icon: 'flag', color: '#C2452D', bg: '#FFF1EA' },
+  ];
+  const nodes: SceneNode[] = [title, subtitle, banner, bannerIcon, bannerTitle, bannerDesc];
+  tasks.forEach((task, index) => {
+    const cardX = 120 + index * 580;
+    const card = makeShape(
+      frame,
+      'roundRect',
+      { x: cardX, y: 398, w: 520, h: 442 },
+      `活动任务卡片 ${task.no}`,
+      { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 1 },
+      {
+        radius: 26,
+        stroke: { color: '#E1EAE7', width: 1.5, opacity: 1 },
+        shadow: { enabled: true, color: '#14532D', blur: 22, offsetX: 0, offsetY: 10, opacity: 0.08 },
+      },
+    );
+    const badge = makeShape(
+      frame,
+      'roundRect',
+      { x: cardX + 36, y: 434, w: 84, h: 84 },
+      `活动序号底块 ${task.no}`,
+      { type: 'solid', color: task.bg, color2: task.bg, angle: 0, opacity: 1 },
+      { radius: 22 },
+    );
+    const no = makeText(
+      frame,
+      { x: cardX + 36, y: 434, w: 84, h: 84 },
+      `活动序号 ${task.no}`,
+      task.no,
+      28,
+      task.color,
+      { fontWeight: 800, align: 'center', valign: 'middle' },
+    );
+    const icon = makeIcon(frame, { x: cardX + 392, y: 438, w: 72, h: 72 }, `活动图标 ${task.no}`, task.icon, task.color, { strokeWidth: 1.8 });
+    const name = makeText(
+      frame,
+      { x: cardX + 40, y: 544, w: 440, h: 58 },
+      `活动标题 ${task.no}`,
+      task.title,
+      32,
+      '#16211F',
+      { fontWeight: 700, valign: 'middle' },
+    );
+    const desc = makeText(
+      frame,
+      { x: cardX + 40, y: 612, w: 440, h: 120 },
+      `活动说明 ${task.no}`,
+      task.desc,
+      25,
+      '#4A5A56',
+      { fontWeight: 400, lineHeight: 1.7, valign: 'top' },
+    );
+    const pill = makeShape(
+      frame,
+      'roundRect',
+      { x: cardX + 40, y: 748, w: 150, h: 48 },
+      `活动时间标签底块 ${task.no}`,
+      { type: 'solid', color: task.bg, color2: task.bg, angle: 0, opacity: 1 },
+      { radius: 24 },
+    );
+    const time = makeText(
+      frame,
+      { x: cardX + 40, y: 748, w: 150, h: 48 },
+      `活动时间 ${task.no}`,
+      task.time,
+      22,
+      task.color,
+      { fontWeight: 600, align: 'center', valign: 'middle' },
+    );
+    nodes.push(card, badge, no, icon, name, desc, pill, time);
+  });
+
+  // 底部成果提交区
+  const output = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 872, w: 1680, h: 116 },
+    '成果提交区',
+    { type: 'solid', color: '#F7F3EA', color2: '#F7F3EA', angle: 0, opacity: 1 },
+    { radius: 24, stroke: { color: '#E8DDC7', width: 1.5, opacity: 1 } },
+  );
+  const outputIcon = makeIcon(frame, { x: 160, y: 898, w: 60, h: 60 }, '成果图标', 'edit', '#B7791F', { strokeWidth: 1.8 });
+  const outputText = makeText(
+    frame,
+    { x: 244, y: 886, w: 1120, h: 88 },
+    '成果提交说明',
+    '成果提交：每组把结论写在卡片上并贴到白板，注明组名与关键词',
+    26,
+    '#4A3B1F',
+    { fontWeight: 500, valign: 'middle' },
+  );
+  const startBtn = makeButton(
+    frame,
+    { x: 1420, y: 890, w: 340, h: 80 },
+    '开始活动按钮',
+    '开始活动',
+    {
+      background: '#1D5C54',
+      hoverBackground: '#26786D',
+      textColor: '#FFFFFF',
+      fontSize: 28,
+      fontWeight: 600,
+      radius: 40,
+      borderColor: '#1D5C54',
+      paddingX: 36,
+    },
+    { icon: 'play', iconPosition: 'left', hoverEffect: 'lift' },
+  );
+  nodes.push(output, outputIcon, outputText, startBtn);
+
+  appendEnterAnimations(nodes, [
+    'riseIn', 'fadeIn', 'fadeIn', 'zoomIn', 'riseIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'fadeIn', 'zoomIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 现场投票
+function buildPoll(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 900, h: 76 }, '页面标题', '现场投票', 56, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(
+    frame,
+    { x: 122, y: 150, w: 1100, h: 40 },
+    '页面副标题',
+    '请观众举手或扫码选择，投票结束后替换为真实占比',
+    26,
+    '#5B6B67',
+    { fontWeight: 400 },
+  );
+  const question = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 210, w: 1680, h: 104 },
+    '投票问题底块',
+    { type: 'linear', color: '#1D5C54', color2: '#2B8475', angle: 120, opacity: 1 },
+    { radius: 24 },
+  );
+  const questionIcon = makeIcon(frame, { x: 160, y: 234, w: 56, h: 56 }, '投票图标', 'thumbsUp', '#F4B740', { strokeWidth: 1.8 });
+  const questionText = makeText(
+    frame,
+    { x: 240, y: 222, w: 1500, h: 80 },
+    '投票问题',
+    '你最期待下一阶段优先推进哪一项？',
+    34,
+    '#F7FAF8',
+    { fontWeight: 700, valign: 'middle' },
+  );
+
+  const options = [
+    { key: 'A', text: '选项一：填写你的第一个投票选项', percent: 42, color: '#1D5C54', bg: '#EAF2EF', bar: '#3E8F83' },
+    { key: 'B', text: '选项二：填写第二个投票选项', percent: 28, color: '#B7791F', bg: '#FDF3D9', bar: '#E0A62F' },
+    { key: 'C', text: '选项三：填写第三个投票选项', percent: 18, color: '#C2452D', bg: '#FFF1EA', bar: '#E46B50' },
+    { key: 'D', text: '选项四：填写第四个投票选项', percent: 12, color: '#3A4C8C', bg: '#EEF1FB', bar: '#6173B7' },
+  ];
+  const nodes: SceneNode[] = [title, subtitle, question, questionIcon, questionText];
+  options.forEach((option, index) => {
+    const rowY = 346 + index * 132;
+    const card = makeShape(
+      frame,
+      'roundRect',
+      { x: 180, y: rowY, w: 1560, h: 108 },
+      `投票选项卡片 ${option.key}`,
+      { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 1 },
+      {
+        radius: 24,
+        stroke: { color: '#E1EAE7', width: 1.5, opacity: 1 },
+        shadow: { enabled: true, color: '#14532D', blur: 18, offsetX: 0, offsetY: 6, opacity: 0.06 },
+      },
+    );
+    const badge = makeShape(
+      frame,
+      'ellipse',
+      { x: 212, y: rowY + 22, w: 64, h: 64 },
+      `选项序号底块 ${option.key}`,
+      { type: 'solid', color: option.bg, color2: option.bg, angle: 0, opacity: 1 },
+    );
+    const keyText = makeText(
+      frame,
+      { x: 212, y: rowY + 22, w: 64, h: 64 },
+      `选项序号 ${option.key}`,
+      option.key,
+      28,
+      option.color,
+      { fontWeight: 800, align: 'center', valign: 'middle' },
+    );
+    const label = makeText(
+      frame,
+      { x: 304, y: rowY + 16, w: 900, h: 76 },
+      `选项文字 ${option.key}`,
+      option.text,
+      28,
+      '#16211F',
+      { fontWeight: 600, valign: 'middle' },
+    );
+    const track = makeShape(
+      frame,
+      'roundRect',
+      { x: 1220, y: rowY + 44, w: 320, h: 20 },
+      `占比轨道 ${option.key}`,
+      { type: 'solid', color: '#EDF2F0', color2: '#EDF2F0', angle: 0, opacity: 1 },
+      { radius: 10 },
+    );
+    const fill = makeShape(
+      frame,
+      'roundRect',
+      { x: 1220, y: rowY + 44, w: Math.round(320 * (option.percent / 100)), h: 20 },
+      `占比填充 ${option.key}`,
+      { type: 'solid', color: option.bar, color2: option.bar, angle: 0, opacity: 1 },
+      { radius: 10 },
+    );
+    const percent = makeText(
+      frame,
+      { x: 1584, y: rowY + 16, w: 120, h: 76 },
+      `占比数值 ${option.key}`,
+      `${option.percent}%`,
+      30,
+      option.color,
+      { fontWeight: 800, align: 'right', valign: 'middle' },
+    );
+    nodes.push(card, badge, keyText, label, track, fill, percent);
+  });
+
+  const hint = makeText(
+    frame,
+    { x: 180, y: 886, w: 1120, h: 48 },
+    '投票提示',
+    '提示：占比为演示数据，可在属性面板中替换；也可使用「选择题」组件实时统计。',
+    22,
+    '#7A8A86',
+    { fontWeight: 400, valign: 'middle' },
+  );
+  const revealBtn = makeButton(
+    frame,
+    { x: 1400, y: 868, w: 340, h: 76 },
+    '查看结果按钮',
+    '查看实时结果',
+    {
+      background: '#1D5C54',
+      hoverBackground: '#26786D',
+      textColor: '#FFFFFF',
+      fontSize: 26,
+      fontWeight: 600,
+      radius: 38,
+      borderColor: '#1D5C54',
+      paddingX: 32,
+    },
+    { icon: 'chartBar', iconPosition: 'left', hoverEffect: 'lift' },
+  );
+  nodes.push(hint, revealBtn);
+
+  appendEnterAnimations(nodes, [
+    'riseIn', 'fadeIn', 'fadeIn', 'zoomIn', 'riseIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'wipeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'wipeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'wipeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn', 'wipeIn', 'fadeIn',
+    'fadeIn', 'zoomIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 讲师介绍
+function buildSpeaker(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 900, h: 76 }, '页面标题', '讲师介绍', 56, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(
+    frame,
+    { x: 122, y: 150, w: 1100, h: 40 },
+    '页面副标题',
+    '用三句话建立信任：他是谁、做过什么、能带来什么',
+    26,
+    '#5B6B67',
+    { fontWeight: 400 },
+  );
+
+  // 左侧深色名片
+  const card = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 218, w: 720, h: 740 },
+    '讲师名片底块',
+    { type: 'linear', color: '#143C36', color2: '#286E63', angle: 150, opacity: 1 },
+    {
+      radius: 32,
+      stroke: { color: '#3FA391', width: 1.5, opacity: 0.5 },
+      shadow: { enabled: true, color: '#0F352F', blur: 28, offsetX: 0, offsetY: 14, opacity: 0.18 },
+    },
+  );
+  const avatarRing = makeShape(
+    frame,
+    'ellipse',
+    { x: 292, y: 292, w: 376, h: 376 },
+    '头像外圈装饰',
+    { type: 'none', color: '#F4B740', color2: '#F4B740', angle: 0, opacity: 0 },
+    { stroke: { color: '#F4B740', width: 3, opacity: 0.5 } },
+  );
+  const avatarBg = makeShape(
+    frame,
+    'ellipse',
+    { x: 332, y: 332, w: 296, h: 296 },
+    '头像底块',
+    { type: 'solid', color: '#24685D', color2: '#24685D', angle: 0, opacity: 1 },
+  );
+  const avatarIcon = makeIcon(frame, { x: 420, y: 412, w: 120, h: 120 }, '头像图标', 'user', '#F4B740', { strokeWidth: 1.6 });
+  const name = makeText(frame, { x: 164, y: 704, w: 632, h: 76 }, '讲师姓名', '讲师姓名', 44, '#F7FAF8', { fontWeight: 800, align: 'center', valign: 'middle' });
+  const role = makeText(
+    frame,
+    { x: 164, y: 782, w: 632, h: 48 },
+    '讲师职位',
+    '职位 / 机构名称',
+    26,
+    '#C9E4DC',
+    { fontWeight: 500, align: 'center', valign: 'middle' },
+  );
+  const tags = ['课程设计', '项目实战', '教学创新'];
+  const nodes: SceneNode[] = [title, subtitle, card, avatarRing, avatarBg, avatarIcon, name, role];
+  tags.forEach((tag, index) => {
+    const pillW = 170;
+    const pillX = 186 + index * 204;
+    const pill = makeShape(
+      frame,
+      'roundRect',
+      { x: pillX, y: 864, w: pillW, h: 46 },
+      `讲师标签底块 ${index + 1}`,
+      { type: 'solid', color: '#2C766A', color2: '#2C766A', angle: 0, opacity: 1 },
+      { radius: 23 },
+    );
+    const text = makeText(
+      frame,
+      { x: pillX, y: 864, w: pillW, h: 46 },
+      `讲师标签 ${index + 1}`,
+      tag,
+      20,
+      '#EAF7F3',
+      { fontWeight: 500, align: 'center', valign: 'middle' },
+    );
+    nodes.push(pill, text);
+  });
+
+  // 右侧简介与三项资历
+  const intro = makeText(
+    frame,
+    { x: 900, y: 218, w: 900, h: 140 },
+    '讲师简介',
+    '用 3～4 行介绍讲师的核心经历、研究方向与教学风格，突出与本次主题相关的专业背景。',
+    26,
+    '#3D4D49',
+    { fontWeight: 400, lineHeight: 1.7, valign: 'top' },
+  );
+  nodes.push(intro);
+
+  const credentials = [
+    { icon: 'trophy', title: '代表成果', desc: '例如：主导完成 X 个项目，获得 Y 项荣誉', color: '#B7791F', bg: '#FDF3D9' },
+    { icon: 'book', title: '著作 / 课程', desc: '例如：出版专著或开发课程，覆盖 N 名学员', color: '#1D5C54', bg: '#EAF2EF' },
+    { icon: 'users', title: '行业影响', desc: '例如：担任行业协会职务或受邀演讲经历', color: '#C2452D', bg: '#FFF1EA' },
+  ];
+  credentials.forEach((item, index) => {
+    const cardY = 386 + index * 170;
+    const c = makeShape(
+      frame,
+      'roundRect',
+      { x: 900, y: cardY, w: 900, h: 146 },
+      `资历卡片 ${index + 1}`,
+      { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 1 },
+      {
+        radius: 24,
+        stroke: { color: '#E1EAE7', width: 1.5, opacity: 1 },
+        shadow: { enabled: true, color: '#14532D', blur: 20, offsetX: 0, offsetY: 8, opacity: 0.07 },
+      },
+    );
+    const iBg = makeShape(
+      frame,
+      'roundRect',
+      { x: 932, y: cardY + 35, w: 76, h: 76 },
+      `资历图标底块 ${index + 1}`,
+      { type: 'solid', color: item.bg, color2: item.bg, angle: 0, opacity: 1 },
+      { radius: 20 },
+    );
+    const ic = makeIcon(frame, { x: 950, y: cardY + 53, w: 40, h: 40 }, `资历图标 ${index + 1}`, item.icon, item.color, { strokeWidth: 1.8 });
+    const text = makeText(
+      frame,
+      { x: 1042, y: cardY + 20, w: 720, h: 106 },
+      `资历文字 ${index + 1}`,
+      `${item.title}\n${item.desc}`,
+      25,
+      '#16211F',
+      { fontWeight: 600, lineHeight: 1.7, valign: 'middle' },
+    );
+    nodes.push(c, iBg, ic, text);
+  });
+
+  const contact = makeText(
+    frame,
+    { x: 900, y: 896, w: 900, h: 46 },
+    '联系方式',
+    '联系方式：邮箱 / 微信 / 个人主页（可在属性面板中替换）',
+    22,
+    '#7A8A86',
+    { fontWeight: 400, valign: 'middle' },
+  );
+  nodes.push(contact);
+
+  appendEnterAnimations(nodes, [
+    'riseIn', 'fadeIn', 'fadeIn', null, 'zoomIn', 'zoomIn', 'riseIn', 'fadeIn',
+    'fadeIn', 'fadeIn', 'fadeIn',
+    'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn',
+    'fadeIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 章节过渡
+function buildDivider(frame: LayoutFrame): SceneNode[] {
+  const bg = makeShape(
+    frame,
+    'rect',
+    { x: 0, y: 0, w: 1920, h: 1080 },
+    '章节背景',
+    { type: 'linear', color: '#14211F', color2: '#23443E', angle: 140, opacity: 1 },
+  );
+  const glow = makeShape(
+    frame,
+    'ellipse',
+    { x: 1320, y: -120, w: 720, h: 720 },
+    '章节光晕装饰',
+    { type: 'linear', color: '#F4B740', color2: '#E4572E', angle: 135, opacity: 0.16 },
+  );
+  const ring = makeShape(
+    frame,
+    'ellipse',
+    { x: 1280, y: 250, w: 460, h: 460 },
+    '章节圆环装饰',
+    { type: 'none', color: '#5FD3C4', color2: '#5FD3C4', angle: 0, opacity: 0 },
+    { stroke: { color: '#5FD3C4', width: 2, opacity: 0.35 } },
+  );
+  const bigNo = makeText(
+    frame,
+    { x: 110, y: 190, w: 760, h: 360 },
+    '章节大编号',
+    '02',
+    300,
+    '#F4B740',
+    { fontWeight: 800, lineHeight: 1, letterSpacing: -4 },
+    { opacity: 0.26 },
+  );
+  const kicker = makeText(frame, { x: 132, y: 402, w: 700, h: 50 }, '章节英文标签', 'PART 02 · 关键章节', 26, '#F4B740', { fontWeight: 600, letterSpacing: 4, valign: 'middle' });
+  const chapter = makeText(
+    frame,
+    { x: 128, y: 470, w: 1260, h: 180 },
+    '章节标题',
+    '章节标题写在\n这里',
+    88,
+    '#F7FAF8',
+    { fontWeight: 800, lineHeight: 1.25, letterSpacing: 1, valign: 'middle' },
+  );
+  const line = makeShape(
+    frame,
+    'roundRect',
+    { x: 132, y: 676, w: 140, h: 6 },
+    '章节分隔线',
+    { type: 'solid', color: '#5FD3C4', color2: '#5FD3C4', angle: 0, opacity: 0.9 },
+    { radius: 3 },
+  );
+  const desc = makeText(
+    frame,
+    { x: 132, y: 706, w: 1000, h: 72 },
+    '章节导语',
+    '用一句话说明本章要解决的问题，或本部分将展开的内容。',
+    28,
+    '#C9D8D4',
+    { fontWeight: 400, lineHeight: 1.6, valign: 'middle' },
+  );
+
+  const nodes: SceneNode[] = [bg, glow, ring, bigNo, kicker, chapter, line, desc];
+  // 四个章节进度胶囊：当前第二个高亮
+  const sections = ['开场', '现状', '方案', '行动'];
+  sections.forEach((section, index) => {
+    const active = index === 1;
+    const pillX = 132 + index * 240;
+    const pill = makeShape(
+      frame,
+      'roundRect',
+      { x: pillX, y: 864, w: 200, h: 64 },
+      `章节进度胶囊 ${index + 1}`,
+      { type: 'solid', color: active ? '#F4B740' : '#2C4A45', color2: active ? '#F4B740' : '#2C4A45', angle: 0, opacity: 1 },
+      { radius: 32, stroke: { color: active ? '#F4B740' : '#3D635C', width: 1.5, opacity: 0.8 } },
+    );
+    const label = makeText(
+      frame,
+      { x: pillX, y: 864, w: 200, h: 64 },
+      `章节进度文字 ${index + 1}`,
+      `0${index + 1}  ${section}`,
+      22,
+      active ? '#143224' : '#A9C7B6',
+      { fontWeight: active ? 700 : 500, align: 'center', valign: 'middle' },
+    );
+    nodes.push(pill, label);
+  });
+
+  appendEnterAnimations(nodes, [
+    null, null, null, 'zoomIn', 'wipeIn', 'riseIn', 'wipeIn', 'fadeIn',
+    'riseIn', 'fadeIn', 'riseIn', 'fadeIn', 'riseIn', 'fadeIn', 'riseIn', 'fadeIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 数据来源
+function buildSources(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 1000, h: 76 }, '页面标题', '数据来源与口径', 56, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(
+    frame,
+    { x: 122, y: 150, w: 1200, h: 40 },
+    '页面副标题',
+    '注明每项数据的出处、统计范围与更新时间，让结论更可信',
+    26,
+    '#5B6B67',
+    { fontWeight: 400 },
+  );
+
+  const sources = [
+    { icon: 'database', name: '内部业务系统', scope: '订单、客户与交付台账', note: '统计周期：2026 年 1–12 月', color: '#1D5C54', bg: '#EAF2EF' },
+    { icon: 'globe', name: '公开行业报告', scope: '市场规模与增速预测', note: '发布机构：某某研究院（示例）', color: '#B7791F', bg: '#FDF3D9' },
+    { icon: 'users', name: '用户调研问卷', scope: 'N=1,024 份有效样本', note: '调研时间：2026 年 10 月', color: '#2B5BA8', bg: '#EAF0FB' },
+  ];
+  const nodes: SceneNode[] = [title, subtitle];
+  sources.forEach((source, index) => {
+    const cardX = 120 + index * 580;
+    const card = makeShape(
+      frame,
+      'roundRect',
+      { x: cardX, y: 216, w: 520, h: 360 },
+      `数据来源卡片 ${index + 1}`,
+      { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 1 },
+      {
+        radius: 26,
+        stroke: { color: '#E1EAE7', width: 1.5, opacity: 1 },
+        shadow: { enabled: true, color: '#14532D', blur: 22, offsetX: 0, offsetY: 10, opacity: 0.08 },
+      },
+    );
+    const iconBg = makeShape(
+      frame,
+      'roundRect',
+      { x: cardX + 36, y: 252, w: 84, h: 84 },
+      `数据来源图标底块 ${index + 1}`,
+      { type: 'solid', color: source.bg, color2: source.bg, angle: 0, opacity: 1 },
+      { radius: 22 },
+    );
+    const ic = makeIcon(frame, { x: cardX + 54, y: 270, w: 48, h: 48 }, `数据来源图标 ${index + 1}`, source.icon, source.color, { strokeWidth: 1.8 });
+    const no = makeText(
+      frame,
+      { x: cardX + 392, y: 264, w: 92, h: 50 },
+      `数据来源编号 ${index + 1}`,
+      `来源 0${index + 1}`,
+      20,
+      '#8A9A96',
+      { fontWeight: 500, align: 'right', valign: 'middle' },
+    );
+    const text = makeText(
+      frame,
+      { x: cardX + 36, y: 362, w: 448, h: 186 },
+      `数据来源说明 ${index + 1}`,
+      `${source.name}\n${source.scope}\n${source.note}`,
+      24,
+      '#16211F',
+      { fontWeight: 500, lineHeight: 1.75, valign: 'top' },
+    );
+    nodes.push(card, iconBg, ic, no, text);
+  });
+
+  // 口径说明框
+  const note = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 624, w: 1680, h: 316 },
+    '统计口径说明底块',
+    { type: 'solid', color: '#F7F3EA', color2: '#F7F3EA', angle: 0, opacity: 1 },
+    { radius: 26, stroke: { color: '#E8DDC7', width: 1.5, opacity: 1 } },
+  );
+  const noteTitle = makeText(
+    frame,
+    { x: 164, y: 654, w: 900, h: 52 },
+    '口径说明标题',
+    '统计口径说明',
+    30,
+    '#3E2F12',
+    { fontWeight: 700, valign: 'middle' },
+  );
+  const noteBody = makeText(
+    frame,
+    { x: 164, y: 718, w: 1580, h: 190 },
+    '口径说明正文',
+    '1. 指标定义：说明每个核心指标的计算公式与包含范围。\n2. 去重规则：说明重复订单、退款与跨期数据的处理方式。\n3. 对比口径：同比 / 环比采用同一统计范围，缺失值不参与计算。\n4. 四舍五入：占比与金额统一保留一位小数，合计可能存在尾差。',
+    24,
+    '#5C4A28',
+    { fontWeight: 400, lineHeight: 1.85, valign: 'top' },
+  );
+  const footnote = makeText(
+    frame,
+    { x: 120, y: 964, w: 1680, h: 40 },
+    '数据来源脚注',
+    '注：以上来源与数据仅为版式示例，正式汇报请替换为真实出处并保留原始链接或附件。',
+    21,
+    '#8A9A96',
+    { fontWeight: 400, valign: 'middle' },
+  );
+  nodes.push(note, noteTitle, noteBody, footnote);
+
+  appendEnterAnimations(nodes, [
+    'riseIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'fadeIn', 'fadeIn', 'fadeIn',
+  ]);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 互动讨论
+function buildDiscussion(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 900, h: 76 }, '页面标题', '互动讨论', 56, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(
+    frame,
+    { x: 122, y: 150, w: 1200, h: 40 },
+    '页面副标题',
+    '先独立思考，再小组交流，最后全班分享',
+    26,
+    '#5B6B67',
+    { fontWeight: 400 },
+  );
+
+  // 核心讨论问题卡
+  const questionCard = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 212, w: 1680, h: 156 },
+    '讨论问题底块',
+    { type: 'linear', color: '#FDF3D9', color2: '#FFF9EC', angle: 120, opacity: 1 },
+    { radius: 26, stroke: { color: '#F1DFB2', width: 1.5, opacity: 1 } },
+  );
+  const questionIconBg = makeShape(
+    frame,
+    'roundRect',
+    { x: 160, y: 254, w: 76, h: 76 },
+    '讨论问题图标底块',
+    { type: 'solid', color: '#F4B740', color2: '#F4B740', angle: 0, opacity: 1 },
+    { radius: 20 },
+  );
+  const questionIcon = makeIcon(frame, { x: 178, y: 272, w: 40, h: 40 }, '讨论问题图标', 'message', '#3E2F12', { strokeWidth: 1.8 });
+  const questionText = makeText(
+    frame,
+    { x: 268, y: 228, w: 1480, h: 124 },
+    '讨论问题',
+    '核心问题：在这里写下值得讨论的开放性问题，引导学生结合材料表达观点并说明理由。',
+    32,
+    '#3E2F12',
+    { fontWeight: 700, lineHeight: 1.5, valign: 'middle' },
+  );
+
+  const views = [
+    { label: '观点 A', icon: 'thumbsUp', color: '#1D5C54', bg: '#EAF2EF', border: '#CFE3DC', lines: '· 支持理由一：结合材料或数据说明\n· 支持理由二：联系生活经验举例\n· 可能的反驳与回应' },
+    { label: '观点 B', icon: 'users', color: '#C2452D', bg: '#FFF1EA', border: '#F7D2C6', lines: '· 反对理由一：指出前提或边界条件\n· 反对理由二：提出替代方案或代价\n· 可能的反驳与回应' },
+  ];
+  const nodes: SceneNode[] = [title, subtitle, questionCard, questionIconBg, questionIcon, questionText];
+  views.forEach((view, index) => {
+    const colX = index === 0 ? 120 : 980;
+    const card = makeShape(
+      frame,
+      'roundRect',
+      { x: colX, y: 404, w: 820, h: 422 },
+      `${view.label}卡片`,
+      { type: 'solid', color: view.bg, color2: view.bg, angle: 0, opacity: 1 },
+      { radius: 26, stroke: { color: view.border, width: 1.5, opacity: 1 } },
+    );
+    const badgeBg = makeShape(
+      frame,
+      'roundRect',
+      { x: colX + 36, y: 440, w: 180, h: 56 },
+      `${view.label}标签底块`,
+      { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 0.85 },
+      { radius: 28 },
+    );
+    const badgeIcon = makeIcon(frame, { x: colX + 54, y: 452, w: 32, h: 32 }, `${view.label}图标`, view.icon, view.color, { strokeWidth: 2 });
+    const badgeText = makeText(
+      frame,
+      { x: colX + 98, y: 440, w: 110, h: 56 },
+      `${view.label}文字`,
+      view.label,
+      24,
+      view.color,
+      { fontWeight: 700, valign: 'middle' },
+    );
+    const body = makeText(
+      frame,
+      { x: colX + 40, y: 528, w: 740, h: 260 },
+      `${view.label}内容`,
+      view.lines,
+      26,
+      '#2B3A36',
+      { fontWeight: 500, lineHeight: 2, valign: 'top' },
+    );
+    nodes.push(card, badgeBg, badgeIcon, badgeText, body);
+  });
+
+  // 底部讨论规则与开始按钮
+  const rules = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 870, w: 1680, h: 118 },
+    '讨论规则底块',
+    { type: 'solid', color: '#FFFFFF', color2: '#FFFFFF', angle: 0, opacity: 1 },
+    { radius: 24, stroke: { color: '#E1EAE7', width: 1.5, opacity: 1 }, shadow: { enabled: true, color: '#14532D', blur: 18, offsetX: 0, offsetY: 6, opacity: 0.07 } },
+  );
+  const ruleIcon = makeIcon(frame, { x: 160, y: 899, w: 60, h: 60 }, '讨论规则图标', 'clock', '#1D5C54', { strokeWidth: 1.8 });
+  const ruleText = makeText(
+    frame,
+    { x: 244, y: 884, w: 1140, h: 90 },
+    '讨论规则文字',
+    '讨论规则：独立思考 1 分钟 → 组内轮流发言 → 每组派代表用 1 分钟分享\n发言要求：先给观点，再给理由，最后回应不同意见',
+    23,
+    '#3D4D49',
+    { fontWeight: 500, lineHeight: 1.7, valign: 'middle' },
+  );
+  const startBtn = makeButton(
+    frame,
+    { x: 1430, y: 891, w: 330, h: 76 },
+    '开始讨论按钮',
+    '开始计时讨论',
+    {
+      background: '#1D5C54',
+      hoverBackground: '#26786D',
+      textColor: '#FFFFFF',
+      fontSize: 26,
+      fontWeight: 600,
+      radius: 38,
+      borderColor: '#1D5C54',
+      paddingX: 32,
+    },
+    { icon: 'play', iconPosition: 'left', hoverEffect: 'lift' },
+  );
+  nodes.push(rules, ruleIcon, ruleText, startBtn);
+
+  appendEnterAnimations(nodes, [
+    'riseIn', 'fadeIn', 'fadeIn', 'zoomIn', 'zoomIn', 'riseIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'zoomIn', 'fadeIn', 'fadeIn',
+    'riseIn', 'zoomIn', 'fadeIn', 'zoomIn',
+  ]);
+  return nodes;
+}
+
 const LAYOUT_BUILDERS: Record<string, (frame: LayoutFrame) => SceneNode[]> = {
   cover: buildCover,
   agenda: buildAgenda,
@@ -972,6 +2029,14 @@ const LAYOUT_BUILDERS: Record<string, (frame: LayoutFrame) => SceneNode[]> = {
   dashboard: buildDashboard,
   summary: buildSummary,
   ending: buildEnding,
+  case: buildCase,
+  quote: buildQuote,
+  activity: buildActivity,
+  poll: buildPoll,
+  speaker: buildSpeaker,
+  divider: buildDivider,
+  sources: buildSources,
+  discussion: buildDiscussion,
 };
 
 /** 按版式 ID 与画布尺寸生成整套版式节点；未知 ID 返回空数组 */

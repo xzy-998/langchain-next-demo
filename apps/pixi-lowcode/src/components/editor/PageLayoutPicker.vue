@@ -5,6 +5,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import { vModalFocus } from '@/lib/modalFocus';
 import { formatRelativeTime } from '@/shared/format';
 import { PAGE_LAYOUTS, type PageLayoutMeta } from '@/lib/pageTemplates';
 import { useEditorStore } from '@/stores/editor';
@@ -47,6 +48,14 @@ const LAYOUT_ICONS: Record<string, string> = {
   dashboard: 'chartBar',
   summary: 'lightbulb',
   ending: 'flag',
+  case: 'briefcase',
+  quote: 'message',
+  activity: 'users',
+  poll: 'thumbsUp',
+  speaker: 'user',
+  divider: 'bookmark',
+  sources: 'database',
+  discussion: 'message',
 };
 
 /** 版式分类对应的主题色，用于色块图标与强调 */
@@ -54,6 +63,7 @@ const CATEGORY_COLORS: Record<PageLayoutMeta['category'], string> = {
   基础: '#1d5c54',
   教学: '#c98f17',
   汇报: '#1e9e72',
+  互动: '#c2452d',
 };
 
 /** 将内置版式元数据整理为卡片展示数据 */
@@ -200,7 +210,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="modal-mask" @click.self="close">
+    <div v-if="open" v-modal-focus class="modal-mask" @click.self="close">
       <div class="modal-card layout-picker-card" role="dialog" aria-modal="true" aria-label="新建页面或插入版式">
         <div class="modal-head">
           <div>
@@ -384,7 +394,7 @@ onBeforeUnmount(() => {
   color: var(--text-2);
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 18px;
   text-align: center;
 }

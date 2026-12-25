@@ -63,10 +63,10 @@ function onNameKeydown(event: KeyboardEvent): void {
   }
 }
 
-/** 保存并返回项目库 */
+/** 保存并返回项目库，带 #projects 锚点定位到「我的项目」区 */
 async function goHome(): Promise<void> {
   await store.flushSave();
-  void router.push({ name: 'home' });
+  void router.push({ name: 'home', hash: '#projects' });
 }
 </script>
 
@@ -91,13 +91,36 @@ async function goHome(): Promise<void> {
         @blur="commitName"
         @keydown="onNameKeydown"
       />
-      <span class="save-pill" :class="`tone-${saveInfo.tone}`">
+      <span class="save-pill" :class="`tone-${saveInfo.tone}`" :title="saveInfo.label">
         <i class="save-dot"></i>
         <span>{{ saveInfo.label }}</span>
       </span>
     </div>
 
     <div class="ed-header-center">
+      <!-- 窄屏面板开关：切换左侧页面/图层/素材与右侧属性抽屉 -->
+      <button
+        type="button"
+        class="hdr-btn mobile-panel-btn header-left-toggle"
+        :class="{ 'is-on': !store.leftCollapsed }"
+        title="展开或收起左侧面板"
+        aria-label="展开或收起左侧面板"
+        :aria-pressed="!store.leftCollapsed"
+        @click="store.leftCollapsed = !store.leftCollapsed"
+      >
+        <UiIcon name="layers" :size="17" />
+      </button>
+      <button
+        type="button"
+        class="hdr-btn mobile-panel-btn header-inspector-toggle"
+        :class="{ 'is-on': !store.inspectorCollapsed }"
+        title="展开或收起属性面板"
+        aria-label="展开或收起属性面板"
+        :aria-pressed="!store.inspectorCollapsed"
+        @click="store.inspectorCollapsed = !store.inspectorCollapsed"
+      >
+        <UiIcon name="settings" :size="17" />
+      </button>
       <button
         type="button"
         class="hdr-btn"
@@ -123,8 +146,20 @@ async function goHome(): Promise<void> {
       <button type="button" class="hdr-btn" title="查找与替换（Ctrl+F）" aria-label="查找与替换" @click="store.openSearch()">
         <UiIcon name="search" :size="17" />
       </button>
+      <!-- 历史版本与备份恢复入口 -->
+      <button type="button" class="hdr-btn btn-history" title="历史版本与备份" aria-label="历史版本与备份" @click="store.showHistory = true">
+        <UiIcon name="clock" :size="17" />
+      </button>
+      <!-- 模板快速改造入口 -->
+      <button type="button" class="hdr-btn btn-customize" title="模板快速改造" aria-label="模板快速改造" @click="store.showCustomize = true">
+        <UiIcon name="sparkles" :size="17" />
+      </button>
       <button type="button" class="hdr-btn" title="快捷键说明（?）" aria-label="快捷键说明" @click="store.showShortcuts = true">
         <UiIcon name="keyboard" :size="17" />
+      </button>
+      <!-- 使用帮助入口：打开应用内帮助中心（也可按 F1） -->
+      <button type="button" class="hdr-btn btn-help" title="使用帮助（F1）" aria-label="使用帮助" @click="store.showHelp = true">
+        <UiIcon name="help" :size="17" />
       </button>
       <button type="button" class="hdr-btn" :title="store.timelineOpen ? '收起时间线' : '展开时间线'" :aria-label="store.timelineOpen ? '收起时间线' : '展开时间线'" @click="store.toggleTimeline()">
         <UiIcon name="chartBar" :size="17" />
@@ -290,6 +325,17 @@ async function goHome(): Promise<void> {
   opacity: 0.32;
   cursor: not-allowed;
 }
+.hdr-btn.is-on {
+  background: rgba(244, 183, 64, 0.22);
+  color: var(--gold);
+}
+.mobile-panel-btn {
+  display: none;
+}
+/* 属性面板在所有宽度下都可从顶栏收起或展开 */
+.mobile-panel-btn.header-inspector-toggle {
+  display: inline-flex;
+}
 .hdr-sep {
   width: 1px;
   height: 18px;
@@ -322,12 +368,54 @@ async function goHome(): Promise<void> {
   background: rgba(255, 255, 255, 0.18);
   border-color: rgba(255, 255, 255, 0.26);
 }
-@media (max-width: 980px) {
+@media (max-width: 1100px) {
+  .header-inspector-toggle {
+    display: inline-flex;
+  }
   .header-settings span {
     display: none;
   }
   .save-pill {
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+  .save-pill.tone-ok span {
     display: none;
+  }
+}
+@media (max-width: 900px) {
+  .header-left-toggle {
+    display: inline-flex;
+  }
+}
+@media (max-width: 760px) {
+  .ed-header {
+    padding: 0 6px 0 4px;
+  }
+  .header-brand {
+    display: none;
+  }
+  .header-name {
+    max-width: 100px;
+    font-size: 13px;
+  }
+  .ed-header-center {
+    padding: 0 4px;
+  }
+  .hdr-btn {
+    width: 28px;
+  }
+  .btn-history,
+  .btn-customize {
+    display: none;
+  }
+  .header-preview span,
+  .header-export span {
+    display: none;
+  }
+  .header-preview,
+  .header-export {
+    padding: 0 9px;
   }
 }
 </style>

@@ -1,17 +1,20 @@
 /**
  * 内置模板：勾股定理：直角三角形三边的关系
  * 人教版八年级数学互动课件，同时作为产品旗舰示例项目：
- * 方格纸 + 墨蓝 + 朱红的手写数学笔记视觉，8 页覆盖 15 类节点、
- * 全部 13 种交互动作、6 类节点事件、4 类页面事件（pageEnter / pageLeave /
+ * 方格纸 + 墨蓝 + 朱红的手写数学笔记视觉，10 页覆盖 20 类节点
+ * （原 15 类 + 步骤条、滑块、填空题、拖拽排序、连线配对）、
+ * 全部 15 种交互动作、6 类节点事件、4 类页面事件（pageEnter / pageLeave /
  * keyDown / backgroundClick）与 6 组动画预设。
+ * 第 9 页「数学史：赵爽弦图与勾股数」与第 10 页「分层闯关：勾股定理练习」
+ * 为新增拓展页，分别承载数学史故事与分层互动练习。
  */
 
 import { createBlankClip } from '@/shared/animationPresets';
 import { SERIF_FONT } from '@/shared/palette';
 import type { Asset, ButtonNode, GroupNode, Page, Project, SceneNode, TextNode } from '@/shared/types';
 import {
-  act, add, animate, btn, chart, effect, flip, group, hotspot, icon, img, interact,
-  makeProject, notes, page, progress, quiz, shape, t, table, tabs, timer, vars, when,
+  act, add, animate, btn, chart, effect, fillBlank, flip, group, hotspot, icon, img, interact,
+  makeProject, matching, page, progress, quiz, richNotes, shape, slider, sortable, stepper, t, table, tabs, timer, vars, when,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -134,7 +137,7 @@ function buildCoverPage(): Page {
     { type: 'fade', duration: 520, easing: 'easeOutCubic' },
   );
 
-  const num = pageNum('pyth-cv-num', '01 / 08', true);
+  const num = pageNum('pyth-cv-num', '01 / 10', true);
   const kick = t({
     id: 'pyth-cv-kicker', name: '栏目眉标', x: 130, y: 190, width: 760, height: 42, text: '人教版八年级数学 · 第 17 章',
     style: { fontSize: 26, fontWeight: 600, color: C.gold, letterSpacing: 4, valign: 'middle', lineHeight: 1.3 },
@@ -187,7 +190,7 @@ function buildCoverPage(): Page {
   interact(fullBtn, 'click', [act.fullscreen(false)]);
 
   const hint = t({
-    id: 'pyth-cv-hint', name: '操作提示', x: 700, y: 866, width: 400, height: 36, text: '点击开始探究 · 共 8 页',
+    id: 'pyth-cv-hint', name: '操作提示', x: 700, y: 866, width: 400, height: 36, text: '点击开始探究 · 共 10 页',
     style: { fontSize: 20, fontWeight: 400, color: C.onDarkMuted, valign: 'middle' },
   });
 
@@ -195,7 +198,7 @@ function buildCoverPage(): Page {
   const halo = shape('ellipse', { id: 'pyth-cv-halo', name: '背景光晕', x: 10, y: 10, width: 640, height: 640, fill: { type: 'solid', color: C.teal, opacity: 0.1 } });
   const ring = shape('ellipse', { id: 'pyth-cv-ring', name: '装饰圆环', x: 40, y: 40, width: 580, height: 580, fill: { type: 'none' }, stroke: { color: C.gold, width: 2, opacity: 0.35 } });
   const art = img({
-    id: 'pyth-cv-art', name: '勾股定理示意图', x: 50, y: 50, width: 560, height: 560, assetId: 'asset-cover-art', fit: 'contain', radius: 0,
+    id: 'pyth-cv-art', name: '勾股定理示意图', alt: '勾股定理示意图：以直角三角形三边向外作正方形，展示两条直角边平方和等于斜边平方的面积关系', x: 50, y: 50, width: 560, height: 560, assetId: 'asset-cover-art', fit: 'contain', radius: 0,
     border: { color: '#FFFFFF', width: 0 }, shadow: { enabled: true, color: '#050D1F', blur: 36, offsetX: 0, offsetY: 16, opacity: 0.35 },
   });
   const decoSq = shape('roundRect', { id: 'pyth-cv-deco-sq', name: '装饰金色方块', x: 590, y: 112, width: 28, height: 28, radius: 6, rotation: 18, fill: { type: 'solid', color: C.gold, opacity: 0.9 } });
@@ -220,7 +223,23 @@ function buildCoverPage(): Page {
   animate(art, 'float', { startMode: 'delay', delay: 420, duration: 4200 });
   animate(decoDot, 'pulseLoop', { startMode: 'delay', delay: 900, duration: 1800 });
 
-  notes(p, '【开场约 1 分钟】先看右侧 3-4-5 示意图：三条边外侧正方形面积分别是 9、16、25。本节课为人教版八年级数学第 17 章《勾股定理》，共 8 页。请先猜一猜两个小正方形面积之和与大正方形的关系，再点击「开始探究」（使用 gotoPage next 翻到下一页）；可点「全屏演示」或按 F 全屏。本课件也是平台功能示例，第 7 页可体验所有交互动作。');
+  richNotes(p, {
+    minutes: 1,
+    opening: true,
+    script: '先看右侧 3-4-5 示意图：三条边外侧正方形面积分别是 9、16、25。本节课为人教版八年级数学第 17 章《勾股定理》，共 10 页。请先猜一猜两个小正方形面积之和与大正方形的关系，再点击「开始探究」（使用 gotoPage next 翻到下一页）；可点「全屏演示」或按 F 全屏。本课件也是平台功能示例，第 7 页可体验所有交互动作。今天的路线是：先数方格发现规律，再用赵爽弦图说明为什么，接着解决梯子与旗杆问题，最后走进数学史并完成分层闯关。',
+    goal: '用 3-4-5 示意图激发猜想，明确本课主题 a² + b² = c² 与 10 页学习路线。',
+    points: [
+      '右侧示意图中三个正方形面积分别为 9、16、25，先让学生猜两个小正方形面积之和与大正方形面积的关系。',
+      '本课共 10 页：封面、学习目标、探究一、探究二、应用与勾股数、随堂测验、交互演示台、课堂小结、数学史拓展、分层闯关。',
+      '第 9 页讲《周髀算经》与赵爽弦图，第 10 页是基础关、提升关、挑战关三层练习。',
+      '操作入口：点击「开始探究」翻到下一页，点击「全屏演示」或按 F 进入全屏。',
+    ],
+    question: '观察右侧三个正方形，两个小正方形的面积之和与大正方形面积之间，可能藏着什么关系？',
+    answer: '3² + 4² = 9 + 16 = 25 = 5²，两个小正方形面积之和恰好等于大正方形面积。',
+    operation: '点击「开始探究」进入第 2 页；投影时点击「全屏演示」或按键盘 F 进入全屏，按 Esc 退出；第 7 页交互演示台可体验全部交互动作。',
+    transition: '带着这个猜想，我们先用 1.5 分钟明确本节课要弄懂的四件事。',
+    board: 'Rt△ABC 中，∠C = 90° ⇒ a² + b² = c²（c 为斜边）',
+  });
   return p;
 }
 
@@ -232,7 +251,7 @@ function buildGoalsPage(): Page {
     { type: 'slideLeft', duration: 480, easing: 'easeInOutCubic' },
   );
 
-  const num = pageNum('pyth-gl-num', '02 / 08');
+  const num = pageNum('pyth-gl-num', '02 / 10');
   const kick = kicker('pyth-gl-kicker', '学习目标 · LEARNING GOALS');
   const title = titleNode('pyth-gl-title', '这节课，我们要弄懂四件事', 1100);
   const lead = t({
@@ -299,7 +318,7 @@ function buildGoalsPage(): Page {
     id: 'pyth-gl-summary', label: '直达课堂小结', x: 1536, y: 910, width: 264, height: 56,
     icon: 'book', tone: 'plain', fontSize: 20, radius: 28, name: '直达课堂小结按钮',
   });
-  interact(summaryBtn, 'click', [act.last()]);
+  interact(summaryBtn, 'click', [act.goto('pyth-summary')]);
 
   add(p, kick, num, title, lead, ...cards, note, tips, back, cta, hint, summaryBtn);
 
@@ -315,7 +334,22 @@ function buildGoalsPage(): Page {
   animate(hint, 'fadeIn', { startMode: 'afterPrev', delay: 30, duration: 520 });
   animate(summaryBtn, 'fadeIn', { startMode: 'afterPrev', delay: 0, duration: 520 });
 
-  notes(p, '【约 1.5 分钟】请四位同学各读一条目标，圈出四个动词：看得见、说得清、用得上、会验证。强调：斜边是直角所对的边，也是最长边；勾股定理只适用于直角三角形，便签里的“在 Rt△ABC 中”不能丢。可顺手让学生试试方向键、F 键与目录按钮。读完点击「进入探究」；「返回封面」使用 gotoPage prev 动作，右下角「直达课堂小结」使用 gotoPage last 可直接跳到第 8 页。【编辑提示】本页演示分组卡片、图标节点与 delay / withPrev / afterPrev 穿插入场。');
+  richNotes(p, {
+    minutes: 1.5,
+    script: '请四位同学各读一条目标，圈出四个动词：看得见、说得清、用得上、会验证。强调：斜边是直角所对的边，也是最长边；勾股定理只适用于直角三角形，便签里的“在 Rt△ABC 中”不能丢。可顺手让学生试试方向键、F 键与目录按钮。读完点击「进入探究」；「返回封面」使用 gotoPage prev 动作，右下角「直达课堂小结」使用 gotoPage page 直接跳到第 8 页。【编辑提示】本页演示分组卡片、图标节点与 delay / withPrev / afterPrev 穿插入场。',
+    goal: '明确本课四条学习目标，知道斜边的定义与勾股定理的适用条件。',
+    points: [
+      '四个动词：看得见、说得清、用得上、会验证，分别对应观察、表述、应用与证明。',
+      '斜边是直角所对的边，也是三角形中最长的边；两条直角边夹着直角。',
+      '定理只适用于直角三角形，书写时不能丢掉「在 Rt△ABC 中，∠C = 90°」。',
+      '入门操作：方向键翻页、F 全屏、目录按钮跳页，热点、翻转卡片、标签页与按钮都可以点。',
+    ],
+    question: '在 Rt△ABC 中，∠C = 90°，斜边是哪一条边？它有什么特点？',
+    answer: '斜边是直角所对的边 AB，也是三条边中最长的一条；两条直角边是 AC 与 BC。',
+    operation: '请四位同学轮流朗读目标卡片；点击「进入探究」前往第 3 页，点击「返回封面」回到第 1 页，点击右下角「直达课堂小结」直接跳到第 8 页。编辑提示：本页演示分组卡片、图标节点与 delay / withPrev / afterPrev 穿插入场。',
+    transition: '目标清楚了，下面进入探究一：在方格纸上数一数三个正方形的面积。',
+    board: 'Rt△ABC，∠C = 90° ⇒ a² + b² = c²；斜边：直角所对、最长',
+  });
   return p;
 }
 
@@ -328,7 +362,7 @@ function buildExplorePage(): Page {
   );
 
   const kick = kicker('pyth-ex-kicker', '探究一 · EXPLORE');
-  const num = pageNum('pyth-ex-num', '03 / 08');
+  const num = pageNum('pyth-ex-num', '03 / 10');
   const title = titleNode('pyth-ex-title', '直角边上的两个正方形，拼得出斜边上的正方形吗？', 1500);
 
   // 左侧几何图（分组内使用相对坐标，1 单位 = 46px）：3-4-5 直角三角形与三边正方形
@@ -473,7 +507,22 @@ function buildExplorePage(): Page {
   animate(hint, 'fadeIn', { startMode: 'delay', delay: 780, duration: 520 });
   [hsA, hsB, hsC].forEach((item) => animate(item, 'pop', { trigger: 'click', duration: 520 }));
 
-  notes(p, '【约 4 分钟】看图：直角边 a = 3、b = 4，斜边 c = 5，三个正方形方格数为 9、16、25。依次点击三个热点核对 a² = 9、b² = 16、c² = 25（点击时触发 pop 反馈），并说明 9 + 16 = 25。看柱状图与右侧环形图：三个面积合计 50 格，占比分别为 18%、32%、50%，斜边正方形正好占一半。追问：这是巧合吗？点击「显示 / 隐藏推导」展开结论卡片，点击「重播进度动画」看进度从 0 填到 100%。最后追问“换一个直角三角形还成立吗？”，点击「为什么一定成立？」。本页 pageLeave 会写入 explore_done = yes，第 4 页据此展示接续提示。【编辑提示】本页演示柱状图与环形图 chartReveal、进度条手动关键帧片段、热点气泡、隐藏分组 toggle + rise 与悬停 hoverLift、页面级 pageLeave；进度条自定义片段可在属性面板预览。');
+  richNotes(p, {
+    minutes: 4,
+    script: '看图：直角边 a = 3、b = 4，斜边 c = 5，三个正方形方格数为 9、16、25。依次点击三个热点核对 a² = 9、b² = 16、c² = 25（点击时触发 pop 反馈），并说明 9 + 16 = 25。看柱状图与右侧环形图：三个面积合计 50 格，占比分别为 18%、32%、50%，斜边正方形正好占一半。追问：这是巧合吗？点击「显示 / 隐藏推导」展开结论卡片，点击「重播进度动画」看进度从 0 填到 100%。最后追问“换一个直角三角形还成立吗？”，点击「为什么一定成立？」。本页 pageLeave 会写入 explore_done = yes，第 4 页据此展示接续提示。【编辑提示】本页演示柱状图与环形图 chartReveal、进度条手动关键帧片段、热点气泡、隐藏分组 toggle + rise 与悬停 hoverLift、页面级 pageLeave；进度条自定义片段可在属性面板预览。',
+    goal: '通过数方格发现 a² + b² = c² 的面积模型，会读取柱状图与环形图比较面积，并提出“是否普遍成立”的问题。',
+    points: [
+      '直角边 a = 3、b = 4，斜边 c = 5，三个正方形分别有 9、16、25 个小方格。',
+      '9 + 16 = 25，两直角边上的正方形面积之和等于斜边上的正方形面积。',
+      '柱状图对比 9、16、25；环形图显示三块面积合计 50 格，占比 18%、32%、50%，斜边正方形占一半。',
+      '“换一个直角三角形还成立吗？”需要证明回答；离开本页会写入 explore_done = yes，第 4 页据此显示接续提示。',
+    ],
+    question: '观察柱状图与环形图，两个小正方形面积之和与大正方形面积有什么关系？这只是 3-4-5 的巧合吗？',
+    answer: '9 + 16 = 25，两个小正方形面积之和等于大正方形面积；换一个直角三角形仍成立，需要用证明说明。',
+    operation: '依次点击三个热点查看 a²、b²、c² 的面积说明；点击「显示 / 隐藏推导」切换结论卡片；点击「重播进度动画」观看进度条从 0 填到 100%；最后点击「为什么一定成立？」进入第 4 页。编辑提示：本页演示柱状图与环形图 chartReveal、进度条手动关键帧片段、热点气泡、隐藏分组 toggle + rise 与悬停 hoverLift、页面级 pageLeave；进度条自定义片段可在属性面板预览。',
+    transition: '猜想有了，为什么任意直角三角形都成立？我们进入探究二，看赵爽弦图的证法。',
+    board: 'a² = 9，b² = 16，c² = 25；9 + 16 = 25，猜想 a² + b² = c²',
+  });
   return p;
 }
 
@@ -486,7 +535,7 @@ function buildProofPage(): Page {
   );
 
   const kick = kicker('pyth-pr-kicker', '探究二 · PROVE');
-  const num = pageNum('pyth-pr-num', '04 / 08');
+  const num = pageNum('pyth-pr-num', '04 / 10');
   const title = titleNode('pyth-pr-title', '为什么一定是 a² + b² = c²？', 1300);
   const keyHint = t({
     id: 'pyth-pr-keyhint', name: '按键提示', x: 1210, y: 82, width: 390, height: 36, text: '按 H 键显示 / 隐藏证明关键三步',
@@ -495,7 +544,7 @@ function buildProofPage(): Page {
 
   // 左侧赵爽弦图：图片节点使用自定义 3 关键帧片段缓慢往复摆动
   const zhao = img({
-    id: 'pyth-pr-zhaoshuang', name: '赵爽弦图', x: 20, y: 20, width: 560, height: 560, assetId: 'asset-zhaoshuang', fit: 'contain', radius: 16,
+    id: 'pyth-pr-zhaoshuang', name: '赵爽弦图', alt: '赵爽弦图：四个全等直角三角形围成一个大正方形，中间留出边长为斜边 c 的小正方形', x: 20, y: 20, width: 560, height: 560, assetId: 'asset-zhaoshuang', fit: 'contain', radius: 16,
     border: { color: '#FFFFFF', width: 0 }, shadow: { enabled: true, color: '#3A2A12', blur: 22, offsetX: 0, offsetY: 10, opacity: 0.14 },
   });
   const swayClip = createBlankClip();
@@ -624,7 +673,22 @@ function buildProofPage(): Page {
   animate(cta, 'zoomIn', { startMode: 'delay', delay: 760, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'delay', delay: 820, duration: 520 });
 
-  notes(p, '【约 5 分钟】看左侧赵爽弦图：大正方形边长 c、面积 c²，由 4 个全等直角三角形与边长为 (b − a) 的小正方形拼成，故 c² = 4 × ½ab + (b − a)² = a² + b²。依次点击三个标签页：赵爽弦图、总统证法（梯形法）、面积割补（网格法），归纳“拼图 → 等面积 → 化简”。数字滚动显示 400+ 种证明；按 H 键显示或隐藏「证明关键三步」；点击翻转卡片查看商高定理与《周髀算经》“勾三股四弦五”。从第 3 页进入时，页面级 pageEnter 读取 explore_done 条件并在右下角淡入接续提示。【编辑提示】本页演示 tabs、counterUp、flipCard、图片 3 关键帧自定义循环片段、页面级 pageEnter 条件与 keyDown 交互（slideRight 显隐）。');
+  richNotes(p, {
+    minutes: 5,
+    script: '看左侧赵爽弦图：大正方形边长 c、面积 c²，由 4 个全等直角三角形与边长为 (b − a) 的小正方形拼成，故 c² = 4 × ½ab + (b − a)² = a² + b²。依次点击三个标签页：赵爽弦图、总统证法（梯形法）、面积割补（网格法），归纳“拼图 → 等面积 → 化简”。数字滚动显示 400+ 种证明；按 H 键显示或隐藏「证明关键三步」；点击翻转卡片查看商高定理与《周髀算经》“勾三股四弦五”。从第 3 页进入时，页面级 pageEnter 读取 explore_done 条件并在右下角淡入接续提示。【编辑提示】本页演示 tabs、counterUp、flipCard、图片 3 关键帧自定义循环片段、页面级 pageEnter 条件与 keyDown 交互（slideRight 显隐）。',
+    goal: '理解赵爽弦图、总统证法与面积割补三种证明思路，掌握“拼图 → 等面积 → 化简”的证明思想。',
+    points: [
+      '赵爽弦图：c² = 4 × ½ab + (b − a)² = 2ab + b² − 2ab + a² = a² + b²。',
+      '总统证法（梯形法）：½(a + b)² = 2 × ½ab + ½c²，化简同样得到 a² + b² = c²。',
+      '面积割补（网格法）通过剪拼与平移，把两个小正方形补成斜边上的大正方形。',
+      '三种证法共同套路：拼图 → 等面积 → 化简；按 H 键可切换「证明关键三步」，pageEnter 按 explore_done 条件显示接续提示。',
+    ],
+    question: '赵爽弦图中的大正方形面积，可以用哪两种方式表示？怎样化简出 a² + b² = c²？',
+    answer: '一是整体计算 c²；二是四个全等直角三角形面积 4 × ½ab 加上中间小正方形面积 (b − a)²。两者相等：c² = 2ab + b² − 2ab + a² = a² + b²。',
+    operation: '依次点击三个标签页查看赵爽弦图、总统证法与面积割补；按 H 键切换「证明关键三步」卡片；点击翻转卡片查看商高定理与《周髀算经》。编辑提示：本页演示 tabs、counterUp、flipCard、图片 3 关键帧自定义循环片段、页面级 pageEnter 条件与 keyDown 交互（slideRight 显隐）。',
+    transition: '定理已经验证，接下来把它用到实际问题里，并认识常见勾股数。',
+    board: 'c² = 4 × ½ab + (b − a)² = 2ab + b² − 2ab + a² = a² + b²',
+  });
   return p;
 }
 
@@ -637,7 +701,7 @@ function buildApplyPage(): Page {
   );
 
   const kick = kicker('pyth-ap-kicker', '学以致用 · APPLY');
-  const num = pageNum('pyth-ap-num', '05 / 08');
+  const num = pageNum('pyth-ap-num', '05 / 10');
   const title = titleNode('pyth-ap-title', '常见勾股数与生活中的直角三角形', 1400);
 
   // 常见勾股数表格
@@ -731,7 +795,22 @@ function buildApplyPage(): Page {
   animate(cta, 'zoomIn', { startMode: 'delay', delay: 620, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 520 });
 
-  notes(p, '【约 4 分钟】先读表：3、4、5；6、8、10；5、12、13；8、15、17；7、24、25，并验证最后一列等式；强调勾股数须为三个正整数，同乘一个正整数仍成立。看折线图：a = 3 固定，b 从 1 增到 8 时 c 从约 3.2 增到 8.5，曲线越来越陡，增长越来越快。再完成两道应用题：梯子长 2.5 m 是斜边，h = 2.4 m；旗杆折断部分为斜边，√(3² + 4²) = 5 m，原高 = 3 + 5 = 8 m。先独立计算，再点击翻转卡片核对。【编辑提示】本页演示表格、折线图、翻转卡片及 withPrev 同时入场。');
+  richNotes(p, {
+    minutes: 4,
+    script: '先读表：3、4、5；6、8、10；5、12、13；8、15、17；7、24、25，并验证最后一列等式；强调勾股数须为三个正整数，同乘一个正整数仍成立。看折线图：a = 3 固定，b 从 1 增到 8 时 c 从约 3.2 增到 8.5，曲线越来越陡，增长越来越快。再完成两道应用题：梯子长 2.5 m 是斜边，h = 2.4 m；旗杆折断部分为斜边，√(3² + 4²) = 5 m，原高 = 3 + 5 = 8 m。先独立计算，再点击翻转卡片核对。【编辑提示】本页演示表格、折线图、翻转卡片及 withPrev 同时入场。',
+    goal: '认识常见勾股数，会用勾股定理解决梯子与旗杆两类实际问题，分清哪条边是斜边。',
+    points: [
+      '常见勾股数：3,4,5；6,8,10；5,12,13；8,15,17；7,24,25。三个数须为正整数，同乘一个正整数仍成立。',
+      '折线图：a = 3 固定，b 从 1 增到 8 时 c 从约 3.2 增到 8.5，曲线越来越陡，增长越来越快。',
+      '梯子问题：2.5 m 梯子是斜边，h² + 0.7² = 2.5²，h = 2.4 m。',
+      '旗杆问题：折断部分是斜边 √(3² + 4²) = 5 m，原高 = 3 + 5 = 8 m，别漏掉未断的 3 m。',
+    ],
+    question: '梯子问题中 2.5 m 和 0.7 m 分别对应直角三角形的哪条边？旗杆问题最后为什么还要再加 3 m？',
+    answer: '梯子长 2.5 m 是斜边，墙脚距离 0.7 m 是直角边，顶端高度 h 是另一直角边，所以 h = √(2.5² − 0.7²) = 2.4 m；旗杆折断部分只是斜边 5 m，原高还要加上未折断的 3 m，等于 8 m。',
+    operation: '先读勾股数表并口算最后一列验证；再看折线图观察 c 随 b 的变化；独立计算两道应用题后，点击翻转卡片核对答案。编辑提示：本页演示表格、折线图、翻转卡片及 withPrev 同时入场。',
+    transition: '方法掌握了，我们用 4 分钟做一次随堂小测，检查是否找准斜边。',
+    board: '梯子：h = √(2.5² − 0.7²) = 2.4 m；旗杆：原高 = 3 + √(3² + 4²) = 8 m',
+  });
   return p;
 }
 
@@ -744,7 +823,7 @@ function buildQuizPage(): Page {
   );
 
   const kick = kicker('pyth-qz-kicker', '随堂测验 · QUICK CHECK');
-  const num = pageNum('pyth-qz-num', '06 / 08');
+  const num = pageNum('pyth-qz-num', '06 / 10');
   const title = titleNode('pyth-qz-title', '随堂小测：找准斜边，用对公式', 1200);
 
   // 隐藏徽章：进入本页时若条件成立则自动点亮
@@ -837,7 +916,22 @@ function buildQuizPage(): Page {
   animate(cta, 'zoomIn', { startMode: 'delay', delay: 660, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'delay', delay: 720, duration: 520 });
 
-  notes(p, '【约 4 分钟】学生独立作答，可点计时器开始 60 秒倒计时（autoStart = false，需手动开始）。答案为 C（10）：∠C = 90°，AB 是斜边，AB² = 6² + 8² = 100，AB = 10；D（14）是误把两直角边直接相加。答错可看解析后再试，或用「重置本页作答」（resetPage）重建整页。计分演示按钮把 quiz_score 设为 1 演示 setVariable；pageEnter 条件在 quiz_score >= 1 或答对（quiz_score = correct）时点亮右上角徽章。点击「看看更多互动」进入演示台。【编辑提示】本页演示选择题 quizChoice（写变量、即时判题、解析反馈）、timer、pageEnter + condition 与 resetPage。');
+  richNotes(p, {
+    minutes: 4,
+    script: '学生独立作答，可点计时器开始 60 秒倒计时（autoStart = false，需手动开始）。答案为 C（10）：∠C = 90°，AB 是斜边，AB² = 6² + 8² = 100，AB = 10；D（14）是误把两直角边直接相加。答错可看解析后再试，或用「重置本页作答」（resetPage）重建整页。计分演示按钮把 quiz_score 设为 1 演示 setVariable；pageEnter 条件在 quiz_score >= 1 或答对（quiz_score = correct）时点亮右上角徽章。点击「看看更多互动」进入演示台。【编辑提示】本页演示选择题 quizChoice（写变量、即时判题、解析反馈）、timer、pageEnter + condition 与 resetPage。',
+    goal: '限时独立完成一道选择题，准确识别斜边并正确开方，理解计分变量与条件徽章。',
+    points: [
+      '第 1 题答案 C（10）：∠C = 90°，AB 为斜边，AB² = 6² + 8² = 100，所以 AB = 10。',
+      'D（14）是把 6 与 8 直接相加的典型错误；解题前先判断谁是对着直角的斜边。',
+      '计时器为 60 秒倒计时，autoStart = false 需要手动点击开始；倒计时结束会提示“时间到！请先独立作答”。',
+      '计分按钮把 quiz_score 设为 1；pageEnter 在 quiz_score >= 1 或 quiz_score = correct 时点亮徽章；resetPage 重建整页作答。',
+    ],
+    question: '在 Rt△ABC 中，∠C = 90°，AC = 6，BC = 8，斜边 AB 是多少？为什么不是 14？',
+    answer: 'AB = √(6² + 8²) = √(36 + 64) = √100 = 10；不能用 6 + 8 = 14，因为斜边不是两条直角边之和。',
+    operation: '点击计时器上的开始按钮开启 60 秒倒计时；完成选择题后点击「答对记 1 分」体验 setVariable；点击「重置本页作答」重建整页；完成后点击「看看更多互动」进入第 7 页。编辑提示：本页演示选择题 quizChoice（写变量、即时判题、解析反馈）、timer、pageEnter + condition 与 resetPage。',
+    transition: '测验过关，我们去交互演示台亲手试一试 13 种基础交互动作和 6 种节点事件。',
+    board: 'AB² = AC² + BC² = 6² + 8² = 36 + 64 = 100 ⇒ AB = 10',
+  });
   return p;
 }
 
@@ -891,7 +985,7 @@ function buildLabPage(): Page {
     id: 'pyth-lab-kicker', name: '栏目眉标', x: 120, y: 56, width: 600, height: 36, text: '交互演示台 · PLAYGROUND',
     style: { fontSize: 20, fontWeight: 700, color: C.vermilion, letterSpacing: 4, valign: 'middle', lineHeight: 1.3 },
   });
-  const num = pageNum('pyth-lab-num', '07 / 08');
+  const num = pageNum('pyth-lab-num', '07 / 10');
   num.y = 56;
   const title = t({
     id: 'pyth-lab-title', name: '页面标题', x: 120, y: 94, width: 1400, height: 72, text: '交互演示台：点一点，看看课件还能怎么玩',
@@ -1069,7 +1163,22 @@ function buildLabPage(): Page {
   animate(cta, 'zoomIn', { startMode: 'delay', delay: 540, duration: 520 });
   animate(hint, 'fadeIn', { startMode: 'delay', delay: 600, duration: 520 });
 
-  notes(p, '【约 5 分钟 · 示例项目核心页】本页是交互演示台，各面板代码标签对应编辑器里的配置位置。A 显隐切换：小贴士卡片 visible = false，show 用 zoom、hide 用 fade、toggle 用 rise；点击空白画布触发页面级 backgroundClick 收起卡片。B 动画控制：徽章挂两个 manual 片段（强调脉冲、退出缩小），播放前先 stopAnimation 复位。C 声音：playAudio 播放内嵌 asset-chime（loop = false），stopAudio 停止；Base64 WAV 离线可播。D 指针事件：doubleClick 切换提示，hoverEnter / hoverLeave 显隐，pressDown / pressUp 显隐，按住后移出按钮也由 hoverLeave 收起反馈。E 变量与条件：点赞用 setVariable（add）累加 demo_likes，按钮另挂 click 触发的脉冲片段；查看奖励两条 click 交互分别判断 demo_likes >= 3 与 < 3；重置设回 0 并收起提示。F 系统动作：fullscreen 进出全屏、resetPage 重建本页、restart 重置变量回第 1 页、openUrl 调用系统浏览器打开 https://pixijs.com。点击「课堂小结」进入第 8 页。');
+  richNotes(p, {
+    minutes: 5,
+    script: '本页是交互演示台，各面板代码标签对应编辑器里的配置位置。A 显隐切换：小贴士卡片 visible = false，show 用 zoom、hide 用 fade、toggle 用 rise；点击空白画布触发页面级 backgroundClick 收起卡片。B 动画控制：徽章挂两个 manual 片段（强调脉冲、退出缩小），播放前先 stopAnimation 复位。C 声音：playAudio 播放内嵌 asset-chime（loop = false），stopAudio 停止；Base64 WAV 离线可播。D 指针事件：doubleClick 切换提示，hoverEnter / hoverLeave 显隐，pressDown / pressUp 显隐，按住后移出按钮也由 hoverLeave 收起反馈。E 变量与条件：点赞用 setVariable（add）累加 demo_likes，按钮另挂 click 触发的脉冲片段；查看奖励两条 click 交互分别判断 demo_likes >= 3 与 < 3；重置设回 0 并收起提示。F 系统动作：fullscreen 进出全屏、resetPage 重建本页、restart 重置变量回第 1 页、openUrl 调用系统浏览器打开 https://pixijs.com。点击「课堂小结」进入第 8 页。',
+    goal: '认识并亲手体验 13 种基础交互动作、6 类节点事件与 4 类页面事件在编辑器中的配置方式。',
+    points: [
+      '面板 A：show / hide / toggle 与小贴士卡片 visible = false 的初始隐藏状态；页面级 backgroundClick 可收起卡片。',
+      '面板 B：徽章挂两个 manual 片段，播放前先 stopAnimation 复位；面板 C：playAudio / stopAudio 播放内嵌 WAV，离线可播。',
+      '面板 D：doubleClick、hoverEnter / hoverLeave、pressDown / pressUp 五类指针事件各自触发不同反馈。',
+      '面板 E：setVariable 的 add、set 与条件分支；面板 F：fullscreen、resetPage、restart、openUrl 四类系统动作。',
+    ],
+    question: '如果一个提示卡片希望一开始不显示、点击按钮才出现，应该怎样设置节点属性和交互动作？',
+    answer: '在编辑器里把分组节点的 visible = false，再为按钮配置 click 交互，动作选择 show，并挑选 zoom、fade 或 rise 等出现效果；如需反复切换可改用 toggle。',
+    operation: '依次体验六个面板；重点关注小贴士卡片 visible = false 的初始状态、徽章的两个 manual 片段、内嵌提示音播放与停止、指针事件的显隐反馈、点赞累加与条件奖励、系统动作与打开外链。编辑提示：各面板代码标签对应编辑器属性面板和交互面板中的配置位置，可照着搭建自己的交互。',
+    transition: '所有交互都体验完了，我们用两分钟回到课堂小结，把知识装进口袋。',
+    board: 'visible = false + show / hide / toggle；setVariable(set / add / toggle)；playAudio / stopAudio',
+  });
   return p;
 }
 
@@ -1091,7 +1200,7 @@ function buildSummaryPage(): Page {
     id: 'pyth-sm-kicker', name: '栏目眉标', x: 120, y: 82, width: 600, height: 36, text: '课堂小结 · TAKEAWAYS',
     style: { fontSize: 20, fontWeight: 700, color: C.gold, letterSpacing: 4, valign: 'middle', lineHeight: 1.3 },
   });
-  const num = pageNum('pyth-sm-num', '08 / 08', true);
+  const num = pageNum('pyth-sm-num', '08 / 10', true);
   const title = t({
     id: 'pyth-sm-title', name: '页面标题', x: 120, y: 120, width: 1480, height: 82, text: '把直角三角形的秘密装进口袋',
     style: { fontFamily: SERIF_FONT, fontSize: 56, fontWeight: 800, color: C.onDark, lineHeight: 1.25 },
@@ -1162,11 +1271,689 @@ function buildSummaryPage(): Page {
   animate(restartBtn, 'zoomIn', { startMode: 'delay', delay: 780, duration: 500 });
   animate(hint, 'fadeIn', { startMode: 'delay', delay: 840, duration: 520 });
 
-  notes(p, '【约 2 分钟】对照四张卡片小结：定理内容、认准斜边、常见勾股数、证明思想（拼图 → 等面积 → 化简）。请学生合上笔记用一句话复述勾股定理，并说出斜边的两个特征：直角所对、最长。带读金句“数学之美，在于一个简洁的式子，解释了千万个直角三角形”。「再学一遍」回第 3 页；「回到封面」使用 gotoPage first 回第 1 页；「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带自动播放一次（effect：autoPlay = true、loop = false）。');
+  richNotes(p, {
+    minutes: 2,
+    script: '对照四张卡片小结：定理内容、认准斜边、常见勾股数、证明思想（拼图 → 等面积 → 化简）。请学生合上笔记用一句话复述勾股定理，并说出斜边的两个特征：直角所对、最长。带读金句“数学之美，在于一个简洁的式子，解释了千万个直角三角形”。「再学一遍」回第 3 页；「回到封面」使用 gotoPage first 回第 1 页；「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带自动播放一次（effect：autoPlay = true、loop = false）。',
+    goal: '用四张卡片收束全课，能一句话复述勾股定理，并说出斜边特征、常见勾股数与证明思想。',
+    points: [
+      '定理内容：直角三角形两直角边的平方和等于斜边的平方，即 a² + b² = c²。',
+      '认准斜边：斜边是直角所对的边，也是最长的边；已知两边求第三边时先判断谁是斜边。',
+      '常见勾股数：3,4,5；6,8,10；5,12,13；8,15,17；7,24,25，同乘正整数仍成立。',
+      '证明思想：拼图 → 等面积 → 化简；赵爽弦图、总统证法与面积割补都在说明同一个等式。',
+    ],
+    question: '合上笔记，用一句话说说勾股定理，并说出斜边的两个特征。',
+    answer: '直角三角形两条直角边的平方和等于斜边的平方，即 a² + b² = c²；斜边是直角所对的边，也是最长边。',
+    operation: '带读金句后，请学生齐声复述定理；点击「再学一遍」回第 3 页，点击「回到封面」使用 gotoPage first 回第 1 页，点击「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带特效自动播放一次（autoPlay = true、loop = false）。',
+    transition: '课堂小结之后还有数学史拓展：第 9 页我们去看《周髀算经》与赵爽弦图，第 10 页挑战三关练习。',
+    board: 'a² + b² = c²；斜边：直角所对、最长；勾股数：3,4,5 / 5,12,13 / 8,15,17 / 7,24,25',
+  });
   return p;
 }
 
-/** 创建“勾股定理：直角三角形三边的关系”课件兼功能示例模板项目（8 页，1920×1080） */
+// ---------------------------------------------------------------- 09 数学史：赵爽弦图与勾股数
+function buildHistoryPage(): Page {
+  const p = page(
+    'pyth-history', '数学史：赵爽弦图与勾股数',
+    { type: 'gradient', color: '#F8F2E5', color2: '#EFE4CE', angle: 160 },
+    { type: 'circle', duration: 540, easing: 'easeInOutCubic' },
+  );
+
+  const kick = kicker('pyth-hs-kicker', '数学史 · HISTORY');
+  const num = pageNum('pyth-hs-num', '09 / 10');
+  const title = titleNode('pyth-hs-title', '数学史：赵爽弦图与勾股数', 1500);
+  const lead = t({
+    id: 'pyth-hs-lead', name: '页面导语', x: 122, y: 200, width: 1560, height: 36,
+    text: '从《周髀算经》的「勾三股四弦五」到三国赵爽的弦图，看中国数学家如何跨越千年，把一个特例变成对任意直角三角形都成立的定理。',
+    style: { fontSize: 22, fontWeight: 500, color: C.inkSoft, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  // 左上：赵爽弦图卡片 + 两个热点 + 结构说明
+  const figBg = shape('roundRect', { id: 'pyth-hs-figure-bg', name: '弦图卡片底板', x: 0, y: 0, width: 520, height: 332, radius: 26, fill: { type: 'solid', color: C.card }, stroke: { color: C.line, width: 2 }, shadow: cardShadow });
+  const zhaoImg = img({
+    id: 'pyth-hs-zhao-img', name: '赵爽弦图配图',
+    alt: '赵爽弦图：四个全等直角三角形围成边长为 c 的大正方形，中间留下边长为 b − a 的小正方形',
+    x: 18, y: 30, width: 264, height: 264, assetId: 'asset-zhaoshuang', fit: 'contain', radius: 12,
+    border: { color: '#FFFFFF', width: 0 }, shadow: { enabled: true, color: '#3A2A12', blur: 16, offsetX: 0, offsetY: 8, opacity: 0.12 },
+  });
+  const figCaption = t({ id: 'pyth-hs-zhao-caption', name: '弦图图注', x: 18, y: 298, width: 264, height: 28, text: '赵爽弦图（三国 · 赵爽）', style: { fontSize: 16, fontWeight: 600, color: C.inkSoft, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false } });
+  const figTitle = t({ id: 'pyth-hs-zhao-title', name: '弦图说明标题', x: 300, y: 24, width: 200, height: 38, text: '赵爽弦图', style: { fontFamily: SERIF_FONT, fontSize: 26, fontWeight: 800, color: C.ink, valign: 'middle', lineHeight: 1.25, wrap: false } });
+  const figLegend = t({
+    id: 'pyth-hs-zhao-legend', name: '弦图结构说明', x: 300, y: 64, width: 200, height: 186,
+    text: '· 四个全等直角三角形\n  （朱、青、金、蓝）\n· 大正方形边长 = c\n· 中间小正方形边长\n  = b − a\n· 面积：c² = 4×½ab + (b−a)²',
+    style: { fontSize: 16, fontWeight: 500, color: C.inkSoft, lineHeight: 1.55, wrap: true },
+  });
+  const figFormula = t({
+    id: 'pyth-hs-zhao-formula', name: '弦图化简结论', x: 300, y: 256, width: 200, height: 54,
+    text: '化简得 a² + b² = c²', background: { type: 'solid', color: '#DFF3F0' }, radius: 12, padding: 4,
+    style: { fontSize: 17, fontWeight: 700, color: C.tealDark, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: true },
+  });
+  const hsCenter = hotspot({
+    id: 'pyth-hs-hs-center', name: '热点 · 中间小正方形', x: 128, y: 140, width: 44, height: 44,
+    label: '中间小正方形', labelColor: C.ink, labelPosition: 'bottom', color: C.gold, pulse: true, tipWidth: 320,
+    tip: '中间小正方形边长是两直角边之差 b − a，面积 (b − a)²；四个直角三角形每个面积 ½ab。',
+  });
+  const hsTri = hotspot({
+    id: 'pyth-hs-hs-tri', name: '热点 · 四个全等直角三角形', x: 212, y: 58, width: 44, height: 44,
+    label: '全等三角形', labelColor: C.ink, labelPosition: 'top', color: C.vermilion, pulse: true, tipWidth: 320,
+    tip: '四个直角三角形全等：两条直角边分别为 a、b，斜边为 c，每个面积都是 ½ab；绕中心旋转即可互相重合。',
+  });
+  const figure = group(
+    [figBg, zhaoImg, figCaption, figTitle, figLegend, figFormula, hsCenter, hsTri],
+    { id: 'pyth-hs-figure', name: '赵爽弦图卡片', x: 120, y: 250, width: 520, height: 332 },
+  );
+
+  // 左下：商高与赵爽故事翻转卡
+  const storyFlip = flip({
+    id: 'pyth-hs-story-flip', name: '商高与赵爽故事翻转卡', x: 120, y: 598, width: 520, height: 298,
+    radius: 24, titleSize: 25, bodySize: 19, hint: '点击翻面看故事', shadow: cardShadow,
+    front: {
+      title: '商高答周公：勾三股四弦五',
+      body: '《周髀算经》里，商高用矩尺向周公说明「勾三股四弦五」。这只是一个特例，还是所有直角三角形都适用的规律？点击翻面。',
+      background: C.note, color: C.ink, accent: C.vermilion,
+    },
+    back: {
+      title: '从特例到定理：赵爽弦图',
+      body: '三国赵爽作弦图注：用四个全等三角形与一个边长 (b − a) 的小正方形拼成大正方形，由面积相等得 c² = 4×½ab + (b−a)² = a² + b²，特例由此成为定理。',
+      background: C.ink, color: C.onDark, accent: C.gold,
+    },
+  });
+
+  // 中上：勾股数表
+  const tripleTable = table({
+    id: 'pyth-hs-table', name: '勾股数表', x: 660, y: 250, width: 560, height: 232,
+    columns: ['勾 a', '股 b', '弦 c', '验证 a² + b² = c²'],
+    rows: [
+      ['3', '4', '5', '9 + 16 = 25'],
+      ['5', '12', '13', '25 + 144 = 169'],
+      ['8', '15', '17', '64 + 225 = 289'],
+      ['7', '24', '25', '49 + 576 = 625'],
+    ],
+    columnWeights: [0.7, 0.7, 0.7, 2.4],
+    style: {
+      headerBg: C.ink, headerColor: C.onDark, rowBg: C.card, altRowBg: C.cardAlt, borderColor: C.line, borderWidth: 1,
+      textColor: C.ink, fontSize: 19, headerFontSize: 18, paddingX: 12, rowHeight: 46, headerHeight: 46, radius: 18, align: 'center',
+    },
+    shadow: cardShadow,
+  });
+  const tripleCaption = t({
+    id: 'pyth-hs-table-caption', name: '勾股数说明', x: 662, y: 490, width: 556, height: 28,
+    text: '勾股数：满足 a² + b² = c² 的三个正整数，同乘正整数仍成立。',
+    style: { fontSize: 17, fontWeight: 500, color: C.inkSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+
+  // 中下：勾股数按斜边排序
+  const sortItems = [
+    { id: 'pyth-hs-sort-1', text: '3、4、5（斜边 5）' },
+    { id: 'pyth-hs-sort-2', text: '5、12、13（斜边 13）' },
+    { id: 'pyth-hs-sort-3', text: '8、15、17（斜边 17）' },
+    { id: 'pyth-hs-sort-4', text: '7、24、25（斜边 25）' },
+  ];
+  const tripleSort = sortable({
+    id: 'pyth-hs-sort', name: '勾股数按斜边排序', x: 660, y: 526, width: 560, height: 370,
+    prompt: '把四组勾股数按斜边 c 从小到大排列',
+    items: sortItems,
+    correctOrder: sortItems.map((item) => item.id),
+    orientation: 'vertical', shuffle: true, variableName: '',
+    explanation: '按斜边排序：5 < 13 < 17 < 25。',
+    correctText: '排序正确！四组勾股数按斜边排好了。',
+    wrongText: '顺序还不对，先比较每组斜边 c 的大小。',
+    style: {
+      promptColor: C.ink, itemBg: C.card, itemBorder: C.line, itemTextColor: C.ink,
+      activeBg: C.note, activeBorder: C.vermilion, correctColor: '#1F9D6B', wrongColor: '#D9483B',
+      accent: C.vermilion, fontSize: 18, radius: 14,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右上：人物 / 著作与贡献连线配对
+  const historyMatch = matching({
+    id: 'pyth-hs-match', name: '人物著作与贡献连线配对', x: 1240, y: 250, width: 560, height: 414,
+    prompt: '连线配对：把人物 / 著作与贡献对应起来',
+    leftTitle: '人物 / 著作', rightTitle: '主要贡献',
+    pairs: [
+      { id: 'pyth-hs-pair-1', left: '赵爽', right: '以弦图证明勾股定理' },
+      { id: 'pyth-hs-pair-2', left: '商高', right: '提出「勾三股四弦五」' },
+      { id: 'pyth-hs-pair-3', left: '《周髀算经》', right: '记载勾股定理的古籍' },
+      { id: 'pyth-hs-pair-4', left: '刘徽', right: '青朱出入图割补证明' },
+    ],
+    shuffleRight: true, mode: 'click', variableName: '',
+    explanation: '赵爽、商高、刘徽与《周髀算经》共同留下勾股定理的中国印记。',
+    correctText: '配对全部正确！',
+    wrongText: '还有配对不正确，再想想谁提出了什么。',
+    style: {
+      promptColor: C.ink, textColor: C.ink, cardBg: C.card, cardBorder: C.line, activeColor: C.note,
+      correctColor: '#1F9D6B', wrongColor: '#D9483B', accent: C.teal, fontSize: 18, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：史海拾贝卡片（提示音、小测入口、变量标记切换）
+  const hsAudioBtn = softBtn({ id: 'pyth-hs-audio', label: '播放提示音', x: 24, y: 148, width: 156, height: 48, icon: 'music', tone: 'teal', fontSize: 17, radius: 24, name: '播放提示音按钮' });
+  const hsQuizOpenBtn = softBtn({ id: 'pyth-hs-quiz-open', label: '开始历史小测', x: 190, y: 148, width: 190, height: 48, icon: 'target', tone: 'vermilion', fontSize: 18, radius: 24, name: '开始历史小测按钮' });
+  const hsFlagBtn = softBtn({ id: 'pyth-hs-flag', label: '切换标记', x: 390, y: 148, width: 146, height: 48, icon: 'bookmark', tone: 'plain', fontSize: 16, radius: 24, name: '切换复习标记按钮' });
+  const hsFlagText = t({
+    id: 'pyth-hs-flag-text', name: '复习标记动态文本', x: 360, y: 10, width: 180, height: 40,
+    text: '标记：{{explore_done}}',
+    style: { fontSize: 15, fontWeight: 600, color: C.tealDark, align: 'right', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const hsStoryCard = group(
+    [
+      shape('roundRect', { id: 'pyth-hs-story-bg', name: '史话卡片底板', x: 0, y: 0, width: 560, height: 216, radius: 22, fill: { type: 'solid', color: C.card }, stroke: { color: C.line, width: 2 }, shadow: cardShadow }),
+      icon({ id: 'pyth-hs-story-icon', name: '史话图标', x: 20, y: 12, width: 42, height: 42, icon: 'book', color: C.vermilion, strokeWidth: 2.1, background: { type: 'solid', color: '#FBE6DE' }, radius: 12 }),
+      t({ id: 'pyth-hs-story-title', name: '史话标题', x: 72, y: 8, width: 286, height: 44, text: '史海拾贝 · 小测入口', style: { fontSize: 24, fontWeight: 700, color: C.ink, valign: 'middle', lineHeight: 1.35, wrap: false } }),
+      hsFlagText,
+      t({ id: 'pyth-hs-story-body', name: '史话正文', x: 24, y: 54, width: 512, height: 86, text: '《周髀算经》记载商高答周公「勾三股四弦五」；三国赵爽作弦图注，用四个全等三角形与一个小正方形，把特例变成对任意直角三角形都成立的定理。历史小测共 1 题、即时判分。', style: { fontSize: 16.5, fontWeight: 400, color: C.inkSoft, lineHeight: 1.55, wrap: true } }),
+      hsAudioBtn,
+      hsQuizOpenBtn,
+      hsFlagBtn,
+    ],
+    { id: 'pyth-hs-story-card', name: '史海拾贝与小测入口卡片', x: 1240, y: 680, width: 560, height: 216 },
+  );
+
+  // 悬浮提示条（初始隐藏）
+  const hsStoryTip = group(
+    [
+      shape('roundRect', { id: 'pyth-hs-story-tip-bg', name: '史话提示底板', x: 0, y: 0, width: 560, height: 46, radius: 23, fill: { type: 'solid', color: C.ink }, stroke: { color: C.gold, width: 1.5 } }),
+      icon({ id: 'pyth-hs-story-tip-icon', name: '史话提示图标', x: 16, y: 11, width: 24, height: 24, icon: 'info', color: C.gold, strokeWidth: 2.2 }),
+      t({ id: 'pyth-hs-story-tip-text', name: '史话提示文字', x: 50, y: 6, width: 494, height: 34, text: '提示音内嵌在 HTML 中，离线也能播放；小测答案写入 quiz_score。', style: { fontSize: 16, fontWeight: 500, color: C.onDark, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    ],
+    { id: 'pyth-hs-story-tip', name: '史话提示条（初始隐藏）', x: 1240, y: 630, width: 560, height: 46, visible: false },
+  );
+
+  // 页脚开场流程提示（初始隐藏，pageEnter 中延迟出现）
+  const hsIntroTip = group(
+    [
+      shape('roundRect', { id: 'pyth-hs-intro-tip-bg', name: '开场提示底板', x: 0, y: 0, width: 370, height: 52, radius: 26, fill: { type: 'solid', color: '#DFF3F0' }, stroke: { color: '#A9DAD4', width: 1.5 } }),
+      icon({ id: 'pyth-hs-intro-tip-icon', name: '开场提示图标', x: 16, y: 12, width: 28, height: 28, icon: 'check', color: C.tealDark, strokeWidth: 2.4 }),
+      t({ id: 'pyth-hs-intro-tip-text', name: '开场提示文字', x: 52, y: 8, width: 304, height: 36, text: '先读史 · 再配对 · 后小测', style: { fontSize: 18, fontWeight: 600, color: '#145A52', valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    ],
+    { id: 'pyth-hs-intro-tip', name: '开场流程提示（初始隐藏）', x: 1430, y: 908, width: 370, height: 52, visible: false },
+  );
+
+  // 历史小测弹层（初始隐藏，由按钮或双击打开）
+  const hsQuiz = quiz({
+    id: 'pyth-hs-quiz', name: '历史小测选择题', x: 44, y: 126, width: 1152, height: 536,
+    prefix: '历史小测 · 第 1 题',
+    question: '赵爽弦图中，四个全等直角三角形围成的大正方形边长是 c，中间小正方形的边长是多少？',
+    options: [
+      { id: 'pyth-hs-opt-a', text: 'b − a', correct: true },
+      { id: 'pyth-hs-opt-b', text: 'a + b', correct: false },
+      { id: 'pyth-hs-opt-c', text: 'c − a', correct: false },
+      { id: 'pyth-hs-opt-d', text: 'b', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'quiz_score',
+    explanation: '大正方形边长是斜边 c，四个直角三角形的直角边差为 b − a，所以中间小正方形边长为 b − a；由 c² = 4×½ab + (b−a)² 化简得 a² + b² = c²。',
+    correctText: '答对了！中间小正方形边长正是 b − a。',
+    wrongText: '再想想：四个三角形斜边围成大正方形，中间空隙的边长是两直角边之差。',
+    style: {
+      questionColor: C.ink, textColor: '#2B3750', cardBg: C.card, cardBorder: C.line, optionBg: C.cardAlt, optionHoverBg: '#EDE2CC',
+      accent: C.teal, correctColor: '#1F9D6B', wrongColor: '#D9483B', fontSize: 20, questionSize: 26, radius: 22,
+    },
+    shadow: { enabled: true, color: '#1F2D4A', blur: 18, offsetX: 0, offsetY: 6, opacity: 0.06 },
+  });
+  const hsQuizNote = t({
+    id: 'pyth-hs-quiz-note', name: '小测弦图口诀', x: 44, y: 670, width: 1152, height: 32,
+    text: '小贴士：赵爽弦图以形证数——四个全等三角形面积 4×½ab 加上小正方形 (b−a)²，恰好等于大正方形 c²。',
+    style: { fontSize: 16, fontWeight: 500, color: C.inkSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+  const hsPassAudio = softBtn({ id: 'pyth-hs-pass-audio', label: '通关提示音', x: 830, y: 24, width: 190, height: 48, icon: 'music', tone: 'gold', fontSize: 18, radius: 24, name: '通关提示音按钮' });
+  const hsQuizClose = softBtn({ id: 'pyth-hs-quiz-close', label: '收起小测', x: 1040, y: 24, width: 160, height: 48, icon: 'close', tone: 'plain', fontSize: 18, radius: 24, name: '收起小测按钮' });
+  const hsQuizSub = t({
+    id: 'pyth-hs-quiz-sub', name: '小测面板说明', x: 64, y: 62, width: 720, height: 48,
+    text: '小贴士：答对即写入 quiz_score 变量，回到第 6 页可点亮随堂测验徽章；赵爽用弦图把特例变成了定理。点击「收起小测」回到史话卡片。',
+    style: { fontSize: 17, fontWeight: 500, color: C.inkSoft, lineHeight: 1.4, wrap: true },
+  });
+  const hsPassBadge = group(
+    [
+      shape('roundRect', { id: 'pyth-hs-pass-badge-bg', name: '通关提示音徽章底板', x: 0, y: 0, width: 370, height: 42, radius: 21, fill: { type: 'solid', color: '#DFF3F0' }, stroke: { color: '#A9DAD4', width: 1.5 } }),
+      icon({ id: 'pyth-hs-pass-badge-icon', name: '通关提示音徽章图标', x: 12, y: 9, width: 24, height: 24, icon: 'music', color: C.tealDark, strokeWidth: 2.2 }),
+      t({ id: 'pyth-hs-pass-badge-text', name: '通关提示音徽章文字', x: 44, y: 4, width: 316, height: 34, text: '已播放通关提示音 · 可继续完成小测', style: { fontSize: 17, fontWeight: 600, color: '#145A52', valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    ],
+    { id: 'pyth-hs-pass-badge', name: '通关提示音反馈徽章（初始隐藏）', x: 830, y: 76, width: 370, height: 42, visible: false },
+  );
+  const hsQuizPanel = group(
+    [
+      shape('roundRect', { id: 'pyth-hs-quiz-panel-bg', name: '历史小测面板底板', x: 0, y: 0, width: 1240, height: 712, radius: 32, fill: { type: 'solid', color: C.card }, stroke: { color: C.vermilion, width: 2.5 }, shadow: cardShadow }),
+      shape('rect', { id: 'pyth-hs-quiz-panel-bar', name: '小测标题强调条', x: 44, y: 22, width: 6, height: 42, radius: 3, fill: { type: 'solid', color: C.vermilion } }),
+      t({ id: 'pyth-hs-quiz-title', name: '小测面板标题', x: 64, y: 18, width: 640, height: 46, text: '历史小测 · 赵爽弦图中的小正方形', style: { fontSize: 28, fontWeight: 800, color: C.ink, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+      hsQuizSub,
+      hsPassAudio,
+      hsQuizClose,
+      hsPassBadge,
+      hsQuiz,
+      hsQuizNote,
+    ],
+    { id: 'pyth-hs-quiz-panel', name: '历史小测弹层（初始隐藏）', x: 340, y: 184, width: 1240, height: 712, visible: false },
+  );
+
+  // 页脚导航
+  const hsBack = softBtn({ id: 'pyth-hs-back', label: '回到课堂小结', x: 120, y: 908, width: 260, height: 64, icon: 'book', tone: 'plain', fontSize: 22, radius: 32, name: '回到课堂小结按钮' });
+  interact(hsBack, 'click', [act.goto('pyth-summary')]);
+  const hsLast = softBtn({ id: 'pyth-hs-last', label: '直达分层闯关', x: 396, y: 908, width: 260, height: 64, icon: 'arrowRight', iconPosition: 'right', tone: 'ink', fontSize: 22, radius: 32, name: '直达分层闯关按钮' });
+  interact(hsLast, 'click', [act.last()]);
+  const hsHint = t({
+    id: 'pyth-hs-hint', name: '操作提示', x: 690, y: 922, width: 690, height: 36,
+    text: '先读史、再配对与排序，最后点「开始历史小测」检验收获',
+    style: { fontSize: 20, fontWeight: 400, color: C.inkSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const hsFooter = t({
+    id: 'pyth-hs-footer', name: '页脚品牌', x: 700, y: 994, width: 520, height: 28,
+    text: '勾股定理 · 数学史拓展 · 第 9 页 · 赵爽弦图与勾股数',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, align: 'center', valign: 'middle', letterSpacing: 1, lineHeight: 1.3, wrap: false },
+  });
+
+  // 交给按钮的交互：提示音、小测弹层、变量切换、指针反馈
+  const hsAudioClip = animate(hsAudioBtn, 'pop', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 360, name: '按下强调 · 提示音' });
+  const hsOpenClip = animate(hsQuizOpenBtn, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按下强调 · 开始小测' });
+  interact(hsAudioBtn, 'click', [act.audio('asset-chime', false)]);
+  interact(hsAudioBtn, 'hoverEnter', [act.show('pyth-hs-story-tip', 'fade')]);
+  interact(hsAudioBtn, 'hoverLeave', [act.hide('pyth-hs-story-tip', 'fade')]);
+  interact(hsAudioBtn, 'pressDown', [act.play('pyth-hs-audio', hsAudioClip.id), act.show('pyth-hs-story-tip', 'fade')]);
+  interact(hsAudioBtn, 'pressUp', [act.stop('pyth-hs-audio', hsAudioClip.id, true)]);
+  interact(hsAudioBtn, 'doubleClick', [act.audio('asset-chime', false), act.show('pyth-hs-story-tip', 'pop')]);
+
+  interact(hsQuizOpenBtn, 'click', [act.show('pyth-hs-quiz-panel', 'zoom'), act.hide('pyth-hs-story-tip', 'fade')]);
+  interact(hsQuizOpenBtn, 'hoverEnter', [act.show('pyth-hs-story-tip', 'fade')]);
+  interact(hsQuizOpenBtn, 'hoverLeave', [act.hide('pyth-hs-story-tip', 'fade')]);
+  interact(hsQuizOpenBtn, 'pressDown', [act.play('pyth-hs-quiz-open', hsOpenClip.id), act.show('pyth-hs-story-tip', 'fade')]);
+  interact(hsQuizOpenBtn, 'pressUp', [act.stop('pyth-hs-quiz-open', hsOpenClip.id, true)]);
+  interact(hsQuizOpenBtn, 'doubleClick', [act.show('pyth-hs-quiz-panel', 'zoom'), act.audio('asset-chime', false)]);
+
+  interact(hsFlagBtn, 'click', [act.toggleVar('explore_done')]);
+  interact(hsQuizClose, 'click', [act.hide('pyth-hs-quiz-panel', 'fade')]);
+  interact(hsPassAudio, 'click', [act.audio('asset-chime', false), act.show('pyth-hs-pass-badge', 'pop')]);
+  interact(hsPassAudio, 'doubleClick', [act.audio('asset-chime', false)]);
+
+  interact(p, 'pageEnter', [
+    act.hide('pyth-hs-quiz-panel', 'fade'),
+    act.hide('pyth-hs-story-tip', 'fade'),
+    act.hide('pyth-hs-intro-tip', 'fade'),
+    act.wait(700),
+    act.show('pyth-hs-intro-tip', 'rise'),
+    act.wait(2800),
+    act.hide('pyth-hs-intro-tip', 'fade'),
+  ]);
+  interact(p, 'backgroundClick', [
+    act.hide('pyth-hs-quiz-panel', 'fade'),
+    act.hide('pyth-hs-story-tip', 'fade'),
+    act.hide('pyth-hs-intro-tip', 'fade'),
+  ]);
+
+  add(
+    p,
+    kick, num, title, lead,
+    figure, storyFlip,
+    tripleTable, tripleCaption, tripleSort,
+    historyMatch,
+    hsStoryCard, hsStoryTip, hsIntroTip, hsQuizPanel,
+    hsBack, hsLast, hsHint, hsFooter,
+  );
+
+  animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 480 });
+  animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 580 });
+  animate(lead, 'fadeIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(figure, 'slideInLeft', { startMode: 'delay', delay: 200, duration: 620 });
+  animate(tripleTable, 'riseIn', { startMode: 'delay', delay: 260, duration: 580 });
+  animate(tripleCaption, 'fadeIn', { startMode: 'afterPrev', delay: 0, duration: 460 });
+  animate(tripleSort, 'riseIn', { startMode: 'delay', delay: 340, duration: 580 });
+  animate(historyMatch, 'slideInRight', { startMode: 'delay', delay: 320, duration: 620 });
+  animate(hsStoryCard, 'riseIn', { startMode: 'delay', delay: 420, duration: 580 });
+  animate(storyFlip, 'riseIn', { startMode: 'delay', delay: 480, duration: 560 });
+  animate(hsBack, 'zoomIn', { startMode: 'delay', delay: 640, duration: 480 });
+  animate(hsLast, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 480 });
+  animate(hsHint, 'fadeIn', { startMode: 'afterPrev', delay: 0, duration: 460 });
+  animate(hsFooter, 'fadeIn', { startMode: 'withPrev', delay: 120, duration: 460 });
+  animate(num, 'fadeIn', { startMode: 'delay', delay: 760, duration: 480 });
+  animate(figure, 'hoverLift', { startMode: 'delay', delay: 0 });
+  animate(storyFlip, 'hoverLift', { startMode: 'delay', delay: 0 });
+  [hsCenter, hsTri].forEach((item) => animate(item, 'pop', { trigger: 'click', duration: 520 }));
+
+  richNotes(p, {
+    minutes: 4,
+    script: '先读左上角赵爽弦图：大正方形边长为 c，由四个全等直角三角形和中间边长为 (b − a) 的小正方形拼成，点击图上两个热点分别查看中间小正方形与全等三角形的说明。接着读中间四组勾股数：3、4、5；5、12、13；8、15、17；7、24、25，并在「验证」一列口算平方和。请一位同学把四组勾股数按斜边 c 从小到大拖拽排序（5 < 13 < 17 < 25）。再完成右侧连线配对：赵爽以弦图证明勾股定理、商高提出「勾三股四弦五」、《周髀算经》是记载勾股定理的古籍、刘徽用青朱出入图割补证明。最后点击「开始历史小测」打开选择题，答对会写入 quiz_score 变量；也可以点「播放提示音」试听内嵌音效，点「切换标记」观察动态文本中 explore_done 的变化。',
+    goal: '了解《周髀算经》、商高定理与赵爽弦图的历史地位，能配对人物著作、识别勾股数规律并完成历史小测。',
+    points: [
+      '赵爽弦图：四个全等直角三角形加一个边长 (b − a) 的小正方形拼成边长 c 的大正方形，c² = 4×½ab + (b−a)²。',
+      '《周髀算经》记载商高答周公「勾三股四弦五」，后来赵爽作弦图注、刘徽用青朱出入图继续给出割补证明。',
+      '四组勾股数 3,4,5、5,12,13、8,15,17、7,24,25 按斜边 5 < 13 < 17 < 25 从小到大排列。',
+      '历史小测正确答案是 b − a；小测只使用已有变量 quiz_score，不新增变量；「切换标记」用 toggle 操作切换 explore_done。',
+    ],
+    question: '赵爽弦图中，中间小正方形的边长是多少？为什么它能帮助证明 a² + b² = c²？',
+    answer: '中间小正方形边长是两直角边之差 b − a，面积 (b − a)²；大正方形面积 c² 等于四个三角形面积 4×½ab 加小正方形面积 (b − a)²，化简得 c² = a² + b²。',
+    operation: '点击弦图上的两个热点查看说明；拖动中间四组勾股数完成排序；点击右侧连线完成四组配对；点击「开始历史小测」弹出选择题，答对写入 quiz_score；点击「播放提示音」或「通关提示音」试听内嵌音频；点击「切换标记」可看到右上角动态文本 {{explore_done}} 同步变化；点击页面空白处可收起小测与提示。',
+    transition: '历史故事讲完了，最后一页我们进入分层闯关：基础关填空、提升关滑块、挑战关限时选择。',
+    board: '赵爽弦图：c² = 4×½ab + (b−a)² = a² + b²；《周髀算经》「勾三股四弦五」',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 10 分层闯关：勾股定理练习
+function buildChallengePage(): Page {
+  const p = page(
+    'pyth-challenge', '分层闯关：勾股定理练习',
+    { type: 'gradient', color: '#F5EFE0', color2: '#EAE2CE', angle: 155 },
+    { type: 'cube', duration: 560, easing: 'easeInOutCubic' },
+  );
+
+  const kick = kicker('pyth-ch-kicker', '分层闯关 · CHALLENGE');
+  const num = pageNum('pyth-ch-num', '10 / 10');
+  const title = titleNode('pyth-ch-title', '分层闯关：勾股定理练习', 1400);
+  const lead = t({
+    id: 'pyth-ch-lead', name: '页面导语', x: 122, y: 200, width: 1200, height: 36,
+    text: '三关逐级进阶：基础关求斜边与直角边，提升关拖动滑块看变化，挑战关限时选择；先独立思考，再核对答案。',
+    style: { fontSize: 22, fontWeight: 500, color: C.inkSoft, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+  const shortcutHint = t({
+    id: 'pyth-ch-shortcut-hint', name: '快捷键提示', x: 1360, y: 200, width: 440, height: 36,
+    text: '快捷键：F 全屏 · 1 小结 · 2 封面 · H 提示',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, align: 'right', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const chFooter = t({
+    id: 'pyth-ch-footer', name: '页脚品牌', x: 660, y: 994, width: 600, height: 28,
+    text: '勾股定理 · 分层闯关 · 第 10 页',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, align: 'center', valign: 'middle', letterSpacing: 1, lineHeight: 1.3, wrap: false },
+  });
+
+  // 顶部：解题步骤条（不带变量，点击只切换高亮）
+  const chStepper = stepper({
+    id: 'pyth-ch-stepper', name: '解题步骤条', x: 120, y: 240, width: 1680, height: 122,
+    orientation: 'horizontal', activeIndex: 0, clickable: true, variableName: '',
+    steps: [
+      { id: 'pyth-ch-step-1', title: '① 找斜边', desc: '直角所对、最长的那条边', icon: 'target' },
+      { id: 'pyth-ch-step-2', title: '② 套公式', desc: 'a² + b² = c² 写出来', icon: 'edit' },
+      { id: 'pyth-ch-step-3', title: '③ 算平方', desc: '先平方再求和或差', icon: 'layers' },
+      { id: 'pyth-ch-step-4', title: '④ 开方作答', desc: '取正平方根并检验', icon: 'check' },
+    ],
+    style: {
+      accent: C.vermilion, doneColor: C.teal, lineColor: '#D9CDB8', titleColor: C.ink, descColor: C.inkSoft,
+      cardBg: C.card, borderColor: C.line, titleSize: 20, descSize: 16, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  // 基础关：填空题
+  const chFill = fillBlank({
+    id: 'pyth-ch-fill', name: '基础关填空题', x: 120, y: 374, width: 620, height: 480,
+    prefix: '基础关 · 求斜边与直角边',
+    question: '在 Rt△ABC 中，∠C = 90°。（1）若 a = 6，b = 8，则斜边 c = ____；（2）若 a = 5，c = 13，则直角边 b = ____。',
+    blanks: [
+      { id: 'pyth-ch-blank-1', label: '第 1 空 · 斜边 c =', placeholder: '输入数字', answers: ['10'], width: 150 },
+      { id: 'pyth-ch-blank-2', label: '第 2 空 · 直角边 b =', placeholder: '输入数字', answers: ['12'], width: 150 },
+    ],
+    explanation: '（1）斜边 c = √(6² + 8²) = √100 = 10；（2）b = √(13² − 5²) = √144 = 12，已知斜边时要用减法。',
+    correctText: '两空全对！斜边用加法，求直角边用减法。',
+    wrongText: '再检查一下：先判断谁是斜边，再决定加还是减。',
+    variableName: '',
+    style: {
+      questionColor: C.ink, textColor: '#2B3750', cardBg: C.card, cardBorder: C.line, inputBg: C.cardAlt, inputBorder: '#C9B99E',
+      focusColor: C.vermilion, accent: C.vermilion, correctColor: '#1F9D6B', wrongColor: '#D9483B', fontSize: 20, questionSize: 24, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+  const chFillHint = t({
+    id: 'pyth-ch-fill-hint', name: '基础关提示', x: 122, y: 864, width: 616, height: 30,
+    text: '基础关：先独立填写，再点「提交检查」；答对后到提升关观察斜边变化。',
+    style: { fontSize: 18, fontWeight: 500, color: C.inkSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+
+  // 提升关：滑块 + 斜边对照
+  const chSlider = slider({
+    id: 'pyth-ch-slider', name: '直角边 b 长度滑块', x: 20, y: 60, width: 460, height: 90,
+    label: '直角边 b（a = 3 固定）', min: 1, max: 15, step: 1, value: 4, unit: 'cm', decimals: 0,
+    showValue: true, variableName: '', syncFromVariable: false,
+    trackColor: C.track, fillColor: C.teal, thumbColor: C.gold, textColor: C.ink, fontSize: 19,
+  });
+  const chSliderFormula = t({
+    id: 'pyth-ch-slider-formula', name: '斜边公式标签', x: 20, y: 158, width: 180, height: 36,
+    text: 'c = √(3² + b²)', background: { type: 'solid', color: '#DFF3F0' }, radius: 10, padding: 4,
+    style: { fontFamily: FONT_MONO, fontSize: 17, fontWeight: 700, color: C.tealDark, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const chSliderNote = t({
+    id: 'pyth-ch-slider-note', name: '斜边对照说明', x: 210, y: 154, width: 270, height: 88,
+    text: 'b = 4 → c = 5；b = 8 → c ≈ 8.5；b = 12 → c ≈ 12.4。b 越大，c 增长越快。',
+    style: { fontSize: 16, fontWeight: 400, color: C.inkSoft, lineHeight: 1.55, wrap: true },
+  });
+  const chSliderCard = group(
+    [
+      shape('roundRect', { id: 'pyth-ch-slider-card-bg', name: '提升关卡片底板', x: 0, y: 0, width: 500, height: 252, radius: 24, fill: { type: 'solid', color: C.card }, stroke: { color: C.line, width: 2 }, shadow: cardShadow }),
+      icon({ id: 'pyth-ch-slider-card-icon', name: '提升关图标', x: 20, y: 12, width: 42, height: 42, icon: 'zoomIn', color: C.teal, strokeWidth: 2.1, background: { type: 'solid', color: '#DFF3F0' }, radius: 12 }),
+      t({ id: 'pyth-ch-slider-card-title', name: '提升关标题', x: 72, y: 10, width: 408, height: 44, text: '提升关 · 拖动滑块观察斜边', style: { fontSize: 24, fontWeight: 700, color: C.ink, valign: 'middle', lineHeight: 1.35, wrap: false } }),
+      chSlider,
+      chSliderFormula,
+      chSliderNote,
+    ],
+    { id: 'pyth-ch-slider-card', name: '提升关滑块卡片', x: 760, y: 374, width: 500, height: 252 },
+  );
+
+  // 挑战关：倒计时 + 选择题
+  const chTimer = timer({
+    id: 'pyth-ch-timer', name: '挑战关 120 秒倒计时', x: 760, y: 638, width: 500, height: 140,
+    mode: 'countdown', duration: 120, autoStart: false, showControls: true, finishedText: '时间到！先回到步骤条复盘',
+    style: { color: C.ink, bg: C.card, borderColor: C.line, accent: C.vermilion, fontSize: 40, radius: 22 },
+    shadow: cardShadow,
+  });
+  const chQuiz = quiz({
+    id: 'pyth-ch-quiz', name: '挑战关选择题', x: 1280, y: 374, width: 520, height: 522,
+    prefix: '挑战关 · 限时选择',
+    question: '直角三角形的两条直角边分别是 9 和 12，它的斜边是多少？',
+    options: [
+      { id: 'pyth-ch-opt-a', text: '15', correct: true },
+      { id: 'pyth-ch-opt-b', text: '21', correct: false },
+      { id: 'pyth-ch-opt-c', text: '13', correct: false },
+      { id: 'pyth-ch-opt-d', text: '108', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'quiz_score',
+    explanation: '斜边 c = √(9² + 12²) = √(81 + 144) = √225 = 15；不能把两条直角边直接相加。',
+    correctText: '回答正确！9-12-15 是 3-4-5 的 3 倍。',
+    wrongText: '再想想：先算 9² + 12²，再开平方；21 是把两边直接相加。',
+    style: {
+      questionColor: C.ink, textColor: '#2B3750', cardBg: C.card, cardBorder: C.line, optionBg: C.cardAlt, optionHoverBg: '#EDE2CC',
+      accent: C.teal, correctColor: '#1F9D6B', wrongColor: '#D9483B', fontSize: 20, questionSize: 24, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  // 操作按钮：提示音、解题提示、通关庆祝
+  const chAudioPlay = softBtn({ id: 'pyth-ch-audio-play', label: '播放提示音', x: 760, y: 790, width: 240, height: 46, icon: 'play', tone: 'teal', fontSize: 18, radius: 23, name: '播放提示音按钮' });
+  const chAudioStop = softBtn({ id: 'pyth-ch-audio-stop', label: '停止提示音', x: 1012, y: 790, width: 248, height: 46, icon: 'stop', tone: 'plain', fontSize: 18, radius: 23, name: '停止提示音按钮' });
+  const chHintBtn = softBtn({ id: 'pyth-ch-hint-btn', label: '解题提示', x: 760, y: 846, width: 240, height: 46, icon: 'lightbulb', tone: 'ink', fontSize: 18, radius: 23, name: '解题提示按钮' });
+  const chCheer = softBtn({ id: 'pyth-ch-cheer', label: '通关庆祝', x: 1012, y: 846, width: 248, height: 46, icon: 'trophy', tone: 'gold', fontSize: 18, radius: 23, name: '通关庆祝按钮' });
+
+  // 隐藏的悬停提示条
+  const chTip = group(
+    [
+      shape('roundRect', { id: 'pyth-ch-tip-bg', name: '悬停提示底板', x: 0, y: 0, width: 500, height: 54, radius: 14, fill: { type: 'solid', color: '#FDF1D2' }, stroke: { color: '#E6C77B', width: 1.5 } }),
+      icon({ id: 'pyth-ch-tip-icon', name: '悬停提示图标', x: 14, y: 14, width: 26, height: 26, icon: 'info', color: '#A06C0A', strokeWidth: 2.2 }),
+      t({ id: 'pyth-ch-tip-text', name: '悬停提示文字', x: 50, y: 8, width: 440, height: 38, text: '提示：点击或双击按钮可播放提示音；按 H 查看解题提示。', style: { fontSize: 16, fontWeight: 500, color: '#5B430B', valign: 'middle', lineHeight: 1.35, wrap: false } }),
+    ],
+    { id: 'pyth-ch-tip', name: '按钮悬停提示条（初始隐藏）', x: 760, y: 724, width: 500, height: 54, visible: false },
+  );
+
+  // 隐藏的解题提示卡（H 键 / 按钮切换）
+  const chHintClose = softBtn({ id: 'pyth-ch-hint-close', label: '知道了', x: 608, y: 20, width: 132, height: 44, icon: 'check', tone: 'gold', fontSize: 17, radius: 22, name: '收起解题提示按钮' });
+  const chHintCard = group(
+    [
+      shape('roundRect', { id: 'pyth-ch-hint-card-bg', name: '解题提示卡底板', x: 0, y: 0, width: 760, height: 228, radius: 24, fill: { type: 'solid', color: C.ink }, stroke: { color: C.gold, width: 2 }, shadow: cardShadow }),
+      icon({ id: 'pyth-ch-hint-card-icon', name: '解题提示图标', x: 26, y: 20, width: 44, height: 44, icon: 'lightbulb', color: C.gold, strokeWidth: 2.2, background: { type: 'solid', color: '#2B4168' }, radius: 12 }),
+      t({ id: 'pyth-ch-hint-card-title', name: '解题提示标题', x: 84, y: 16, width: 500, height: 44, text: '解题提示 · 四步通关', style: { fontSize: 26, fontWeight: 700, color: C.onDark, valign: 'middle', lineHeight: 1.35, wrap: false } }),
+      chHintClose,
+      t({
+        id: 'pyth-ch-hint-card-body', name: '解题提示正文', x: 28, y: 74, width: 704, height: 134,
+        text: '① 找斜边：直角所对、最长的那条边，题中常用 AB 或 c 表示，先圈出斜边。\n② 套公式：a² + b² = c²；已知斜边求直角边时，改写成 b² = c² − a²。\n③ 算平方：先平方再求和或差，切忌把两条直角边直接相加当成斜边。\n④ 开方作答：结果取正平方根，并代回原式检验，最后别漏写单位。',
+        style: { fontSize: 19, fontWeight: 500, color: '#C9D4E6', lineHeight: 1.55, wrap: true },
+      }),
+    ],
+    { id: 'pyth-ch-hint-card', name: '解题提示卡（初始隐藏）', x: 580, y: 286, width: 760, height: 228, visible: false },
+  );
+
+  // 隐藏的通关 / 待巩固反馈
+  const chSuccess = group(
+    [
+      shape('roundRect', { id: 'pyth-ch-success-bg', name: '通关反馈底板', x: 0, y: 0, width: 500, height: 84, radius: 18, fill: { type: 'solid', color: '#ECFDF5' }, stroke: { color: '#34D399', width: 2 } }),
+      icon({ id: 'pyth-ch-success-icon', name: '通关反馈图标', x: 18, y: 22, width: 40, height: 40, icon: 'trophy', color: '#047857', strokeWidth: 2.2 }),
+      t({ id: 'pyth-ch-success-text', name: '通关反馈文字', x: 70, y: 10, width: 412, height: 64, text: '闯关成功！三关练习全部完成。\n记得回到课堂小结复述公式与四步法。', style: { fontSize: 20, fontWeight: 600, color: '#065F46', lineHeight: 1.5, wrap: true } }),
+    ],
+    { id: 'pyth-ch-success', name: '通关成功反馈（初始隐藏）', x: 760, y: 506, width: 500, height: 84, visible: false },
+  );
+  const chRetry = group(
+    [
+      shape('roundRect', { id: 'pyth-ch-retry-bg', name: '待巩固反馈底板', x: 0, y: 0, width: 500, height: 84, radius: 18, fill: { type: 'solid', color: '#FDF1D2' }, stroke: { color: '#E6C77B', width: 2 } }),
+      icon({ id: 'pyth-ch-retry-icon', name: '待巩固反馈图标', x: 18, y: 22, width: 40, height: 40, icon: 'target', color: '#A06C0A', strokeWidth: 2.2 }),
+      t({ id: 'pyth-ch-retry-text', name: '待巩固反馈文字', x: 70, y: 10, width: 412, height: 64, text: '挑战关还没答对：先完成右侧选择题。\n再点「通关庆祝」，系统会按 quiz_score 给出反馈。', style: { fontSize: 19, fontWeight: 600, color: '#5B430B', lineHeight: 1.5, wrap: true } }),
+    ],
+    { id: 'pyth-ch-retry', name: '待巩固反馈（初始隐藏）', x: 760, y: 506, width: 500, height: 84, visible: false },
+  );
+
+  // 隐藏的欢迎提示（pageEnter 中延迟出现再收起）
+  const chWelcome = group(
+    [
+      shape('roundRect', { id: 'pyth-ch-welcome-bg', name: '欢迎提示底板', x: 0, y: 0, width: 760, height: 52, radius: 26, fill: { type: 'solid', color: C.ink }, stroke: { color: C.gold, width: 1.5 }, shadow: cardShadow }),
+      icon({ id: 'pyth-ch-welcome-icon', name: '欢迎提示图标', x: 18, y: 12, width: 28, height: 28, icon: 'sparkles', color: C.gold, strokeWidth: 2.2 }),
+      t({ id: 'pyth-ch-welcome-text', name: '欢迎提示文字', x: 54, y: 8, width: 690, height: 36, text: '闯关开始！按 1 去课堂小结、按 2 回封面、按 H 查看解题提示，祝你好运！', style: { fontSize: 18, fontWeight: 600, color: C.onDark, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    ],
+    { id: 'pyth-ch-welcome', name: '闯关欢迎提示（初始隐藏）', x: 640, y: 252, width: 760, height: 52, visible: false },
+  );
+
+  // 页脚导航
+  const chBackSummary = softBtn({ id: 'pyth-ch-back-summary', label: '回到课堂小结', x: 120, y: 908, width: 256, height: 64, icon: 'book', tone: 'plain', fontSize: 22, radius: 32, name: '回到课堂小结按钮' });
+  const chCover = softBtn({ id: 'pyth-ch-cover', label: '返回封面', x: 392, y: 908, width: 220, height: 64, icon: 'home', tone: 'ink', fontSize: 22, radius: 32, name: '返回封面按钮' });
+  const chReset = softBtn({ id: 'pyth-ch-reset', label: '重置本页', x: 628, y: 908, width: 200, height: 64, icon: 'refresh', tone: 'teal', fontSize: 22, radius: 32, name: '重置本页按钮' });
+  const chPrev = softBtn({ id: 'pyth-ch-prev', label: '上一页：数学史', x: 1540, y: 908, width: 260, height: 64, icon: 'arrowLeft', tone: 'plain', fontSize: 21, radius: 32, name: '上一页数学史按钮' });
+  const chHintText = t({
+    id: 'pyth-ch-hint-text', name: '操作提示', x: 856, y: 922, width: 660, height: 36,
+    text: '按 H 显示解题提示 · 点击空白处收起提示 · 按 1 / 2 跳转小结 / 封面 · F 全屏',
+    style: { fontSize: 18, fontWeight: 400, color: C.inkSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+
+  // 手动强调片段（按下缩放）
+  const audioPlayClip = animate(chAudioPlay, 'pop', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 360, name: '按下强调 · 播放提示音' });
+  const audioStopClip = animate(chAudioStop, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 360, name: '按下强调 · 停止提示音' });
+  const hintPressClip = animate(chHintBtn, 'pop', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 360, name: '按下强调 · 解题提示' });
+  const cheerPressClip = animate(chCheer, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420, name: '按下强调 · 通关庆祝' });
+  const resetPressClip = animate(chReset, 'pulse', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 320, name: '按下强调 · 重置本页' });
+
+  // 提示音按钮：click / doubleClick 播放、hover 显示提示、pressDown 缩放、pressUp 复位
+  interact(chAudioPlay, 'click', [act.audio('asset-chime', false)]);
+  interact(chAudioPlay, 'doubleClick', [act.audio('asset-chime', false), act.show('pyth-ch-tip', 'pop')]);
+  interact(chAudioPlay, 'hoverEnter', [act.show('pyth-ch-tip', 'fade')]);
+  interact(chAudioPlay, 'hoverLeave', [act.hide('pyth-ch-tip', 'fade')]);
+  interact(chAudioPlay, 'pressDown', [act.play('pyth-ch-audio-play', audioPlayClip.id), act.show('pyth-ch-tip', 'fade')]);
+  interact(chAudioPlay, 'pressUp', [act.stop('pyth-ch-audio-play', audioPlayClip.id, true)]);
+
+  interact(chAudioStop, 'click', [act.stopAudio()]);
+  interact(chAudioStop, 'hoverEnter', [act.show('pyth-ch-tip', 'fade')]);
+  interact(chAudioStop, 'hoverLeave', [act.hide('pyth-ch-tip', 'fade')]);
+  interact(chAudioStop, 'pressDown', [act.play('pyth-ch-audio-stop', audioStopClip.id)]);
+  interact(chAudioStop, 'pressUp', [act.stop('pyth-ch-audio-stop', audioStopClip.id, true)]);
+
+  interact(chHintBtn, 'click', [act.toggle('pyth-ch-hint-card', 'rise')]);
+  interact(chHintBtn, 'doubleClick', [act.audio('asset-chime', false), act.show('pyth-ch-hint-card', 'pop')]);
+  interact(chHintBtn, 'hoverEnter', [act.show('pyth-ch-tip', 'fade')]);
+  interact(chHintBtn, 'hoverLeave', [act.hide('pyth-ch-tip', 'fade')]);
+  interact(chHintBtn, 'pressDown', [act.play('pyth-ch-hint-btn', hintPressClip.id)]);
+  interact(chHintBtn, 'pressUp', [act.stop('pyth-ch-hint-btn', hintPressClip.id, true)]);
+
+  interact(chCheer, 'click', [
+    act.audio('asset-chime', false),
+    act.branch(
+      when('quiz_score', 'eq', 'correct'),
+      [act.show('pyth-ch-success', 'pop'), act.hide('pyth-ch-retry', 'fade')],
+      [act.show('pyth-ch-retry', 'pop'), act.hide('pyth-ch-success', 'fade')],
+    ),
+    act.wait(2600),
+    act.hide('pyth-ch-success', 'fade'),
+    act.hide('pyth-ch-retry', 'fade'),
+  ]);
+  interact(chCheer, 'hoverEnter', [act.show('pyth-ch-tip', 'fade')]);
+  interact(chCheer, 'hoverLeave', [act.hide('pyth-ch-tip', 'fade')]);
+  interact(chCheer, 'pressDown', [act.play('pyth-ch-cheer', cheerPressClip.id)]);
+  interact(chCheer, 'pressUp', [act.stop('pyth-ch-cheer', cheerPressClip.id, true)]);
+
+  interact(chReset, 'click', [act.setVar('quiz_score', '0'), act.resetPage()]);
+  interact(chReset, 'hoverEnter', [act.show('pyth-ch-tip', 'fade')]);
+  interact(chReset, 'hoverLeave', [act.hide('pyth-ch-tip', 'fade')]);
+  interact(chReset, 'pressDown', [act.play('pyth-ch-reset', resetPressClip.id)]);
+  interact(chReset, 'pressUp', [act.stop('pyth-ch-reset', resetPressClip.id, true)]);
+
+  interact(chBackSummary, 'click', [act.goto('pyth-summary')]);
+  interact(chCover, 'click', [act.first()]);
+  interact(chPrev, 'click', [act.prev()]);
+  interact(chHintClose, 'click', [act.hide('pyth-ch-hint-card', 'fade')]);
+
+  // 页面级交互：pageEnter 自动编排（含 wait）、backgroundClick 重置显隐、keyDown 快捷键
+  interact(p, 'pageEnter', [
+    act.setVar('quiz_score', '0'),
+    act.hide('pyth-ch-hint-card', 'fade'),
+    act.hide('pyth-ch-tip', 'fade'),
+    act.hide('pyth-ch-success', 'fade'),
+    act.hide('pyth-ch-retry', 'fade'),
+    act.wait(650),
+    act.show('pyth-ch-welcome', 'rise'),
+    act.wait(2800),
+    act.hide('pyth-ch-welcome', 'fade'),
+  ]);
+  interact(p, 'backgroundClick', [
+    act.hide('pyth-ch-hint-card', 'fade'),
+    act.hide('pyth-ch-tip', 'fade'),
+    act.hide('pyth-ch-success', 'fade'),
+    act.hide('pyth-ch-retry', 'fade'),
+    act.hide('pyth-ch-welcome', 'fade'),
+  ]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('pyth-summary')], { key: '1' });
+  interact(p, 'keyDown', [act.first()], { key: '2' });
+  interact(p, 'keyDown', [act.toggle('pyth-ch-hint-card', 'rise')], { key: 'h' });
+
+  add(
+    p,
+    kick, num, title, lead, shortcutHint, chStepper,
+    chFill, chFillHint, chSliderCard, chTimer, chAudioPlay, chAudioStop, chHintBtn, chCheer, chQuiz,
+    chTip, chHintCard, chSuccess, chRetry, chWelcome,
+    chBackSummary, chCover, chReset, chHintText, chPrev, chFooter,
+  );
+
+  animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 480 });
+  animate(title, 'riseIn', { startMode: 'delay', delay: 70, duration: 580 });
+  animate(lead, 'fadeIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(shortcutHint, 'fadeIn', { startMode: 'delay', delay: 180, duration: 520 });
+  animate(chStepper, 'slideInLeft', { startMode: 'delay', delay: 210, duration: 620 });
+  animate(chFill, 'slideInLeft', { startMode: 'delay', delay: 300, duration: 620 });
+  animate(chFillHint, 'fadeIn', { startMode: 'afterPrev', delay: 20, duration: 460 });
+  animate(chSliderCard, 'riseIn', { startMode: 'delay', delay: 360, duration: 600 });
+  animate(chTimer, 'riseIn', { startMode: 'delay', delay: 440, duration: 560 });
+  animate(chQuiz, 'slideInRight', { startMode: 'delay', delay: 380, duration: 620 });
+  animate(chAudioPlay, 'riseIn', { startMode: 'delay', delay: 520, duration: 480 });
+  animate(chAudioStop, 'riseIn', { startMode: 'withPrev', delay: 60, duration: 480 });
+  animate(chHintBtn, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 480 });
+  animate(chCheer, 'riseIn', { startMode: 'withPrev', delay: 180, duration: 480 });
+  animate(chBackSummary, 'zoomIn', { startMode: 'delay', delay: 640, duration: 480 });
+  animate(chCover, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 480 });
+  animate(chReset, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 480 });
+  animate(chPrev, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 480 });
+  animate(chHintText, 'fadeIn', { startMode: 'afterPrev', delay: 0, duration: 460 });
+  animate(chFooter, 'fadeIn', { startMode: 'withPrev', delay: 120, duration: 460 });
+  animate(num, 'fadeIn', { startMode: 'delay', delay: 760, duration: 480 });
+
+  richNotes(p, {
+    minutes: 5,
+    script: '先看顶部步骤条，带学生复述解题四步：找斜边 → 套公式 → 算平方 → 开方作答，可点击步骤切换高亮。基础关：在 Rt△ABC 中，∠C = 90°，若 a = 6、b = 8，则斜边 c = 10；若 a = 5、c = 13，则直角边 b = 12；填完后点「提交检查」，错题先看解析再重做。提升关：拖动「直角边 b（a = 3 固定）」滑块，观察显示的 b 值与右侧斜边对照：b = 4 时 c = 5，b = 8 时 c ≈ 8.5，b = 12 时 c ≈ 12.4，b 越大 c 增长越快。挑战关：独立完成选择题（答案 15，因为 9² + 12² = 225，√225 = 15），可点击计时器开始 120 秒倒计时。按 H 键、点击「解题提示」或按 1 / 2 跳转到课堂小结 / 封面；点击空白处收起提示；「播放提示音」「通关庆祝」可试听内嵌音频，双击按钮也会播放提示音。',
+    goal: '分层完成斜边与直角边计算、滑块观察与限时选择，形成「找斜边 → 套公式 → 算平方 → 开方作答」的稳定解题流程。',
+    points: [
+      '基础关：a = 6、b = 8 时 c = 10；a = 5、c = 13 时 b = 12，已知斜边求直角边要用减法。',
+      '提升关：a = 3 固定时 c = √(9 + b²)，b = 4 时 c = 5，b 越大 c 增长越快。',
+      '挑战关：9-12-15 是 3-4-5 的 3 倍，答案 15；答题结果写入 quiz_score，通关庆祝按 quiz_score = correct 分支给出反馈。',
+      '快捷键：F 全屏、1 跳到课堂小结、2 返回封面、H 显示或隐藏解题提示；点击空白处收起全部提示与反馈。',
+    ],
+    question: '当已知斜边 13 和一条直角边 5 时，求另一条直角边应使用加法还是减法？为什么？',
+    answer: '用减法：b² = c² − a² = 13² − 5² = 169 − 25 = 144，所以 b = 12；因为 13 已是斜边，不能再用加法。',
+    operation: '先完成左侧填空并点「提交检查」，再拖动滑块对照斜边数值，最后完成右侧选择题并可开启倒计时；按 H 或点「解题提示」显示四步法提示卡，点击空白处收起；「通关庆祝」会播放提示音并按 quiz_score 给出分支反馈；底部按钮可回到课堂小结、返回封面、重置本页或返回上一页数学史。',
+    transition: '三关全部通过后，请回到课堂小结复述公式，并把「找斜边 → 套公式 → 算平方 → 开方作答」用到新的题目里。',
+    board: 'a=6,b=8 ⇒ c=10；a=5,c=13 ⇒ b=12；9²+12²=225 ⇒ c=15',
+  });
+  return p;
+}
+
+/** 创建“勾股定理：直角三角形三边的关系”课件兼功能示例模板项目（10 页，1920×1080） */
 export function createPythagorasTemplate(): Project {
   const pages = [
     buildCoverPage(),
@@ -1177,11 +1964,13 @@ export function createPythagorasTemplate(): Project {
     buildQuizPage(),
     buildLabPage(),
     buildSummaryPage(),
+    buildHistoryPage(),
+    buildChallengePage(),
   ];
 
   const project = makeProject({
     name: '勾股定理：直角三角形三边的关系',
-    description: '人教版八年级数学互动课件，同时作为产品功能示例：8 页覆盖 15 类节点、全部 13 种交互动作、6 类节点事件、4 类页面事件、6 组动画预设与内嵌 SVG / 音频素材。',
+    description: '人教版八年级数学互动课件，同时作为产品功能示例：10 页覆盖 20 类节点（原 15 类加步骤条、滑块、填空题、拖拽排序、连线配对）、全部 15 种交互动作、6 类节点事件、4 类页面事件、6 组动画预设与内嵌 SVG / 音频素材；在原有 8 页基础上新增数学史拓展页与分层闯关练习页。',
     templateId: 'pythagoras',
     pages,
     variables: vars(['quiz_score', '0'], ['demo_likes', '0'], ['explore_done', 'no']),

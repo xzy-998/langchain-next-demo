@@ -7,6 +7,7 @@ import ColorInput from '@/components/ui/ColorInput.vue';
 import NumberInput from '@/components/ui/NumberInput.vue';
 import SegInput from '@/components/ui/SegInput.vue';
 import SelectInput from '@/components/ui/SelectInput.vue';
+import TextInput from '@/components/ui/TextInput.vue';
 import type { ImageNode } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
 
@@ -53,6 +54,11 @@ const borderOpacity = computed(() => Math.round((props.node.border.opacity ?? 1)
       <div class="field insp-row-space">
         <div class="field-label"><span>圆角</span></div>
         <NumberInput :model-value="props.node.radius" :min="0" :max="2000" :step="1" suffix="px" @update:model-value="(v) => set('修改图片圆角', (n) => { n.radius = v; })" />
+      </div>
+      <div class="field insp-row-space">
+        <div class="field-label"><span>图片替代文本</span></div>
+        <TextInput :model-value="props.node.alt" placeholder="描述图片内容，供读屏与无障碍摘要使用" :maxlength="200" @update:model-value="(v) => set('修改图片替代文本', (n) => { n.alt = v; })" />
+        <div class="field-hint">用于演示播放器与导出页面的读屏内容摘要，建议一句话说明图片表达的信息。</div>
       </div>
     </div>
   </section>

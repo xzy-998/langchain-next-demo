@@ -577,6 +577,7 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.fit = isOneOf(raw.fit, ['contain', 'cover', 'fill'] as const, 'cover');
       clean.radius = clamp(num(raw.radius, 20), 0, 2000);
       clean.border = normalizeFillOrStroke(defaults.border as Record<string, unknown>, raw.border) as never;
+      clean.alt = str(raw.alt, '').trim().slice(0, 200);
       break;
     }
     case 'icon': {

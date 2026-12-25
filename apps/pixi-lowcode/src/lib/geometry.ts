@@ -51,11 +51,11 @@ export function nodeCenter(node: Pick<SceneNode, 'x' | 'y' | 'width' | 'height'>
   return { x: node.x + node.width / 2, y: node.y + node.height / 2 };
 }
 
-/** 返回节点四角在世界坐标中的位置（顺序：左上、右上、右下、左下） */
+/** 返回节点四角在世界坐标中的位置（顺序：左上、右上、右下、左下），计入基础缩放 */
 export function nodeCorners(node: SceneNode): Point[] {
   const center = nodeCenter(node);
-  const halfW = node.width / 2;
-  const halfH = node.height / 2;
+  const halfW = (node.width * Math.abs(node.scaleX || 1)) / 2;
+  const halfH = (node.height * Math.abs(node.scaleY || 1)) / 2;
   const local: Point[] = [
     { x: center.x - halfW, y: center.y - halfH },
     { x: center.x + halfW, y: center.y - halfH },
@@ -99,17 +99,21 @@ export function nodesBounds(nodes: SceneNode[]): Bounds {
 export function hitTestNode(node: SceneNode, point: Point, tolerance = 8): boolean {
   const center = nodeCenter(node);
   const local = node.rotation ? rotatePoint(point, center, -node.rotation) : point;
+  const width = node.width * Math.abs(node.scaleX || 1);
+  const height = node.height * Math.abs(node.scaleY || 1);
+  const left = center.x - width / 2;
+  const top = center.y - height / 2;
   let padding = 0;
   if (node.type === 'shape' && (node.shape === 'line' || node.shape === 'arrow')) {
-    padding = Math.max(tolerance, node.stroke.width + 6) - Math.min(node.height / 2, 4);
+    padding = Math.max(tolerance, node.stroke.width + 6) - Math.min(height / 2, 4);
   } else if (node.type === 'hotspot') {
     padding = 6;
   }
   return (
-    local.x >= node.x - padding &&
-    local.x <= node.x + node.width + padding &&
-    local.y >= node.y - padding &&
-    local.y <= node.y + node.height + padding
+    local.x >= left - padding &&
+    local.x <= left + width + padding &&
+    local.y >= top - padding &&
+    local.y <= top + height + padding
   );
 }
 

@@ -127,6 +127,17 @@ export class TextureStore {
     return this.assets.find((item) => item.id === assetId && item.kind === 'image');
   }
 
+  /** 等待当前全部异步纹理（图片与图标）加载结束，超时后仍然结束以免阻塞导出 */
+  async whenSettled(timeoutMs = 4000): Promise<void> {
+    const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    while (this.pending.size > 0) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - started >= timeoutMs) break;
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 16));
+  }
+
   /** 销毁全部纹理与缓存 */
   dispose(): void {
     this.disposed = true;

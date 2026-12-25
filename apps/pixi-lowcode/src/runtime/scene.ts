@@ -245,6 +245,7 @@ export function createSceneContext(
   editorMode: boolean,
   hooks: SceneBuildContext['hooks'],
   requestRender: () => void,
+  reducedMotion?: () => boolean,
 ): SceneBuildContext {
-  return { project, page, textures, editorMode, hooks, requestRender };
+  return { project, page, textures, editorMode, hooks, requestRender, reducedMotion };
 }

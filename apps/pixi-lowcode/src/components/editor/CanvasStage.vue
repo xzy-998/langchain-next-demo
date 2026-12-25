@@ -7,12 +7,14 @@
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue';
 import { clampNumber, computeMoveSnap, hitTestTopLevel, nodeCorners, nodeAabb, nodesBounds, rectsIntersect, resizeNodeByHandle, rotationFromPointer, type Bounds, type Guide, type Point, type ResizeHandle } from '@/lib/geometry';
+import { collectWorldNodeRects, resolveNodeWorldPlacement, scaleGroupChildren } from '@/shared/nodeOps';
 import { EditorStage } from '@/lib/editorStage';
-import type { SceneNode, TextNode } from '@/shared/types';
+import type { GroupNode, SceneNode, TextNode } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
 import { useToastStore } from '@/stores/toast';
 import UiIcon from '@/components/UiIcon.vue';
 import { createNode } from '@/shared/defaults';
+import { describeRendererInitError, detectWebGLSupport } from '@/shared/webglSupport';
 
 const store = useEditorStore();
 const toast = useToastStore();
@@ -27,12 +29,20 @@ const hoverId = ref<string | null>(null);
 const marqueeRect = ref<{ x: number; y: number; width: number; height: number } | null>(null);
 const spaceDown = ref(false);
 const draggingKind = ref<'' | 'move' | 'resize' | 'rotate' | 'marquee' | 'pan'>('');
+/** 舞台初始化失败时的错误说明（空字符串表示正常） */
+const stageError = ref('');
+/** WebGL 上下文丢失时显示等待恢复遮罩 */
+const stageContextLost = ref(false);
 
 let stage: EditorStage | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let rafPlay: number | null = null;
 let playLast = 0;
 let hoverRaf = 0;
+/** 舞台初始化序号，用于丢弃过期的异步初始化结果 */
+let stageInitToken = 0;
+/** 组件是否已卸载，避免卸载后继续挂载舞台 */
+let stageUnmounted = false;
 
 interface MoveNodeStart {
   id: string;
@@ -55,6 +65,8 @@ type DragState =
       nodeId: string;
       startClient: Point;
       start: Pick<SceneNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
+      /** 分组缩放时保存的起始子节点快照，避免连续拖拽累计缩放 */
+      startChildren?: SceneNode[];
     }
   | {
       kind: 'rotate';
@@ -141,7 +153,9 @@ const handles = computed(() => {
   const corners = nodeCorners(node).map(toScreen);
   const [tl, tr, br, bl] = corners;
   const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  const items: { id: ResizeHandle; x: number; y: number; cursor: string }[] = [
+  const screenW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const screenH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const allHandles: { id: ResizeHandle; x: number; y: number; cursor: string }[] = [
     { id: 'nw', x: tl.x, y: tl.y, cursor: resizeCursor('nw', node.rotation) },
     { id: 'n', ...mid(tl, tr), cursor: resizeCursor('n', node.rotation) },
     { id: 'ne', x: tr.x, y: tr.y, cursor: resizeCursor('ne', node.rotation) },
@@ -151,14 +165,31 @@ const handles = computed(() => {
     { id: 'sw', x: bl.x, y: bl.y, cursor: resizeCursor('sw', node.rotation) },
     { id: 'w', ...mid(bl, tl), cursor: resizeCursor('w', node.rotation) },
   ];
+  // 细长或很小的节点上，11px 的边中手柄会盖住节点中心导致拖动变成缩放：
+  // 屏幕高度不足时隐藏上下边中手柄，宽度不足时隐藏左右边中手柄，整体过小时不显示缩放手柄（可用属性面板调整宽高）
+  const items =
+    screenW < 24 && screenH < 24
+      ? []
+      : allHandles.filter((item) => {
+          if (item.id === 'n' || item.id === 's') return screenH >= 32;
+          if (item.id === 'e' || item.id === 'w') return screenW >= 32;
+          return true;
+        });
   const topMid = mid(tl, tr);
   const rad = (node.rotation * Math.PI) / 180;
+  const vw = store.viewportSize.width;
+  const vh = store.viewportSize.height;
+  // 旋转手柄限制在视口内，避免贴近画布边缘时被裁切无法拖拽
   const rHandle = {
-    x: topMid.x + Math.sin(rad) * 26,
-    y: topMid.y - Math.cos(rad) * 26,
+    x: clampNumber(topMid.x + Math.sin(rad) * 26, 16, Math.max(16, vw - 16)),
+    y: clampNumber(topMid.y - Math.cos(rad) * 26, 16, Math.max(16, vh - 16)),
   };
-  const toolbarPos = { x: topMid.x, y: topMid.y - Math.cos(rad) * 26 - 14 };
-  return { items, rotate: rHandle, rotateLine: { x1: topMid.x, y1: topMid.y, x2: rHandle.x, y2: rHandle.y }, toolbarPos, node };
+  const desiredToolbarY = topMid.y - Math.cos(rad) * 26 - 14;
+  const toolbarBelow = desiredToolbarY < 44;
+  const toolbarX = clampNumber(topMid.x, 126, Math.max(126, vw - 126));
+  const toolbarY = toolbarBelow ? clampNumber(topMid.y + 16, 8, Math.max(8, vh - 44)) : clampNumber(desiredToolbarY, 44, Math.max(44, vh - 8));
+  const toolbarPos = { x: toolbarX, y: toolbarY };
+  return { items, rotate: rHandle, rotateLine: { x1: topMid.x, y1: topMid.y, x2: rHandle.x, y2: rHandle.y }, toolbarPos, toolbarBelow, node };
 });
 
 /** 参考线样式（设计坐标换算为屏幕位置） */
@@ -185,17 +216,23 @@ const editingNode = computed<TextNode | null>(() => {
   return node && node.type === 'text' ? node : null;
 });
 
-/** 行内文本编辑框的位置与字体样式 */
+/** 行内文本编辑框的位置与字体样式（按分组世界坐标定位，支持分组内文字） */
 const textareaStyle = computed<CSSProperties>(() => {
   const node = editingNode.value;
-  if (!node) return {};
+  if (!node || !store.currentPage) return {};
   const z = store.zoom;
+  const placement = resolveNodeWorldPlacement(store.currentPage.nodes, node.id);
+  const width = placement ? placement.width : node.width;
+  const height = placement ? placement.height : node.height;
+  const rotation = placement ? placement.rotation : node.rotation;
+  const left = placement ? placement.centerX - width / 2 : node.x;
+  const top = placement ? placement.centerY - height / 2 : node.y;
   return {
-    left: `${node.x * z + store.viewX}px`,
-    top: `${node.y * z + store.viewY}px`,
-    width: `${Math.max(60, node.width * z)}px`,
-    height: `${Math.max(36, node.height * z)}px`,
-    transform: `rotate(${node.rotation}deg)`,
+    left: `${left * z + store.viewX}px`,
+    top: `${top * z + store.viewY}px`,
+    width: `${Math.max(60, width * z)}px`,
+    height: `${Math.max(36, height * z)}px`,
+    transform: `rotate(${rotation}deg)`,
     fontFamily: node.style.fontFamily,
     fontSize: `${Math.max(8, node.style.fontSize * z)}px`,
     fontWeight: String(node.style.fontWeight),
@@ -230,6 +267,7 @@ function fitView(): void {
   store.zoom = nextZoom;
   store.viewX = Math.round((vw - cw * nextZoom) / 2);
   store.viewY = Math.round((vh - ch * nextZoom) / 2);
+  syncStageView();
 }
 
 /** 围绕指定视口位置缩放画布 */
@@ -274,8 +312,13 @@ function measureViewport(): void {
   const el = wrapEl.value;
   if (!el) return;
   const rect = el.getBoundingClientRect();
-  store.viewportSize = { width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
-  stage?.resize(store.viewportSize.width, store.viewportSize.height);
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  const changed = width !== store.viewportSize.width || height !== store.viewportSize.height;
+  store.viewportSize = { width, height };
+  stage?.resize(width, height);
+  // 窗口尺寸变化后重新适应画布并居中，避免幻灯片被裁切
+  if (changed && stage) fitView();
 }
 
 function onWheel(event: WheelEvent): void {
@@ -432,10 +475,17 @@ function onWindowPointerMove(event: PointerEvent): void {
     if (!node) return;
     const point = toDesign(event.clientX, event.clientY);
     const next = resizeNodeByHandle(current.start, current.handle, point, event.shiftKey);
+    const nextWidth = Math.max(8, Math.round(next.width));
+    const nextHeight = Math.max(8, Math.round(next.height));
     node.x = Math.round(next.x);
     node.y = Math.round(next.y);
-    node.width = Math.max(8, Math.round(next.width));
-    node.height = Math.max(8, Math.round(next.height));
+    node.width = nextWidth;
+    node.height = nextHeight;
+    if (node.type === 'group' && current.startChildren) {
+      const sx = nextWidth / Math.max(1, current.start.width);
+      const sy = nextHeight / Math.max(1, current.start.height);
+      node.children = scaleGroupChildren(current.startChildren, sx, sy);
+    }
     stage?.refreshNodes([node.id]);
     return;
   }
@@ -522,6 +572,7 @@ function onHandleDown(event: PointerEvent, handle: ResizeHandle): void {
     nodeId: node.id,
     startClient: { x: event.clientX, y: event.clientY },
     start: { x: node.x, y: node.y, width: node.width, height: node.height, rotation: node.rotation },
+    startChildren: node.type === 'group' ? (JSON.parse(JSON.stringify(node.children)) as SceneNode[]) : undefined,
   };
   draggingKind.value = 'resize';
   attachWindowListeners();
@@ -567,7 +618,19 @@ function onSurfacePointerLeave(): void {
   hoverId.value = null;
 }
 
-/** 双击节点：文本节点进入行内编辑 */
+/** 在分组内按世界坐标查找位于点击位置最靠前的文本子节点 */
+function findGroupTextAt(group: GroupNode, point: Point): TextNode | null {
+  const rects = collectWorldNodeRects([group]);
+  for (let index = rects.length - 1; index >= 0; index -= 1) {
+    const rect = rects[index];
+    if (rect.node.type !== 'text' || rect.node.locked) continue;
+    if (point.x < rect.x || point.x > rect.x + rect.width || point.y < rect.y || point.y > rect.y + rect.height) continue;
+    return rect.node;
+  }
+  return null;
+}
+
+/** 双击节点：顶层文本或分组内文本进入行内编辑 */
 function onSurfaceDblClick(event: MouseEvent): void {
   const target = event.target as HTMLElement;
   if (target.closest('.inline-editor')) return;
@@ -575,9 +638,10 @@ function onSurfaceDblClick(event: MouseEvent): void {
   if (!page) return;
   const point = toDesign(event.clientX, event.clientY);
   const hit = hitTestTopLevel(page.nodes, point);
-  if (hit && hit.type === 'text' && !hit.locked) {
+  const textNode: TextNode | null = hit?.type === 'text' ? hit : hit?.type === 'group' ? findGroupTextAt(hit, point) : null;
+  if (textNode && !textNode.locked) {
     event.preventDefault();
-    store.beginTextEdit(hit.id);
+    store.beginTextEdit(textNode.id);
   }
 }
 
@@ -660,7 +724,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.code === 'Space' && !isTypingTarget(event.target) && !store.editingTextId) {
+  if (event.code === 'Space' && !isTypingTarget(event.target) && !store.editingTextId && !store.isModalOpen) {
     spaceDown.value = true;
   }
 }
@@ -747,43 +811,98 @@ watch(
   () => syncStageView(),
 );
 
-onMounted(async () => {
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlurWindow);
+/** 销毁当前舞台并解绑尺寸观察，供重试与卸载复用 */
+function disposeStage(): void {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  if (stage) {
+    stage.onContextLost = null;
+    stage.onContextRestored = null;
+    stage.destroy();
+    stage = null;
+  }
+}
+
+/** 为画布容器绑定尺寸观察（仅在舞台成功创建后调用） */
+function observeStageSize(wrap: HTMLElement): void {
+  if (typeof ResizeObserver === 'undefined') return;
+  resizeObserver = new ResizeObserver(() => {
+    measureViewport();
+  });
+  resizeObserver.observe(wrap);
+}
+
+/** 初始化舞台，可重复调用以处理初始化失败重试或上下文丢失后的重建 */
+async function initStage(): Promise<void> {
+  const token = ++stageInitToken;
+  disposeStage();
+  stageContextLost.value = false;
+  stageError.value = '';
   const host = stageHostEl.value;
   const wrap = wrapEl.value;
   if (!host || !wrap) return;
-  measureViewport();
-  stage = new EditorStage(host);
-  try {
-    await stage.init();
-  } catch (error) {
-    toast.error(`渲染舞台初始化失败：${error instanceof Error ? error.message : '未知错误'}`);
+
+  const support = detectWebGLSupport();
+  if (!support.ok) {
+    stageError.value = support.message;
+    toast.error(`渲染舞台初始化失败：${support.message}`);
     return;
   }
+
+  measureViewport();
+  const nextStage = new EditorStage(host);
+  nextStage.onContextLost = () => {
+    if (token === stageInitToken) stageContextLost.value = true;
+  };
+  nextStage.onContextRestored = () => {
+    if (token === stageInitToken) stageContextLost.value = false;
+  };
+  try {
+    await nextStage.init();
+  } catch (error) {
+    nextStage.destroy();
+    if (token !== stageInitToken || stageUnmounted) return;
+    const message = describeRendererInitError(error);
+    stageError.value = message;
+    toast.error(`渲染舞台初始化失败：${message}`);
+    return;
+  }
+  if (token !== stageInitToken || stageUnmounted) {
+    nextStage.destroy();
+    return;
+  }
+  stage = nextStage;
   syncStageView();
   syncStageData();
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      measureViewport();
-    });
-    resizeObserver.observe(wrap);
-  }
+  observeStageSize(wrap);
   fitView();
+}
+
+/** 重新检测并初始化舞台（错误或上下文丢失遮罩按钮使用） */
+async function retryStage(): Promise<void> {
+  await initStage();
+}
+
+onMounted(async () => {
+  stageUnmounted = false;
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlurWindow);
+  await initStage();
 });
 
 onBeforeUnmount(() => {
+  stageUnmounted = true;
+  stageInitToken += 1;
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('blur', onBlurWindow);
   stopPlayLoop();
   if (hoverRaf) cancelAnimationFrame(hoverRaf);
-  resizeObserver?.disconnect();
-  resizeObserver = null;
   clearDrag();
-  stage?.destroy();
-  stage = null;
+  disposeStage();
+  stageError.value = '';
+  stageContextLost.value = false;
 });
 </script>
 
@@ -847,6 +966,7 @@ onBeforeUnmount(() => {
         <div
           v-if="store.editingTextId !== handles.node.id && draggingKind === ''"
           class="sel-toolbar"
+          :class="{ 'is-below': handles.toolbarBelow }"
           :style="{ left: `${handles.toolbarPos.x}px`, top: `${handles.toolbarPos.y}px` }"
           @pointerdown.stop
         >
@@ -938,6 +1058,28 @@ onBeforeUnmount(() => {
       <span>空格 + 拖动平移</span>
       <span>Shift 多选</span>
       <span>Alt 拖动取消吸附</span>
+    </div>
+
+    <!-- 初始化失败与 WebGL 上下文丢失提示遮罩 -->
+    <div v-if="stageError" class="stage-status-overlay is-error" role="alert">
+      <div class="stage-status-card">
+        <div class="stage-status-icon">
+          <UiIcon name="warning" :size="22" />
+        </div>
+        <div class="stage-status-title">无法初始化渲染画布</div>
+        <p class="stage-status-desc">{{ stageError }}</p>
+        <button type="button" class="btn btn-primary" @click="retryStage">重新检测</button>
+      </div>
+    </div>
+    <div v-else-if="stageContextLost" class="stage-status-overlay is-context" role="status" aria-live="polite">
+      <div class="stage-status-card">
+        <div class="stage-status-icon">
+          <UiIcon name="warning" :size="22" />
+        </div>
+        <div class="stage-status-title">图形上下文暂时中断，正在等待恢复…</div>
+        <p class="stage-status-desc">浏览器可能暂时回收了显卡资源。恢复后画面会自动重绘，也可以手动重建画布。</p>
+        <button type="button" class="btn btn-primary" @click="retryStage">重建画布</button>
+      </div>
     </div>
   </div>
 </template>
@@ -1091,6 +1233,9 @@ onBeforeUnmount(() => {
   z-index: 12;
   white-space: nowrap;
 }
+.sel-toolbar.is-below {
+  transform: translate(-50%, 0);
+}
 .sel-tool-btn {
   width: 28px;
   height: 28px;
@@ -1212,5 +1357,80 @@ onBeforeUnmount(() => {
 }
 .canvas-hint span:last-child {
   margin-right: 0;
+}
+@media (max-width: 1144px) {
+  .canvas-hint {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .zoom-bar {
+    right: 8px;
+    bottom: 8px;
+    padding: 3px;
+  }
+  .zoom-btn {
+    width: 26px;
+    height: 26px;
+  }
+  .zoom-value {
+    min-width: 40px;
+    height: 26px;
+    font-size: 11px;
+  }
+  .zoom-sep {
+    margin: 0 2px;
+  }
+}
+.stage-status-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(231, 238, 234, 0.84);
+  backdrop-filter: blur(3px);
+}
+.stage-status-overlay.is-error {
+  background: rgba(243, 232, 226, 0.88);
+}
+.stage-status-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 22px 24px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-2);
+  text-align: center;
+}
+.stage-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: rgba(244, 183, 64, 0.22);
+  color: #8a5d00;
+}
+.stage-status-overlay.is-error .stage-status-icon {
+  background: rgba(255, 122, 89, 0.18);
+  color: var(--danger);
+}
+.stage-status-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.stage-status-desc {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+  word-break: break-word;
 }
 </style>

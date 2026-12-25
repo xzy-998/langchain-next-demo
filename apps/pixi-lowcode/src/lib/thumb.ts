@@ -3,8 +3,8 @@
  * 供首页项目卡片、页面列表与模板预览绘制轻量 SVG 缩略图。
  */
 
-import { flattenNodes } from '@/shared/animation';
 import { isDarkColor, normalizeHex } from '@/shared/palette';
+import { collectWorldNodeRects } from '@/shared/nodeOps';
 import type { Page, Project, SceneNode } from '@/shared/types';
 
 export interface ThumbMark {
@@ -83,15 +83,15 @@ export function pageThumb(page: Page, project: Project): PageThumb {
     background2 = background;
   }
   const marks: ThumbMark[] = [];
-  const flat = flattenNodes(page.nodes);
-  for (const node of flat) {
-    if (!node.visible) continue;
+  // 按分组世界坐标换算后的位置绘制，避免分组内子节点按相对坐标偏到左上角
+  const flat = collectWorldNodeRects(page.nodes);
+  for (const { node, x: worldX, y: worldY, width: worldWidth, height: worldHeight, opacity: worldOpacity } of flat) {
     if (marks.length >= 48) break;
     const { color, opacity } = nodeMarkColor(node);
-    const x = Math.max(0, Math.min(1, node.x / cw));
-    const y = Math.max(0, Math.min(1, node.y / ch));
-    let width = Math.max(0.004, Math.min(1 - x, node.width / cw));
-    let height = Math.max(0.004, Math.min(1 - y, node.height / ch));
+    const x = Math.max(0, Math.min(1, worldX / cw));
+    const y = Math.max(0, Math.min(1, worldY / ch));
+    let width = Math.max(0.004, Math.min(1 - x, worldWidth / cw));
+    let height = Math.max(0.004, Math.min(1 - y, worldHeight / ch));
     if (node.type === 'text') {
       const charsPerLine = Math.max(1, Math.floor(node.width / Math.max(8, node.style.fontSize * 0.95)));
       const explicitLines = node.text.split('\n');
@@ -108,7 +108,7 @@ export function pageThumb(page: Page, project: Project): PageThumb {
       h: height,
       color,
       radius: node.type === 'shape' ? Math.min(0.5, (node.radius / Math.max(1, Math.min(node.width, node.height))) * 0.9) : 0.18,
-      opacity: Math.max(0, Math.min(1, opacity * node.opacity)),
+      opacity: Math.max(0, Math.min(1, opacity * worldOpacity)),
     });
   }
   if (bg.overlayOpacity && bg.overlayOpacity > 0) {
