@@ -39,6 +39,11 @@ function hasNonVisualCodeBlock(text: string) {
   return /```[\s\S]*?```/.test(withoutVisual) || /```[\w-]*\n/.test(withoutVisual);
 }
 
+// 取默认下一步建议：优先主建议，否则取第一条；没有建议时返回 null。
+export function pickPrimaryNextStep(suggestions: NextStepSuggestion[]): NextStepSuggestion | null {
+  return suggestions.find((item) => item.primary) || suggestions[0] || null;
+}
+
 // 只基于本轮已完成的证据给出确定性建议：不发请求、不编造状态，刷新或切换会话结果一致。
 export function suggestNextSteps(input: NextStepInput): NextStepSuggestion[] {
   const items = input.items;
@@ -80,6 +85,8 @@ export function suggestNextSteps(input: NextStepInput): NextStepSuggestion[] {
   const readOnlyTools = tools.filter((item) => READ_ONLY_TOOL_NAMES.has(item.toolName || ""));
   const hasTests = tools.some((item) => item.toolName === "run_command" && TEST_COMMAND_PATTERN.test(commandOf(item)));
   const hasCodeBlock = hasNonVisualCodeBlock(assistant.text);
+  const hasJsonOutput = /```json\b/i.test(assistant.text) || /^\s*[\{\[]/.test(assistant.text.trim());
+  const hasRenameOutput = /重命名|已改名|改名为|rename/i.test(assistant.text);
   const planSteps = turn.some((item) => item.kind === "plan" && (item.plan?.length || 0) > 0) || /^\s*-\s*\[[ xX]\]/m.test(assistant.text);
   const dispatches = turn.filter((item) => item.kind === "dispatch" && (item.subtasks?.length || 0) > 0);
   const lastDispatch = dispatches[dispatches.length - 1];
@@ -134,6 +141,15 @@ export function suggestNextSteps(input: NextStepInput): NextStepSuggestion[] {
     }
     add("dispatch-summary", "汇总子任务结论", "请汇总各子任务的关键结论和相互依赖，给出清晰的最终结果。", !suggestions.some((item) => item.primary));
     add("dispatch-risk", "检查遗漏与风险", "请检查上面的整体结果是否有遗漏或风险，并给出补充建议。");
+  }
+
+  if (hasJsonOutput) {
+    add("json-validate", "校验 JSON 结果", "请检查上面 JSON 的结构、字段完整性和边界情况，指出可能的问题并给出修正版本。", !suggestions.some((item) => item.primary));
+    add("json-explode", "补充字段说明", "请用表格说明上面 JSON 每个字段的含义、类型和取值范围。");
+  }
+
+  if (hasRenameOutput && !mutatingTools.length) {
+    add("rename-verify", "验证重命名结果", "请检查这次重命名是否遗漏了引用或旧名称，并给出可以直接执行的验证方法。", !suggestions.some((item) => item.primary));
   }
 
   if (hasCodeBlock) {

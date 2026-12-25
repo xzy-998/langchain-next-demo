@@ -19,6 +19,7 @@ const items = computed(() => {
     { id: "nav-plugins", group: "页面", label: "打开插件", run: () => router.push("/plugins") },
     ...(chat.featureToggles.skills ? [{ id: "nav-skills", group: "页面", label: "打开技能", run: () => router.push("/skills") }] : []),
     ...(chat.isElectron ? [{ id: "nav-automations", group: "页面", label: "打开自动化", run: () => router.push("/automations") }] : []),
+    ...(import.meta.env.DEV ? [{ id: "nav-training", group: "页面", label: "打开训练场（开发环境）", run: () => router.push("/training") }] : []),
     { id: "nav-settings", group: "页面", label: "打开设置", run: () => router.push("/settings") },
     { id: "nav-memory", group: "页面", label: "打开长期记忆", run: () => chat.openMemoryManager() },
     { id: "nav-new", group: "会话", label: "新会话", run: () => { chat.newThread(); void router.push("/chat"); } },

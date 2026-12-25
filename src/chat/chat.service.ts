@@ -4,7 +4,9 @@ import * as path from "node:path";
 import { createHarness, type HarnessContext } from "../harness/kernel";
 import { backendProfile } from "../harness/profile";
 import { createChatGraph, normalizeBaseUrl, type LlmFactory } from "../harness/plugins/llm";
-import type { AgentLoop } from "../harness/plugins/agent-loop";
+import { FULL_MEMORY_TOKEN_BUDGET, estimateMemoryTokens, type AgentLoop } from "../harness/plugins/agent-loop";
+import { OPTIMIZED_STRATEGY, withGuidance } from "../harness/strategy-profile";
+import type { LoopInput, MemoryPayload } from "../harness/types";
 import type { CompactService } from "../harness/plugins/compact";
 import type { StreamEvent } from "../harness/types";
 import { createHistoryMessages } from "../harness/stream";
@@ -14,6 +16,7 @@ import { createWorkspaceService, type WorkspaceService } from "../harness/plugin
 import { ChatRequestDto, CompactRequestDto } from "./dto/chat-request.dto";
 import { WorkspaceRollbackDto } from "../workspaces/workspace-request.dto";
 import { runDispatch, dispatchToolDefinition, readSubtaskToolDefinition, type DispatchEvent } from "./dispatch-runner";
+import { createDispatchPlanner } from "./dispatch-planner";
 import type { ToolRegistry } from "../harness/plugins/tools";
 import { ModelTestRequestDto, ModelsRequestDto } from "./dto/models-request.dto";
 import { runWorkflow, validateWorkflow } from "../workflows/workflow-runner";
@@ -119,9 +122,20 @@ export class ChatService {
     }
   }
 
-  // 返回设置页数据清理所需的轻量统计，不扫描工作区或暴露用户文件内容。
+  // 读取单个运行数据文件大小；文件不存在或不是普通文件时按 0 处理。
+  private fileSize(file: string) {
+    try {
+      const stat = statSync(file);
+      return stat.isFile() ? stat.size : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  // 返回设置页数据清理与设备存储所需的轻量统计，不扫描工作区或暴露用户文件内容。
   dataStorage() {
     const allowlist = this.approvalAllowlistSummary();
+    const directory = this.dataDirectory();
     let log = { exists: false, sizeBytes: 0 };
     try {
       const stat = statSync(this.serviceLogFile());
@@ -129,7 +143,45 @@ export class ChatService {
     } catch {
       // 日志文件在未启动桌面服务时可能不存在，按空日志处理。
     }
-    return { approvalAllowlist: allowlist, serviceLog: log };
+    // 其他运行数据仅统计明确的本地配置与日志文件，不重复计入会话缓存或工作树副本。
+    const otherBytes = [
+      this.serviceLogFile(),
+      this.approvalAllowlistFile(),
+      path.join(directory, "automations.json"),
+      path.join(directory, "automations.lock"),
+      path.join(directory, "workspace-root.json"),
+      path.join(directory, "secret.key"),
+    ].reduce((sum, file) => sum + this.fileSize(file), 0);
+    return {
+      approvalAllowlist: { ...allowlist, sizeBytes: this.fileSize(this.approvalAllowlistFile()) },
+      serviceLog: log,
+      otherBytes,
+      dataDirectory: directory,
+    };
+  }
+
+  // 统计应用数据目录下托管的工作树副本，供设置页设备存储展示与清理。
+  async worktreeStorage() {
+    return this.workspaces.worktreeStorage();
+  }
+
+  // 逐个清理选中的工作树副本并返回每项结果和最新统计，非法标识与活动副本按单项失败返回。
+  async removeWorktrees(input: { ids?: unknown }) {
+    const requested = input?.ids;
+    if (!Array.isArray(requested) || !requested.length) throw new BadRequestException("请选择要清理的工作树副本");
+    if (requested.some((id) => typeof id !== "string")) throw new BadRequestException("工作树标识格式无效");
+    const ids = [...new Set(requested as string[])];
+    if (ids.length > 100) throw new BadRequestException("一次最多清理 100 个工作树副本");
+    const results: Array<{ id: string; ok: boolean; removedBytes: number; message: string }> = [];
+    for (const id of ids) {
+      try {
+        const removed = await this.workspaces.removeWorktree(id);
+        results.push({ id, ok: true, removedBytes: removed.sizeBytes, message: removed.branch ? `已清理工作树副本 ${removed.branch}` : "已清理工作树副本" });
+      } catch (error) {
+        results.push({ id, ok: false, removedBytes: 0, message: error instanceof Error ? error.message : "清理工作树副本失败" });
+      }
+    }
+    return { results, storage: await this.worktreeStorage() };
   }
 
   // 分项清理后端运行数据：仅接受明确白名单项，逐项返回清理结果和最新统计。
@@ -341,8 +393,25 @@ export class ChatService {
     }
   }
 
+  // 根据训练循环生成的最优策略解析运行期记忆注入方式：全量注入仅在 token 预算内生效，超预算自动退回索引按需读取。
+  private strategyMemoryMode(memories?: MemoryPayload[]): LoopInput["memoryMode"] {
+    const mode = OPTIMIZED_STRATEGY.memoryMode;
+    if (mode === "full") {
+      const tokens = estimateMemoryTokens((memories || []) as MemoryPayload[]);
+      return tokens > FULL_MEMORY_TOKEN_BUDGET ? "index" : "full";
+    }
+    return mode;
+  }
+
   streamChat(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
-    return this.trackActive(this.ctx.get<AgentLoop>("agentLoop").run(body, signal));
+    const guidance = withGuidance(undefined, OPTIMIZED_STRATEGY.answerGuidance);
+    const memoryMode = this.strategyMemoryMode(body.memories as MemoryPayload[] | undefined);
+    const input: LoopInput = {
+      ...body,
+      ...(guidance ? { roleInstruction: guidance } : {}),
+      ...(memoryMode ? { memoryMode } : {}),
+    };
+    return this.trackActive(this.ctx.get<AgentLoop>("agentLoop").run(input, signal));
   }
 
   // 统计进行中的回合数（普通回合与分派回合共用）：切换工作区时拒绝带未决审批或进行中回合的切换。
@@ -355,11 +424,18 @@ export class ChatService {
     }
   }
 
-  // 自动分派：主回合模型按需调用 dispatch_subtasks 工具内联拆分，没有独立规划与整合回合，
-  // 简单任务一次调用直接回答，复杂任务由模型自行拆分并由它本人整合产出。
+  // 自动分派：前置规划先判断是否拆分并执行子智能体，主回合依据汇总结果整合最终答案。
   streamDispatch(body: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<DispatchEvent> {
     this.ensureDispatchTool();
-    return this.trackActive(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, { acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal) }, signal));
+    const planner = createDispatchPlanner(this.ctx.get<LlmFactory>("llm"), OPTIMIZED_STRATEGY.plannerHint);
+    const guidance = withGuidance(undefined, OPTIMIZED_STRATEGY.answerGuidance);
+    const memoryMode = this.strategyMemoryMode(body.memories as MemoryPayload[] | undefined);
+    return this.trackActive(runDispatch(this.ctx.get<AgentLoop>("agentLoop"), body, {
+      acquireWork: (gateSignal) => this.acquireWorkGate(gateSignal),
+      planner,
+      ...(guidance ? { roleSuffix: guidance } : {}),
+      ...(memoryMode ? { memoryMode } : {}),
+    }, signal));
   }
 
   // 分派工具注册进全局工具表，available 随回合上下文开关（仅分派主回合可见）。
@@ -374,8 +450,8 @@ export class ChatService {
   async compact(body: CompactRequestDto) {
     if (!body.history?.length) throw new BadRequestException("没有可压缩的对话");
     try {
-      const summary = await this.ctx.get<CompactService>("compact").run(body);
-      return { summary };
+      const result = await this.ctx.get<CompactService>("compact").run(body);
+      return { summary: result.summary, ...(result.usage ? { usage: result.usage } : {}) };
     } catch (error) {
       console.error("压缩上下文失败:", error);
       throw new BadGatewayException("压缩失败，请检查模型配置");

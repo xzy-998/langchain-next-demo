@@ -10,6 +10,8 @@
     "jsx": "preserve",
     "resolveJsonModule": true,
     "isolatedModules": true,
+    // 允许源码显式导入 .ts 文件，便于 Node 测试与 Vite 共用同一模块解析。
+    "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     // 提供现代 JavaScript、浏览器 DOM 和可迭代 DOM 类型。
     "lib": ["ES2020", "DOM", "DOM.Iterable"],

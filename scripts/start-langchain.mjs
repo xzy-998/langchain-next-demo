@@ -4,6 +4,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// 开发启动默认将配置、会话与服务日志保存在项目目录内，不提交 Git。
+process.env.CHAT_DEV_STORAGE = "1";
 const frontendRoot = path.join(projectRoot, "apps", "vue-frontend");
 const backendUrl = "http://127.0.0.1:32000";
 const frontendUrl = "http://127.0.0.1:33000";

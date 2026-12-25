@@ -2,15 +2,40 @@
 import { computed, h, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowDown, Check, Close, Search } from "@element-plus/icons-vue";
+import { ArrowDown, Brush, Check, Close, CopyDocument, Delete, EditPen, Moon, Plus, Search, Sunny } from "@element-plus/icons-vue";
 import { useAutomationsStore } from "../../stores/automations";
 import { useChatStore } from "../../stores/chat";
 import { cacheDirectory, chooseCacheDirectory, setCacheDirectory, retryChatCache } from "../../lib/chat-cache";
 import { cleanupBackendData, estimateJsonBytes, fetchBackendDataStorage, formatStorageBytes, isOrdinaryConversation, type BackendCleanupTarget, type BackendDataStorage } from "../../lib/data-cleanup";
+import {
+  buildStorageSegments,
+  collectOldChats,
+  computeDeviceStorageBreakdown,
+  fetchWorktreeStorage,
+  formatStorageTime,
+  removeWorktrees,
+  selectWorktreesBeyondKeep,
+  type DeviceStorageBreakdown,
+  type DeviceStorageWorktree,
+  type DeviceStorageWorktrees,
+  type OldChatCandidate,
+} from "../../lib/device-storage";
 import type { ChatMode, Personality, ReasoningEffort } from "../../lib/chat-types";
 import { PERMISSION_LEVELS, confirmFullAccess, permissionLevelOf } from "../../lib/permission-levels";
 import { downloadBlob } from "../../lib/workbench-helpers";
 import { USAGE_STATS_RETENTION_DAYS, compareUsageDays, formatPercent, formatUsageDuration, localDateKey, previousLocalDateKey, recentUsageDays, summarizeUsageDay, type UsageDaySummary, type UsageMetricDelta } from "../../lib/usage-stats";
+import {
+  PRESET_THEMES,
+  THEME_MODE_OPTIONS,
+  createCustomThemeDraft,
+  isHexColor,
+  normalizeHex,
+  themeCssVariables,
+  type ColorTheme,
+  type ThemeCoreKey,
+  type ThemeMode,
+  type ThemeScheme,
+} from "../../lib/theme";
 
 const chat = useChatStore();
 const automations = useAutomationsStore();
@@ -33,7 +58,11 @@ const cleanupRowLabels = [
   "长期记忆", "自定义技能", "项目分组", "自动化任务配置", "自动化执行记录", "自动化通知", "审批白名单", "服务日志",
   "会话与记录", "个人数据", "运行数据",
 ];
-// ChatGPT 式分组导航：每组含若干分类，分类下列出该区的设置项名称供搜索过滤。
+const storageRowLabels = [
+  "设备存储", "聊天存储空间占用明细", "聊天", "子智能体", "已归档聊天", "共享历史记录",
+  "管理工作树", "工作树副本", "管理已归档的聊天", "清理旧聊天", "刷新统计", "各文件夹的存储用量",
+];
+// 设置分组导航：每组含若干分类，分类下列出该区的设置项名称供搜索过滤。
 const navGroups = computed(() => [
   {
     label: "智能",
@@ -47,7 +76,7 @@ const navGroups = computed(() => [
     label: "应用",
     items: [
       { id: "general", label: "常规", rows: ["模型连接", "快捷键", "命令面板"] },
-      { id: "appearance", label: "外观与编辑", rows: ["发送键", "布局密度", "主题", "Vim 编辑"] },
+      { id: "appearance", label: "外观与编辑", rows: ["配色模式", "主题", "创建主题", "添加主题", "发送键", "布局密度", "Vim 编辑"] },
     ],
   },
   {
@@ -55,6 +84,7 @@ const navGroups = computed(() => [
     items: [
       { id: "data", label: "数据与隐私", rows: ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"] },
       { id: "usage", label: "用量统计", rows: usageRowLabels },
+      { id: "storage", label: "设备存储", rows: storageRowLabels },
       { id: "cleanup", label: "数据清理", rows: cleanupRowLabels },
     ],
   },
@@ -129,7 +159,7 @@ async function choosePermission(value: (typeof PERMISSION_LEVELS)[number]["value
   chat.setPermission(value);
   hidePopover(permissionPopRef);
 }
-const appearanceRowLabels = ["发送键", "布局密度", "主题", "Vim 编辑"];
+const appearanceRowLabels = ["配色模式", "主题", "创建主题", "添加主题", "发送键", "布局密度", "Vim 编辑"];
 const dataRowLabels = ["本地缓存目录", "更换数据目录", "导出全部会话", "导出当前会话", "导入备份"];
 
 const featureItems = [
@@ -147,6 +177,7 @@ const effortOptions: Array<{ value: ReasoningEffort; label: string }> = [
 function onCategory(id: string) {
   activeCategory.value = id;
   if (id === "usage") usageNow.value = Date.now();
+  if (id === "storage") void refreshDeviceStorage();
   if (id === "cleanup") void refreshCleanupInventory();
   document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -174,6 +205,142 @@ async function onChangeDirectory() {
 // 开关 change 回调不接收返回值，必须在此直接执行设置动作，否则点击开关不会生效。
 function onSwitch(action: () => void) {
   action();
+}
+
+// 主题配色编辑：配色模式预览、主题卡片与自定义颜色弹窗。
+const themeColorSchemes: ThemeScheme[] = ["light", "dark"];
+const themeCoreFields: Array<{ key: ThemeCoreKey; label: string; hint: string }> = [
+  { key: "bg", label: "背景", hint: "页面与标题栏底色" },
+  { key: "surface", label: "面板", hint: "卡片与输入框底色" },
+  { key: "ink", label: "文字", hint: "正文与图标颜色" },
+  { key: "accent", label: "主色", hint: "按钮、选中态与进度" },
+  { key: "accent2", label: "辅助色", hint: "渐变与次级强调" },
+];
+const themeDialogOpen = ref(false);
+const themeDialogError = ref("");
+const themeDialogMode = ref<ThemeScheme>("light");
+const themeDraft = ref<ColorTheme>(createCustomThemeDraft(PRESET_THEMES[0], []));
+
+// 模式卡片预览：跟随系统时并排展示浅色与深色，其他模式展示对应方案。
+function modeCardStyle(mode: ThemeMode) {
+  if (mode === "system") return {};
+  return themeCssVariables(chat.activeColorTheme, mode);
+}
+
+// 主题卡片胶囊预览使用主色到辅助色的渐变，区分浅色与深色方案。
+function swatchBackground(theme: ColorTheme, scheme: ThemeScheme) {
+  const core = theme[scheme];
+  return `linear-gradient(135deg, ${core.accent} 0%, ${core.accent2} 100%)`;
+}
+
+// 卡片背景取主题浅色或当前模式对应的核心色，让网格整体更贴近主题气质。
+function themeCardStyle(theme: ColorTheme) {
+  const scheme = chat.resolvedScheme;
+  const core = theme[scheme];
+  return { "--theme-card-bg": core.bg, "--theme-card-surface": core.surface, "--theme-card-ink": core.ink, "--theme-card-accent": core.accent };
+}
+
+// 当前编辑中的主题草稿实时预览变量。
+const themeDraftPreviewStyle = computed(() => themeCssVariables(themeDraft.value, themeDialogMode.value));
+// 根据草稿编号是否已存在于自定义主题判断弹窗标题，区分新建与编辑。
+const themeDialogTitle = computed(() => chat.customThemes.some((item) => item.id === themeDraft.value.id) ? "编辑自定义主题" : "创建自定义主题");
+
+// 色块背景使用合法十六进制值，输入未完成时保持透明避免误显示为黑色。
+function colorSwatchStyle(value: string) {
+  return { background: isHexColor(value) ? normalizeHex(value, "#000000") : "transparent" };
+}
+
+// 打开主题编辑弹窗：传入深拷贝，取消时不污染现有主题。
+function openThemeEditor(theme: ColorTheme) {
+  themeDialogError.value = "";
+  themeDialogMode.value = chat.resolvedScheme;
+  themeDraft.value = {
+    id: theme.id,
+    name: theme.name,
+    description: theme.description,
+    builtin: false,
+    light: { ...theme.light },
+    dark: { ...theme.dark },
+  };
+  themeDialogOpen.value = true;
+}
+
+// 创建主题：从当前生效主题取色，打开编辑器继续调整。
+function openCreateTheme() {
+  openThemeEditor(createCustomThemeDraft(chat.activeColorTheme, chat.customThemes));
+}
+
+// 添加主题：快速把当前主题复制为可编辑自定义主题并立即应用。
+function openAddTheme() {
+  chat.duplicateColorTheme(chat.activeColorTheme.id);
+}
+
+// 编辑已有自定义主题。
+function editTheme(theme: ColorTheme) {
+  if (theme.builtin) return;
+  openThemeEditor(theme);
+}
+
+// 复制任意主题为自定义副本。
+function duplicateTheme(theme: ColorTheme) {
+  chat.duplicateColorTheme(theme.id);
+}
+
+// 删除自定义主题前二次确认，避免误删配色。
+async function removeTheme(theme: ColorTheme) {
+  if (theme.builtin) return;
+  try {
+    await ElMessageBox.confirm(`确定删除自定义主题「${theme.name}」？若正在使用将切回默认主题。`, "删除主题", {
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    });
+  } catch {
+    return;
+  }
+  chat.deleteColorTheme(theme.id);
+}
+
+// 取色器选择颜色后同步更新草稿与预览。
+function onThemeColorInput(scheme: ThemeScheme, key: ThemeCoreKey, event: Event) {
+  const value = normalizeHex((event.target as HTMLInputElement).value, themeDraft.value[scheme][key]);
+  themeDraft.value = { ...themeDraft.value, [scheme]: { ...themeDraft.value[scheme], [key]: value } };
+  themeDialogError.value = "";
+}
+
+// 十六进制输入框失焦时规范化合法值；非法输入保留到保存时提示，避免误回退成其他颜色。
+function normalizeDraftColor(scheme: ThemeScheme, key: ThemeCoreKey) {
+  const raw = themeDraft.value[scheme][key];
+  if (!isHexColor(raw)) return;
+  const normalized = normalizeHex(raw, PRESET_THEMES[0][scheme][key]);
+  if (normalized !== raw) themeDraft.value = { ...themeDraft.value, [scheme]: { ...themeDraft.value[scheme], [key]: normalized } };
+}
+
+// 校验并保存主题草稿；错误时留在弹窗内提示具体字段。
+function submitThemeDraft() {
+  const draft = themeDraft.value;
+  const name = draft.name.trim();
+  if (!name) {
+    themeDialogError.value = "请输入主题名称";
+    return;
+  }
+  if (name.length > 32) {
+    themeDialogError.value = "主题名称最多 32 个字符";
+    return;
+  }
+  for (const scheme of themeColorSchemes) {
+    for (const field of themeCoreFields) {
+      const value = draft[scheme][field.key];
+      if (!isHexColor(value)) {
+        themeDialogError.value = `${scheme === "light" ? "浅色" : "深色"}「${field.label}」需填写十六进制颜色，例如 #2563eb`;
+        return;
+      }
+    }
+  }
+  const saved = chat.saveColorTheme({ ...draft, name });
+  if (!saved) return;
+  themeDialogOpen.value = false;
 }
 
 // 关闭设置弹层，回到会话页面。
@@ -525,6 +692,350 @@ async function confirmCleanup() {
   if (failed.length) ElMessage.error(`${failed.length} 项清理失败，请查看结果详情`);
 }
 
+// ---------- 设备存储统计与管理 ----------
+type ArchivedChatEntry = {
+  id: string;
+  title: string;
+  updatedAt: number;
+  itemCount: number;
+  bytes: number;
+  running: boolean;
+};
+type WorktreeCleanupResult = {
+  succeeded: string[];
+  failed: Array<{ label: string; message: string }>;
+};
+
+const storageLoading = ref(false);
+const storageError = ref("");
+const storageBusy = ref(false);
+const deviceStorage = ref<DeviceStorageBreakdown | null>(null);
+const worktreeStorage = ref<DeviceStorageWorktrees | null>(null);
+// 分类分段与明细共用同一份字节口径，避免总览与明细数字不一致。
+const storageSegments = computed(() => (deviceStorage.value ? buildStorageSegments(deviceStorage.value) : []));
+
+// 按当前本地缓存、后端运行文件与工作树副本重算存储分类；只在刷新或清理操作后执行。
+function captureDeviceStorage(backend: BackendDataStorage | null = backendStorage.value, worktrees: DeviceStorageWorktrees | null = worktreeStorage.value) {
+  deviceStorage.value = computeDeviceStorageBreakdown({
+    threads: chat.threads,
+    shared: {
+      drafts: chat.drafts,
+      promptHistory: chat.promptHistory,
+      usageStats: chat.usageStats,
+      memories: chat.memories,
+      customSkills: chat.customSkills,
+      projects: chat.projects,
+      deletedThreads: chat.deletedThreads,
+    },
+    backend,
+    worktrees,
+  });
+}
+
+// 并行读取后端运行统计与工作树副本并记录本地快照；任一读取失败都显示错误提示供重试。
+async function refreshDeviceStorage() {
+  if (storageLoading.value) return;
+  storageLoading.value = true;
+  storageError.value = "";
+  try {
+    captureLocalStats();
+    const [backend, worktrees] = await Promise.all([fetchBackendDataStorage(), fetchWorktreeStorage()]);
+    backendStorage.value = backend;
+    backendStorageError.value = "";
+    worktreeStorage.value = worktrees;
+    captureDeviceStorage(backend, worktrees);
+  } catch (error) {
+    deviceStorage.value = null;
+    storageError.value = error instanceof Error ? error.message : "无法统计存储空间用量";
+  } finally {
+    storageLoading.value = false;
+  }
+}
+
+// 工作树副本管理：列表、按保留数量选择、批量清理与结果提示。
+const worktreeDialogOpen = ref(false);
+const worktreeLoading = ref(false);
+const worktreeError = ref("");
+const worktreeBusy = ref(false);
+const worktreeKeepCount = ref(2);
+const worktreeKeepOptions = [0, 1, 2, 3, 5, 10];
+const worktreeSelectedIds = ref<string[]>([]);
+const worktreeResult = ref<WorktreeCleanupResult | null>(null);
+// 当前弹层中的工作树副本列表直接取最新统计结果。
+const worktreeEntries = computed(() => worktreeStorage.value?.entries || []);
+// 仅未运行的已选副本可提交清理。
+const selectedWorktrees = computed(() => worktreeEntries.value.filter((entry) => !entry.active && worktreeSelectedIds.value.includes(entry.id)));
+// 已选副本的估算占用合计。
+const selectedWorktreeBytes = computed(() => selectedWorktrees.value.reduce((sum, entry) => sum + entry.sizeBytes, 0));
+
+// 刷新工作树副本列表并移除已不存在或转为运行中的勾选项，成功时同步主存储分类。
+async function refreshWorktreeStorage() {
+  if (worktreeLoading.value) return null;
+  worktreeLoading.value = true;
+  worktreeError.value = "";
+  try {
+    const data = await fetchWorktreeStorage();
+    worktreeStorage.value = data;
+    const selectable = new Set(data.entries.filter((entry) => !entry.active).map((entry) => entry.id));
+    worktreeSelectedIds.value = worktreeSelectedIds.value.filter((id) => selectable.has(id));
+    if (backendStorage.value) captureDeviceStorage(backendStorage.value, data);
+    return data;
+  } catch (error) {
+    worktreeError.value = error instanceof Error ? error.message : "读取工作树副本失败";
+    return null;
+  } finally {
+    worktreeLoading.value = false;
+  }
+}
+
+// 打开工作树管理弹层并读取最新列表；每次打开清空上次选择与结果。
+async function openWorktreeManager() {
+  worktreeSelectedIds.value = [];
+  worktreeResult.value = null;
+  worktreeError.value = "";
+  worktreeDialogOpen.value = true;
+  await refreshWorktreeStorage();
+}
+
+// 按保留数量勾选较旧且非活动的工作树，运行中的副本始终排除。
+function selectWorktreesForCleanup() {
+  const ids = selectWorktreesBeyondKeep(worktreeEntries.value, worktreeKeepCount.value);
+  worktreeSelectedIds.value = ids;
+  if (!ids.length) ElMessage.info("没有超出保留数量且可清理的工作树副本");
+}
+
+// 切换单个工作树副本的勾选状态，活动副本与清理中禁止修改。
+function toggleWorktreeSelection(entry: DeviceStorageWorktree) {
+  if (entry.active || worktreeBusy.value) return;
+  worktreeSelectedIds.value = worktreeSelectedIds.value.includes(entry.id)
+    ? worktreeSelectedIds.value.filter((id) => id !== entry.id)
+    : [...worktreeSelectedIds.value, entry.id];
+}
+
+// 确认后批量清理选中的工作树副本，逐项显示成功与失败结果并刷新总览。
+async function confirmRemoveWorktrees() {
+  const targets = selectedWorktrees.value.slice();
+  if (!targets.length || worktreeBusy.value) return;
+  try {
+    await ElMessageBox.confirm(
+      h("div", { class: "cleanup-confirm" }, [
+        h("p", `将永久删除以下 ${targets.length} 个工作树副本：`),
+        h("ul", targets.map((entry) => h("li", `${entry.branch || entry.id}（${formatStorageBytes(entry.sizeBytes)}）`))),
+        h("p", { class: "cleanup-confirm-note" }, "副本内未提交的改动会一并丢弃；仓库主工作区、运行中的副本与其他副本不受影响。"),
+      ]),
+      "确认清理工作树副本",
+      { confirmButtonText: "永久清理", cancelButtonText: "取消", type: "warning", confirmButtonClass: "el-button--danger" },
+    );
+  } catch {
+    return;
+  }
+  worktreeBusy.value = true;
+  worktreeError.value = "";
+  worktreeResult.value = null;
+  try {
+    const response = await removeWorktrees(targets.map((entry) => entry.id));
+    worktreeStorage.value = response.storage;
+    const succeeded = response.results.filter((result) => result.ok);
+    const failed = response.results.filter((result) => !result.ok);
+    worktreeSelectedIds.value = failed.map((result) => result.id);
+    const labelOf = (id: string) => targets.find((entry) => entry.id === id)?.branch || id;
+    worktreeResult.value = {
+      succeeded: succeeded.map((result) => labelOf(result.id)),
+      failed: failed.map((result) => ({ label: labelOf(result.id), message: result.message })),
+    };
+    captureDeviceStorage(backendStorage.value, response.storage);
+    if (succeeded.length) ElMessage.success(`已清理 ${succeeded.length} 个工作树副本`);
+    if (failed.length) ElMessage.error(`${failed.length} 个工作树副本清理失败，请查看结果详情`);
+  } catch (error) {
+    worktreeError.value = error instanceof Error ? error.message : "清理工作树副本失败";
+  } finally {
+    worktreeBusy.value = false;
+  }
+}
+
+// 已归档聊天管理：快照列表、恢复与永久删除。
+const archivedDialogOpen = ref(false);
+const archivedEntries = ref<ArchivedChatEntry[]>([]);
+
+// 读取已归档聊天快照，附带记录数、估算占用与运行状态供管理弹层展示。
+function refreshArchivedEntries() {
+  archivedEntries.value = chat.archivedThreads.map((item) => ({
+    id: item.id,
+    title: item.title || "未命名会话",
+    updatedAt: item.updatedAt,
+    itemCount: item.items.length,
+    bytes: estimateJsonBytes(item),
+    running: chat.isThreadLoading(item.id) || item.workflow?.status === "running",
+  }));
+}
+
+// 打开已归档聊天管理弹层并刷新快照。
+function openArchivedManager() {
+  if (storageBusy.value) return;
+  refreshArchivedEntries();
+  archivedDialogOpen.value = true;
+}
+
+// 恢复已归档聊天为活动会话并刷新归档列表与存储分类。
+function restoreArchivedChat(id: string) {
+  if (storageBusy.value) return;
+  storageBusy.value = true;
+  try {
+    chat.restoreThread(id);
+    refreshArchivedEntries();
+    captureDeviceStorage();
+    ElMessage.success("已恢复并切换到该聊天");
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "恢复已归档聊天失败");
+  } finally {
+    storageBusy.value = false;
+  }
+}
+
+// 二次确认后永久删除单个已归档聊天，并刷新归档列表与存储分类。
+async function deleteArchivedChat(entry: ArchivedChatEntry) {
+  if (storageBusy.value) return;
+  try {
+    await ElMessageBox.confirm(`将永久删除已归档聊天「${entry.title}」，不会进入最近删除，也无法恢复。`, "删除已归档聊天", {
+      confirmButtonText: "永久删除",
+      cancelButtonText: "取消",
+      type: "warning",
+      confirmButtonClass: "el-button--danger",
+    });
+  } catch {
+    return;
+  }
+  storageBusy.value = true;
+  try {
+    const removed = await chat.deleteArchivedThread(entry.id);
+    if (!removed) throw new Error("该会话已不是已归档聊天或已被清理");
+    refreshArchivedEntries();
+    captureDeviceStorage();
+    ElMessage.success("已永久删除已归档聊天");
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "删除已归档聊天失败");
+    refreshArchivedEntries();
+  } finally {
+    storageBusy.value = false;
+  }
+}
+
+// 清理旧聊天：时间范围筛选、聊天与子智能体预览、批量永久删除。
+const oldChatDialogOpen = ref(false);
+const oldChatDays = ref(30);
+const oldChatDayOptions = [7, 30, 90, 180, 365];
+const oldChatCandidates = ref<OldChatCandidate[]>([]);
+const oldChatSelectedIds = ref<string[]>([]);
+const oldChatExpandedIds = ref<string[]>([]);
+// 当前筛选结果的总占用，用于弹层工具栏展示。
+const oldChatsBytes = computed(() => oldChatCandidates.value.reduce((sum, item) => sum + item.bytes, 0));
+// 运行中的旧聊天不可勾选，也不参与全选。
+const selectableOldChats = computed(() => oldChatCandidates.value.filter((item) => !item.running));
+// 当前已勾选且可清理的旧聊天。
+const selectedOldChats = computed(() => oldChatCandidates.value.filter((item) => !item.running && oldChatSelectedIds.value.includes(item.id)));
+// 已选旧聊天的估算占用合计。
+const selectedOldChatBytes = computed(() => selectedOldChats.value.reduce((sum, item) => sum + item.bytes, 0));
+// 所有可清理候选是否均已勾选。
+const allOldChatsSelected = computed(() => selectableOldChats.value.length > 0 && selectableOldChats.value.every((item) => oldChatSelectedIds.value.includes(item.id)));
+
+// 按保留时间筛选旧聊天候选并保留仍然可选的勾选与展开状态。
+function refreshOldChatCandidates() {
+  const candidates = collectOldChats({
+    threads: chat.threads,
+    now: Date.now(),
+    olderThanMs: oldChatDays.value * 24 * 60 * 60 * 1000,
+    isRunning: (item) => chat.isThreadLoading(item.id),
+  });
+  oldChatCandidates.value = candidates;
+  const selectable = new Set(candidates.filter((item) => !item.running).map((item) => item.id));
+  oldChatSelectedIds.value = oldChatSelectedIds.value.filter((id) => selectable.has(id));
+  const existing = new Set(candidates.map((item) => item.id));
+  oldChatExpandedIds.value = oldChatExpandedIds.value.filter((id) => existing.has(id));
+}
+
+// 调整旧聊天时间范围后立即重新筛选当前弹层候选。
+watch(oldChatDays, () => {
+  if (oldChatDialogOpen.value) refreshOldChatCandidates();
+});
+
+// 打开清理旧聊天弹层并重置勾选与展开状态，随后按当前范围筛选候选。
+function openOldChatManager() {
+  if (storageBusy.value) return;
+  oldChatSelectedIds.value = [];
+  oldChatExpandedIds.value = [];
+  oldChatDialogOpen.value = true;
+  refreshOldChatCandidates();
+}
+
+// 切换单个旧聊天的清理勾选，运行中的会话不可选。
+function toggleOldChatSelection(candidate: OldChatCandidate) {
+  if (candidate.running || storageBusy.value) return;
+  oldChatSelectedIds.value = oldChatSelectedIds.value.includes(candidate.id)
+    ? oldChatSelectedIds.value.filter((id) => id !== candidate.id)
+    : [...oldChatSelectedIds.value, candidate.id];
+}
+
+// 全选或取消全选当前可清理的旧聊天，运行中的会话不参与。
+function toggleAllOldChats() {
+  if (storageBusy.value) return;
+  if (allOldChatsSelected.value) oldChatSelectedIds.value = [];
+  else oldChatSelectedIds.value = selectableOldChats.value.map((item) => item.id);
+}
+
+// 展开或收起单个旧聊天的消息与子智能体预览。
+function toggleOldChatPreview(id: string) {
+  oldChatExpandedIds.value = oldChatExpandedIds.value.includes(id)
+    ? oldChatExpandedIds.value.filter((item) => item !== id)
+    : [...oldChatExpandedIds.value, id];
+}
+
+// 映射预览消息角色为中文标签。
+function previewRoleLabel(role: string) {
+  if (role === "user") return "用户";
+  if (role === "assistant") return "助手";
+  if (role === "system") return "系统";
+  return "记录";
+}
+
+// 映射子智能体状态为中文标签。
+function previewSubagentStatus(status: string) {
+  const labels: Record<string, string> = { pending: "待执行", running: "进行中", completed: "已完成", failed: "失败", skipped: "未执行" };
+  return labels[status] || status || "未知";
+}
+
+// 二次确认后永久删除选中的旧聊天，跳过运行中会话并刷新列表与存储分类。
+async function confirmDeleteOldChats() {
+  const targets = selectedOldChats.value.slice();
+  if (!targets.length || storageBusy.value) return;
+  try {
+    await ElMessageBox.confirm(
+      h("div", { class: "cleanup-confirm" }, [
+        h("p", `将永久删除以下 ${targets.length} 个旧聊天（共 ${formatStorageBytes(selectedOldChatBytes.value)}）：`),
+        h("ul", targets.slice(0, 8).map((item) => h("li", `${item.title || "未命名会话"}（更新于 ${formatStorageTime(item.updatedAt)}）`))),
+        ...(targets.length > 8 ? [h("p", { class: "cleanup-confirm-note" }, `另有 ${targets.length - 8} 个旧聊天未逐条列出。`)] : []),
+        h("p", { class: "cleanup-confirm-note" }, "删除不会进入最近删除，无法恢复；工作区文件、工作树副本与模型设置不受影响。"),
+      ]),
+      "确认永久删除旧聊天",
+      { confirmButtonText: "永久删除", cancelButtonText: "取消", type: "warning", confirmButtonClass: "el-button--danger" },
+    );
+  } catch {
+    return;
+  }
+  storageBusy.value = true;
+  try {
+    const removed = await chat.deleteConversationsPermanently(targets.map((item) => item.id));
+    refreshOldChatCandidates();
+    refreshArchivedEntries();
+    captureDeviceStorage();
+    ElMessage.success(`已永久删除 ${removed} 个旧聊天`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "删除旧聊天失败");
+    refreshOldChatCandidates();
+  } finally {
+    storageBusy.value = false;
+  }
+}
+
 // 设置页内的弹层层级：下拉/弹层优先于模态框，Esc 每次只关闭最上层。
 const POPPER_SELECTOR = ".el-popper.el-popover, .el-popper.el-select__popper, .el-popper.el-dropdown__popper, .el-popper.el-picker__popper, .el-popper.el-cascader__dropdown";
 
@@ -685,7 +1196,7 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
           <div v-show="hit('自动分派')" class="settings-row">
             <div class="settings-row-text">
               <p class="settings-row-title">自动分派</p>
-              <p class="muted">下达需求后由模型自动拆分子任务，多个子智能体分工协作完成。</p>
+              <p class="muted">下达需求后由模型判断任务是否适合拆分；多部分且相互独立时自动派子智能体协作，简单或强依赖任务直接完成。</p>
             </div>
             <el-switch :model-value="chat.dispatchMode" @change="onSwitch(() => chat.setDispatchMode())" />
           </div>
@@ -706,7 +1217,7 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
           <div v-show="hit('上下文自动压缩')" class="settings-row">
             <div class="settings-row-text">
               <p class="settings-row-title">上下文自动压缩</p>
-              <p class="muted">对话过长时自动压缩历史，保持回复质量与速度。</p>
+              <p class="muted">上下文达到 85% 时自动压缩历史，压缩后按摘要继续对话。</p>
             </div>
             <el-switch :model-value="chat.autoCompact" @change="onSwitch(() => chat.setAutoCompact())" />
           </div>
@@ -720,7 +1231,7 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
           <div v-show="hit('下一步提示')" class="settings-row">
             <div class="settings-row-text">
               <p class="settings-row-title">下一步提示</p>
-              <p class="muted">任务完成后在回复下方给出下一步建议；按 Tab 可快捷填入输入框，也可单条关闭。</p>
+              <p class="muted">任务完成后把下一步建议显示为输入框提示文案；按 Tab 可默认带入，Shift+Tab 切换下一条。</p>
             </div>
             <el-switch :model-value="chat.nextSteps" @change="onSwitch(() => chat.setNextSteps())" />
           </div>
@@ -828,6 +1339,111 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
 
         <section id="settings-appearance" v-show="hitAny(appearanceRowLabels)" class="settings-cat">
           <h2>外观与编辑</h2>
+
+          <div v-show="hit('配色模式')" class="theme-section">
+            <div class="theme-section-head">
+              <div>
+                <p class="settings-row-title">配色模式</p>
+                <p class="muted">选择始终浅色、始终深色，或跟随系统外观自动切换。</p>
+              </div>
+            </div>
+            <div class="theme-mode-grid" role="radiogroup" aria-label="配色模式">
+              <button
+                v-for="mode in THEME_MODE_OPTIONS"
+                :key="mode.value"
+                type="button"
+                role="radio"
+                :aria-checked="chat.colorMode === mode.value"
+                :class="['theme-mode-card', { active: chat.colorMode === mode.value }]"
+                @click="chat.setColorMode(mode.value)"
+              >
+                <div class="theme-visual" :class="`is-${mode.value}`" :style="modeCardStyle(mode.value)">
+                  <template v-if="mode.value === 'system'">
+                    <span class="theme-visual-half light" :style="themeCssVariables(chat.activeColorTheme, 'light')"></span>
+                    <span class="theme-visual-half dark" :style="themeCssVariables(chat.activeColorTheme, 'dark')"></span>
+                  </template>
+                  <template v-else>
+                    <span class="theme-visual-rail"></span>
+                    <span class="theme-visual-main">
+                      <i class="theme-visual-line"></i>
+                      <i class="theme-visual-chip"></i>
+                      <i class="theme-visual-line short"></i>
+                    </span>
+                  </template>
+                </div>
+                <span class="theme-mode-meta">
+                  <span class="theme-mode-name">
+                    <el-icon aria-hidden="true">
+                      <Monitor v-if="mode.value === 'system'" />
+                      <Sunny v-else-if="mode.value === 'light'" />
+                      <Moon v-else />
+                    </el-icon>
+                    {{ mode.label }}
+                  </span>
+                  <span class="theme-mode-hint">{{ mode.hint }}</span>
+                </span>
+                <span v-if="chat.colorMode === mode.value" class="theme-mode-check" aria-hidden="true"><el-icon><Check /></el-icon></span>
+              </button>
+            </div>
+          </div>
+
+          <div v-show="hitAny(['主题', '创建主题', '添加主题'])" class="theme-section">
+            <div class="theme-section-head">
+              <div>
+                <p class="settings-row-title">主题</p>
+                <p class="muted">内置与自定义配色，点击卡片立即应用；支持复制、编辑和删除自定义主题。</p>
+              </div>
+              <div class="theme-section-actions">
+                <button type="button" class="settings-more" title="基于当前主题创建并编辑自定义配色" @click="openCreateTheme">
+                  <el-icon aria-hidden="true"><Plus /></el-icon>创建主题
+                </button>
+                <button type="button" class="settings-more" title="将当前主题快速添加为自定义副本" @click="openAddTheme">
+                  <el-icon aria-hidden="true"><Brush /></el-icon>添加主题
+                </button>
+              </div>
+            </div>
+            <div class="theme-grid">
+              <div
+                v-for="theme in chat.colorThemes"
+                :key="theme.id"
+                :class="['theme-card', { active: chat.colorThemeId === theme.id }]"
+                :style="themeCardStyle(theme)"
+              >
+                <button
+                  type="button"
+                  class="theme-card-select"
+                  :aria-pressed="chat.colorThemeId === theme.id"
+                  :aria-label="`使用主题 ${theme.name}`"
+                  @click="chat.setColorTheme(theme.id)"
+                >
+                  <span class="theme-card-swatches" aria-hidden="true">
+                    <span class="theme-swatch" :style="{ background: swatchBackground(theme, 'light') }"><el-icon><Sunny /></el-icon></span>
+                    <span class="theme-swatch is-dark" :style="{ background: swatchBackground(theme, 'dark') }"><el-icon><Moon /></el-icon></span>
+                  </span>
+                  <span class="theme-card-body">
+                    <span class="theme-card-name">
+                      <strong>{{ theme.name }}</strong>
+                      <em class="theme-card-tag">{{ theme.builtin ? "内置" : "自定义" }}</em>
+                    </span>
+                    <span class="theme-card-desc">{{ theme.description || "自定义配色" }}</span>
+                  </span>
+                </button>
+                <div class="theme-card-actions">
+                  <button v-if="!theme.builtin" type="button" class="theme-card-icon" :title="`编辑 ${theme.name}`" :aria-label="`编辑 ${theme.name}`" @click="editTheme(theme)">
+                    <el-icon aria-hidden="true"><EditPen /></el-icon>
+                  </button>
+                  <button type="button" class="theme-card-icon" :title="`复制 ${theme.name}`" :aria-label="`复制 ${theme.name}`" @click="duplicateTheme(theme)">
+                    <el-icon aria-hidden="true"><CopyDocument /></el-icon>
+                  </button>
+                  <button v-if="!theme.builtin" type="button" class="theme-card-icon is-danger" :title="`删除 ${theme.name}`" :aria-label="`删除 ${theme.name}`" @click="removeTheme(theme)">
+                    <el-icon aria-hidden="true"><Delete /></el-icon>
+                  </button>
+                </div>
+                <span v-if="chat.colorThemeId === theme.id" class="theme-card-check" aria-hidden="true"><el-icon><Check /></el-icon></span>
+              </div>
+            </div>
+          </div>
+
           <div v-show="hit('发送键')" class="settings-row">
             <div class="settings-row-text">
               <p class="settings-row-title">发送键</p>
@@ -841,13 +1457,6 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
               <p class="muted">{{ chat.density === "compact" ? "紧凑布局，显示更多内容" : "舒适布局，行距更宽松" }}</p>
             </div>
             <el-switch :model-value="chat.density === 'compact'" @change="onSwitch(() => chat.setDensity())" />
-          </div>
-          <div v-show="hit('主题')" class="settings-row">
-            <div class="settings-row-text">
-              <p class="settings-row-title">主题</p>
-              <p class="muted">{{ chat.theme === "dark" ? "深色主题" : "浅色主题" }}</p>
-            </div>
-            <el-switch :model-value="chat.theme === 'dark'" @change="onSwitch(() => chat.setTheme())" />
           </div>
           <div v-show="hit('Vim 编辑')" class="settings-row">
             <div class="settings-row-text">
@@ -942,6 +1551,103 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
           <p class="cleanup-footnote">口径：缓存命中率 = 缓存输入 token / 输入 token；平均耗时 = 回合端到端耗时 / 回合数（含工具执行与等待）；输出速度 = 输出 token / 回合耗时。失败或中断的回合也计入耗时与回合数。</p>
         </section>
 
+        <section id="settings-storage" v-show="!searchQuery.trim() || hitAny(storageRowLabels)" class="settings-cat">
+          <div class="storage-head">
+            <div>
+              <h2>设备存储</h2>
+              <p class="cat-intro">查看保存在本机的聊天、子智能体产物、归档记录与工作树副本占用；统计基于打开此分类或点击刷新时的快照，临时聊天不计入磁盘占用。</p>
+            </div>
+            <button type="button" class="settings-more" :disabled="storageLoading || storageBusy" @click="refreshDeviceStorage">{{ storageLoading ? "统计中…" : "刷新统计" }}</button>
+          </div>
+          <div v-if="storageError" class="storage-error" role="alert">
+            <p>无法统计存储空间用量，请尝试刷新。</p>
+            <span>{{ storageError }}</span>
+            <button type="button" class="settings-more" :disabled="storageLoading" @click="refreshDeviceStorage">重试</button>
+          </div>
+          <template v-else-if="deviceStorage">
+            <div class="storage-overview">
+              <div class="storage-total">
+                <span>应用占用总大小</span>
+                <strong>{{ formatStorageBytes(deviceStorage.totalBytes) }}</strong>
+                <span class="muted">缓存目录：{{ cacheDirectory || "浏览器本地缓存（IndexedDB）" }}</span>
+              </div>
+              <div class="storage-bar" role="img" aria-label="设备存储分类占比">
+                <span
+                  v-for="segment in storageSegments"
+                  :key="segment.key"
+                  :class="['storage-seg', `is-${segment.key}`]"
+                  :style="{ width: segment.percent + '%' }"
+                  :title="`${segment.label}：${formatStorageBytes(segment.bytes)}`"
+                ></span>
+              </div>
+              <div class="storage-legend">
+                <div v-for="segment in storageSegments" :key="segment.key" class="storage-legend-item">
+                  <span :class="['storage-dot', `is-${segment.key}`]"></span>
+                  <span>{{ segment.label }}</span>
+                  <strong>{{ formatStorageBytes(segment.bytes) }}</strong>
+                </div>
+              </div>
+            </div>
+            <div class="storage-detail">
+              <h3>聊天存储空间占用明细</h3>
+              <div v-for="segment in storageSegments" :key="segment.key" class="storage-detail-row">
+                <div class="storage-detail-main">
+                  <span :class="['storage-dot', `is-${segment.key}`]"></span>
+                  <span class="storage-detail-label">{{ segment.label }}</span>
+                  <span class="storage-detail-desc">{{ segment.description }}</span>
+                </div>
+                <span class="storage-detail-size">{{ formatStorageBytes(segment.bytes) }}</span>
+              </div>
+            </div>
+            <div class="storage-actions">
+              <div class="storage-action-card">
+                <h3>管理工作树</h3>
+                <p>查看应用数据目录下的分支任务副本；可保留最近若干个并清理较旧的副本。</p>
+                <p class="storage-action-stats">{{ worktreeStorage ? `${worktreeStorage.count} 个工作树副本 · ${formatStorageBytes(deviceStorage.worktreeBytes)}` : "等待读取工作树" }}</p>
+                <button type="button" class="settings-more" :disabled="storageLoading || storageBusy" @click="openWorktreeManager">管理工作树</button>
+              </div>
+              <div class="storage-action-card">
+                <h3>管理已归档的聊天</h3>
+                <p>恢复或永久删除单个已归档聊天；恢复后回到会话列表并成为当前会话。</p>
+                <p class="storage-action-stats">{{ deviceStorage.archivedCount }} 个已归档聊天 · {{ formatStorageBytes(deviceStorage.archivedBytes) }}</p>
+                <button type="button" class="settings-more" :disabled="storageBusy" @click="openArchivedManager">管理已归档聊天</button>
+              </div>
+              <div class="storage-action-card">
+                <h3>清理旧聊天</h3>
+                <p>按最后更新时间筛选旧聊天，先查看聊天内容及其子智能体产物，再选择永久删除。</p>
+                <p class="storage-action-stats">支持 7 天至 1 年前未更新的会话</p>
+                <button type="button" class="settings-more" :disabled="storageBusy" @click="openOldChatManager">清理旧聊天</button>
+              </div>
+            </div>
+            <div class="storage-folders">
+              <h3>各文件夹的存储用量</h3>
+              <div class="storage-detail-row">
+                <div class="storage-detail-main">
+                  <span class="storage-detail-label">会话缓存</span>
+                  <span class="storage-detail-desc">{{ cacheDirectory || "浏览器本地缓存（IndexedDB）" }}</span>
+                </div>
+                <span class="storage-detail-size">{{ formatStorageBytes(deviceStorage.chatBytes + deviceStorage.subagentBytes + deviceStorage.archivedBytes + deviceStorage.sharedBytes) }}</span>
+              </div>
+              <div class="storage-detail-row">
+                <div class="storage-detail-main">
+                  <span class="storage-detail-label">工作树副本</span>
+                  <span class="storage-detail-desc">{{ worktreeStorage?.directory || "应用数据目录下 worktrees" }}</span>
+                </div>
+                <span class="storage-detail-size">{{ formatStorageBytes(deviceStorage.worktreeBytes) }}</span>
+              </div>
+              <div class="storage-detail-row">
+                <div class="storage-detail-main">
+                  <span class="storage-detail-label">后端运行数据</span>
+                  <span class="storage-detail-desc">{{ backendStorage?.dataDirectory || "后端服务数据目录" }}</span>
+                </div>
+                <span class="storage-detail-size">{{ formatStorageBytes(deviceStorage.otherBytes) }}</span>
+              </div>
+            </div>
+          </template>
+          <p v-else class="muted storage-empty">正在读取存储统计…</p>
+          <p class="cleanup-footnote">统计为本地大小估算：会话缓存按当前持久化 JSON 估算，工作树副本由后端递归统计目录内容；共享历史记录包含草稿、输入历史、用量统计、记忆、技能、项目与最近删除。</p>
+        </section>
+
         <section id="settings-cleanup" v-show="!searchQuery.trim() || hit('数据清理') || visibleCleanupItems.length > 0" class="settings-cat">
           <div class="cleanup-head">
             <div>
@@ -1003,5 +1709,280 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
         </el-descriptions>
       </div>
     </div>
+
+    <el-dialog
+      v-model="themeDialogOpen"
+      :title="themeDialogTitle"
+      width="min(780px, 94vw)"
+      class="theme-dialog"
+      append-to-body
+      :close-on-click-modal="false"
+      @closed="themeDialogError = ''"
+    >
+      <div class="theme-editor">
+        <div class="theme-editor-preview">
+          <div class="theme-editor-preview-head">
+            <span class="theme-editor-label">实时预览</span>
+            <div class="theme-editor-tabs" role="tablist" aria-label="预览方案">
+              <button type="button" role="tab" :aria-selected="themeDialogMode === 'light'" :class="['theme-editor-tab', { active: themeDialogMode === 'light' }]" @click="themeDialogMode = 'light'">
+                <el-icon aria-hidden="true"><Sunny /></el-icon>浅色
+              </button>
+              <button type="button" role="tab" :aria-selected="themeDialogMode === 'dark'" :class="['theme-editor-tab', { active: themeDialogMode === 'dark' }]" @click="themeDialogMode = 'dark'">
+                <el-icon aria-hidden="true"><Moon /></el-icon>深色
+              </button>
+            </div>
+          </div>
+          <div class="theme-preview-window" :style="themeDraftPreviewStyle">
+            <div class="theme-preview-rail">
+              <span class="theme-preview-dot is-active"></span>
+              <span class="theme-preview-dot"></span>
+              <span class="theme-preview-dot"></span>
+              <span class="theme-preview-rail-line"></span>
+              <span class="theme-preview-rail-line short"></span>
+            </div>
+            <div class="theme-preview-stage">
+              <div class="theme-preview-head">
+                <span class="theme-preview-avatar"></span>
+                <span class="theme-preview-title"></span>
+              </div>
+              <div class="theme-preview-bubble is-assistant">
+                <span></span>
+                <span class="short"></span>
+              </div>
+              <div class="theme-preview-bubble is-user"></div>
+              <div class="theme-preview-card">
+                <span class="theme-preview-card-dot"></span>
+                <span></span>
+              </div>
+              <div class="theme-preview-composer">
+                <span></span>
+                <i></i>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="theme-editor-fields">
+          <label class="theme-field">
+            <span class="theme-field-label">主题名称</span>
+            <input
+              v-model="themeDraft.name"
+              class="theme-name-input"
+              type="text"
+              maxlength="32"
+              placeholder="例如：晨雾"
+              @input="themeDialogError = ''"
+            />
+          </label>
+
+          <div v-for="scheme in themeColorSchemes" :key="scheme" class="theme-editor-scheme">
+            <h4 class="theme-editor-scheme-title">
+              <el-icon aria-hidden="true"><Sunny v-if="scheme === 'light'" /><Moon v-else /></el-icon>
+              {{ scheme === "light" ? "浅色配色" : "深色配色" }}
+            </h4>
+            <div class="theme-color-grid">
+              <label v-for="field in themeCoreFields" :key="field.key" class="theme-color-field" :title="field.hint">
+                <span class="theme-color-label">{{ field.label }}</span>
+                <span class="theme-color-control">
+                  <span class="theme-color-swatch" :style="colorSwatchStyle(themeDraft[scheme][field.key])">
+                    <input
+                      type="color"
+                      class="theme-color-picker"
+                      :value="themeDraft[scheme][field.key]"
+                      :aria-label="`${scheme === 'light' ? '浅色' : '深色'}${field.label}`"
+                      @input="onThemeColorInput(scheme, field.key, $event)"
+                    />
+                  </span>
+                  <input
+                    v-model="themeDraft[scheme][field.key]"
+                    class="theme-color-hex"
+                    type="text"
+                    maxlength="7"
+                    spellcheck="false"
+                    :aria-label="`${scheme === 'light' ? '浅色' : '深色'}${field.label}十六进制值`"
+                    @blur="normalizeDraftColor(scheme, field.key)"
+                    @input="themeDialogError = ''"
+                  />
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <p v-if="themeDialogError" class="theme-editor-error" role="alert">{{ themeDialogError }}</p>
+      </div>
+      <template #footer>
+        <div class="theme-dialog-footer">
+          <button type="button" class="settings-more" @click="themeDialogOpen = false">取消</button>
+          <button type="button" class="theme-save-btn" @click="submitThemeDraft">保存主题</button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="worktreeDialogOpen"
+      title="管理工作树"
+      width="min(860px, 94vw)"
+      append-to-body
+      :close-on-click-modal="false"
+      @closed="worktreeError = ''; worktreeResult = null"
+    >
+      <div class="storage-dialog">
+        <div class="storage-dialog-head">
+          <div>
+            <p>应用数据目录下由分支任务创建的工作树副本。运行中的副本始终保留，清理后无法恢复。</p>
+            <p class="muted">{{ worktreeStorage?.directory || "正在读取工作树目录…" }}</p>
+          </div>
+          <button type="button" class="settings-more" :disabled="worktreeLoading || worktreeBusy" @click="refreshWorktreeStorage">{{ worktreeLoading ? "读取中…" : "刷新列表" }}</button>
+        </div>
+        <p v-if="worktreeError" class="storage-error" role="alert">{{ worktreeError }}</p>
+        <div class="storage-toolbar">
+          <label class="storage-inline-field">
+            保留最近
+            <select v-model.number="worktreeKeepCount" class="storage-select" :disabled="worktreeBusy">
+              <option v-for="count in worktreeKeepOptions" :key="count" :value="count">{{ count }} 个</option>
+            </select>
+          </label>
+          <button type="button" class="settings-more" :disabled="worktreeLoading || worktreeBusy || !worktreeEntries.length" @click="selectWorktreesForCleanup">选择较旧副本</button>
+          <span class="storage-toolbar-note">已选 {{ selectedWorktrees.length }} 个 · {{ formatStorageBytes(selectedWorktreeBytes) }}</span>
+          <button type="button" class="storage-danger" :disabled="worktreeBusy || !selectedWorktrees.length" @click="confirmRemoveWorktrees">{{ worktreeBusy ? "清理中…" : `清理所选（${selectedWorktrees.length}）` }}</button>
+        </div>
+        <div v-if="worktreeResult" class="cleanup-result" role="status">
+          <p v-if="worktreeResult.succeeded.length" class="cleanup-result-ok">已清理：{{ worktreeResult.succeeded.join("、") }}</p>
+          <div v-if="worktreeResult.failed.length" class="cleanup-result-fail">
+            <p>以下工作树副本未清理：</p>
+            <ul>
+              <li v-for="failure in worktreeResult.failed" :key="failure.label">{{ failure.label }}：{{ failure.message }}</li>
+            </ul>
+          </div>
+        </div>
+        <div class="storage-list">
+          <p v-if="!worktreeEntries.length" class="storage-empty">{{ worktreeLoading ? "正在读取工作树副本…" : "暂无托管工作树副本。" }}</p>
+          <label
+            v-for="entry in worktreeEntries"
+            :key="entry.id"
+            :class="['storage-item', { selected: !entry.active && worktreeSelectedIds.includes(entry.id), disabled: entry.active }]"
+          >
+            <input
+              type="checkbox"
+              :checked="!entry.active && worktreeSelectedIds.includes(entry.id)"
+              :disabled="entry.active || worktreeBusy"
+              @change="toggleWorktreeSelection(entry)"
+            />
+            <span class="storage-item-main">
+              <span class="storage-item-head">
+                <strong>{{ entry.branch || "未命名分支" }}</strong>
+                <span v-if="entry.active" class="storage-badge is-running">运行中</span>
+                <span class="storage-item-size">{{ formatStorageBytes(entry.sizeBytes) }}</span>
+              </span>
+              <span class="storage-item-meta">{{ entry.repositoryPath || "未知仓库" }} · 更新于 {{ formatStorageTime(entry.modifiedAt) }}</span>
+              <span class="storage-item-meta">{{ entry.path }}</span>
+            </span>
+          </label>
+        </div>
+        <p class="cleanup-footnote">按数量选择时保留最近更新的副本并自动跳过运行中的副本；删除前仍会二次确认。</p>
+      </div>
+    </el-dialog>
+
+    <el-dialog
+      v-model="archivedDialogOpen"
+      title="管理已归档的聊天"
+      width="min(760px, 94vw)"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <div class="storage-dialog">
+        <p class="storage-dialog-desc">已归档聊天保留完整消息与工具记录，不计入侧栏活动会话。恢复后会切换到该聊天；删除会永久移除且不进入最近删除。</p>
+        <div class="storage-list">
+          <p v-if="!archivedEntries.length" class="storage-empty">暂无已归档的聊天。</p>
+          <div v-for="entry in archivedEntries" :key="entry.id" class="storage-item">
+            <div class="storage-item-main">
+              <div class="storage-item-head">
+                <strong>{{ entry.title }}</strong>
+                <span v-if="entry.running" class="storage-badge is-running">运行中</span>
+                <span class="storage-item-size">{{ formatStorageBytes(entry.bytes) }}</span>
+              </div>
+              <span class="storage-item-meta">{{ entry.itemCount }} 条记录 · 更新于 {{ formatStorageTime(entry.updatedAt) }}</span>
+              <span v-if="entry.running" class="storage-item-block">正在运行，请先停止后再删除</span>
+            </div>
+            <div class="storage-item-actions">
+              <button type="button" class="settings-more" :disabled="storageBusy || entry.running" @click="restoreArchivedChat(entry.id)">恢复</button>
+              <button type="button" class="storage-danger-link" :disabled="storageBusy || entry.running" @click="deleteArchivedChat(entry)">删除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+
+    <el-dialog
+      v-model="oldChatDialogOpen"
+      title="清理旧聊天"
+      width="min(900px, 94vw)"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <div class="storage-dialog">
+        <div class="storage-toolbar">
+          <label class="storage-inline-field">
+            筛选最后更新早于
+            <select v-model.number="oldChatDays" class="storage-select" :disabled="storageBusy">
+              <option v-for="days in oldChatDayOptions" :key="days" :value="days">{{ days >= 365 ? "1 年前" : `${days} 天前` }}</option>
+            </select>
+          </label>
+          <span class="storage-toolbar-note">找到 {{ oldChatCandidates.length }} 个旧聊天 · {{ formatStorageBytes(oldChatsBytes) }}</span>
+          <button type="button" class="settings-more" :disabled="storageBusy || !selectableOldChats.length" @click="toggleAllOldChats">{{ allOldChatsSelected ? "取消全选" : "全选可清理" }}</button>
+          <button type="button" class="storage-danger" :disabled="storageBusy || !selectedOldChats.length" @click="confirmDeleteOldChats">{{ storageBusy ? "正在删除…" : `永久删除所选（${selectedOldChats.length}）` }}</button>
+        </div>
+        <div class="storage-list storage-old-list">
+          <p v-if="!oldChatCandidates.length" class="storage-empty">该时间范围内没有可清理的旧聊天。</p>
+          <div v-for="candidate in oldChatCandidates" :key="candidate.id" class="storage-old-item">
+            <div :class="['storage-item', { selected: !candidate.running && oldChatSelectedIds.includes(candidate.id), disabled: candidate.running }]">
+              <input
+                type="checkbox"
+                :checked="!candidate.running && oldChatSelectedIds.includes(candidate.id)"
+                :disabled="candidate.running || storageBusy"
+                @change="toggleOldChatSelection(candidate)"
+              />
+              <span class="storage-item-main">
+                <span class="storage-item-head">
+                  <strong>{{ candidate.title || "未命名会话" }}</strong>
+                  <span v-if="candidate.archived" class="storage-badge is-archived">已归档</span>
+                  <span v-if="candidate.running" class="storage-badge is-running">运行中</span>
+                  <span class="storage-item-size">{{ formatStorageBytes(candidate.bytes) }}</span>
+                </span>
+                <span class="storage-item-meta">{{ candidate.messageCount }} 条消息 · {{ candidate.subagentCount }} 个子智能体（{{ candidate.subagentOutputCount }} 条产出） · 更新于 {{ formatStorageTime(candidate.updatedAt) }}</span>
+                <span v-if="candidate.running" class="storage-item-block">{{ candidate.blockReason }}</span>
+              </span>
+              <button type="button" class="settings-more storage-preview-toggle" @click="toggleOldChatPreview(candidate.id)">{{ oldChatExpandedIds.includes(candidate.id) ? "收起" : "查看" }}</button>
+            </div>
+            <div v-if="oldChatExpandedIds.includes(candidate.id)" class="storage-chat-preview">
+              <p class="storage-preview-title">聊天内容（最近 {{ candidate.preview.messages.length }} / 共 {{ candidate.preview.messageTotal }} 条消息）</p>
+              <div v-if="candidate.preview.messages.length">
+                <div v-for="message in candidate.preview.messages" :key="message.id" class="storage-preview-msg">
+                  <span class="storage-preview-role">{{ previewRoleLabel(message.role) }}</span>
+                  <p class="storage-preview-text">{{ message.text }}</p>
+                </div>
+              </div>
+              <p v-else class="muted">没有可预览的消息文本。</p>
+              <p class="storage-preview-title">子智能体（{{ candidate.preview.subagents.length }} / 共 {{ candidate.preview.subagentTotal }} 个）</p>
+              <div v-if="candidate.preview.subagents.length">
+                <div v-for="subagent in candidate.preview.subagents" :key="subagent.id" class="storage-preview-subagent">
+                  <div class="storage-preview-subagent-head">
+                    <strong>{{ subagent.title || "子任务" }}</strong>
+                    <span class="storage-badge">{{ subagent.role || "子智能体" }}</span>
+                    <span class="storage-preview-status">{{ previewSubagentStatus(subagent.status) }}</span>
+                  </div>
+                  <p v-if="subagent.output" class="storage-preview-text">{{ subagent.output }}</p>
+                  <p v-else-if="subagent.error" class="storage-preview-error">{{ subagent.error }}</p>
+                  <p v-else class="muted storage-preview-text">暂无产出文本。</p>
+                </div>
+              </div>
+              <p v-else class="muted">该聊天没有子智能体记录。</p>
+            </div>
+          </div>
+        </div>
+        <p class="cleanup-footnote">永久删除不会进入最近删除，也无法恢复；不会删除工作区文件、工作树副本或模型配置。运行中的聊天需先停止后才可选择。</p>
+      </div>
+    </el-dialog>
   </div>
 </template>

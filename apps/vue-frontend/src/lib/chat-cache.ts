@@ -108,11 +108,11 @@ export function createChatCache(
   }
 
   // 首次读取成功后才允许写入，旧数据迁移失败时不清除原始缓存。
-  async function initialize(readLegacy: () => ChatCacheSnapshot) {
+  async function initialize(readLegacy: () => ChatCacheSnapshot | Promise<ChatCacheSnapshot>) {
     report("loading");
     try {
       const stored = await backend.read();
-      const snapshot = stored ?? readLegacy();
+      const snapshot = stored ?? await readLegacy();
       validateSnapshot(snapshot);
       threads = new Map(snapshot.threads.map((thread) => [thread.id, thread]));
       values = snapshot.values;
@@ -232,7 +232,14 @@ export function createChatCache(
   return { initialize, readValue, writeValue, saveThreads, softDeleteThread, restoreThread, clearTrash, readTrash, flush, applyRemoteChanges, readThreads: () => [...threads.values()] };
 }
 
-// 打开网页端 IndexedDB；桌面端首次启动迁移与网页端读写共用同一打开逻辑。
+// 将浏览器存储异常统一为 Error，避免 DOMException 或空错误被显示成泛化提示。
+function toStorageError(error: unknown, fallback: string): Error {
+  if (error instanceof Error) return error;
+  const message = error && typeof error === "object" && "message" in error ? String((error as { message?: unknown }).message || "") : "";
+  return new Error(message || fallback);
+}
+
+// 打开网页端 IndexedDB；仅浏览器预览使用，桌面端只走主进程文件缓存。
 function openBrowserDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("chat-cache-v1", 1);
@@ -245,18 +252,89 @@ function openBrowserDatabase(): Promise<IDBDatabase> {
       request.result.onversionchange = () => request.result.close();
       resolve(request.result);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(toStorageError(request.error, "会话数据库打开失败"));
     request.onblocked = () => reject(new Error("会话数据库被其他窗口占用，请关闭旧窗口后重新读取"));
   });
 }
 
-// 读取浏览器对象库并整理为快照；跳过无内容的空占位或非对象记录，其余记录继续走完整格式校验。
+// 读取偏好对象库与初始化标记；仅初始化完成的数据库才返回映射。
+function readBrowserValues(database: IDBDatabase): Promise<Record<string, unknown> | null> {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(["values"], "readonly");
+    const request = transaction.objectStore("values").getAll();
+    transaction.oncomplete = () => {
+      if (!request.result.some((item) => item.key === "__initialized")) {
+        resolve(null);
+        return;
+      }
+      resolve(Object.fromEntries(request.result.filter((item) => item.key !== "__initialized").map((item) => [item.key, item.value])));
+    };
+    transaction.onerror = () => reject(toStorageError(request.error || transaction.error, "会话数据库读取失败"));
+    transaction.onabort = () => reject(toStorageError(request.error || transaction.error, "会话数据库读取已中止"));
+  });
+}
+
+// 读取会话主键列表，供单条读取失败时隔离损坏记录。
+function readBrowserThreadKeys(database: IDBDatabase): Promise<IDBValidKey[]> {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(["threads"], "readonly");
+    const request = transaction.objectStore("threads").getAllKeys();
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onerror = () => reject(toStorageError(request.error || transaction.error, "会话数据库读取失败"));
+    transaction.onabort = () => reject(toStorageError(request.error || transaction.error, "会话数据库读取已中止"));
+  });
+}
+
+// 按主键读取单个会话记录，用于整体读取失败后的逐条恢复。
+function readBrowserThread(database: IDBDatabase, key: IDBValidKey): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(["threads"], "readonly");
+    const request = transaction.objectStore("threads").get(key);
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onerror = () => reject(toStorageError(request.error || transaction.error, "会话记录读取失败"));
+    transaction.onabort = () => reject(toStorageError(request.error || transaction.error, "会话记录读取已中止"));
+  });
+}
+
+// 整体读取失败时逐条恢复可读会话，跳过错损记录，避免单条损坏阻塞整个应用。
+async function recoverBrowserSnapshot(database: IDBDatabase, originalError: unknown): Promise<ChatCacheSnapshot | null> {
+  const values = await readBrowserValues(database);
+  if (!values) return null;
+  const keys = await readBrowserThreadKeys(database);
+  const threads: Thread[] = [];
+  let failed = 0;
+  for (const key of keys) {
+    try {
+      const thread = await readBrowserThread(database, key);
+      if (thread && typeof thread === "object" && !Array.isArray(thread)) threads.push(thread as Thread);
+    } catch {
+      failed += 1;
+    }
+  }
+  if (keys.length && failed === keys.length) throw toStorageError(originalError, "会话数据库读取失败");
+  if (failed) console.warn(`会话缓存有 ${failed} 条损坏记录无法读取，已跳过并保留其余会话`);
+  return { threads, values };
+}
+
+// 读取浏览器对象库并整理为快照；优先一次事务读完，异常时逐条兜底恢复。
 function readBrowserDatabase(database: IDBDatabase): Promise<ChatCacheSnapshot | null> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(["threads", "values"], "readonly");
     const threads = transaction.objectStore("threads").getAll();
     const values = transaction.objectStore("values").getAll();
+    let requestError: unknown = null;
+    threads.onerror = () => { requestError = threads.error; };
+    values.onerror = () => { requestError = requestError ?? values.error; };
+    let settled = false;
+    // 个别记录损坏会让整个 getAll 失败，此时改走逐条读取；全部不可读才向上报错。
+    const recover = (fallbackError?: unknown) => {
+      if (settled) return;
+      settled = true;
+      void recoverBrowserSnapshot(database, requestError ?? fallbackError).then(resolve, reject);
+    };
     transaction.oncomplete = () => {
+      if (settled) return;
+      settled = true;
       if (!values.result.some((item) => item.key === "__initialized")) {
         resolve(null);
         return;
@@ -266,14 +344,9 @@ function readBrowserDatabase(database: IDBDatabase): Promise<ChatCacheSnapshot |
         values: Object.fromEntries(values.result.filter((item) => item.key !== "__initialized").map((item) => [item.key, item.value])),
       });
     };
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error || new Error("会话数据库读取已中止"));
+    transaction.onerror = () => recover(threads.error || values.error || transaction.error);
+    transaction.onabort = () => recover(transaction.error || new Error("会话数据库读取已中止"));
   });
-}
-
-// 读取网页端 IndexedDB 的完整快照；无初始化标记时返回 null，视为没有可迁移的数据。
-async function readBrowserSnapshot(): Promise<ChatCacheSnapshot | null> {
-  return readBrowserDatabase(await openBrowserDatabase());
 }
 
 // 网页预览使用异步 IndexedDB 保存完整内容，与 Electron 文件缓存保持明确的介质边界。
@@ -329,32 +402,67 @@ function readLegacyCache(): ChatCacheSnapshot {
   return { threads, values };
 }
 
-// 合并两份旧快照：会话按 id 去重（浏览器侧覆盖同 id 旧记录），偏好按键合并（浏览器侧覆盖）。
-function mergeSnapshots(base: ChatCacheSnapshot, override: ChatCacheSnapshot): ChatCacheSnapshot {
-  const threads = [...base.threads];
-  for (const thread of override.threads) {
-    const index = threads.findIndex((item) => item.id === thread.id);
-    if (index >= 0) threads[index] = thread;
-    else threads.push(thread);
+// Vite 开发服务内通过本机文件接口读写项目目录，会话浏览器页也默认落本地文件。
+function createDevFileBackend(): ChatCacheBackend {
+  // 统一解析本地接口 JSON 响应，把后端返回的具体原因作为异常信息展示。
+  async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(url, { cache: "no-store", ...init });
+    const text = await response.text();
+    let payload: unknown = null;
+    try {
+      payload = text ? JSON.parse(text) : null;
+    } catch {
+      if (response.ok) throw new Error("本地会话文件响应格式无效");
+    }
+    if (!response.ok) {
+      const detail = payload && typeof payload === "object" && "error" in payload && typeof (payload as { error?: unknown }).error === "string"
+        ? (payload as { error: string }).error
+        : "";
+      throw new Error(detail || `本地会话文件请求失败（${response.status}）`);
+    }
+    return payload as T;
   }
-  return { threads, values: { ...base.values, ...override.values } };
+  return {
+    async read() {
+      const payload = await requestJson<{ snapshot: ChatCacheSnapshot | null }>("/__dev/chat-cache/read");
+      return payload?.snapshot ?? null;
+    },
+    async write(changes) {
+      await requestJson<{ ok?: boolean }>("/__dev/chat-cache/write", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+    },
+  };
 }
 
-// 应用挂载前确定唯一缓存介质；读取失败时保留磁盘与旧缓存，交由界面重新读取。
+// 判断是否运行在 Vite 开发服务；生产构建固定关闭，Node 单测缺少 import.meta.env 时保持原行为。
+function isViteDevRuntime(): boolean {
+  return Boolean(import.meta.env?.DEV);
+}
+
+// 网页端首次切到项目文件缓存时，尝试搬迁旧 IndexedDB 数据，旧库不可用时再读取本地键。
+async function readDevLegacySnapshot(): Promise<ChatCacheSnapshot> {
+  try {
+    const database = await openBrowserDatabase();
+    try {
+      const snapshot = await readBrowserDatabase(database);
+      if (snapshot) return snapshot;
+    } finally {
+      database.close();
+    }
+  } catch {
+    // 旧浏览器数据库不存在或损坏时继续尝试旧本地键，不阻塞新文件存储初始化。
+  }
+  return readLegacyCache();
+}
+
+// 应用挂载前确定唯一缓存介质：桌面端走主进程文件缓存，开发网页端走项目内本地文件，生产网页端使用 IndexedDB。
 export async function initializeChatCache() {
   try {
     const desktop = window.chatCache;
-    // 桌面端首次启动：文件缓存为空时把浏览器 IndexedDB 的既有会话合并迁入文件缓存。
-    let migratedFromBrowser = false;
-    let readLegacy = readLegacyCache;
-    if (desktop) {
-      // 迁移读取失败不阻塞桌面端启动，只是本次少迁一份浏览器旧数据。
-      const browserSnapshot = await readBrowserSnapshot().catch(() => null);
-      if (browserSnapshot) {
-        readLegacy = () => mergeSnapshots(readLegacyCache(), browserSnapshot);
-        migratedFromBrowser = true;
-      }
-    }
+    const devFiles = !desktop && isViteDevRuntime();
     const backend: ChatCacheBackend = desktop ? {
       async read() {
         const result = await desktop.read();
@@ -362,22 +470,21 @@ export async function initializeChatCache() {
         return result.snapshot;
       },
       write: (changes) => desktop.write(changes),
-    } : createBrowserBackend();
+    } : devFiles ? createDevFileBackend() : createBrowserBackend();
     cache = createChatCache(backend, (status, error = "") => {
       cacheStatus.value = status;
       cacheError.value = error;
     });
-    await cache.initialize(readLegacy);
+    await cache.initialize(desktop ? (): ChatCacheSnapshot => ({ threads: [], values: {} }) : devFiles ? readDevLegacySnapshot : readLegacyCache);
     cacheReady.value = true;
-    // 迁移提交成功后才移除旧键，避免重复存储大附件和失败时丢失原始记录。
-    for (const key of legacyKeys) localStorage.removeItem(key);
     if (desktop) {
-      // 浏览器库已完成迁入文件缓存的使命，成功后清理，避免大附件重复占用空间。
-      if (migratedFromBrowser) void indexedDB.deleteDatabase("chat-cache-v1");
       desktop.onFlush(() => cache.flush());
       // 其他聊天窗口写入后的跨窗同步：订阅点在缓存模块，具体保留策略由会话层在 onRemoteSync 提供。
       desktop.onCacheChanged?.((payload) => cache.applyRemoteChanges(payload, remoteKeepLocal?.()));
       await desktop.ready();
+    } else {
+      // 旧版浏览器缓存迁移提交成功后才移除旧键，避免重复存储大附件和失败时丢失原始记录。
+      for (const key of legacyKeys) localStorage.removeItem(key);
     }
     // 页面隐藏或刷新时尽早发起写入；桌面正常关闭另有主进程等待确认。
     window.addEventListener("pagehide", () => { void cache.flush().catch(() => {}); });

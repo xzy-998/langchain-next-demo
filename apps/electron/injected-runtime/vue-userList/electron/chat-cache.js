@@ -6,13 +6,13 @@ const { encryptTree, decryptTree, forgetKey } = require('./secret-box')
 
 // 双模式数据目录（仅安装版生效）：安装目录可写时数据放程序旁 chat-data（绿色模式），
 // 只读安装位置（如 Program Files）退回系统用户数据目录；用户在设置里更换过目录时以记录为准。
-// 开发版始终使用项目内 .chat-data，保持 vue + electron + nestJS 开发链路不变。
+// 开发版默认使用项目内 .chat-data，保持 vue + electron + nestJS 开发链路不变。
 function resolveChatCacheDirectory ({ packaged, executablePath, projectRoot, userDataPath, settingsFile }) {
-  if (!packaged) return path.resolve(projectRoot, '.chat-data')
   try {
     const override = JSON.parse(fsSync.readFileSync(settingsFile, 'utf8')).directory
     if (typeof override === 'string' && override) return path.resolve(override)
   } catch {}
+  if (!packaged) return path.resolve(projectRoot, '.chat-data')
   const greenRoot = path.join(path.dirname(path.resolve(executablePath)), 'chat-data')
   const fallbackRoot = path.join(userDataPath || path.dirname(path.resolve(executablePath)), 'chat-data')
   try {
@@ -159,6 +159,8 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
   const store = createChatCacheStore(directory)
   // 每个已挂载窗口的握手状态：ready 表示页面就绪、flushed 表示最后一次保存已完成。
   const attachedWindows = new WeakMap()
+  // 已挂载窗口集合：BrowserWindow 与注入标题栏的 BaseWindow 都按内容视图识别发送方。
+  const attachedWindowList = new Set()
   let pendingAction = 'close'
   // 挂起动作的请求窗口：flush 完成后重入关闭或刷新的就是它（多窗各自独立请求）。
   let pendingCloseWindow = null
@@ -169,9 +171,19 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
   let broadcastThreadIds = new Set()
   let broadcastDeletedIds = new Set()
 
+  // 根据发送方内容视图找到已挂载窗口，兼容 BrowserWindow 与 BaseWindow 子视图。
+  function windowOfSender (event) {
+    const sender = event?.sender
+    if (!sender) return null
+    for (const window of attachedWindowList) {
+      if (!window.isDestroyed() && window.webContents && window.webContents.id === sender.id) return window
+    }
+    return BrowserWindow.fromWebContents(sender)
+  }
+
   // 当前需要等待 flush 的窗口：已挂载、未销毁、页面已就绪且尚未确认完成保存。
   function awaitingWindows () {
-    return BrowserWindow.getAllWindows().filter((window) => {
+    return [...attachedWindowList].filter((window) => {
       const state = attachedWindows.get(window)
       return state && !window.isDestroyed() && state.ready && !state.flushed
     })
@@ -189,8 +201,8 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
       }
       broadcastThreadIds = new Set()
       broadcastDeletedIds = new Set()
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (window.isDestroyed() || window.webContents.id === sourceId) continue
+      for (const window of attachedWindowList) {
+        if (window.isDestroyed() || !window.webContents || window.webContents.id === sourceId) continue
         const state = attachedWindows.get(window)
         if (state) window.webContents.send('chat-cache:changed', payload)
       }
@@ -203,11 +215,11 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
     broadcastChanges((changes?.threads || []).map((thread) => thread.id), changes?.deletedThreadIds || [], event.sender.id)
   }))
   ipcMain.handle('chat-cache:ready', createTrustedIpcHandler(getWindow, async (event) => {
-    const state = attachedWindows.get(BrowserWindow.fromWebContents(event.sender))
+    const state = attachedWindows.get(windowOfSender(event))
     if (state) state.ready = true
   }))
   ipcMain.handle('chat-cache:flushed', createTrustedIpcHandler(getWindow, async (event, error) => {
-    const state = attachedWindows.get(BrowserWindow.fromWebContents(event.sender))
+    const state = attachedWindows.get(windowOfSender(event))
     if (state) state.flushed = true
     if (error) { quitting = false; return }
     // 等待全部已就绪窗口完成保存，才执行挂起动作（关闭请求者或退出应用）。
@@ -243,7 +255,8 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
   // 弹出系统目录选择框，取消时返回空字符串。
   ipcMain.handle('chat-cache:choose-directory', createTrustedIpcHandler(getWindow, async (event) => {
     const requester = BrowserWindow.fromWebContents(event.sender)
-    const result = await dialog.showOpenDialog(requester && !requester.isDestroyed() ? requester : undefined, { title: '选择数据存储目录', properties: ['openDirectory', 'createDirectory'] })
+    const options = { title: '选择数据存储目录', properties: ['openDirectory', 'createDirectory'] }
+    const result = requester && !requester.isDestroyed() ? await dialog.showOpenDialog(requester, options) : await dialog.showOpenDialog(options)
     return result.canceled ? '' : result.filePaths[0]
   }))
 
@@ -276,6 +289,8 @@ function registerChatCacheHandlers (getWindow, directory, createTrustedIpcHandle
   // 聊天窗口挂载：拦截刷新与关闭，先提交缓存；每个窗口独立跟踪握手状态。
   function attachWindow (window) {
     attachedWindows.set(window, { ready: false, flushed: false })
+    attachedWindowList.add(window)
+    window.once('closed', () => { attachedWindowList.delete(window) })
     // 菜单及快捷键刷新也先提交缓存，避免最后一次输入还在合并等待窗口内。
     window.reloadWithChatCache = () => {
       const state = attachedWindows.get(window)

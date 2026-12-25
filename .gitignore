@@ -32,7 +32,7 @@ Thumbs.db
 # Electron 工作台独立安装包目录。
 /apps/electron/.nsis-output/
 
-# Electron 工作台历史记录、缓存和构建期本地产物。
+# Electron 工作台与开发态 Chromium 配置、历史记录、缓存和构建期本地产物。
 /apps/electron/.electron-data/
 
 # Electron 本机记住的项目目录，不提交 Git。
@@ -47,9 +47,12 @@ Thumbs.db
 # Claude 会话的本地工作区与 worktree，不提交 Git。
 /.claude/
 
-# 本地模型配置密钥与加密数据，绝不提交远程。
+# 本地模型配置密钥与全文件加密数据（如 ai-chat-model-config.json.enc），绝不提交远程。
 /config/
 
-# 聊天与自动化运行时数据（本地数据，不入库）。
+# 聊天与自动化运行时数据：会话缓存、审批白名单与服务日志，不提交 Git。
 /.chat-data/
 /.workbuddy/
+
+# 开发环境训练场状态、报告与隔离工作区，不提交 Git。
+/.training-data/

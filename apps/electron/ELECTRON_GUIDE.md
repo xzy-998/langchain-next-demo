@@ -399,7 +399,7 @@ npm --prefix apps/electron run resources:pack
 - **绿色模式**：安装目录可写（如用户自选的 `D:\Apps\...`）时，会话、记忆与偏好存放在程序旁 `chat-data\`，删除文件夹即彻底卸载。
 - **回退模式**：装在 `C:\Program Files\` 等只读位置时，自动退回系统用户数据目录 `<userData>\chat-data\`。
 - **用户指定**：设置页「更换数据目录」选择新目录后，主进程搬移全部会话文件并把选择记录在 `<默认 userData>\chat-data-root.json`，之后每次启动优先使用该目录。
-- **首次迁移**：桌面端文件缓存为空时，自动把浏览器 IndexedDB 中的既有会话合并迁入文件缓存，成功后清理浏览器库。
-- 开发模式（`npm run electron` / `npm run start:all`，vue + electron + nestJS 链路）行为一致：聊天页运行在 Electron 窗口内，`window.chatCache` 存在，数据使用项目内 `.chat-data\` 文件缓存；只有纯浏览器打开网页版时才使用 IndexedDB。
+- **存储边界**：桌面端只读写文件缓存，不再访问或迁移浏览器 IndexedDB。
+- **开发模式**（`npm run electron:chat` / `npm run electron` / `npm run start:all`，vue + electron + nestJS 链路）与安装版行为一致：聊天页运行在 Electron 窗口内，`window.chatCache` 存在，数据默认使用项目内 `.chat-data\` 文件缓存；只有纯浏览器打开网页版时才使用 IndexedDB。
 
 内置后端通过 `CHAT_DATA_DIRECTORY` 与渲染端共用同一数据目录，工作区桥接持久化文件也存放在其中。

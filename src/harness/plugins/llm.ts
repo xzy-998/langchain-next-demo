@@ -7,7 +7,7 @@ import type { LlmConfig } from "../types";
 import { getModelSettings } from "../vision";
 
 type GraphModel = {
-  invoke(messages: BaseMessage[]): Promise<BaseMessage>;
+  invoke(messages: BaseMessage[], options?: { signal?: AbortSignal }): Promise<BaseMessage>;
   stream(messages: BaseMessage[], options?: { signal?: AbortSignal }): Promise<AsyncIterable<unknown>>;
   bindTools?: (tools: unknown[]) => GraphModel;
 };
@@ -191,16 +191,16 @@ export async function* retryableStream<T>(
 }
 
 // 给模型包上统一重试层；导出供测试验证 bindTools 的 this 绑定。
-export function wrapModel(base: GraphModel): GraphModel {
+export function wrapModel(base: GraphModel, retryOverrides: { maxRetries?: number } = {}): GraphModel {
   const wrapped: GraphModel = {
-    invoke: (messages) => retryModelCall(() => base.invoke(messages)),
+    invoke: (messages, options) => retryModelCall(() => base.invoke(messages, options), { ...retryOverrides, signal: options?.signal }),
     async stream(messages, options) {
-      return retryableStream((signal) => base.stream(messages, { ...options, signal }), { signal: options?.signal });
+      return retryableStream((signal) => base.stream(messages, { ...options, signal }), { ...retryOverrides, signal: options?.signal });
     },
   };
   // bind(self) 固定 this：裸调用会让 langchain 内部读到 undefined（supportsStrictToolCalling 报错）。
   const bindTools = base.bindTools?.bind(base);
-  if (bindTools) wrapped.bindTools = (tools) => wrapModel(bindTools(tools));
+  if (bindTools) wrapped.bindTools = (tools) => wrapModel(bindTools(tools), retryOverrides);
   return wrapped;
 }
 
@@ -266,7 +266,7 @@ export const llmPlugin: Plugin = {
             defaultHeaders: { "User-Agent": "Mozilla/5.0" },
           },
         }) as unknown as GraphModel;
-        return wrapModel(base);
+        return wrapModel(base, typeof config.maxRetries === "number" ? { maxRetries: config.maxRetries } : {});
       },
     };
     ctx.provide("llm", service);

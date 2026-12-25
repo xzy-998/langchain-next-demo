@@ -274,6 +274,23 @@ async function main() {
     equal(typeof bound.stream, "function");
   });
 
+  // wrapModel 可选重试上限：辅助请求传入较低上限时快速失败，不拖满全局重试预算。
+  await test("wrapModel 支持覆盖重试上限", async () => {
+    let calls = 0;
+    const base = {
+      invoke: async () => { calls += 1; throw new Error("400 bad request"); },
+      stream: async () => (async function* () { calls += 1; throw new Error("400 bad request"); })(),
+    } as unknown as BaseLike;
+    let streamError: unknown;
+    try {
+      for await (const _chunk of await wrapModel(base, { maxRetries: 0 }).stream!([])) void _chunk;
+    } catch (error) {
+      streamError = error;
+    }
+    ok(streamError instanceof Error && /400 bad request/.test(streamError.message), "低重试上限时直接抛出上游错误");
+    equal(calls, 1, "只尝试一次即结束，不进入全局十次重试");
+  });
+
   // 只有官方 OpenAI 域名发送 prompt_cache_key：其他兼容网关保持原有请求体，避免不识别字段报错。
   await test("prompt_cache_key 仅对官方 OpenAI 域名启用", () => {
     equal(supportsOpenAiPromptCacheKey("https://api.openai.com/v1"), true);

@@ -179,6 +179,22 @@ export class ChatController {
     return this.chatService.dataStorage();
   }
 
+  @Get("data/worktrees")
+  @ApiOperation({ summary: "统计应用数据目录下的托管工作树副本" })
+  // 设备存储页查看工作树副本大小与活动状态，仅扫描应用管理的目录。
+  dataWorktrees(@Req() request: Request) {
+    assertLocalDataOrigin(request);
+    return this.chatService.worktreeStorage();
+  }
+
+  @Post("data/worktrees/remove") @HttpCode(200)
+  @ApiOperation({ summary: "清理选定的托管工作树副本" })
+  // 路径边界、活动工作区与非法标识由服务校验，不接触用户其他目录。
+  removeDataWorktrees(@Body() body: { ids?: unknown }, @Req() request: Request) {
+    assertLocalDataOrigin(request);
+    return this.chatService.removeWorktrees(body);
+  }
+
   @Post("data/cleanup") @HttpCode(200)
   @ApiOperation({ summary: "分项清理后端运行数据" })
   // 仅接受审批白名单与服务日志，逐项返回结果，其他配置与用户文件不受影响。

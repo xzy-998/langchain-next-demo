@@ -49,8 +49,8 @@ export type StreamEvent =
   | { type: "tool"; data: { id: string; name: string; status: "pending" | "running" | "completed" | "error" | "blocked"; detail?: unknown } }
   | { type: "plan"; data: { steps: PlanStep[]; explanation?: string } }
   | { type: "usage"; data: TokenUsage }
-  | { type: "done"; data: { answer: string; usage?: TokenUsage } }
-  | { type: "interrupted"; data: { answer: string; usage?: TokenUsage } }
+  | { type: "done"; data: { answer: string; usage?: TokenUsage; contextTokens?: number } }
+  | { type: "interrupted"; data: { answer: string; usage?: TokenUsage; contextTokens?: number } }
   | { type: "error"; data: { error: string } };
 
 export type LlmConfig = {
@@ -63,6 +63,8 @@ export type LlmConfig = {
   threadId?: string;
   // 测试报告及动态交接使用 JSON 约束，普通聊天保持原有文本格式。
   responseFormat?: "json_object";
+  // 单次调用重试上限覆盖：分派规划等辅助请求需要快速失败时使用，缺省沿用全局策略。
+  maxRetries?: number;
 };
 
 export type LoopInput = LlmConfig & {
@@ -82,8 +84,12 @@ export type LoopInput = LlmConfig & {
   roleInstruction?: string;
   // 长期记忆：摘要索引常驻注入；完整内容由 read_memory 工具按需读取（无工具回合全量注入）。
   memories?: MemoryPayload[];
+  // 记忆注入模式覆盖：index 只注入索引，full 全量注入，off 不注入；缺省沿用按工具可用性自动选择。
+  memoryMode?: "index" | "full" | "off";
   // 中断续接上下文：追加到当前用户消息尾部，告知模型中断前真实进度并从中断点继续。
   resumeContext?: string;
+  // 前置分派完成后的子任务状态与产出：主回合据此直接整合最终回答。
+  subtaskContext?: string;
 };
 
 // 单条长期记忆载荷：id/type/description 用于索引与按需读取，content 为完整内容。

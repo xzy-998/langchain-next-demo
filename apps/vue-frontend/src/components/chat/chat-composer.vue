@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowDown, Close, Delete, Document, EditPen, Guide, Picture, Plus, Setting, Top, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { useChatStore } from "../../stores/chat";
+import { pickPrimaryNextStep } from "../../lib/next-steps";
 import { useWorkflowStore } from "../../stores/workflow";
 import type { ChatMode, ImageAttachment, Personality, QueuedDraft, ReasoningEffort } from "../../lib/chat-types";
 import { attachmentSummary, formatAttachmentSize, isImageAttachment, isTextAttachment } from "../../lib/chat-types";
@@ -28,7 +29,7 @@ const efforts: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh"]
 const modeLabels: Record<ChatMode, string> = { agent: "智能体", chat: "聊天", plan: "计划" };
 // 模式悬浮提示：说明三种模式各自的工具权限与适用场景。
 const modeHints: Record<ChatMode, string> = {
-  agent: "智能体：可调用工具读写文件、执行命令、操作 Git / 浏览器并分派子任务",
+  agent: "智能体：可调用工具读写文件、执行命令、操作 Git / 浏览器，并把相互独立的部分分派给子智能体并行处理",
   chat: "聊天：纯对话，不调用工具、不改动工作区",
   plan: "计划：只读调研并生成步骤计划，批准后再切到智能体执行",
 };
@@ -321,7 +322,9 @@ function changeModel(value: string | number | object) {
   if (message) chat.notify(message);
 }
 
-// 根据生成、队列插件和中断状态提示接下来可以执行的输入操作。
+// 当前默认下一步建议文案：任务完成后显示为输入框提示，按 Tab 默认带入。
+const nextStepPlaceholder = computed(() => pickPrimaryNextStep(chat.nextStepSuggestions)?.prompt || "");
+// 根据生成、队列插件和中断状态提示接下来可以执行的输入操作；空闲时优先显示下一步建议文案。
 const placeholder = computed(() => {
   if (chat.vimMode && !chat.vimInsert) return "-- NORMAL --  按 i 插入";
   if (chat.loading) {
@@ -329,8 +332,11 @@ const placeholder = computed(() => {
     return chat.sendWithEnter ? "回复中，可输入下一条消息排队" : "回复中，可用 Ctrl+Enter 立即发送";
   }
   if (chat.canResume) return "回复已中断，可以继续或发送新消息";
+  if (nextStepPlaceholder.value) return nextStepPlaceholder.value;
   return "随意输入";
 });
+// 输入框悬停提示：说明下一步建议可用 Tab 带入与切换。
+const placeholderTitle = computed(() => nextStepPlaceholder.value ? `下一步建议：按 Tab 带入，Shift+Tab 切换` : undefined);
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
@@ -576,7 +582,7 @@ function handleKeydown(event: KeyboardEvent) {
         <span
           class="ctx-meter"
           :class="{ hot: chat.contextPercent >= 80 }"
-          :title="chat.usage ? `上下文 ${chat.contextPercent}% · 输入 ${chat.usage.input} · 缓存 ${chat.usage.cached} · 输出 ${chat.usage.output}` : `上下文 ${chat.contextPercent}%`"
+          :title="chat.usage ? `上下文 ${chat.contextPercent}% · 当前占用 ${chat.contextUsed} tokens · 本回合输入 ${chat.usage.input} · 缓存 ${chat.usage.cached} · 输出 ${chat.usage.output}` : `上下文 ${chat.contextPercent}% · 当前占用 ${chat.contextUsed} tokens`"
           aria-label="上下文占用"
         >
           <i :style="contextRingStyle" aria-hidden="true"></i>
@@ -621,6 +627,7 @@ function handleKeydown(event: KeyboardEvent) {
           class="composer-input"
           rows="2"
           :placeholder="placeholder"
+          :title="placeholderTitle"
           aria-label="输入消息"
           @keydown="handleKeydown"
           @paste="handlePaste"

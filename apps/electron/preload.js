@@ -33,6 +33,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 统一发送渲染进程消息，避免桥接层重复实现相同逻辑。
 const send = (channel, ...args) => ipcRenderer.send(channel, ...args)
 const chatProjectPickerEnabled = process.argv.includes('--chat-project-picker')
+const chatCacheEnabled = process.argv.includes('--chat-cache')
 
 // 将 Vue 响应式代理转换为 Electron IPC 可克隆的普通数据。
 function toPlainData (value) {
@@ -106,6 +107,33 @@ if (chatProjectPickerEnabled) {
       return () => {
         if (deepLinkSubscriber === callback) deepLinkSubscriber = null
       }
+    }
+  })
+}
+
+// 仅在聊天开发窗口暴露文件缓存桥，接口与正式桌面壳保持一致。
+if (chatCacheEnabled) {
+  contextBridge.exposeInMainWorld('chatCache', {
+    read: () => ipcRenderer.invoke('chat-cache:read'),
+    write: (changes) => ipcRenderer.invoke('chat-cache:write', JSON.parse(JSON.stringify(changes))),
+    ready: () => ipcRenderer.invoke('chat-cache:ready'),
+    chooseDirectory: () => ipcRenderer.invoke('chat-cache:choose-directory'),
+    setDirectory: (target) => ipcRenderer.invoke('chat-cache:set-directory', target),
+    // 正常关闭或刷新前完成最后一次缓存写入，失败时保留窗口。
+    onFlush: (callback) => {
+      const listener = async () => {
+        try { await callback(); await ipcRenderer.invoke('chat-cache:flushed', '') } catch (error) {
+          await ipcRenderer.invoke('chat-cache:flushed', error instanceof Error ? error.message : '缓存保存失败')
+        }
+      }
+      ipcRenderer.on('chat-cache:flush', listener)
+      return () => ipcRenderer.removeListener('chat-cache:flush', listener)
+    },
+    // 其他聊天窗口写入会话缓存后的变更通知（含删除与会话索引），用于跨窗口刷新。
+    onCacheChanged: (callback) => {
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('chat-cache:changed', listener)
+      return () => ipcRenderer.removeListener('chat-cache:changed', listener)
     }
   })
 }

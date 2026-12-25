@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { suggestNextSteps } from "../src/lib/next-steps.ts";
+import { pickPrimaryNextStep, suggestNextSteps } from "../src/lib/next-steps.ts";
 import type { ChatItem } from "../src/lib/chat-types.ts";
 
 function makeItem(partial: Partial<ChatItem> & Pick<ChatItem, "id" | "role" | "kind">): ChatItem {
@@ -123,10 +123,30 @@ assert.deepEqual(suggestNextSteps({ items: [user, assistant("生成中", { strea
 assert.deepEqual(suggestNextSteps({ items: [user, assistant("   ")], mode: "agent" }), []);
 assert.deepEqual(suggestNextSteps({ items: [assistant("没有用户消息")], mode: "agent" }), []);
 
+// 简单 JSON 与重命名结果也给出可执行建议，避免只落到通用兜底文案。
+const jsonSteps = suggestNextSteps({
+  items: [user, assistant('{"name":"demo","count":2}')],
+  mode: "agent",
+  workspaceAvailable: true,
+});
+assert.equal(jsonSteps[0].label, "校验 JSON 结果");
+assert.equal(jsonSteps[0].primary, true);
+const renameSteps = suggestNextSteps({
+  items: [user, assistant("已完成重命名：src/a.ts → src/b.ts")],
+  mode: "agent",
+  workspaceAvailable: true,
+});
+assert.equal(renameSteps.some((item) => item.label === "验证重命名结果"), true);
+
 // 刷新重算保持确定性：同一输入得到完全一致的建议与唯一 id。
 const firstRun = suggestNextSteps({ items: [user, tool("read_file", "completed"), assistant("分析完成")], mode: "agent", workspaceAvailable: true });
 const secondRun = suggestNextSteps({ items: [user, tool("read_file", "completed"), assistant("分析完成")], mode: "agent", workspaceAvailable: true });
 assert.deepEqual(firstRun, secondRun);
 assert.equal(new Set(firstRun.map((item) => item.id)).size, firstRun.length);
+
+// 默认带入建议优先主建议，兼容主建议不在首位的历史分支。
+assert.equal(pickPrimaryNextStep(planSteps)?.label, "检查遗漏与风险");
+assert.equal(pickPrimaryNextStep([{ id: "second", label: "次选", prompt: "次选文案" }, { id: "first", label: "主选", prompt: "主选文案", primary: true }])?.label, "主选");
+assert.equal(pickPrimaryNextStep([]), null);
 
 console.log("ok next-steps：计划/聊天/智能体建议、失败优先、分派汇总、未完成回合跳过与确定性输出");

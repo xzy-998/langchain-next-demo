@@ -31,7 +31,9 @@ export function createImageBatches(input: userMessageInput) {
 }
 
 export function getModelSettings(model: string, options?: { effort?: string; fast?: boolean }) {
-  const effortKwargs = options?.effort && !isDeepseekOcrModel(model) ? { reasoning_effort: options.effort } : {};
+  // 快速档真正降低推理力度以缩短耗时；未开启快速档时沿用用户选择的推理力度。
+  const effectiveEffort = options?.fast ? "low" : options?.effort;
+  const effortKwargs = effectiveEffort && !isDeepseekOcrModel(model) ? { reasoning_effort: effectiveEffort } : {};
   if (!isDeepseekOcrModel(model)) {
     return {
       temperature: options?.fast ? 0.8 : 0.7,

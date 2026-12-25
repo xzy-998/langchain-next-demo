@@ -3,8 +3,9 @@ import { defineStore } from "pinia";
 import type { ModelProfile, ModelProvider, WorkflowRole, WorkflowTemplate, WorkflowRequest, WorkflowEvent, WorkflowTool, RoleKind, WorkflowGitEntry, WorkflowReviewContext, WorkflowReviewNote } from "../../../../src/workflows/workflow-types";
 import { useChatStore } from "./chat";
 import { getChatCache } from "../lib/chat-cache";
+import { isDevFileStorageEnabled, readDevModelConfig, writeDevModelConfig, type DevWorkflowConfig } from "../lib/dev-storage";
 import { normalizeProviderBaseUrl } from "../lib/llm-catalog";
-import { readSse } from "../lib/sse";
+import { isTransientConnectionError, readSse } from "../lib/sse";
 import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../lib/workflow-state";
 import { addWorkflowReviewNote, setWorkflowReviewNoteStatus } from "../lib/workflow-review";
 import type { Thread } from "../lib/chat-types";
@@ -94,14 +95,72 @@ export const useWorkflowStore = defineStore("workflow", () => {
   // 选中运行只保存引用，不复制流式消息与大体积产物。
   const selectedRun = computed(() => runs.value.find((thread) => thread.id === selectedRunId.value));
 
-  // 供应商配置与角色、流程一起进入本地缓存，编辑、清空或删除后都保存最新值。
-  watch([providers, roles, templates], () => {
-    getChatCache().writeValue("chat-workflows-v1", {
+  // 汇总可持久化的完整配置，模型密钥仅在内存与本地加密文件中流转。
+  function currentWorkflowConfig() {
+    return {
       providers: providers.value.map((provider) => ({ ...provider, models: provider.models.map((model) => ({ ...model })) })),
       roles: roles.value.map(({ id, name, kind, modelId, instructions, tools }) => ({ id, name, kind, modelId, instructions, tools: [...tools] })),
       templates: templates.value.map((template) => ({ ...template, steps: [...template.steps] })),
-    });
+    };
+  }
+
+  // 开发环境模型配置写入项目内独立加密文件；保存失败时退回原会话缓存，避免配置丢失。
+  let devConfigLoading = isDevFileStorageEnabled();
+  let devConfigReady = false;
+  let devWriteChain: Promise<void> = Promise.resolve();
+
+  function persistWorkflowConfig(payload = currentWorkflowConfig()) {
+    if (!devConfigReady) {
+      getChatCache().writeValue("chat-workflows-v1", payload);
+      return;
+    }
+    devWriteChain = devWriteChain.then(async () => {
+      try {
+        await writeDevModelConfig(payload);
+      } catch (error) {
+        console.warn("本地加密模型配置保存失败，已回退会话缓存：", error instanceof Error ? error.message : error);
+        getChatCache().writeValue("chat-workflows-v1", payload);
+      }
+    }).catch(() => {});
+  }
+
+  // 应用加密文件中的配置，兼容旧版扁平的 models/apiKeys 结构。
+  function applyStoredWorkflowConfig(config: DevWorkflowConfig) {
+    if (Array.isArray(config.providers)) providers.value = migrateLegacyProviders({ providers: config.providers });
+    else if (Array.isArray(config.models)) providers.value = migrateLegacyProviders({ models: config.models, apiKeys: config.apiKeys });
+    if (Array.isArray(config.roles)) roles.value = config.roles;
+    if (Array.isArray(config.templates)) templates.value = config.templates;
+  }
+
+  // 启动时读取项目内加密配置；首次使用时把现有会话缓存中的模型配置迁移进加密文件。
+  async function hydrateDevWorkflowConfig() {
+    if (!isDevFileStorageEnabled()) {
+      devConfigLoading = false;
+      return;
+    }
+    const result = await readDevModelConfig();
+    if (result.enabled && result.config) {
+      applyStoredWorkflowConfig(result.config);
+      devConfigReady = true;
+      syncActiveContextWindow();
+    } else if (result.enabled) {
+      try {
+        await writeDevModelConfig(currentWorkflowConfig());
+        devConfigReady = true;
+      } catch (error) {
+        console.warn("本地加密模型配置初始化失败，已回退会话缓存：", error instanceof Error ? error.message : error);
+      }
+    }
+    devConfigLoading = false;
+  }
+
+  // 供应商配置与角色、流程变化后保存最新值；开发环境走独立加密文件，其他环境写入会话缓存。
+  watch([providers, roles, templates], () => {
+    if (devConfigLoading) return;
+    persistWorkflowConfig();
   }, { deep: true });
+
+  void hydrateDevWorkflowConfig();
 
   // 删除或导入会话使活动运行消失时，立即取消对应请求及后端命令。
   watch(() => chat.threads.map((thread) => thread.id), (ids) => {
@@ -317,7 +376,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
       });
       if (thread.workflow?.status === "running") interruptWorkflow(thread, "连接结束，角色尚未完成；可补充任务后继续");
     } catch (failure) {
-      const message = failure instanceof TypeError ? "连接已断开，已保留阶段产物；请检查服务后重新运行" : failure instanceof Error ? failure.message : "工作流连接失败";
+      const message = failure instanceof TypeError || isTransientConnectionError(failure) ? "连接已断开，已保留阶段产物；请检查服务后重新运行" : failure instanceof Error ? failure.message : "工作流连接失败";
       interruptWorkflow(thread, controller.signal.aborted ? "已停止工作流" : message);
     } finally {
       controllers.delete(thread.id);

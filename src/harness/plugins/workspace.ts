@@ -972,7 +972,9 @@ export function createWorkspaceService(root: string): WorkspaceService {
   };
 }
 
-function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) {
+function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService, excludeTools?: ReadonlySet<string>) {
+  // 隔离训练等调用方可排除会打开外部应用或残留后台进程的工具，其余调用保持原有完整工具集。
+  const registerTool = (definition: Parameters<ToolRegistry["register"]>[0]) => excludeTools?.has(definition.name) ? () => {} : tools.register(definition);
   const guard = async (work: () => Promise<unknown>) => {
     if (!service.available) return { blocked: true, message: service.hint };
     try {
@@ -983,13 +985,13 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
   };
 
   return [
-    tools.register({
+    registerTool({
       name: "read_file",
       description: "读取工作区文件。path 相对于工作区根目录。",
       parameters: { path: { type: "string", description: "文件路径", required: true } },
       execute: (args) => guard(() => service.readFile(String(args.path || ""))),
     }),
-    tools.register({
+    registerTool({
       name: "write_file",
       description: "写入工作区文件。path 相对于工作区根目录。",
       parameters: {
@@ -998,32 +1000,32 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
       },
       execute: (args) => guard(() => service.writeFile(String(args.path || ""), String(args.content ?? "")).then(() => ({ ok: true, path: String(args.path || "") }))),
     }),
-    tools.register({
+    registerTool({
       name: "list_files",
       description: "按关键词列出工作区文件。",
       parameters: { query: { type: "string", description: "搜索词" } },
       execute: (args) => guard(() => service.listFiles(String(args.query || ""))),
     }),
-    tools.register({
+    registerTool({
       name: "run_command",
       // 声明宿主实际 Shell，避免模型在 Windows 上生成 Bash 专用命令。
       description: process.platform === "win32" ? "在工作区根目录使用 Windows cmd.exe 运行命令。" : "在工作区根目录使用 /bin/sh 运行命令。",
       parameters: { command: { type: "string", description: "要运行的命令", required: true } },
       execute: (args, exec) => guard(() => service.runCommand(String(args.command || args.cmd || ""), exec.signal)),
     }),
-    tools.register({
+    registerTool({
       name: "git_diff",
       description: "查看工作区 git diff。",
       parameters: { base: { type: "string", description: "对比基线，可选" } },
       execute: (args, exec) => guard(() => service.gitDiff(String(args.base || ""), exec.signal)),
     }),
-    tools.register({
+    registerTool({
       name: "git_command",
       description: "在当前任务工作区执行本机 Git 的任意子命令、参数或别名。command 只填 git 后的内容，例如 status --short、add .、commit -m \"修复问题\"。返回真实退出码，失败不代表成功。提交信息不要添加 AI 署名尾注（Co-Authored-By、Generated with 等），这类行会在执行前被自动剥离。",
       parameters: { command: { type: "string", description: "git 后的完整命令参数", required: true } },
       execute: (args, exec) => guard(() => service.gitCommand(String(args.command || ""), exec.signal)),
     }),
-    tools.register({
+    registerTool({
       name: "run_process_background",
       description: "在后台启动长驻命令（如 dev server、watcher、本地服务），立即返回 PID 不等待结束。适合先起服务再用 browser_navigate 等内置浏览器工具实际访问验证。与 run_command 的区别：那个等待命令结束（最长 60 秒），这个进程保持运行。完成后记得用 process_stop 收尾。",
       parameters: {
@@ -1033,7 +1035,7 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
       },
       execute: (args) => guard(() => Promise.resolve(service.runProcessBackground(String(args.command || args.cmd || ""), String(args.cwd || ""), Number(args.maxLifetimeSeconds || 0)))),
     }),
-    tools.register({
+    registerTool({
       name: "process_output",
       description: "读取后台进程的增量输出与状态（是否运行中、退出码）。配合 run_process_background 使用。",
       parameters: {
@@ -1042,13 +1044,13 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
       },
       execute: (args) => guard(() => Promise.resolve(service.processOutput(Number(args.pid || 0), Number(args.since || 0)))),
     }),
-    tools.register({
+    registerTool({
       name: "process_stop",
       description: "停止后台进程（终止整个进程树）。配合 run_process_background 使用。",
       parameters: { pid: { type: "number", description: "要停止的 PID", required: true } },
       execute: (args) => guard(() => Promise.resolve(service.processStop(Number(args.pid || 0)))),
     }),
-    tools.register({
+    registerTool({
       name: "open_in_editor",
       description: "在工作区打开文件供用户查看：优先用 VS Code 并跳到指定行，未安装时用系统默认编辑器。适用于把重要结果、日志或代码位置展示给用户核对。",
       parameters: {
@@ -1060,7 +1062,7 @@ function registerWorkspaceTools(tools: ToolRegistry, service: WorkspaceService) 
   ];
 }
 
-export function createWorkspacePlugin(root?: string): Plugin {
+export function createWorkspacePlugin(root?: string, options?: { excludeTools?: string[]; quiet?: boolean }): Plugin {
   return {
     name: "workspace",
     description: "工作区文件、命令和 git",
@@ -1082,11 +1084,11 @@ export function createWorkspacePlugin(root?: string): Plugin {
         effectiveRoot = persisted || resolveWorkspaceRoot();
         source = persisted ? "界面选择（持久化文件）" : "环境默认";
       }
-      if (effectiveRoot) console.log(`[workspace] 工作区根目录：${effectiveRoot}（来源：${source}）`);
+      if (effectiveRoot && !options?.quiet) console.log(`[workspace] 工作区根目录：${effectiveRoot}（来源：${source}）`);
       const service = createWorkspaceService(effectiveRoot);
       ctx.provide("workspace", service);
       const tools = ctx.get<ToolRegistry>("tools");
-      const disposers = registerWorkspaceTools(tools, service);
+      const disposers = registerWorkspaceTools(tools, service, options?.excludeTools ? new Set(options.excludeTools) : undefined);
       return () => disposers.forEach((dispose) => dispose());
     },
   };

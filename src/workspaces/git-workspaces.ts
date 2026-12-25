@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { runProcess } from "../harness/plugins/workspace";
 import { throwIfAborted } from "../harness/abort";
 import type { BranchWorkspace, BranchWorkspaceTarget, RepositoryBranches } from "./workspace-types";
+import { readManagedWorktreeStorage, removeManagedWorktree, type ManagedWorktreeInfo, type ManagedWorktreeStorage } from "./worktree-storage";
 
 type WorktreeEntry = { cwd: string; branch?: string };
 
@@ -107,5 +108,16 @@ export class GitWorkspaceManager {
     const token = Symbol(cwd);
     this.active.set(cwd, token);
     return () => { if (this.active.get(cwd) === token) this.active.delete(cwd); };
+  }
+
+  // 统计应用数据目录下由管理器创建的工作树副本，标记当前占用中的目录。
+  async worktreeStorage(): Promise<ManagedWorktreeStorage> {
+    return readManagedWorktreeStorage(this.dataDirectory, this.active.keys());
+  }
+
+  // 删除指定托管工作树副本；活动工作区与越界路径由底层校验拒绝。
+  async removeWorktree(id: string): Promise<ManagedWorktreeInfo> {
+    const result = await removeManagedWorktree(this.dataDirectory, id, this.active.keys());
+    return result.removed;
   }
 }

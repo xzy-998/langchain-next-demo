@@ -115,6 +115,7 @@ async function main() {
       baseUrl: "http://localhost",
       model: "mock",
       mode: "agent",
+      memoryMode: "index",
       memories: [
         { id: "mm1", type: "user", description: "界面偏好深色主题", content: "用户所有界面偏好深色主题，包括聊天与设置页。" },
         { id: "mm2", type: "project", description: "包管理器是 pnpm", content: "本项目包管理器固定 pnpm。" },
@@ -134,6 +135,103 @@ async function main() {
     equal(parsed.entries[0].content, "用户所有界面偏好深色主题，包括聊天与设置页。");
     equal(parsed.missing[0], "mm9", "不存在的 id 进 missing");
     equal(events.some((event) => event.type === "done"), true);
+  });
+
+  await test("memoryMode 可显式切换全量注入与关闭注入", async () => {
+    const tails: Record<string, string> = {};
+    const bound: Record<string, string[]> = {};
+    const scripted = (label: string): Plugin => ({
+      name: "llm",
+      description: "memory mode scripted llm",
+      kind: "core",
+      required: true,
+      apply(ctx) {
+        ctx.provide("llm", {
+          create() {
+            let boundTools: string[] = [];
+            return {
+              bindTools(schemas: Array<{ function: { name: string } }>) {
+                boundTools = schemas.map((schema) => schema.function.name);
+                bound[label] = boundTools;
+                return this;
+              },
+              async *stream(messages: Array<{ _getType?: () => string; content: unknown }>) {
+                const lastUser = [...messages].reverse().find((message) => message._getType?.() === "human");
+                tails[label] = String(lastUser?.content || "");
+                yield { content: "完成" };
+              },
+            };
+          },
+        });
+      },
+    });
+    const memories = [{ id: "mm1", type: "user", description: "界面偏好深色主题", content: "用户所有界面偏好深色主题，包括聊天与设置页。" }];
+    for (const mode of ["full", "off"] as const) {
+      const ctx = createHarness([toolsPlugin, systemPromptPlugin, scripted(mode), agentLoopPlugin]);
+      ctx.get<ToolRegistry>("tools").register({
+        name: "noop_probe",
+        description: "probe tool",
+        parameters: {},
+        execute: () => "ok",
+      });
+      const loop = ctx.get<AgentLoop>("agentLoop");
+      for await (const _event of loop.run({ message: "按偏好回答", apiKey: "k", baseUrl: "http://localhost", model: "mock", mode: "agent", memories, memoryMode: mode }, undefined)) {
+        // 只需消费完整回合，重点验证注入内容与工具绑定。
+      }
+      ctx.dispose();
+    }
+    equal(tails.full.includes("包括聊天与设置页"), true, "full 注入完整记忆内容");
+    equal(tails.full.includes("长期记忆索引"), false, "full 不重复注入索引");
+    equal(bound.full.includes("read_memory"), false, "full 不再绑定 read_memory");
+    equal(tails.off.includes("长期记忆"), false, "off 不注入任何记忆内容");
+    equal(tails.off.includes("包括聊天与设置页"), false, "off 不泄露记忆正文");
+    equal(bound.off.includes("read_memory"), false, "off 不绑定 read_memory");
+  });
+
+  await test("默认记忆策略按 token 预算自适应选择全量注入或索引按需读取", async () => {
+    const tails: Record<string, string> = {};
+    const bound: Record<string, string[]> = {};
+    const scripted = (label: string): Plugin => ({
+      name: "llm",
+      description: "adaptive memory llm",
+      kind: "core",
+      required: true,
+      apply(ctx) {
+        ctx.provide("llm", {
+          create() {
+            let boundTools: string[] = [];
+            return {
+              bindTools(schemas: Array<{ function: { name: string } }>) {
+                boundTools = schemas.map((schema) => schema.function.name);
+                bound[label] = boundTools;
+                return this;
+              },
+              async *stream(messages: Array<{ _getType?: () => string; content: unknown }>) {
+                const lastUser = [...messages].reverse().find((message) => message._getType?.() === "human");
+                tails[label] = String(lastUser?.content || "");
+                yield { content: "完成" };
+              },
+            };
+          },
+        });
+      },
+    });
+    const small = [{ id: "mm1", type: "user", description: "深色主题", content: "用户偏好深色主题与紧凑布局。" }];
+    const large = [{ id: "mm2", type: "project", description: "大量背景资料", content: "项目背景资料。".repeat(1500) }];
+    for (const [label, memories] of [["small", small], ["large", large]] as const) {
+      const ctx = createHarness([toolsPlugin, systemPromptPlugin, scripted(label), agentLoopPlugin]);
+      ctx.get<ToolRegistry>("tools").register({ name: "noop_probe", description: "probe tool", parameters: {}, execute: () => "ok" });
+      for await (const _event of ctx.get<AgentLoop>("agentLoop").run({ message: "按偏好回答", apiKey: "k", baseUrl: "http://localhost", model: "mock", mode: "agent", memories: [...memories] }, undefined)) {
+        // 消费完整回合，验证自适应注入策略。
+      }
+      ctx.dispose();
+    }
+    equal(tails.small.includes("用户偏好深色主题与紧凑布局"), true, "预算内默认全量注入记忆正文");
+    equal(tails.small.includes("长期记忆索引"), false, "预算内不注入索引");
+    equal(bound.small.includes("read_memory"), false, "预算内不绑定 read_memory");
+    equal(tails.large.includes("长期记忆索引"), true, "超预算退回索引注入");
+    equal(tails.large.includes("项目背景资料。项目背景资料。项目背景资料。"), false, "超预算不注入完整正文");
+    equal(bound.large.includes("read_memory"), true, "超预算绑定 read_memory 按需读取");
   });
 
   await test("工具轮次不设上限，模型持续调用时继续执行", async () => {
@@ -417,6 +515,59 @@ async function main() {
     equal(userTail.includes("不要从头重做整个任务"), true);
     equal(systemPrompt.includes("检查磁盘占用"), false, "续接内容不进 system，避免破坏前缀缓存");
     equal(events.some((event) => event.type === "done"), true);
+  });
+
+  await test("用量累计整回合，上下文占用取最后一次模型调用", async () => {
+    let round = 0;
+    const scripted: Plugin = {
+      name: "llm",
+      description: "scripted usage llm",
+      kind: "core",
+      required: true,
+      apply(ctx) {
+        ctx.provide("llm", {
+          create() {
+            return {
+              bindTools() { return this; },
+              async *stream() {
+                round += 1;
+                if (round === 1) {
+                  yield {
+                    content: "",
+                    tool_calls: [{ id: "c1", name: "usage_tool", args: {} }],
+                    usage_metadata: { input_tokens: 100, output_tokens: 10 },
+                  };
+                } else {
+                  yield {
+                    content: "完成",
+                    usage_metadata: { input_tokens: 240, output_tokens: 30 },
+                  };
+                }
+              },
+            };
+          },
+        });
+      },
+    };
+    const ctx = createHarness([toolsPlugin, systemPromptPlugin, scripted, agentLoopPlugin]);
+    ctx.get<ToolRegistry>("tools").register({
+      name: "usage_tool",
+      description: "测试用量工具",
+      parameters: {},
+      execute: () => "ok",
+    });
+    const events: StreamEvent[] = [];
+    for await (const event of ctx.get<AgentLoop>("agentLoop").run({
+      message: "统计上下文",
+      apiKey: "k",
+      baseUrl: "http://localhost",
+      model: "mock",
+      mode: "agent",
+    })) events.push(event);
+    ctx.dispose();
+    const done = events.find((event) => event.type === "done") as Extract<StreamEvent, { type: "done" }>;
+    deepEqual(done.data.usage, { input: 340, cached: 0, output: 40, reasoning: 0 }, "整回合用量累计两次模型调用");
+    equal(done.data.contextTokens, 270, "上下文占用只取最后一次调用的输入与输出");
   });
 }
 

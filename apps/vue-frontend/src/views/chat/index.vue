@@ -75,10 +75,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
         <el-icon aria-hidden="true"><WarningFilled /></el-icon>
         <span>
           <strong>上下文已用 {{ chat.contextPercent }}%</strong>
-          <em>{{ chat.autoCompact ? "对话过长时会自动压缩历史" : "自动压缩已关闭，建议手动压缩" }}</em>
+          <em>{{ chat.compacting ? "正在压缩上下文…" : chat.autoCompact ? "达到 85% 会自动压缩历史" : "自动压缩已关闭，建议手动压缩" }}</em>
         </span>
       </span>
-      <button type="button" class="chip on" :disabled="chat.loading" @click="chat.compactThread()">压缩上下文</button>
+      <button type="button" class="chip on" :disabled="chat.loading || chat.compacting" @click="chat.compactThread()">{{ chat.compacting ? "压缩中…" : "压缩上下文" }}</button>
     </div>
 
     <!-- 消息区、实时改动进度、内置终端和底部输入区。 -->

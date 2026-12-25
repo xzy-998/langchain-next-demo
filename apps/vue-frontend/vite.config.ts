@@ -1,9 +1,14 @@
 import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 
 const { createViteForbiddenPortPlugin } = createRequire(import.meta.url)("../../scripts/port-policy.js") as {
   createViteForbiddenPortPlugin: () => Plugin;
+};
+const { createDevStorageMiddleware } = createRequire(import.meta.url)("../../scripts/lib/dev-storage.cjs") as {
+  createDevStorageMiddleware: (options: { projectRoot: string }) => (request: unknown, response: unknown, next: () => void) => void;
 };
 
 // 在 Nest 服务就绪后再次打印 Vite 实际地址，避免地址被后端启动日志覆盖
@@ -35,6 +40,20 @@ function createPrintFrontendUrlPlugin(): Plugin {
   };
 }
 
+// 开发环境将网页端的会话与模型配置写入项目内本地文件，模型配置单独全文件加密，生产构建不启用。
+function createDevLocalStoragePlugin(): Plugin {
+  const projectRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const middleware = createDevStorageMiddleware({ projectRoot });
+  return {
+    name: "dev-local-file-storage",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        void middleware(request, response, () => next());
+      });
+    },
+  };
+}
+
 export default defineConfig({
   // 使用相对资源路径，保证前端文件可被 Electron file 协议加载。
   base: "./",
@@ -43,7 +62,7 @@ export default defineConfig({
   // 隐藏 Vite 默认的本机和局域网地址，只保留统一的网页版访问地址。
   logLevel: "warn",
   // 注册 Vue 编译插件和后端就绪后的地址提示插件。
-  plugins: [vue(), createPrintFrontendUrlPlugin(), createViteForbiddenPortPlugin()],
+  plugins: [vue(), createPrintFrontendUrlPlugin(), createDevLocalStoragePlugin(), createViteForbiddenPortPlugin()],
   server: {
     // 固定本机地址和端口，避免输出多个容易混淆的访问地址。仓库禁止 517 开头端口。
     host: "127.0.0.1",

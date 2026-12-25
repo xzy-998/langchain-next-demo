@@ -73,10 +73,15 @@ const usageText = computed(() => {
 <style scoped>
 .turn-activity {
   display: flex;
+  width: min(840px, calc(100% - 60px));
+  flex: 0 0 auto;
   align-items: flex-start;
-  max-width: 720px;
-  margin: 0 auto 8px;
-  padding: 0 6px;
+  margin: 0 auto 10px;
+  padding: 10px 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--ink) 6%, transparent);
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -161,4 +166,7 @@ const usageText = computed(() => {
   cursor: pointer;
 }
 .ta-open:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+@media (max-width: 860px) {
+  .turn-activity { width: calc(100% - 44px); padding: 8px 12px; }
+}
 </style>

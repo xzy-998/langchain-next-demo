@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createChatCache, type ChatCacheChanges, type ChatCacheSnapshot } from '../src/lib/chat-cache.ts';
+import { cacheDirectory, cacheReady, createChatCache, getChatCache, initializeChatCache, type ChatCacheChanges, type ChatCacheSnapshot } from '../src/lib/chat-cache.ts';
 import type { Thread } from '../src/lib/chat-types.ts';
 
 const thread = { id: 'one', title: '测试会话', queued: [], items: [{ text: '消息', images: [{ dataUrl: 'x'.repeat(6 * 1024 * 1024) }] }] } as unknown as Thread;
@@ -70,4 +70,46 @@ const invalid = createChatCache({
   async write() { throw new Error('无效数据不能写回'); },
 });
 await assert.rejects(invalid.initialize(() => ({ threads: [], values: {} })), /会话缓存格式无效/);
-console.log('chat-cache.test.ts passed（迁移、大附件、合并写入、增量保存、删除和失败重试）');
+
+// 桌面端初始化只走主进程文件缓存，不能访问浏览器 IndexedDB 或 localStorage。
+const desktopThread = { id: 'desktop-one', title: '桌面会话', items: [], queued: [] } as unknown as Thread;
+const desktopWrites: ChatCacheChanges[] = [];
+let desktopReady = false;
+let desktopFlush: (() => Promise<void>) | undefined;
+const desktopBridge = {
+  read: async () => ({ snapshot: { threads: [desktopThread], values: { 'chat-active-thread-v1': 'desktop-one' } } as ChatCacheSnapshot, directory: 'D:/chat-data' }),
+  write: async (changes: ChatCacheChanges) => { desktopWrites.push(changes); },
+  ready: async () => { desktopReady = true; },
+  onFlush: (callback: () => Promise<void>) => { desktopFlush = callback; return () => {}; },
+  onCacheChanged: () => () => {},
+};
+const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+const savedIndexedDB = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+const savedLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+Object.defineProperty(globalThis, 'indexedDB', { configurable: true, get() { throw new Error('桌面端不应访问 IndexedDB'); } });
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('桌面端不应访问 localStorage'); } });
+Object.defineProperty(globalThis, 'document', { configurable: true, value: { addEventListener: () => {} } });
+Object.defineProperty(globalThis, 'window', { configurable: true, value: { chatCache: desktopBridge, addEventListener: () => {} } });
+try {
+  await initializeChatCache();
+  assert.equal(cacheReady.value, true);
+  assert.equal(cacheDirectory.value, 'D:/chat-data');
+  assert.equal(getChatCache().readThreads()[0].id, 'desktop-one');
+  assert.equal(desktopReady, true);
+  assert.equal(typeof desktopFlush, 'function');
+  getChatCache().saveThreads([{ ...desktopThread, title: '桌面新标题' } as Thread], 'desktop-one');
+  await desktopFlush?.();
+  assert.equal(desktopWrites.at(-1)?.threads[0].title, '桌面新标题');
+} finally {
+  for (const [key, descriptor] of [
+    ['window', savedWindow],
+    ['document', savedDocument],
+    ['indexedDB', savedIndexedDB],
+    ['localStorage', savedLocalStorage],
+  ] as const) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else delete (globalThis as Record<string, unknown>)[key];
+  }
+}
+console.log('chat-cache.test.ts passed（迁移、大附件、合并写入、增量保存、删除、失败重试及桌面端文件缓存免浏览器存储）');

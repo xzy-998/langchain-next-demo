@@ -1,13 +1,22 @@
-import { ValidationPipe } from "@nestjs/common";
+import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { json, urlencoded, static as serveStatic } from "express";
 import { AppModule } from "./app.module";
+import { createServiceLogTee, resolveServiceLogFile } from "./dev-service-log";
 import { UnifyExceptionFilter } from "./unify-exception.filter";
 
 // 创建后端；桌面安装版同源提供构建页面，并由宿主选择本机随机端口。
 export async function bootstrap(options: { port?: number; host?: string; frontendRoot?: string } = {}) {
-  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  // 开发启动脚本显式开启本地日志，标准输出同时落入项目内 .chat-data/service.log。
+  const stopDevLog = process.env.CHAT_DEV_STORAGE === "1" ? createServiceLogTee(resolveServiceLogFile()) : undefined;
+  let app: INestApplication;
+  try {
+    app = await NestFactory.create(AppModule, { bodyParser: false });
+  } catch (error) {
+    stopDevLog?.();
+    throw error;
+  }
   // 正常停止开发服务时释放后台调度、网络请求和命令进程树。
   app.enableShutdownHooks();
 

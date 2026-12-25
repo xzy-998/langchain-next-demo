@@ -42,6 +42,8 @@ assert.match(ipcGuard, /BrowserWindow\.fromWebContents\(event\?\.sender\)/, '多
 assert.match(mainSource, /function createChatWindow \(\{ primary = false \}/, '主进程必须提供聊天窗口工厂')
 assert.match(mainSource, /chatWindows\.size >= 6/, '新建窗口必须有数量上限')
 assert.match(chatCacheModule, /attachedWindows/, '缓存握手必须按窗口跟踪保存状态')
+assert.match(chatCacheModule, /attachedWindowList/, '缓存等待与广播必须基于已挂载窗口集合')
+assert.match(chatCacheModule, /windowOfSender/, '缓存握手必须兼容 BaseWindow 内容视图发送方')
 assert.match(chatCacheModule, /chat-cache:changed/, '缓存写入后必须向其他窗口广播变更')
 assert.match(preload, /onCacheChanged/, 'preload 必须暴露跨窗口变更订阅')
 assert.match(sidebar, /新建窗口/, '侧栏菜单必须提供新建窗口入口')
@@ -77,6 +79,10 @@ assert.match(workbenchMain, /ELECTRON_CHAT_PROJECT_PICKER/, '工作台主进程�
 assert.match(workbenchMain, /chat-window:pick-directory/, '工作台主进程必须处理项目目录选择 IPC')
 assert.match(workbenchPreload, /chatProjectPickerEnabled/, '工作台 preload 必须按开关暴露目录选择桥')
 assert.match(workbenchPreload, /process\.argv\.includes\('--chat-project-picker'\)/, '开关必须由 Electron 启动参数传入 preload')
+assert.match(workbenchMain, /ensureChatCache/, '开发态聊天窗口必须接入主进程文件缓存')
+assert.match(workbenchMain, /--chat-cache/, '开发态聊天窗口必须向 preload 传入缓存开关')
+assert.match(workbenchPreload, /process\.argv\.includes\('--chat-cache'\)/, '缓存桥必须由 Electron 启动参数传入 preload')
+assert.match(workbenchPreload, /exposeInMainWorld\('chatCache'/, '工作台 preload 必须暴露聊天文件缓存桥')
 
 // 主进程限制交互视图沙箱的子框架导航：仅允许 about:blank 与 about:srcdoc，其余导航调用 preventDefault 拦截。
 assert.match(mainSource, /will-frame-navigate/, '主进程必须监听子框架导航事件')

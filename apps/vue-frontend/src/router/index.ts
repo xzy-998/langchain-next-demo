@@ -12,6 +12,8 @@ const router = createRouter({
     { path: "/code-review", name: "code-review", meta: { title: "代码对比" }, component: () => import("../views/code-review/index.vue") },
     { path: "/workflows", name: "workflows", meta: { title: "AI 协作工作流" }, component: () => import("../views/workflows/index.vue") },
     { path: "/model", name: "model", meta: { title: "模型配置" }, component: () => import("../views/model/index.vue") },
+    // 训练场只在开发环境注册路由，生产构建不暴露入口也不加载页面模块。
+    ...(import.meta.env.DEV ? [{ path: "/training", name: "training", meta: { title: "训练场", devOnly: true }, component: () => import("../views/training/index.vue") }] : []),
     { path: "/settings", name: "settings", meta: { title: "设置" }, component: () => import("../views/settings/index.vue") },
     { path: "/:pathMatch(.*)*", redirect: "/chat" },
   ],
@@ -37,6 +39,8 @@ export function registerDeepLinkHandler(handler: (token: string) => void) {
 
 // 深度链接直接去掉 dl 查询参数再进入会话页，避免刷新重复导入和路由视图重建。
 router.beforeEach((to) => {
+  // 训练场路由仅在开发环境可访问，生产构建即使手输地址也回到会话页。
+  if (to.meta.devOnly && !import.meta.env.DEV) return { path: "/chat" };
   const raw = Array.isArray(to.query.dl) ? to.query.dl[0] : to.query.dl;
   if (typeof raw !== "string" || !raw) return true;
   dispatchDeepLinkToken(raw);

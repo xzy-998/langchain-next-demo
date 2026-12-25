@@ -61,6 +61,7 @@ async function main () {
     const custom = path.join(root, 'custom-data')
     await fs.writeFile(settingsFile, JSON.stringify({ directory: custom }), 'utf8')
     assert.equal(resolveChatCacheDirectory({ packaged: true, executablePath: 'C:/Apps/Chat/chat.exe', projectRoot: 'D:/repo', userDataPath: path.join(root, 'roaming'), settingsFile }), path.resolve(custom))
+    assert.equal(resolveChatCacheDirectory({ packaged: false, executablePath: 'C:/Apps/Chat/chat.exe', projectRoot: 'D:/repo', settingsFile }), path.resolve(custom))
     await fs.rm(settingsFile)
 
     // 更换数据目录：索引和会话文件整体搬入新目录，旧目录不再保留缓存内容。

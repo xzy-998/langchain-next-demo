@@ -37,6 +37,7 @@ let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
 let chatProjectPickerCleanup = null
 let chatDeepLinkCleanup = null
+let chatCache = null
 let pendingChatDeepLinks = []
 let chatDeepLinkWindowReady = false
 let urlHeaderPage = ''
@@ -95,7 +96,8 @@ function labUserDataRoot () {
   return path.join(os.tmpdir(), 'electron-lab-userdata')
 }
 
-// 开发环境把用户数据放到系统临时目录，业务窗口按项目复用同一目录，退出时删除。
+// 开发环境业务窗口使用临时配置目录并在退出时清理；聊天与工作台窗口的 Chromium 配置
+// 默认保存到项目内 .electron-data，与主日志和应用数据一起不提交 Git。
 let developmentUserDataPath = ''
 if (!packaged) {
   if (businessMode) {
@@ -105,7 +107,7 @@ if (!packaged) {
   } else {
     const rendererUrl = process.env.ELECTRON_RENDERER_URL || ''
     const rendererPort = rendererUrl ? new URL(rendererUrl).port : 'workbench'
-    developmentUserDataPath = path.join(labUserDataRoot(), `workbench-${rendererPort}`)
+    developmentUserDataPath = path.join(dataRoot, 'chromium', `workbench-${rendererPort}`)
   }
   app.setPath('userData', developmentUserDataPath)
   // 同步隔离 Chromium 会话缓存，避免多个工作台或业务窗口争用默认缓存目录。
@@ -147,6 +149,27 @@ function registerChatProjectPickerHandler () {
 // 开发态聊天窗口的深度链接辅助模块按需加载，避免影响工作台其他模式打包时的依赖范围。
 function chatDeepLinkHelpers () {
   return require('./chat/deep-link')
+}
+
+// 开发态聊天窗口的文件缓存模块按需加载，避免影响工作台其他模式。
+function chatCacheHelpers () {
+  return require('./injected-runtime/vue-userList/electron/chat-cache')
+}
+
+// 注册开发态聊天文件缓存 IPC，同一进程内的聊天窗口共享一份磁盘缓存。
+function ensureChatCache () {
+  if (chatCache) return chatCache
+  const { registerChatCacheHandlers, resolveChatCacheDirectory } = chatCacheHelpers()
+  const settingsFile = path.join(dataRoot, 'chat-data-root.json')
+  const directory = resolveChatCacheDirectory({
+    packaged,
+    executablePath: app.getPath('exe'),
+    projectRoot: path.resolve(__dirname, '..', '..'),
+    userDataPath: app.getPath('userData'),
+    settingsFile
+  })
+  chatCache = registerChatCacheHandlers(getMainWindow, directory, createTrustedIpcHandler, { settingsFile })
+  return chatCache
 }
 
 // 开发态深度链接投递：页面就绪后经 IPC 推送，未就绪时暂存；不注册系统协议，仅验证应用内链路。
@@ -253,12 +276,17 @@ const createWindow = () => {
   if (chatProjectPickerEnabled) chatDeepLinkWindowReady = false
   const rendererTarget = getRendererTarget()
   const injectHeader = Boolean(rendererTarget.injectHeader && urlHeaderPage)
+  const chatCacheWindow = !businessMode && isChatRendererTarget(rendererTarget)
+  const additionalArguments = [
+    ...(chatProjectPickerEnabled ? ['--chat-project-picker'] : []),
+    ...(chatCacheWindow ? ['--chat-cache'] : [])
+  ]
   const webPreferences = {
     preload: rendererTarget.preload,
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: !(businessMode && rendererTarget.type === 'protocol'),
-    ...(chatProjectPickerEnabled ? { additionalArguments: ['--chat-project-picker'] } : {})
+    ...(additionalArguments.length ? { additionalArguments } : {})
   }
 
   // URL 模式由外层窗口容纳标题栏和业务页两个内容视图，各自参与布局。
@@ -286,6 +314,7 @@ const createWindow = () => {
     : null
   // 将 IPC 权限绑定到启动时确定的业务页面，不能随导航地址变化而重新授权。
   bindWorkbenchWindow(mainWindow, (url) => isAllowedRendererNavigation(url, rendererTarget))
+  if (chatCacheWindow) ensureChatCache().attachWindow(mainWindow)
   windowPresentation = attachHiddenWindowReveal(mainWindow, {
     onReveal: () => console.log('[启动进度 4/4] Electron 运行程序窗口已打开')
   })

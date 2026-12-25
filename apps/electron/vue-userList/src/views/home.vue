@@ -44,12 +44,12 @@
           >
             <el-menu-item
               @click="menu(item.path)"
-              v-for="item in router"
-              :key="item.username"
+              v-for="item in menuRoutes"
+              :key="item.name || item.path"
               :index="item.path"
             >
-              <i :class="item.children[0].meta.icon"></i>
-              <span slot="title">{{ item.children[0].meta.title }}</span>
+              <i :class="item.meta.icon"></i>
+              <span slot="title">{{ item.meta.title }}</span>
             </el-menu-item>
           </el-menu>
         </el-aside>
@@ -113,9 +113,11 @@ export default {
   },
   // 计算属性
   computed: {
-    router() {
-      const routes = this.$router.options.routes.slice(5);
-      return routes;
+    // 菜单数据源：路由表中声明了 meta.isMenu 的模块路由
+    menuRoutes() {
+      return this.$router.options.routes.filter(
+        (route) => route.meta && route.meta.isMenu
+      );
     },
   },
   // 侦听器

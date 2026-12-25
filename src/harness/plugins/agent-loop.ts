@@ -46,11 +46,26 @@ function memoryReachableFor(input: LoopInput, allowTools: boolean) {
   return allowTools && (!input.allowedTools || input.allowedTools.includes(MEMORY_TOOL_NAME));
 }
 
-// 过滤出内容有效的记忆条目；无 id 的条目按序补确定性 id，索引注入与 read_memory 两侧共用一致标识。
+// 全量注入记忆的 token 预算：预算内直接注入完整记忆，避免索引与 read_memory 往返；超出预算改用索引按需读取。
+export const FULL_MEMORY_TOKEN_BUDGET = 6000;
+
+// 粗估记忆集合的 token 规模：中日韩字符按约一字一 token，其余字符按约四字符一 token，另加每条固定开销。
+export function estimateMemoryTokens(items: MemoryPayload[]) {
+  let total = 0;
+  for (const item of items) {
+    const text = `${item.description || ""}\n${item.content || ""}`;
+    const cjk = (text.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/g) || []).length;
+    total += Math.ceil(cjk * 1.1 + (text.length - cjk) / 4) + 12;
+  }
+  return total;
+}
+
+// 过滤出内容有效的记忆条目；无 id 的条目按序补确定性 id，并按 id 稳定排序以保持请求前缀一致、提升缓存命中。
 function validMemories(input: LoopInput): MemoryPayload[] {
   return (input.memories || [])
     .filter((item) => Boolean(item && typeof item.content === "string" && item.content.trim()))
-    .map((item, index) => (item.id ? item : { ...item, id: `m${index + 1}` }));
+    .map((item, index) => (item.id ? item : { ...item, id: `m${index + 1}` }))
+    .sort((left, right) => (left.id || "").localeCompare(right.id || "", undefined, { numeric: true }));
 }
 
 // 记忆注入文本：索引层只带摘要（正文按需读取），无工具回合全量注入（与旧行为一致）。
@@ -81,6 +96,20 @@ function buildResumeExtra(context: string) {
     "2. 已完成且有结果的工具调用直接复用结果，不要重复执行相同操作（尤其是写入、编辑、命令、删除等有副作用的操作）；对状态为已中断或未完成的步骤，先确认现场状态再继续。",
     "3. 已输出给用户的文字不要重复，只补写剩余内容；如果当前应继续执行步骤而不是输出文字，请直接调用所需工具。",
     "4. 不要复述本段续接上下文。",
+  ].join("\n");
+}
+
+// 子智能体结果上下文：前置分派完成后由主回合直接依据已执行的子任务产出整合最终答案。
+function buildSubtaskExtra(context: string) {
+  const trimmed = context.trim().slice(0, 30000);
+  if (!trimmed) return "";
+  return [
+    "【子智能体执行结果】",
+    "以下子任务已由子智能体实际执行，请直接依据这些状态与产出整合最终答案，不要重复执行子任务已经完成的工作或再次分派：",
+    trimmed,
+    "整合要求：",
+    "1. 结论先行、分点说明；明确列出失败或未执行的部分及原因，未执行的动作不要声称已完成。",
+    "2. 长产出只提供开头摘录时，需要细节可用 read_subtask_output 按 id 读取完整产出；不要复述本段内部调度信息。",
   ].join("\n");
 }
 
@@ -120,7 +149,8 @@ async function executeLocalTool(tool: LocalTool, args: Record<string, unknown>, 
   }
 }
 
-type TurnProgress = { answer: string; usage?: TokenUsage };
+// usage 累计整回合各次模型调用；contextTokens 记录最近一次调用的输入与输出总量，反映当前上下文占用。
+type TurnProgress = { answer: string; usage?: TokenUsage; contextTokens?: number };
 
 export type AgentLoop = {
   run: (input: LoopInput, signal?: AbortSignal) => AsyncGenerator<StreamEvent>;
@@ -163,13 +193,20 @@ export const agentLoopPlugin: Plugin = {
         // 记忆注入分两层：有 read_memory 工具的回合只注入索引（id+分类+摘要），完整内容按需读取；
         // 无工具或白名单不含 read_memory 的回合（聊天模式、DeepSeek OCR、research 子任务）全量注入。
         const allowTools = (input.mode || "chat") !== "chat" && !isDeepseekOcrModel(input.model);
-        const memoryExtra = buildMemoryExtra(validMemories(input), memoryReachableFor(input, allowTools));
+        // 记忆注入策略：未显式指定时采用自适应——工具可达且记忆 token 在预算内直接全量注入（零工具往返、稳定前缀），
+        // 超出预算或仅允许索引时退回索引 + read_memory；无工具回合无法按需读取，始终全量注入。
+        const memoryItems = validMemories(input);
+        const memoryReachable = memoryReachableFor(input, allowTools);
+        const memoryIndexOnly = input.memoryMode === "index"
+          || (input.memoryMode === undefined && memoryReachable && estimateMemoryTokens(memoryItems) > FULL_MEMORY_TOKEN_BUDGET);
+        const memoryExtra = input.memoryMode === "off" ? "" : buildMemoryExtra(memoryItems, memoryIndexOnly);
         // 工作目录也放消息尾部：模型始终知道相对路径的基准目录，system 保持稳定。
         const workspaceLine = workspace?.available ? `当前工作目录：${workspace.cwd}。read_file、write_file、list_files 的路径相对该目录解析，run_command 与 git 命令在该目录执行。run_process_background 可后台启动长驻服务（如 dev server），配合 browser_navigate 等内置浏览器工具实际访问页面验证；跟踪输出用 process_output，验证完用 process_stop 收尾。` : "";
         // 回合开始取走上一回合结束后退出的后台进程事件：模型无需轮询 process_output，下次回合自动获知退出与输出尾部。
         const backgroundNote = workspace?.available ? workspace.drainBackgroundEvents() : "";
         const resumeExtra = input.resumeContext ? buildResumeExtra(input.resumeContext) : "";
-        const tailExtra = [skillExtra, workspaceLine, backgroundNote, memoryExtra, resumeExtra].filter(Boolean).join("\n\n");
+        const subtaskExtra = input.subtaskContext ? buildSubtaskExtra(input.subtaskContext) : "";
+        const tailExtra = [skillExtra, workspaceLine, backgroundNote, memoryExtra, resumeExtra, subtaskExtra].filter(Boolean).join("\n\n");
         const system = systemPrompt.build({
           mode: input.mode,
           personality: input.personality,
@@ -196,25 +233,26 @@ export const agentLoopPlugin: Plugin = {
               signal,
               turnId,
               allowTools,
+              memoryIndexOnly,
               workspace,
               approvals,
               hooks,
               progress,
             });
           }
-          const { usage } = progress;
+          const { usage, contextTokens } = progress;
           const answer = progress.answer || "模型没有返回内容";
           if (usage) yield { type: "usage", data: usage };
           // 回合结束钩子（onTurnEnd）在最终事件前触发；子任务回合（turnId 带 -sub-）由钩子侧跳过。
           if (hooks) await hooks.runTurnEnd({ threadId, turnId, status: "done" });
-          yield { type: "done", data: { answer, usage } };
+          yield { type: "done", data: { answer, usage, ...(contextTokens !== undefined ? { contextTokens } : {}) } };
         } catch (error) {
           // 只把用户主动中止（signal 已置位）上报为 interrupted；上游伪中止（AbortError 名但
           // signal 健康，多为连接中断）落 error 分支，把真实错误交给用户而不是误导为已中断。
           if (signal?.aborted) {
-            const { answer, usage } = progress;
+            const { answer, usage, contextTokens } = progress;
             if (hooks) await hooks.runTurnEnd({ threadId, turnId, status: "interrupted" });
-            yield { type: "interrupted", data: { answer, usage } };
+            yield { type: "interrupted", data: { answer, usage, ...(contextTokens !== undefined ? { contextTokens } : {}) } };
             return;
           }
           const message = error instanceof ModelTimeoutError
@@ -241,6 +279,7 @@ async function* runTurn(
     signal?: AbortSignal;
     turnId: string;
     allowTools: boolean;
+    memoryIndexOnly: boolean;
     workspace?: WorkspaceService;
     approvals?: ApprovalGate;
     hooks?: HookRunner;
@@ -249,7 +288,7 @@ async function* runTurn(
 ): AsyncGenerator<StreamEvent, void> {
   // read_memory 为局部工具：记忆集合按请求传入，全局注册表放不了（并发请求会互相串数据），
   // 因此每回合按需构造，schema 与注册表同形地并入本轮绑定，执行入口在本文件。
-  const localTools = memoryReachableFor(options.input, options.allowTools) && validMemories(options.input).length
+  const localTools = options.memoryIndexOnly && memoryReachableFor(options.input, options.allowTools) && validMemories(options.input).length
     ? new Map([[MEMORY_TOOL_NAME, createMemoryTool(validMemories(options.input))]])
     : new Map<string, LocalTool>();
   const registrySchemas = options.allowTools ? tools.schemas() : [];
@@ -309,6 +348,7 @@ async function* runTurn(
           total[key] += nextUsage[key] - (usage?.[key] || 0);
         }
         options.progress.usage = total;
+        options.progress.contextTokens = Math.max(0, (nextUsage.input || 0) + (nextUsage.output || 0));
         usage = nextUsage;
       }
     }

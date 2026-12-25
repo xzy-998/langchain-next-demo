@@ -5,6 +5,7 @@ import { systemPromptPlugin } from "../harness/plugins/system-prompt";
 import { toolsPlugin, type ToolRegistry } from "../harness/plugins/tools";
 import type { LoopInput } from "../harness/types";
 import { DISPATCH_TOOL_NAME, READ_SUBTASK_TOOL_NAME, dispatchToolDefinition, readSubtaskOutputExecute, readSubtaskToolDefinition, runDispatch, validateSubtaskList, type DispatchEvent, type DispatchSubtask } from "./dispatch-runner";
+import { DISPATCH_PLANNER_PROTOCOL, createDispatchPlanner, parseDispatchPlan } from "./dispatch-planner";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -14,7 +15,7 @@ function deferred<T = void>() {
 
 // 可编程假模型：主回合按 roleInstruction 含「分派协议」识别，子回合含「当前角色」识别。
 // 回合内每次 stream 调用按次数取脚本元素：tool=发起工具调用，text=输出文本，fail=抛错。
-type FakeRound = { tool?: { name: string; args: unknown }; text?: string; fail?: string };
+type FakeRound = { tool?: { name: string; args: unknown }; text?: string; fail?: string; usage?: { input: number; output: number } };
 type FakeSubScript = Array<FakeRound | (() => Promise<FakeRound>)>;
 
 function subTaskTitle(input: LoopInput): string {
@@ -49,8 +50,9 @@ function scriptedLlm(script: { main: FakeRound[]; subs?: Record<string, FakeSubS
               const current = rounds[round - 1] || rounds.at(-1)!;
               const step = typeof current === "function" ? await current() : current;
               if (step.fail) throw new Error(step.fail);
-              if (step.tool) yield { content: "", tool_calls: [{ id: `call-${round}`, name: step.tool.name, args: step.tool.args }] };
-              if (step.text) yield { content: step.text };
+              const usageMeta = step.usage ? { usage_metadata: { input_tokens: step.usage.input, output_tokens: step.usage.output } } : {};
+              if (step.tool) yield { content: "", tool_calls: [{ id: `call-${round}`, name: step.tool.name, args: step.tool.args }], ...usageMeta };
+              if (step.text) yield { content: step.text, ...usageMeta };
             },
           };
         },
@@ -96,13 +98,36 @@ const subtasksArg = (list: Array<Partial<DispatchSubtask> & { id: string; title:
 async function main() {
   // 1. 简单任务：主回合不调用分派工具，一次模型调用直接回答，无任何分派卡片与子任务事件。
   await (async () => {
-    const loop = setup({ main: [{ text: "2" }] });
+    const inputs: LoopInput[] = [];
+    const loop = setup({ main: [{ text: "2" }], inputs });
     const events = await drain(runDispatch(loop, { ...body, message: "1+1" }, undefined));
     equal(events.some((event) => event.type === "dispatch"), false, "简单任务不出现分派卡片");
     equal(events.some((event) => event.type === "subtask"), false, "简单任务无子任务事件");
     const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
     equal(done.data.answer, "2", "主回合输出直接作为最终答案");
+    const prompt = inputs.find((input) => input.roleInstruction?.includes("分派协议"))?.roleInstruction || "";
+    ok(prompt.includes("优先调用 dispatch_subtasks"), "主回合提示优先分派可独立推进的部分");
+    ok(prompt.includes("不要全部由你独自串行完成"), "主回合提示开始前判断是否拆分");
+    ok(prompt.includes("按范围拆成多个子任务"), "主回合提示命令类多范围任务也可拆分");
+    ok(prompt.includes("不需要分派"), "主回合提示简单与强串行任务直接完成");
+    ok(prompt.includes("同一次 dispatch_subtasks 调用"), "主回合提示一次提交全部独立子任务");
+    ok(prompt.includes("dependsOn"), "主回合提示依赖关系规则");
+    ok(prompt.includes("不得修改、删除文件"), "主回合提示只检查的 work 子任务不得清理");
+    ok(prompt.includes("read_subtask_output"), "主回合提示长产出按需读取");
+    ok(dispatchToolDefinition.description.includes("优先调用"), "分派工具说明鼓励独立任务主动调用");
+    ok(dispatchToolDefinition.description.includes("简单任务"), "分派工具说明保留直接完成边界");
   })();
+
+  // 1b. 协议注入边界：聊天模式与 DeepSeek OCR 不注入分派协议，避免诱导调用不可用工具。
+  for (const [label, override] of [["聊天模式", { mode: "chat" }], ["DeepSeek OCR", { model: "deepseek-ocr" }]] as const) {
+    const inputs: LoopInput[] = [];
+    const loop = setup({ main: [{ text: "直接回答" }], inputs });
+    const events = await drain(runDispatch(loop, { ...body, ...override }, undefined));
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "直接回答", `${label} 保持直接回复`);
+    equal(inputs[0]?.roleInstruction, undefined, `${label} 不注入分派协议`);
+    equal(events.some((event) => event.type === "dispatch"), false, `${label} 无分派事件`);
+  }
 
   // 2. 拆分执行：两个只读子任务并行（闸门验证同时运行），work 依赖 r1 串行，主模型整合产出。
   await (async () => {
@@ -415,7 +440,166 @@ async function main() {
     equal(done.data.answer, "续接整合完成：调研结果沿用，剩余实现已补齐");
   })();
 
-  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示、长产出摘录与按需读取、中断续接");
+  // 15. 前置规划解析与规划器调用：合法拆分被校验接受，拒绝拆分/非法 JSON/校验失败返回空数组；规划调用使用 JSON 约束。
+  await (async () => {
+    const valid = {
+      useSubagents: true,
+      subtasks: [
+        { id: "c", title: "检查 C 盘", role: "调研员", objective: "统计 C 盘占用", kind: "research", dependsOn: [] },
+        { id: "d", title: "检查 D 盘", role: "调研员", objective: "统计 D 盘占用", kind: "research", dependsOn: [] },
+      ],
+    };
+    const parsed = parseDispatchPlan(JSON.stringify(valid));
+    deepEqual(parsed.map((sub) => sub.id), ["c", "d"], "合法 JSON 拆分配置被接受");
+    equal(parseDispatchPlan(`\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``).length, 2, "带 Markdown 代码块的 JSON 也能解析");
+    equal(parseDispatchPlan(`说明文字 ${JSON.stringify(valid)} 结尾说明`).length, 2, "前后带说明文字时截取 JSON 对象");
+    equal(parseDispatchPlan('{"useSubagents":false,"reason":"简单任务"}').length, 0, "明确拒绝拆分返回空数组");
+    const circular = { useSubagents: true, subtasks: [
+      { id: "a", title: "甲", role: "调研员", objective: "要求", kind: "research", dependsOn: ["b"] },
+      { id: "b", title: "乙", role: "调研员", objective: "要求", kind: "research", dependsOn: ["a"] },
+    ] };
+    equal(parseDispatchPlan(JSON.stringify(circular)).length, 0, "校验失败的拆分配置退回主回合");
+    equal(parseDispatchPlan("not json").length, 0, "非 JSON 输出退回主回合");
+    ok(DISPATCH_PLANNER_PROTOCOL.includes("拆分规划器"), "规划提示明确规划器角色");
+    ok(DISPATCH_PLANNER_PROTOCOL.includes('"useSubagents"'), "规划提示要求结构化决策");
+
+    const seen: { config?: Record<string, unknown>; messages?: unknown[] } = {};
+    const factory = {
+      create(config: Record<string, unknown>) {
+        seen.config = config;
+        return {
+          async invoke() { throw new Error("规划器不应调用 invoke"); },
+          async stream(messages: unknown[]) {
+            seen.messages = messages;
+            return (async function* () {
+              yield { content: '{"useSubagents":true,"subtasks":[{"id":"a","title":"甲","role":"调研员","objective":"要求一","kind":"research","dependsOn":[]},' };
+              yield { content: '{"id":"b","title":"乙","role":"调研员","objective":"要求二","kind":"research","dependsOn":[]}]}' };
+            })();
+          },
+        };
+      },
+    };
+    const planner = createDispatchPlanner(factory as unknown as Parameters<typeof createDispatchPlanner>[0]);
+    const result = await planner({ ...body, message: "同时检查 C 盘和 D 盘", compactedSummary: "之前讨论过磁盘清理", history: [{ role: "user", content: "上次检查结果保留" }] } as never);
+    equal(result.subtasks.length, 2, "规划器流式分片拼成完整 JSON 并解析出子任务");
+    equal(seen.config?.responseFormat, "json_object", "规划调用启用 JSON 输出约束");
+    equal(seen.config?.maxRetries, 1, "规划调用限制重试次数以便快速回退");
+    equal(seen.config?.model, "mock", "规划调用沿用主模型配置");
+    const systemText = String((seen.messages?.[0] as { content?: unknown })?.content || "");
+    ok(systemText.includes("拆分规划器"), "规划调用使用独立系统提示");
+    const humanText = String((seen.messages?.[1] as { content?: unknown })?.content || "");
+    ok(humanText.includes("之前讨论过磁盘清理"), "规划上下文包含对话摘要");
+    ok(humanText.includes("上次检查结果保留"), "规划上下文包含最近对话");
+  })();
+
+  // 16. 前置分派：规划识别多部分任务后先执行子任务，主回合不再持有分派工具，只带子智能体结果完成整合。
+  await (async () => {
+    const inputs: LoopInput[] = [];
+    const script = {
+      main: [{ text: "整合结论：C 盘与 D 盘占用已统计" }],
+      subs: {
+        "检查 C 盘": [{ text: "C 盘已用 50GB" }],
+        "检查 D 盘": [{ text: "D 盘已用 20GB" }],
+      },
+      inputs,
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    let plannerCalls = 0;
+    const planner = async () => {
+      plannerCalls += 1;
+      return {
+        subtasks: validateSubtaskList(subtasksArg([
+          { id: "c", title: "检查 C 盘" },
+          { id: "d", title: "检查 D 盘" },
+        ])),
+        usage: { input: 10, cached: 0, output: 5, reasoning: 0 },
+      };
+    };
+    const events = await drain(runDispatch(setup(script), { ...body, message: "同时检查 C 盘和 D 盘占用" }, { planner }));
+    equal(plannerCalls, 1, "新回合只调用一次前置规划");
+    const firstSnapshot = dispatchEvents(events)[0]?.data.subtasks || [];
+    deepEqual(firstSnapshot.map((sub) => sub.id), ["c", "d"], "规划出的子任务立即生成分派卡片");
+    equal(subtaskEvent(events, "c").data.status, "completed", "C 盘子任务完成");
+    equal(subtaskEvent(events, "d").data.status, "completed", "D 盘子任务完成");
+    equal(inputs.filter((input) => input.roleInstruction?.includes("当前角色")).length, 2, "两个子智能体各执行一次");
+    const mainInput = inputs.find((input) => input.roleInstruction?.includes("分派结果整合协议"));
+    ok(mainInput, "主回合切换到整合协议");
+    ok(!mainInput?.roleInstruction?.includes("开始任务前先判断"), "前置分派后主回合不再要求再次判断是否分派");
+    ok(mainInput?.subtaskContext?.includes("C 盘已用 50GB"), "主回合收到 C 盘产出");
+    ok(mainInput?.subtaskContext?.includes("D 盘已用 20GB"), "主回合收到 D 盘产出");
+    equal(mainInput?.resumeContext, undefined, "前置分派不伪装成中断续接");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "整合结论：C 盘与 D 盘占用已统计", "主回合输出最终答案");
+    deepEqual(done.data.usage, { input: 10, cached: 0, output: 5, reasoning: 0 }, "规划用量计入整回合总量");
+  })();
+
+  // 17. 前置分派失败回退：规划器抛错时退回普通主回合，不产生分派卡片且仍能正常回答。
+  await (async () => {
+    const inputs: LoopInput[] = [];
+    const script = { main: [{ text: "规划失败后主回合直接回答" }], inputs } satisfies Parameters<typeof scriptedLlm>[0];
+    const planner = async () => { throw new Error("planner down"); };
+    const warn = console.warn;
+    console.warn = () => {};
+    let events: DispatchEvent[];
+    try {
+      events = await drain(runDispatch(setup(script), { ...body, message: "简单问题" }, { planner }));
+    } finally {
+      console.warn = warn;
+    }
+    equal(events.some((event) => event.type === "dispatch"), false, "规划失败不产生分派卡片");
+    const mainInput = inputs.find((input) => input.roleInstruction?.includes("分派协议："));
+    ok(mainInput, "规划失败时主回合仍注入分派协议");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "规划失败后主回合直接回答", "规划失败不影响直接回答问题");
+  })();
+
+  // 18. 规划判断无需拆分：主回合保留分派工具，仍可按需内联拆分。
+  await (async () => {
+    const script = {
+      main: [
+        { tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+          { id: "r1", title: "主回合补充分派一" },
+          { id: "r2", title: "主回合补充分派二" },
+        ]) } } },
+        { text: "主回合内联分派后整合完成" },
+      ],
+      subs: {
+        "主回合补充分派一": [{ text: "补充一产出" }],
+        "主回合补充分派二": [{ text: "补充二产出" }],
+      },
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const planner = async () => ({ subtasks: [], usage: null });
+    const events = await drain(runDispatch(setup(script), { ...body, message: "主回合自行决定的任务" }, { planner }));
+    equal(subtaskEvent(events, "r1").data.status, "completed");
+    equal(subtaskEvent(events, "r2").data.status, "completed");
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    equal(done.data.answer, "主回合内联分派后整合完成");
+  })();
+
+  // 19. 上下文占用：整回合用量累计主回合与子任务，但上下文占用只取主回合最后一次模型调用。
+  await (async () => {
+    const script = {
+      main: [
+        {
+          tool: { name: DISPATCH_TOOL_NAME, args: { subtasks: subtasksArg([
+            { id: "r1", title: "上下文子任务一" },
+            { id: "r2", title: "上下文子任务二" },
+          ]) } },
+          usage: { input: 100, output: 10 },
+        },
+        { text: "主回合整合答案", usage: { input: 220, output: 30 } },
+      ],
+      subs: {
+        "上下文子任务一": [{ text: "子任务一产出", usage: { input: 50, output: 5 } }],
+        "上下文子任务二": [{ text: "子任务二产出", usage: { input: 20, output: 4 } }],
+      },
+    } satisfies Parameters<typeof scriptedLlm>[0];
+    const events = await drain(runDispatch(setup(script), body));
+    const done = events.find((event) => event.type === "done") as Extract<DispatchEvent, { type: "done" }>;
+    deepEqual(done.data.usage, { input: 390, cached: 0, output: 49, reasoning: 0 }, "主回合与子任务用量累计为整回合总量");
+    equal(done.data.contextTokens, 250, "上下文占用只保留主回合最后一次调用的输入与输出");
+  })();
+
+  console.log("ok 自动分派：直答、内联拆分并行、失败隔离、work 串行、非法参数、乱序级联、嵌套拒绝、参数校验、预算边界、二次分派拒绝、全失败提示、长产出摘录与按需读取、中断续接、前置规划与结果整合、规划失败回退、上下文占用");
 }
 
 main().catch((error) => {

@@ -1,17 +1,21 @@
-// 信息修改
-import home from '@/views/home';
+// 信息修改模块路由（结构与 ./shop.js 保持一致）
+import home from '@/views/home'
+
 export default {
   path: '/userssionList',
-  username: 'userssion',
   component: home,
+  meta: { title: '信息修改', icon: 'el-icon-s-order', isMenu: true },
   children: [
     {
       path: '',
-      component: () => import('@/views/userssion/index'),meta: { title: '信息修改', icon: 'el-icon-s-order' },
+      name: 'userssionIndex',
+      component: () => import('@/views/userssion/index'),
     },
     {
-      path: '/userssionList/informationDetails',
-      component: () => import('@/views/userssion/components/informationDetails.vue'),meta: { title: '详情-信息修改'},
+      path: 'informationDetails',
+      name: 'informationDetails',
+      component: () => import('@/views/userssion/components/informationDetails.vue'),
+      meta: { title: '详情-信息修改' },
     },
   ],
-};
+}

@@ -1,13 +1,20 @@
 import type { Thread } from "./chat-types";
 
-export type BackendApprovalStorage = { count: number; workspaces: number };
+export type BackendApprovalStorage = { count: number; workspaces: number; sizeBytes?: number };
 export type BackendServiceLogStorage = { exists: boolean; sizeBytes: number };
-export type BackendDataStorage = { approvalAllowlist: BackendApprovalStorage; serviceLog: BackendServiceLogStorage };
+export type BackendDataStorage = {
+  approvalAllowlist: BackendApprovalStorage;
+  serviceLog: BackendServiceLogStorage;
+  otherBytes?: number;
+  dataDirectory?: string;
+};
 export type BackendCleanupTarget = "approvals" | "serviceLog";
 export type BackendCleanupResult = { target: BackendCleanupTarget; ok: boolean; removed: number; message: string };
 export type BackendCleanupResponse = { results: BackendCleanupResult[]; storage: BackendDataStorage };
 
-const apiBaseUrl = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "http://localhost:32000");
+// 运行在 Node 测试环境时 import.meta.env 不存在，按生产默认地址处理。
+const env = (import.meta as ImportMeta & { env?: { DEV?: boolean; VITE_API_BASE_URL?: string } }).env;
+const apiBaseUrl = env?.DEV ? "" : (env?.VITE_API_BASE_URL || "http://localhost:32000");
 
 // 普通会话清理范围：排除工作流、临时聊天和尚未产生内容的默认新会话占位。
 export function isOrdinaryConversation(thread: Thread) {

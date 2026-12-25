@@ -1,13 +1,60 @@
 // 流式连接超过该时长未收到任何字节（含服务端心跳）则判定连接失联并结束等待。
 export const SSE_IDLE_TIMEOUT_MS = 90_000;
 
+// 前端到本机服务或开发代理断开时使用的可续接错误，区别于模型与业务返回失败。
+export class SseConnectionError extends Error {
+  readonly cause?: unknown;
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = "SseConnectionError";
+    this.cause = cause;
+  }
+}
+
+// 把 fetch 或流读取的网络异常统一为连接中断错误；用户主动取消保持原样，避免误判为断线。
+export function createConnectionError(error: unknown, fallback: string): unknown {
+  if (error instanceof SseConnectionError) return error;
+  if (error && typeof error === "object" && "name" in error && (error as { name?: string }).name === "AbortError") return error;
+  return new SseConnectionError(fallback, error);
+}
+
+// 判断错误是否来自连接或代理中断，供前端触发有限次自动续接。
+export function isTransientConnectionError(error: unknown) {
+  return error instanceof SseConnectionError;
+}
+
+// 请求本机聊天流接口：网络中断或代理重载返回可识别的连接错误，服务端业务错误保持原文案。
+export async function requestChatStream(url: string, init: RequestInit) {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (failure) {
+    throw createConnectionError(failure, "无法连接本机服务，已保留执行进度");
+  }
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    let message = "";
+    try {
+      message = String((JSON.parse(raw) as { error?: unknown }).error || "");
+    } catch {
+      /* 非 JSON 响应通常来自开发代理或本机服务启动中 */
+    }
+    if (message) throw new Error(message);
+    if (response.status >= 500) throw new SseConnectionError(`本机服务暂不可用（${response.status}），已保留执行进度`);
+    throw new Error("请求失败，请稍后重试");
+  }
+  return response;
+}
+
 // 单次读取加空闲超时：超时后由外层取消读取器，避免代理或服务端异常断开时界面一直停在回复中。
 function readChunkWithTimeout(reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("回复连接超时，请重试当前回合")), timeoutMs);
+    timer = setTimeout(() => reject(new SseConnectionError("回复连接超时，已保留执行进度")), timeoutMs);
   });
-  return Promise.race([reader.read(), timeout]).finally(() => {
+  return Promise.race([reader.read(), timeout]).catch((error) => {
+    throw createConnectionError(error, "回复连接中断，已保留执行进度");
+  }).finally(() => {
     if (timer) clearTimeout(timer);
   });
 }

@@ -77,6 +77,13 @@ test("普通模型可带推理力度", () => {
   equal(settings.modelKwargs?.reasoning_effort, "high");
 });
 
+test("快速档降低推理力度以缩短执行耗时", () => {
+  const fast = getModelSettings("deepseek-chat", { effort: "high", fast: true }) as { modelKwargs?: { reasoning_effort?: string } };
+  equal(fast.modelKwargs?.reasoning_effort, "low");
+  const normal = getModelSettings("deepseek-chat", { effort: "high", fast: false }) as { modelKwargs?: { reasoning_effort?: string } };
+  equal(normal.modelKwargs?.reasoning_effort, "high");
+});
+
 test("流式增量提取 reasoning 与文本", () => {
   const delta = extractStreamDelta({
     content: [{ type: "text", text: "hi" }],
