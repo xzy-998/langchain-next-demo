@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { COLORS, FIELD, W, H, mixColor } from './config.ts';
-import type { BossDef, BossKind, EnemyDef, EnemyType, GameConfig, SlotId } from './types.ts';
+import type { BossDef, BossKind, CombatStyle, EnemyDef, EnemyType, GameConfig, SlotId } from './types.ts';
 import { BOSS_DEFAULT_RADIUS, ENEMY_DEFAULT_RADII } from './schema.ts';
 import { TAU } from './utils.ts';
 import { makeGlyphSeal } from './ui-kit.ts';
@@ -251,20 +251,53 @@ export interface HeroVisual {
   aura: Sprite;
 }
 
-// 构建主角逐烬者：披风、板甲、兜帽与可旋转的燃刃长剑。
-export function buildHeroVisual(tex: GlowTextures): HeroVisual {
+// 构建主角逐烬者：披风、板甲、兜帽与可旋转的长剑；不同战斗流派使用不同的披风、光晕与刃色。
+export function buildHeroVisual(tex: GlowTextures, style: CombatStyle = 'ember'): HeroVisual {
+  const palette =
+    style === 'shadow'
+      ? {
+          aura: 0xc58bff,
+          accent: 0xa874ff,
+          accentBright: 0xe0b8ff,
+          cape: 0x2a1a4d,
+          capeStroke: 0xb07cff,
+          eye: 0xe0b8ff,
+          crest: 0xb58cff,
+          crestHi: 0xd9b8ff,
+        }
+      : style === 'bow'
+        ? {
+            aura: 0x9be37a,
+            accent: 0x7fd16a,
+            accentBright: 0xc8ff9e,
+            cape: 0x1d3a2a,
+            capeStroke: 0x8fdc7a,
+            eye: 0xd8ffb8,
+            crest: 0x6fbf5a,
+            crestHi: 0xa6e88a,
+          }
+        : {
+            aura: COLORS.ember,
+            accent: COLORS.ember,
+            accentBright: COLORS.emberHot,
+            cape: 0x551c25,
+            capeStroke: 0xd8554a,
+            eye: COLORS.emberHot,
+            crest: 0xd8893a,
+            crestHi: 0xffc56a,
+          };
   const view = new Container();
-  const aura = makeGlowSprite(tex.glow, COLORS.ember, 1.8, 0.16);
+  const aura = makeGlowSprite(tex.glow, palette.aura, 1.8, 0.16);
   aura.position.set(0, 6);
   const shadow = new Graphics();
   shadow.ellipse(0, 17, 27, 9).fill({ color: 0x000000, alpha: 0.52 });
 
   const body = new Container();
   const cape = new Graphics();
-  cape.poly([-15, -10, 15, -10, 26, 27, 11, 22, 0, 31, -11, 22, -26, 27]).fill(0x551c25);
+  cape.poly([-15, -10, 15, -10, 26, 27, 11, 22, 0, 31, -11, 22, -26, 27]).fill(palette.cape);
   cape.poly([-15, -10, 15, -10, 26, 27, 11, 22, 0, 31, -11, 22, -26, 27]).stroke({
     width: 1.5,
-    color: 0xd8554a,
+    color: palette.capeStroke,
     alpha: 0.5,
   });
 
@@ -285,17 +318,17 @@ export function buildHeroVisual(tex: GlowTextures): HeroVisual {
   g.poly([-27, -13, -24, -23, -17, -16]).fill(0xc9a45f);
   g.poly([27, -13, 24, -23, 17, -16]).fill(0xc9a45f);
   g.poly([-11, -14, 0, -8, 11, -14, 8, -19, -8, -19]).fill(0xc9a45f);
-  g.circle(0, 2, 4).fill({ color: COLORS.emberHot, alpha: 0.85 });
+  g.circle(0, 2, 4).fill({ color: palette.accentBright, alpha: 0.85 });
 
   const head = new Container();
   const hg = new Graphics();
   hg.circle(0, -27, 13).fill(0x2b395a);
   hg.circle(0, -29, 13).stroke({ width: 1.5, color: 0x6f86b3, alpha: 0.7 });
   hg.roundRect(-9, -31, 18, 11, 4).fill(0x0a0e19);
-  hg.circle(-4.5, -26.5, 2).fill(COLORS.emberHot);
-  hg.circle(4.5, -26.5, 2).fill(COLORS.emberHot);
-  hg.poly([-4, -38, 0, -51, 5, -40, 10, -46, 9, -35]).fill(0xd8893a);
-  hg.poly([-4, -38, 0, -51, 1, -38]).fill(0xffc56a);
+  hg.circle(-4.5, -26.5, 2).fill(palette.eye);
+  hg.circle(4.5, -26.5, 2).fill(palette.eye);
+  hg.poly([-4, -38, 0, -51, 5, -40, 10, -46, 9, -35]).fill(palette.crest);
+  hg.poly([-4, -38, 0, -51, 1, -38]).fill(palette.crestHi);
   head.addChild(hg);
   body.addChild(cape, g, head);
 
@@ -308,11 +341,11 @@ export function buildHeroVisual(tex: GlowTextures): HeroVisual {
   wg.circle(12, 0, 4).fill(COLORS.gold);
   wg.roundRect(27, -11, 5, 22, 2).fill(COLORS.gold);
   wg.roundRect(27, -11, 5, 22, 2).stroke({ width: 1, color: 0xffe9bd, alpha: 0.8 });
-  wg.poly([32, -8, 88, -4, 99, 0, 88, 4, 32, 8]).fill({ color: COLORS.ember, alpha: 0.24 });
+  wg.poly([32, -8, 88, -4, 99, 0, 88, 4, 32, 8]).fill({ color: palette.accent, alpha: 0.24 });
   wg.poly([32, -6, 86, -3, 97, 0, 86, 3, 32, 6]).fill(0xdde7f6);
   wg.poly([32, 0, 86, -3, 97, 0]).fill(0xffffff);
   wg.moveTo(36, 0).lineTo(88, 0).stroke({ width: 1.6, color: 0xffffff, alpha: 0.9 });
-  wg.moveTo(34, -4.5).lineTo(86, -2.3).stroke({ width: 1.8, color: COLORS.emberHot, alpha: 0.95 });
+  wg.moveTo(34, -4.5).lineTo(86, -2.3).stroke({ width: 1.8, color: palette.accentBright, alpha: 0.95 });
   wg.circle(48, 0, 2.2).fill(COLORS.gold);
   wg.circle(58, 0, 2.2).fill(COLORS.gold);
   weapon.addChild(wg);
@@ -360,6 +393,9 @@ export function buildEnemyVisual(type: EnemyType, elite: boolean, tex: GlowTextu
     bomber: [20, 7],
     assassin: [22, 8],
     shaman: [23, 8],
+    flyer: [24, 6],
+    totem: [26, 8],
+    splitter: [25, 9],
   };
   const shadow = new Graphics();
   shadow.ellipse(0, 13 * baseScale, shadowSizes[type][0], shadowSizes[type][1]).fill({ color: 0x000000, alpha: 0.48 });
@@ -469,6 +505,44 @@ export function buildEnemyVisual(type: EnemyType, elite: boolean, tex: GlowTextu
     body.poly([7, -28, 2, -31, 4, -25]).fill(accent);
     body.circle(-22, -18, 4).fill({ color: accent, alpha: 0.5 });
     body.circle(-27, -25, 2.4).fill({ color: accentBright, alpha: 0.6 });
+  } else if (type === 'flyer') {
+    // 裂翼蝠妖：展开的双翼、尖耳与发光双眼
+    body.poly([-8, -4, -34, -20, -26, -2, -40, 6, -16, 8]).fill(0x3b4b86);
+    body.poly([8, -4, 34, -20, 26, -2, 40, 6, 16, 8]).fill(0x3b4b86);
+    body.poly([-8, -4, -26, -10, -18, 2]).fill({ color: accentBright, alpha: 0.35 });
+    body.poly([8, -4, 26, -10, 18, 2]).fill({ color: accentBright, alpha: 0.35 });
+    body.ellipse(0, 2, 13, 15).fill(0x2a3763);
+    body.ellipse(0, 5, 9, 10).fill(accent);
+    body.poly([-8, -10, -4, -20, 0, -11]).fill(accent);
+    body.poly([8, -10, 4, -20, 0, -11]).fill(accent);
+    body.circle(-4.5, -1, 2.2).fill(0xfff2a8);
+    body.circle(4.5, -1, 2.2).fill(0xfff2a8);
+    body.poly([-3, 8, 0, 14, 3, 8]).fill(0xffffff);
+  } else if (type === 'totem') {
+    // 唤魔图腾：石柱、符文眼与双角
+    body.poly([-24, 22, 24, 22, 18, 12, -18, 12]).fill(0x2b2140);
+    body.poly([-16, 12, -14, -26, 14, -26, 16, 12]).fill(0x3c2e5c).stroke({ width: 1.6, color: accent, alpha: 0.55 });
+    body.poly([-24, -22, 24, -22, 20, -30, -20, -30]).fill(0x2e2348);
+    body.poly([-14, -30, -24, -46, -6, -34]).fill(0x4a3775);
+    body.poly([14, -30, 24, -46, 6, -34]).fill(0x4a3775);
+    body.circle(0, -8, 11).fill(0x1a1230);
+    body.circle(0, -8, 8).fill(accent);
+    body.circle(0, -8, 4).fill(accentBright);
+    body.circle(0, 4, 3).fill(accentBright);
+    body.roundRect(-20, 8, 40, 4, 2).fill({ color: accentBright, alpha: 0.5 });
+    body.moveTo(-15, -8).lineTo(-19, -4).stroke({ width: 2, color: accent, alpha: 0.75 });
+    body.moveTo(15, -8).lineTo(19, -4).stroke({ width: 2, color: accent, alpha: 0.75 });
+  } else if (type === 'splitter') {
+    // 裂殖软泥：双叶软体、中缝与绿色胞核
+    body.circle(-10, 4, 15).fill(0x4a367a);
+    body.circle(10, 5, 14).fill(0x463275);
+    body.ellipse(0, 2, 22, 18).fill(0x5c4394).stroke({ width: 1.4, color: accent, alpha: 0.6 });
+    body.ellipse(0, 4, 13, 11).fill(accent);
+    body.moveTo(0, -14).lineTo(2, -2).lineTo(-2, 6).lineTo(1, 15).stroke({ width: 2, color: 0x2a1b4d, alpha: 0.7 });
+    body.circle(-8, -2, 3.2).fill(0x9be37a);
+    body.circle(8, -1, 3.2).fill(0x9be37a);
+    body.circle(-8, -2, 1.4).fill(0x1a1030);
+    body.circle(8, -1, 1.4).fill(0x1a1030);
   } else {
     for (const offset of [-12, 12]) {
       body.moveTo(offset, 9).lineTo(offset * 1.4, 19).stroke({ width: 2.5, color: 0x3a2018, alpha: 0.9, cap: 'round' });
@@ -497,6 +571,9 @@ export function buildEnemyVisual(type: EnemyType, elite: boolean, tex: GlowTextu
     bomber: [22, 22],
     assassin: [24, 30],
     shaman: [26, 34],
+    flyer: [30, 24],
+    totem: [28, 40],
+    splitter: [28, 26],
   };
   flash.ellipse(0, type === 'archer' || type === 'shaman' ? -8 : 0, flashR[type][0], flashR[type][1]).fill({ color: 0xffffff, alpha: 0.72 });
   flash.alpha = 0;
@@ -543,9 +620,11 @@ export interface BossVisual {
 // 构建首领外观，包含可动画的肢体、光核、光环与环绕法器。
 export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef): BossVisual {
   const view = new Container();
-  const isColossus = kind === 'golem' || kind === 'warden';
+  const isColossus = kind === 'golem' || kind === 'warden' || kind === 'arbiter';
   const isWarden = kind === 'warden';
+  const isArbiter = kind === 'arbiter';
   const isOverlord = kind === 'overlord';
+  const isMirage = kind === 'mirage';
   const accent = def.accent;
   const accentBright = mixColor(accent, 0xffffff, 0.45);
   const accentDark = mixColor(accent, 0x000000, 0.5);
@@ -562,20 +641,20 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
   const radiusScale = def.radius / BOSS_DEFAULT_RADIUS[kind];
 
   if (isColossus) {
-    const armorD = isWarden ? 0x1b3147 : 0x2b2020;
-    const armor = isWarden ? 0x254560 : 0x3b2c2b;
-    const armorL = isWarden ? 0x3a668a : 0x4b3733;
-    const legD = isWarden ? 0x172b3d : 0x2b2323;
-    const foot = isWarden ? 0x122333 : 0x1f1819;
-    const strokeC = isWarden ? mixColor(accent, 0xffffff, 0.15) : 0x5c4239;
-    const claw = isWarden ? 0x2e5878 : 0x433231;
-    const clawInner = isWarden ? 0x19344a : 0x2c2121;
-    const trim = isWarden ? mixColor(accent, 0xffffff, 0.1) : 0xb58b4c;
+    const armorD = isWarden ? 0x1b3147 : isArbiter ? 0x1b2f2a : 0x2b2020;
+    const armor = isWarden ? 0x254560 : isArbiter ? 0x2c473f : 0x3b2c2b;
+    const armorL = isWarden ? 0x3a668a : isArbiter ? 0x3f6157 : 0x4b3733;
+    const legD = isWarden ? 0x172b3d : isArbiter ? 0x172824 : 0x2b2323;
+    const foot = isWarden ? 0x122333 : isArbiter ? 0x101d1a : 0x1f1819;
+    const strokeC = isWarden ? mixColor(accent, 0xffffff, 0.15) : isArbiter ? mixColor(accent, 0xffffff, 0.2) : 0x5c4239;
+    const claw = isWarden ? 0x2e5878 : isArbiter ? 0x2c4a42 : 0x433231;
+    const clawInner = isWarden ? 0x19344a : isArbiter ? 0x1a2f2a : 0x2c2121;
+    const trim = isWarden ? mixColor(accent, 0xffffff, 0.1) : isArbiter ? 0xffd166 : 0xb58b4c;
     const g = new Graphics();
     // 背部尖刺与冰晶
     g.poly([-52, -22, -72, -48, -40, -36]).fill(armorD);
-    g.poly([-30, -46, -38, -78, -12, -56]).fill(isWarden ? accentDark : 0x332526);
-    g.poly([30, -46, 38, -78, 12, -56]).fill(isWarden ? accentDark : 0x332526);
+    g.poly([-30, -46, -38, -78, -12, -56]).fill(isWarden ? accentDark : isArbiter ? 0x263d36 : 0x332526);
+    g.poly([30, -46, 38, -78, 12, -56]).fill(isWarden ? accentDark : isArbiter ? 0x263d36 : 0x332526);
     g.poly([52, -22, 72, -48, 40, -36]).fill(armorD);
     // 双腿
     g.roundRect(-45, 20, 36, 34, 9).fill(legD);
@@ -598,7 +677,7 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
     g.moveTo(-30, -8).lineTo(-42, 2).lineTo(-38, 14).stroke({ width: 2, color: accentBright, alpha: 0.8 });
     g.moveTo(28, 2).lineTo(40, -8).stroke({ width: 1.8, color: accentBright, alpha: 0.75 });
     // 胸口核心
-    g.circle(0, -8, 19).fill(isWarden ? 0x0f2a40 : 0x5a2414);
+    g.circle(0, -8, 19).fill(isWarden ? 0x0f2a40 : isArbiter ? 0x2e2a10 : 0x5a2414);
     g.circle(0, -8, 15).fill(accent);
     const coreGlow = makeGlowSprite(tex.glow, accentBright, 1.6, 0.9);
     coreGlow.position.set(0, -8);
@@ -622,6 +701,15 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
       g.poly([-18, -86, -26, -112, -8, -92]).fill(accentDark).stroke({ width: 1.4, color: accent, alpha: 0.8 });
       g.poly([18, -86, 26, -112, 8, -92]).fill(accentDark).stroke({ width: 1.4, color: accent, alpha: 0.8 });
       g.poly([-5, -90, 0, -120, 5, -90]).fill(accentDark).stroke({ width: 1.4, color: accentBright, alpha: 0.85 });
+    }
+    if (isArbiter) {
+      // 机关裁决者：金色齿轮冠与连线刻纹
+      g.poly([-22, -86, -34, -110, -10, -92]).fill(trim).stroke({ width: 1.4, color: accent, alpha: 0.85 });
+      g.poly([22, -86, 34, -110, 10, -92]).fill(trim).stroke({ width: 1.4, color: accent, alpha: 0.85 });
+      g.poly([-6, -88, 0, -122, 6, -88]).fill(trim).stroke({ width: 1.4, color: accentBright, alpha: 0.9 });
+      g.circle(0, -100, 5).fill(0x2e2a10).stroke({ width: 1.6, color: accentBright, alpha: 0.9 });
+      g.moveTo(-40, -42).lineTo(-24, -18).lineTo(-36, 8).stroke({ width: 2, color: accent, alpha: 0.65 });
+      g.moveTo(40, -42).lineTo(24, -18).lineTo(36, 8).stroke({ width: 2, color: accent, alpha: 0.65 });
     }
 
     // 双臂（围绕肩部旋转）
@@ -649,7 +737,7 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
   }
 
   // 法系首领：光环、长袍、面具与环绕法器
-  const secondary = isOverlord ? 0xffd27a : COLORS.teal;
+  const secondary = isOverlord ? 0xffd27a : isMirage ? 0x9fe8ff : COLORS.teal;
   const robeDark = mixColor(baseTone, 0x000000, 0.35);
   const robe = mixColor(baseTone, 0xffffff, 0.1);
   const robeL = mixColor(baseTone, accent, 0.35);
@@ -673,8 +761,8 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
 
   const g = new Graphics();
   // 漂浮双手
-  g.ellipse(-66, 8, 12, 8).fill(isOverlord ? 0xe2d7d0 : 0xd9d1ef);
-  g.ellipse(66, 8, 12, 8).fill(isOverlord ? 0xe2d7d0 : 0xd9d1ef);
+  g.ellipse(-66, 8, 12, 8).fill(isOverlord ? 0xe2d7d0 : isMirage ? 0xd4f1ff : 0xd9d1ef);
+  g.ellipse(66, 8, 12, 8).fill(isOverlord ? 0xe2d7d0 : isMirage ? 0xd4f1ff : 0xd9d1ef);
   g.poly([-76, 2, -88, -8, -75, 12]).fill(robeL);
   g.poly([76, 2, 88, -8, 75, 12]).fill(robeL);
   // 长袍下摆
@@ -700,10 +788,10 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
   g.circle(0, -8, 8).fill(accent);
   g.circle(0, -8, 4).fill(secondary);
   // 头部面具与王冠
-  g.ellipse(0, -52, 15, 19).fill(isOverlord ? 0xf1dfd2 : 0xe9e3ff);
-  g.poly([0, -72, 12, -56, 0, -34, -12, -56]).fill({ color: isOverlord ? 0xd0948e : 0xcfc4f5, alpha: 0.55 });
-  g.poly([-11, -55, -4, -58, -7, -51]).fill(isOverlord ? accentDark : 0x2a1b5e);
-  g.poly([11, -55, 4, -58, 7, -51]).fill(isOverlord ? accentDark : 0x2a1b5e);
+  g.ellipse(0, -52, 15, 19).fill(isOverlord ? 0xf1dfd2 : isMirage ? 0xdff4ff : 0xe9e3ff);
+  g.poly([0, -72, 12, -56, 0, -34, -12, -56]).fill({ color: isOverlord ? 0xd0948e : isMirage ? 0x8fc9e8 : 0xcfc4f5, alpha: 0.55 });
+  g.poly([-11, -55, -4, -58, -7, -51]).fill(isOverlord ? accentDark : isMirage ? 0x123a55 : 0x2a1b5e);
+  g.poly([11, -55, 4, -58, 7, -51]).fill(isOverlord ? accentDark : isMirage ? 0x123a55 : 0x2a1b5e);
   g.poly([-3, -52, 0, -57, 3, -52, 0, -47]).fill(secondary);
   g.poly([-18, -64, 18, -64, 13, -74, -13, -74]).fill(robeDark);
   g.circle(-9, -62, 3).fill(accent);
@@ -719,13 +807,19 @@ export function buildBossVisual(kind: BossKind, tex: GlowTextures, def: BossDef)
     g.poly([-10, -74, -22, -98, -4, -78]).fill(accentDark).stroke({ width: 1.4, color: accent, alpha: 0.65 });
     g.poly([10, -74, 22, -98, 4, -78]).fill(accentDark).stroke({ width: 1.4, color: accent, alpha: 0.65 });
     g.poly([-5, -78, 0, -112, 5, -78]).fill(accentDark).stroke({ width: 1.4, color: accent, alpha: 0.7 });
+    if (isMirage) {
+      // 千面幻后：三面镜棱冠饰
+      g.poly([-16, -74, -32, -92, -6, -80]).fill(accentDark).stroke({ width: 1.4, color: secondary, alpha: 0.75 });
+      g.poly([16, -74, 32, -92, 6, -80]).fill(accentDark).stroke({ width: 1.4, color: secondary, alpha: 0.75 });
+      g.ellipse(0, -52, 15, 19).stroke({ width: 1.4, color: secondary, alpha: 0.65 });
+    }
   }
   g.circle(0, isOverlord ? -114 : -106, 4).fill(secondary);
   body.addChild(halo, g);
 
   const orbit = new Container();
   orbit.position.set(0, -8);
-  const shardCount = isOverlord ? 4 : 3;
+  const shardCount = isOverlord ? 4 : isMirage ? 5 : 3;
   for (let index = 0; index < shardCount; index += 1) {
     const angle = (index * TAU) / shardCount;
     const shard = new Container();

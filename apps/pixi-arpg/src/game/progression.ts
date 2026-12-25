@@ -1,6 +1,7 @@
 import type { BoonCounts, BoonDef, GameConfig, Item, PlayerStats, SlotId, StatKey } from './types.ts';
 import type { Rng } from './rng.ts';
 import { SLOT_ORDER } from './config.ts';
+import { countSetPieces } from './affixes.ts';
 
 export const BASE_CRIT_DAMAGE = 1.6;
 
@@ -49,6 +50,8 @@ export function computeStats(
     goldGain: 0,
     xpGain: 0,
     executeDamage: 0,
+    frostAmplify: 0,
+    towerPower: 0,
   };
 
   for (const slot of SLOT_ORDER) {
@@ -92,6 +95,12 @@ export function computeStats(
     stats[key] *= multipliers[key];
   }
 
+  // 套装三件档属性加成：烬火攻击 +12%、霜息防御 +25%、雷鸣攻速 +12%。
+  const sets = countSetPieces(equipped);
+  if (sets.ember >= 3) stats.attack *= 1.12;
+  if (sets.frost >= 3) stats.defense *= 1.25;
+  if (sets.storm >= 3) stats.attackSpeed *= 1.12;
+
   stats.crit = Math.min(tuning.critCap, Math.max(0, stats.crit));
   stats.critDamage = Math.max(1, stats.critDamage);
   stats.attackSpeed = Math.min(tuning.attackSpeedCap, Math.max(0.2, stats.attackSpeed));
@@ -105,6 +114,8 @@ export function computeStats(
   stats.goldGain = Math.max(0, stats.goldGain);
   stats.xpGain = Math.max(0, stats.xpGain);
   stats.executeDamage = Math.max(0, stats.executeDamage);
+  stats.frostAmplify = Math.max(0, stats.frostAmplify);
+  stats.towerPower = Math.max(0, stats.towerPower);
   return stats;
 }
 
@@ -129,23 +140,26 @@ export function calcPower(stats: PlayerStats): number {
         stats.healOnKill * 400 +
         stats.goldGain * 40 +
         stats.xpGain * 50 +
-        stats.executeDamage * 50,
+        stats.executeDamage * 50 +
+        stats.frostAmplify * 90 +
+        stats.towerPower * 80,
     ),
   );
 }
 
-// 计算一次攻击的最终伤害，包含技能倍率、暴击与首领增伤。
+// 计算一次攻击的最终伤害，包含技能倍率、暴击加成与首领增伤。
 export function rollDamage(
   rng: Rng,
   stats: PlayerStats,
   multiplier: number,
-  options: { skill?: boolean; boss?: boolean } = {},
+  options: { skill?: boolean; boss?: boolean; critBonus?: number; damageMult?: number } = {},
 ): { amount: number; crit: boolean } {
-  let damage = stats.attack * multiplier;
+  let damage = stats.attack * multiplier * (options.damageMult ?? 1);
   if (options.skill) damage *= stats.skillPower;
   if (options.boss) damage *= 1 + stats.bossDamage;
   damage *= rng.range(0.92, 1.08);
-  const crit = rng.next() < stats.crit;
+  const critChance = Math.min(1, Math.max(0, stats.crit + (options.critBonus ?? 0)));
+  const crit = rng.next() < critChance;
   if (crit) damage *= stats.critDamage;
   return { amount: Math.max(1, Math.round(damage)), crit };
 }
@@ -168,9 +182,28 @@ export function cooldownOf(baseCooldown: number, cooldownReduction: number): num
   return baseCooldown * (1 - Math.min(0.5, Math.max(0, cooldownReduction)));
 }
 
-// 从配置恩赐池中随机抽取未满层的选项。
+// 从配置恩赐池中随机抽取未满层的选项；按当前玩法与流派过滤掉当前无效的恩赐。
 export function drawBoons(rng: Rng, config: GameConfig, boons: BoonCounts, count = 3): BoonDef[] {
-  const available = config.boons.filter((boon) => (boons[boon.id] ?? 0) < boon.maxStacks);
+  const rules = config.rules;
+  const hasBossEncounter =
+    rules.mode === 'bossrush' ||
+    rules.mode === 'defense' ||
+    (rules.mode === 'endless' && rules.endlessBossEnabled) ||
+    config.waves.some((wave) => wave.entries.some((entry) => entry.type.startsWith('boss-')));
+  const hasDefenseTower = rules.mode === 'defense' && rules.towerCount > 0;
+  const hasFrostSource =
+    rules.combatStyle === 'frost' ||
+    (hasDefenseTower &&
+      rules.towerKindsEnabled &&
+      (rules.towerKindMode === 'cycle' || rules.towerKindMode === 'frost'));
+  const isUseful = (boon: BoonDef): boolean => {
+    const effect = boon.effect;
+    if (effect.kind === 'stat' && effect.key === 'bossDamage') return hasBossEncounter;
+    if (effect.kind === 'special' && effect.key === 'towerPower') return hasDefenseTower;
+    if (effect.kind === 'special' && effect.key === 'frostAmplify') return hasFrostSource;
+    return true;
+  };
+  const available = config.boons.filter((boon) => (boons[boon.id] ?? 0) < boon.maxStacks && isUseful(boon));
   return rng.shuffle(available).slice(0, Math.min(count, available.length));
 }
 
@@ -220,5 +253,9 @@ export function formatPlayerStat(key: keyof PlayerStats, stats: PlayerStats): st
       return `${Math.round(stats.xpGain * 100)}%`;
     case 'executeDamage':
       return `${Math.round(stats.executeDamage * 100)}%`;
+    case 'frostAmplify':
+      return `${Math.round(stats.frostAmplify * 100)}%`;
+    case 'towerPower':
+      return `${Math.round(stats.towerPower * 100)}%`;
   }
 }

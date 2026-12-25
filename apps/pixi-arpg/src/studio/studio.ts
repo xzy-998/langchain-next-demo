@@ -8,8 +8,19 @@ import {
 } from './templates.ts';
 import type { GameTemplate, TemplateId } from './templates.ts';
 import { THEME_PRESETS } from '../game/themes.ts';
+import { BUILTIN_EXAMPLES, type BuiltinExample } from './examples.ts';
+import { resolveAppQuery } from '../game/routes.ts';
 import { GAMEPLAY_MODES, getGameplayMode, modeLabel } from '../game/modes.ts';
-import { parseGameConfig } from '../game/schema.ts';
+import { parseGameConfig, stringifyGameConfig } from '../game/schema.ts';
+import {
+  applyBackup,
+  backupFileName,
+  createBackup,
+  lastAutoBackupAt,
+  parseBackup,
+  stringifyBackup,
+} from '../game/backup.ts';
+import { summarizeIssues, validateGameConfig } from '../game/validate.ts';
 import {
   createProjectRecord,
   deleteProject,
@@ -21,7 +32,22 @@ import {
 } from '../game/storage.ts';
 import type { ProjectMeta } from '../game/storage.ts';
 import type { GameConfig, GameplayMode, ThemeConfig } from '../game/types.ts';
-import { exportGameHtml } from '../game/html-export.ts';
+import { exportGameHtml, formatFileSize } from '../game/html-export.ts';
+import {
+  DEFAULT_CONTROL_PREFS,
+  getDesktopAppInfo,
+  getDesktopStorageInfo,
+  getStorageUsage,
+  listDesktopBackups,
+  openDesktopBackupDir,
+  openDesktopDataDir,
+  readDesktopBackup,
+  resetDesktopDataDir,
+  saveAutoBackupFile,
+  saveControlPrefs,
+  saveTextFile,
+  switchDesktopDataDir,
+} from '../game/prefs.ts';
 import { append, button, el, hexColor } from '../editor/dom.ts';
 
 const TEMPLATE_THEME_INDEX: Record<TemplateId, number> = {
@@ -32,6 +58,14 @@ const TEMPLATE_THEME_INDEX: Record<TemplateId, number> = {
   defense: 1,
   survival: 4,
   bounty: 2,
+  escort: 0,
+  capture: 4,
+  gate: 4,
+  challenge: 2,
+  twinboss: 1,
+  elitecarnival: 3,
+  cursetrial: 2,
+  siege: 1,
   blank: 0,
 };
 
@@ -120,12 +154,61 @@ function modeStats(config: GameConfig): Array<{ value: string; label: string }> 
       { value: String(config.boons.length), label: '恩赐' },
     ];
   }
+  if (rules.mode === 'escort') {
+    return [
+      { value: String(rules.escortDuration), label: '护送秒数' },
+      { value: compactNumber(rules.escortFlameHp), label: '灵火生命' },
+      { value: String(config.waves.length), label: '怪物批次' },
+      { value: String(config.boons.length), label: '恩赐' },
+    ];
+  }
+  if (rules.mode === 'capture') {
+    return [
+      { value: String(rules.captureZones), label: '据点' },
+      { value: `${rules.captureSeconds}s`, label: '单点占领' },
+      { value: String(rules.captureTimeLimit), label: '时限秒数' },
+      { value: String(config.boons.length), label: '恩赐' },
+    ];
+  }
+  if (rules.mode === 'gate') {
+    return [
+      { value: String(config.waves.length), label: '波次' },
+      { value: String(rules.gateChoices), label: '每波门数' },
+      { value: String(countBossEntries(config)), label: '首领战' },
+      { value: String(config.boons.length), label: '恩赐' },
+    ];
+  }
+  if (rules.mode === 'challenge') {
+    return [
+      { value: String(rules.challengeSeconds), label: '限时秒数' },
+      { value: String(config.waves.length), label: '波次' },
+      { value: String(rules.challengeModifierIds.length), label: '挑战词缀' },
+      { value: String(config.boons.length), label: '恩赐' },
+    ];
+  }
+  if (rules.mode === 'endless') {
+    return [
+      { value: '∞', label: '循环波次' },
+      { value: String(config.waves.length), label: '每轮波数' },
+      // 同时展示每轮追加的敌人与精英数量，避免只显示敌人增量时遗漏精英逐轮追加。
+      { value: `${rules.endlessExtraPerCycle} / ${rules.endlessElitePerCycle}`, label: '每轮敌/精' },
+      { value: String(config.boons.length), label: '恩赐' },
+    ];
+  }
   return [
     { value: String(config.waves.length), label: '波次' },
     { value: String(countBossEntries(config)), label: '首领战' },
     { value: String(config.boons.length), label: '恩赐' },
     { value: String(config.loot.rarities.length), label: '稀有度' },
   ];
+}
+
+// 将桌面端存储模式标识转换为中文说明。
+function storageModeLabel(mode: string): string {
+  if (mode === 'portable') return '绿色便携模式（安装目录 data）';
+  if (mode === 'user') return '用户数据目录模式';
+  if (mode === 'custom') return '自定义目录模式';
+  return '浏览器本地存储模式';
 }
 
 // 将时间戳格式化为「年-月-日 时:分」的本地时间文本。
@@ -147,6 +230,8 @@ class GameStudio {
   private modalHost!: HTMLElement;
   private toastEl!: HTMLElement;
   private toastTimer = 0;
+  private activeDialog: HTMLElement | null = null;
+  private lastFocusedBeforeModal: HTMLElement | null = null;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -173,6 +258,9 @@ class GameStudio {
     topActions.append(
       button('新建作品', 'lc-btn lc-btn-primary lc-btn-mini', () => this.openWizard('blank')),
       button('导入作品 JSON', 'lc-btn lc-btn-ghost lc-btn-mini', () => this.openImport()),
+      button('备份全部', 'lc-btn lc-btn-ghost lc-btn-mini', () => this.exportBackup()),
+      button('恢复备份', 'lc-btn lc-btn-ghost lc-btn-mini', () => this.openBackupImport()),
+      button('设置', 'lc-btn lc-btn-ghost lc-btn-mini', () => this.openSettings()),
       button('打开示例作品', 'lc-btn lc-btn-ghost lc-btn-mini', () => this.go(this.gameUrl())),
     );
     append(topbar, brand, topActions);
@@ -192,19 +280,31 @@ class GameStudio {
     this.libraryEl = el('div', 'st-library');
     append(library, libraryHead, this.libraryEl);
 
+    const examplesEl = el('section', 'st-section st-templates');
+    const exampleHead = el('div', 'st-section-head');
+    const exampleTitles = el('div', 'st-section-titles');
+    exampleTitles.append(
+      el('h2', 'st-section-title', '内置示例作品'),
+      el('p', 'st-section-caption', '无需创建即可直接游玩的完整示例：覆盖护送灵火、双王车轮战、命运之门、限时挑战与无尽轮回等玩法，也可作为创作时的配置参考。'),
+    );
+    exampleHead.append(exampleTitles);
+    const exampleGrid = el('div', 'st-template-grid');
+    for (const example of BUILTIN_EXAMPLES) exampleGrid.append(this.buildExampleCard(example));
+    append(examplesEl, exampleHead, exampleGrid);
+
     this.templatesEl = el('section', 'st-section st-templates');
     const templateHead = el('div', 'st-section-head');
     const templateTitles = el('div', 'st-section-titles');
     templateTitles.append(
       el('h2', 'st-section-title', '玩法模板库'),
-      el('p', 'st-section-caption', '按玩法类型挑选模板：波次远征、首领连战、守护核心、限时生存与悬赏猎杀；也可以从「空白 / 自定义」起步，任选玩法自由搭建。'),
+      el('p', 'st-section-caption', '按玩法类型挑选模板：波次远征、首领连战、守护核心、限时生存、悬赏猎杀、护送灵火、占领据点、命运之门、挑战模式与无尽模式；也可以从「空白 / 自定义」起步，任选玩法自由搭建。'),
     );
     templateHead.append(templateTitles);
     const templateGrid = el('div', 'st-template-grid');
     for (const template of GAME_TEMPLATES) templateGrid.append(this.buildTemplateCard(template));
     append(this.templatesEl, templateHead, templateGrid);
 
-    main.append(library, this.templatesEl);
+    main.append(library, examplesEl, this.templatesEl);
 
     this.modalHost = el('div', 'st-modal-host');
     this.toastEl = el('div', 'lc-toast');
@@ -223,7 +323,7 @@ class GameStudio {
     const desc = el(
       'p',
       'st-hero-desc',
-      '创作器独立于内置示例游戏，不再局限单一玩法：从波次远征、首领连战、守护核心、限时生存与悬赏猎杀中任选规则，或从空白骨架出发，为小游戏起名、挑一套主题，就能生成一部拥有独立规则、首领、恩赐与掉落的新游戏。所有作品都汇总在这里，可试玩、发布、删除，或导出成可离线运行的单文件 HTML。',
+      `创作器独立于内置示例游戏，不再局限单一玩法：从波次远征、首领连战、守护核心、限时生存、悬赏猎杀、护送灵火、占领据点、命运之门、挑战模式与无尽模式共 ${GAMEPLAY_MODES.length} 种玩法中任选规则，或从空白骨架出发，为小游戏起名、挑一套主题，就能生成一部拥有独立规则、首领、恩赐与掉落的新游戏。所有作品都汇总在这里，可试玩、发布、删除，或导出成可离线运行的单文件 HTML。`,
     );
 
     const stats = el('div', 'st-hero-stats');
@@ -297,6 +397,29 @@ class GameStudio {
     return card;
   }
 
+  // 构建单个内置示例作品卡片，点击后通过 ?example=<id> 直接进入游玩。
+  private buildExampleCard(example: BuiltinExample): HTMLElement {
+    const preset = THEME_PRESETS[example.themeIndex] ?? THEME_PRESETS[0];
+    const template = GAME_TEMPLATES.find((item) => item.id === example.template);
+    const card = el('article', 'st-template st-template-example');
+    card.style.setProperty('--tpl-accent', hexColor(preset.theme.accent));
+    const head = el('div', 'st-template-head');
+    const glyph = el('span', 'st-template-glyph', example.glyph);
+    const titles = el('div', 'st-template-titles');
+    titles.append(el('h3', 'st-template-name', example.title), el('div', 'st-template-tagline', example.tagline));
+    head.append(glyph, titles);
+    // 示例卡片沿用对应模板的玩法类型标注，便于与模板库区分玩法归属。
+    const modeChip = el('div', 'st-template-mode', template && template.mode !== 'any' ? `${modeLabel(template.mode)} · 内置示例` : '内置示例 · 可直接游玩');
+    const desc = el('p', 'st-template-desc', example.description);
+    const chips = el('div', 'st-template-chips');
+    for (const highlight of template?.highlights.slice(0, 4) ?? []) chips.append(el('span', 'st-chip', highlight));
+    const btn = button('开始游玩', 'lc-btn lc-btn-primary lc-btn-mini st-template-btn', () => {
+      this.go(this.exampleUrl(example.id));
+    });
+    append(card, head, modeChip, desc, chips, btn);
+    return card;
+  }
+
   // 构建单个玩法模板卡片。
   private buildTemplateCard(template: GameTemplate): HTMLElement {
     const card = el('article', template.id === 'blank' ? 'st-template st-template-blank' : 'st-template');
@@ -328,8 +451,9 @@ class GameStudio {
     const publishedCount = index.filter((item) => item.publishedAt !== null).length;
     this.heroWorksEl.textContent = String(index.length);
     this.heroPublishedEl.textContent = String(publishedCount);
-    this.libraryCountEl.textContent =
-      index.length > 0 ? `${index.length} 款小游戏 · ${publishedCount} 款已发布` : '尚未创建小游戏';
+    const usage = getStorageUsage();
+    const usageText = `本地存储占用 ${formatFileSize(usage.bytes)} · ${usage.keys} 项数据`;
+    this.libraryCountEl.textContent = index.length > 0 ? `${index.length} 款小游戏 · ${publishedCount} 款已发布 · ${usageText}` : `尚未创建小游戏 · ${usageText}`;
     if (index.length === 0) {
       this.libraryEl.replaceChildren(this.buildEmptyLibrary());
       return;
@@ -408,9 +532,9 @@ class GameStudio {
     );
 
     const actions = el('div', 'st-card-actions');
-    const exportBtn = button('导出 HTML', 'lc-btn lc-btn-ghost lc-btn-mini', (event) => {
+    const exportBtn = button('轻量 HTML', 'lc-btn lc-btn-ghost lc-btn-mini', (event) => {
       const trigger = event.currentTarget as HTMLButtonElement;
-      void this.runExport(() => loadProjectDraft(meta.id), trigger);
+      void this.runExport(() => loadProjectDraft(meta.id), trigger, 'lite');
     });
     if (published) {
       actions.append(
@@ -440,6 +564,11 @@ class GameStudio {
       tools.append(button('更新发布', 'lc-icon-btn st-tool-strong', () => this.publishProjectById(meta.id)));
     }
     tools.append(
+      button('导出 JSON', 'lc-icon-btn', () => this.exportProjectJson(meta.id)),
+      button('完整 HTML', 'lc-icon-btn', (event) => {
+        const trigger = event.currentTarget as HTMLButtonElement;
+        void this.runExport(() => loadProjectDraft(meta.id), trigger, 'full');
+      }),
       button('复制', 'lc-icon-btn', () => this.duplicateProject(meta.id)),
       button('删除', 'lc-icon-btn lc-icon-btn-danger', () => this.removeProject(meta.id)),
     );
@@ -450,26 +579,79 @@ class GameStudio {
     return card;
   }
 
-  // 将作品当前草稿发布为正式版本并刷新作品库。
+  // 将作品当前草稿发布为正式版本并刷新作品库；存在阻断性配置错误时禁止发布。
   private publishProjectById(projectId: string): void {
     const config = loadProjectDraft(projectId);
-    publishProject(projectId, config);
+    const issues = validateGameConfig(config);
+    const summary = summarizeIssues(issues);
+    const firstError = issues.find((issue) => issue.severity === 'error');
+    if (summary.errors > 0 && firstError) {
+      const title = config.meta.title || '未命名作品';
+      this.toast(`《${title}》存在 ${summary.errors} 项配置错误，无法发布：${firstError.message}`, 4000);
+      return;
+    }
+    if (!publishProject(projectId, config)) {
+      this.toast('发布失败：无法写入已发布配置，请检查存储空间或数据目录权限', 3600);
+      return;
+    }
     this.renderLibrary();
     this.toast(`已发布《${config.meta.title || '未命名作品'}》，可点击开始游玩`);
   }
 
-  // 导出指定配置为可运行 HTML：按钮进入打包态，完成后恢复并提示结果。
-  private async runExport(getConfig: () => GameConfig, trigger: HTMLButtonElement): Promise<void> {
+  // 导出单部作品的完整 JSON 配置，便于独立备份、分享或重新导入为作品。
+  private exportProjectJson(projectId: string): void {
+    const config = loadProjectDraft(projectId);
+    const text = stringifyGameConfig(config);
+    const safeId = config.meta.id || projectId;
+    const result = saveTextFile(`${safeId}.game.json`, text, 'application/json');
+    if (result.canceled) {
+      this.toast('已取消导出作品 JSON');
+      return;
+    }
+    if (!result.ok) {
+      this.toast(`导出作品 JSON 失败：${result.error ?? '未知错误'}`);
+      return;
+    }
+    const size = new Blob([text]).size;
+    this.toast(
+      `已导出《${config.meta.title || '未命名作品'}》JSON（${formatFileSize(size)}）${result.path ? ` · ${result.path}` : ''}`,
+      3400,
+    );
+  }
+
+  // 导出指定配置为可运行 HTML：支持轻量与完整两种模式，按钮进入打包态并在完成后恢复。
+  private async runExport(
+    getConfig: () => GameConfig,
+    trigger: HTMLButtonElement,
+    mode: 'full' | 'lite' = 'lite',
+  ): Promise<void> {
     const originalLabel = trigger.textContent ?? '导出 HTML';
     trigger.disabled = true;
     trigger.classList.add('st-btn-busy');
-    trigger.textContent = '打包中…';
+    trigger.textContent = mode === 'lite' ? '压缩中…' : '打包中…';
     try {
-      const result = await exportGameHtml(getConfig());
-      this.toast(`已导出 ${result.fileName}，双击即可离线运行`);
+      const config = getConfig();
+      const errors = validateGameConfig(config).filter((issue) => issue.severity === 'error');
+      if (errors.length > 0) {
+        this.toast(`存在 ${errors.length} 项配置错误，无法导出：${errors[0].message}`, 4000);
+        return;
+      }
+      const result = await exportGameHtml(config, { mode });
+      if (result.canceled) {
+        this.toast('已取消导出 HTML');
+        return;
+      }
+      const gzip = result.gzipBytes ? ` · gzip ${formatFileSize(result.gzipBytes)}` : '';
+      const destination = result.path ? ` · 已保存到 ${result.path}` : '';
+      const label = result.mode === 'lite' ? '轻量 HTML' : '完整 HTML';
+      this.toast(
+        `已导出${label} ${result.fileName}（${formatFileSize(result.bytes)}${gzip}）· 含封面与操作说明${destination}`,
+        3800,
+      );
     } catch (error) {
       console.error(error);
-      this.toast('导出 HTML 失败，请重试');
+      const detail = error instanceof Error && error.message ? `：${error.message}` : '';
+      this.toast(`导出 HTML 失败${detail}，请重试`, 3600);
     } finally {
       trigger.disabled = false;
       trigger.classList.remove('st-btn-busy');
@@ -490,11 +672,11 @@ class GameStudio {
     this.toast(`已复制为《${source.meta.title}》`);
   }
 
-  // 确认后删除作品及其草稿与已发布配置。
+  // 确认后删除作品及其草稿、已发布配置、历史版本与相关战绩存档。
   private removeProject(projectId: string): void {
     const config = loadProjectDraft(projectId);
     const title = config.meta.title || '未命名作品';
-    if (!window.confirm(`确定删除《${title}》？草稿与已发布版本都会移除，且无法恢复。`)) return;
+    if (!window.confirm(`确定删除《${title}》？草稿、已发布版本、历史版本与本地战绩/挑战榜/每日挑战存档都会移除，且无法恢复。`)) return;
     deleteProject(projectId);
     this.renderLibrary();
     this.toast(`已删除《${title}》`);
@@ -845,6 +1027,322 @@ class GameStudio {
     area.focus();
   }
 
+  // 导出全部作品与示例配置为备份 JSON 文件。
+  private exportBackup(): void {
+    try {
+      const backup = createBackup();
+      const text = stringifyBackup(backup);
+      const fileName = backupFileName();
+      const result = saveTextFile(fileName, text, 'application/json');
+      if (result.canceled) {
+        this.toast('已取消导出备份');
+        return;
+      }
+      if (!result.ok) {
+        this.toast(`导出备份失败：${result.error ?? '未知错误'}`);
+        return;
+      }
+      const size = new Blob([text]).size;
+      const destination = result.path ? ` · 已保存到 ${result.path}` : '';
+      this.toast(
+        `已导出备份 ${fileName}（${backup.projects.length} 部作品，${formatFileSize(size)}）${destination}`,
+        3600,
+      );
+    } catch (error) {
+      console.error(error);
+      this.toast('导出备份失败，请重试');
+    }
+  }
+
+  // 打开恢复备份弹窗：粘贴或选择备份 JSON，按选项合并作品与示例配置。
+  private openBackupImport(): void {
+    const modal = el('div', 'st-modal st-modal-narrow');
+    modal.append(
+      this.modalHead('恢复备份', '粘贴或选择此前导出的备份 JSON。可合并恢复作品、草稿历史与已发布版本，并决定是否覆盖已有作品。'),
+    );
+
+    const field = el('div', 'st-field');
+    const area = el('textarea', 'lc-input lc-textarea st-import-area');
+    area.rows = 9;
+    area.placeholder = '在此粘贴备份 JSON…';
+    area.spellcheck = false;
+    const msg = el('div', 'lc-import-msg');
+    field.append(el('span', 'lc-field-label', '备份 JSON'), area, msg);
+
+    const setMessage = (text: string, ok: boolean): void => {
+      msg.textContent = text;
+      msg.classList.toggle('lc-import-msg-ok', ok);
+      msg.classList.toggle('lc-import-msg-error', !ok);
+    };
+
+    const fileInput = el('input', 'lc-file-input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,application/json';
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      file
+        .text()
+        .then((text) => {
+          area.value = text;
+          const parsed = parseBackup(text);
+          if (parsed.ok) {
+            const count = parsed.backup.projects.length;
+            setMessage(`已读取备份：${file.name}，含 ${count} 部作品，确认后点击「恢复备份」。`, true);
+          } else {
+            setMessage(`已读取文件：${file.name}，但内容校验失败：${parsed.error}`, false);
+          }
+          fileInput.value = '';
+        })
+        .catch(() => {
+          setMessage('读取文件失败，请重试或直接粘贴 JSON 文本。', false);
+        });
+    });
+    const tools = el('div', 'st-import-tools');
+    tools.append(
+      button('选择备份文件', 'lc-btn lc-btn-ghost lc-btn-mini', () => fileInput.click()),
+      fileInput,
+    );
+
+    const overwriteInput = el('input', 'st-check-input');
+    overwriteInput.type = 'checkbox';
+    overwriteInput.checked = true;
+    const overwriteRow = el('label', 'st-check-row');
+    overwriteRow.append(overwriteInput, el('span', 'st-check-text', '覆盖同标识的已有作品（取消勾选则跳过）'));
+
+    const baseInput = el('input', 'st-check-input');
+    baseInput.type = 'checkbox';
+    baseInput.checked = true;
+    const baseRow = el('label', 'st-check-row');
+    baseRow.append(baseInput, el('span', 'st-check-text', '同时恢复示例游戏《余烬裂隙》的草稿与正式配置'));
+
+    const options = el('div', 'st-check-group');
+    options.append(overwriteRow, baseRow);
+
+    const doRestore = (): void => {
+      const text = area.value;
+      if (!text.trim()) {
+        setMessage('请先粘贴备份 JSON 或选择备份文件。', false);
+        return;
+      }
+      const parsed = parseBackup(text);
+      if (!parsed.ok) {
+        setMessage(`备份校验失败：${parsed.error}`, false);
+        return;
+      }
+      const result = applyBackup(parsed.backup, {
+        overwrite: overwriteInput.checked,
+        restoreBase: baseInput.checked,
+      });
+      this.closeModal();
+      this.renderLibrary();
+      const parts = [`新增 ${result.added} 部`];
+      if (result.updated > 0) parts.push(`更新 ${result.updated} 部`);
+      if (result.skipped > 0) parts.push(`跳过 ${result.skipped} 部`);
+      if (result.baseRestored) parts.push('已恢复示例配置');
+      this.toast(`恢复备份完成：${parts.join('，')}`, 3600);
+    };
+
+    modal.append(
+      field,
+      tools,
+      options,
+      this.modalFoot('备份包含作品索引、草稿、历史版本与已发布配置；恢复后作品库会立即刷新。', [
+        button('取消', 'lc-btn lc-btn-ghost', () => this.closeModal()),
+        button('恢复备份', 'lc-btn lc-btn-primary', doRestore),
+      ]),
+    );
+
+    this.openModal(modal, '恢复备份');
+    area.focus();
+  }
+
+  // 打开设置与数据管理弹窗：数据目录、自动备份、存储占用、应用信息与默认操控设置。
+  private openSettings(): void {
+    const modal = el('div', 'st-modal st-modal-wide');
+    modal.append(
+      this.modalHead('设置与数据管理', '管理桌面端数据目录、自动备份轮换、本地存储占用、应用信息与操控默认值。'),
+    );
+    const body = el('div', 'st-settings-body');
+
+    const storageInfo = getDesktopStorageInfo();
+    const usage = getStorageUsage();
+    const usageSize = formatFileSize(usage.bytes);
+    const storageSection = el('section', 'st-settings-section');
+    storageSection.append(el('h3', 'st-settings-title', '数据存储与目录'));
+    storageSection.append(
+      el(
+        'p',
+        'st-settings-desc',
+        storageInfo
+          ? `当前模式：${storageModeLabel(storageInfo.mode)} · 数据文件 storage.json，作品、备份与设置均写入该目录。`
+          : '当前运行在浏览器网页模式，数据保存在站点 localStorage；安装桌面端后可使用独立数据目录、自动备份与便携模式。',
+      ),
+    );
+    const pathBox = el('div', 'st-settings-path', storageInfo ? storageInfo.dataDir : '浏览器 localStorage（站点私有，清理站点数据会一并清空）');
+    const usageRow = el(
+      'div',
+      'st-settings-meta',
+      `存储占用：${usageSize} · ${usage.keys} 项数据${storageInfo ? '' : ' · 浏览器估算值'}`,
+    );
+    const storageActions = el('div', 'st-settings-actions');
+    const openDirBtn = button('打开数据目录', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
+      const result = openDesktopDataDir();
+      this.toast(result.ok ? '已在系统文件管理器中打开数据目录' : `打开目录失败：${result.error ?? '仅桌面端支持'}`);
+    });
+    if (!storageInfo) openDirBtn.disabled = true;
+    const switchBtn = button('切换数据目录…', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
+      const result = switchDesktopDataDir();
+      if (result.canceled) {
+        this.toast('已取消切换数据目录');
+        return;
+      }
+      if (!result.ok) {
+        this.toast(`切换数据目录失败：${result.error ?? '未知错误'}`);
+        return;
+      }
+      this.renderLibrary();
+      this.openSettings();
+      const migratedBackups = result.migratedBackups ?? 0;
+      this.toast(
+        `已切换数据目录并迁移 ${result.migrated ?? 0} 项数据${migratedBackups > 0 ? `、${migratedBackups} 份备份` : ''}${result.info ? `：${result.info.dataDir}` : ''}`,
+        4200,
+      );
+    });
+    if (!storageInfo) switchBtn.disabled = true;
+    const resetDirBtn = button('恢复默认目录', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
+      if (!window.confirm('将数据迁移回默认目录并清除自定义目录设置，确定继续？')) return;
+      const result = resetDesktopDataDir();
+      if (!result.ok) {
+        this.toast(`恢复默认目录失败：${result.error ?? '未知错误'}`);
+        return;
+      }
+      this.renderLibrary();
+      this.openSettings();
+      const migratedBackups = result.migratedBackups ?? 0;
+      this.toast(
+        `已恢复默认数据目录并迁移 ${result.migrated ?? 0} 项数据${migratedBackups > 0 ? `、${migratedBackups} 份备份` : ''}`,
+        3600,
+      );
+    });
+    if (!storageInfo || storageInfo.mode !== 'custom') resetDirBtn.disabled = true;
+    storageActions.append(openDirBtn, switchBtn, resetDirBtn);
+    storageSection.append(pathBox, usageRow, storageActions);
+
+    const backupSection = el('section', 'st-settings-section');
+    backupSection.append(el('h3', 'st-settings-title', '自动备份与恢复'));
+    const backups = listDesktopBackups();
+    const latest = backups[0];
+    const lastAt = lastAutoBackupAt();
+    const lastText = lastAt > 0 ? `；最近自动备份：${formatWhen(lastAt)}` : '';
+    backupSection.append(
+      el(
+        'p',
+        'st-settings-desc',
+        storageInfo
+          ? `桌面端每 15 分钟自动将作品与示例配置（草稿、历史版本与已发布版本，不含操控偏好与本地战绩）写入 backups 目录并轮换，最多保留最近 5 份；当前共 ${backups.length} 份${latest ? `，最新：${latest.name}（${formatFileSize(latest.size)} · ${formatWhen(latest.mtime)}）` : '。'}${lastText}`
+          : '自动备份轮换仅在桌面端可用；浏览器模式可使用顶部「备份全部」手动导出 JSON。',
+      ),
+    );
+    const backupActions = el('div', 'st-settings-actions');
+    const backupNowBtn = button('立即备份', 'lc-btn lc-btn-primary lc-btn-mini', () => {
+      if (!storageInfo) {
+        this.toast('仅桌面端支持自动备份目录');
+        return;
+      }
+      const text = stringifyBackup(createBackup());
+      const result = saveAutoBackupFile(text);
+      if (!result.ok) {
+        this.toast(`立即备份失败：${result.error ?? '未知错误'}`);
+        return;
+      }
+      this.openSettings();
+      this.toast(`已保存自动备份${result.path ? `：${result.path}` : ''}（当前保留 ${result.count ?? 5} 份）`, 3800);
+    });
+    if (!storageInfo) backupNowBtn.disabled = true;
+    const openBackupBtn = button('打开备份目录', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
+      const result = openDesktopBackupDir();
+      this.toast(result.ok ? '已打开备份目录' : `打开备份目录失败：${result.error ?? '仅桌面端支持'}`);
+    });
+    if (!storageInfo) openBackupBtn.disabled = true;
+    backupActions.append(backupNowBtn, openBackupBtn);
+    backupSection.append(backupActions);
+    if (storageInfo && backups.length > 0) {
+      const backupList = el('div', 'st-backup-list');
+      for (const item of backups.slice(0, 5)) {
+        const row = el('div', 'st-backup-item');
+        const info = el('div', 'st-backup-info');
+        info.append(
+          el('span', 'st-backup-name', item.name),
+          el('span', 'st-backup-meta', `${formatWhen(item.mtime)} · ${formatFileSize(item.size)}`),
+        );
+        const restoreBtn = button('恢复', 'lc-btn lc-btn-primary lc-btn-mini', () => this.restoreDesktopBackup(item.name, item.mtime));
+        restoreBtn.title = `恢复此自动备份（${item.name}）`;
+        row.append(info, restoreBtn);
+        backupList.append(row);
+      }
+      backupSection.append(backupList);
+    }
+
+    const info = getDesktopAppInfo();
+    const appSection = el('section', 'st-settings-section');
+    appSection.append(el('h3', 'st-settings-title', '应用信息与操控默认值'));
+    const infoLines = info
+      ? [
+          `应用：${info.name} · 版本 ${info.version} · 作者 ${info.author || '未填写'}`,
+          `运行环境：Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node} · ${info.platform} · ${info.isPackaged ? '打包正式版' : '开发模式'}`,
+        ]
+      : ['应用：余烬裂隙 · 小游戏工坊 · 浏览器网页模式'];
+    for (const line of infoLines) appSection.append(el('div', 'st-settings-meta', line));
+    const resetControlBtn = button('恢复默认操控设置', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
+      saveControlPrefs({
+        ...DEFAULT_CONTROL_PREFS,
+        keyBindings: { ...DEFAULT_CONTROL_PREFS.keyBindings },
+        gamepadBindings: { ...DEFAULT_CONTROL_PREFS.gamepadBindings },
+      });
+      window.dispatchEvent(new CustomEvent('ember-controls-change'));
+      this.toast('已恢复默认触控布局、键鼠键位、手柄映射、音量与动效设置', 3400);
+    });
+    const controlActions = el('div', 'st-settings-actions');
+    controlActions.append(resetControlBtn);
+    appSection.append(
+      el('p', 'st-settings-desc', '恢复默认操控会将触控按钮大小与布局、键鼠键位、手柄死区/震动/映射、音效与音乐音量、屏幕震动与减少动效全部重置。'),
+      controlActions,
+    );
+
+    body.append(storageSection, backupSection, appSection);
+    modal.append(
+      body,
+      this.modalFoot('桌面端修改数据目录会自动合并迁移现有作品（同标识取较新版本）、历史版本、自动备份与设置；建议定期保留一份 JSON 全量备份。', [
+        button('关闭', 'lc-btn lc-btn-primary', () => this.closeModal()),
+      ]),
+    );
+    this.openModal(modal, '设置与数据管理');
+  }
+
+  // 恢复指定自动备份：读取并校验后覆盖同标识作品，同时还原示例配置与历史版本。
+  private restoreDesktopBackup(name: string, mtime: number): void {
+    if (!window.confirm(`将当前数据恢复为自动备份「${name}」（${formatWhen(mtime)}）？同标识作品与示例游戏配置会被覆盖。`)) return;
+    const read = readDesktopBackup(name);
+    if (!read.ok || !read.content) {
+      this.toast(`读取备份失败：${read.error ?? '未知错误'}`);
+      return;
+    }
+    const parsed = parseBackup(read.content);
+    if (!parsed.ok) {
+      this.toast(`备份校验失败：${parsed.error}`, 3600);
+      return;
+    }
+    const result = applyBackup(parsed.backup, { overwrite: true, restoreBase: true });
+    this.renderLibrary();
+    this.openSettings();
+    const parts = [`新增 ${result.added} 部`];
+    if (result.updated > 0) parts.push(`更新 ${result.updated} 部`);
+    if (result.skipped > 0) parts.push(`跳过 ${result.skipped} 部`);
+    if (result.baseRestored) parts.push('已恢复示例配置与历史');
+    this.toast(`已恢复自动备份 ${name}：${parts.join('，')}`, 3800);
+  }
+
   // 构建弹窗标题栏与关闭按钮。
   private modalHead(title: string, sub: string): HTMLElement {
     const head = el('div', 'st-modal-head');
@@ -865,9 +1363,11 @@ class GameStudio {
     return foot;
   }
 
-  // 将弹窗挂载到遮罩上并监听 Esc 关闭。
+  // 将弹窗挂载到遮罩上，记录打开前的焦点并设置初始焦点。
   private openModal(dialog: HTMLElement, label: string): void {
     this.closeModal();
+    const previous = document.activeElement;
+    this.lastFocusedBeforeModal = previous instanceof HTMLElement && !this.modalHost.contains(previous) ? previous : null;
     const mask = el('div', 'st-modal-mask');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
@@ -877,28 +1377,69 @@ class GameStudio {
       if (event.target === mask) this.closeModal();
     });
     this.modalHost.replaceChildren(mask);
+    this.activeDialog = dialog;
     document.addEventListener('keydown', this.handleModalKey);
+    const focusables = this.dialogFocusables(dialog);
+    if (focusables.length > 0) focusables[0].focus();
+    else {
+      dialog.tabIndex = -1;
+      dialog.focus();
+    }
   }
 
-  // 处理弹窗打开期间的键盘事件：Esc 关闭弹窗。
+  // 收集弹窗内可参与键盘聚焦的可见控件。
+  private dialogFocusables(dialog: HTMLElement): HTMLElement[] {
+    const nodes = dialog.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    return Array.from(nodes).filter(
+      (node) => !node.hasAttribute('disabled') && node.getAttribute('aria-hidden') !== 'true' && node.getClientRects().length > 0,
+    );
+  }
+
+  // 处理弹窗打开期间的键盘事件：Esc 关闭弹窗，Tab 在弹窗内循环聚焦。
   private handleModalKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') this.closeModal();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeModal();
+      return;
+    }
+    if (event.key !== 'Tab' || !this.activeDialog) return;
+    const focusables = this.dialogFocusables(this.activeDialog);
+    if (focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !this.activeDialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !this.activeDialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
   };
 
-  // 关闭当前弹窗并移除键盘监听。
+  // 关闭当前弹窗、移除键盘监听并恢复打开前的焦点。
   private closeModal(): void {
     document.removeEventListener('keydown', this.handleModalKey);
+    this.activeDialog = null;
     this.modalHost.replaceChildren();
+    const previous = this.lastFocusedBeforeModal;
+    this.lastFocusedBeforeModal = null;
+    if (previous && previous.isConnected) previous.focus();
   }
 
-  // 在底部弹出短暂的操作提示。
-  private toast(message: string): void {
+  // 在底部弹出短暂的操作提示，可指定展示时长。
+  private toast(message: string, duration = 2600): void {
     this.toastEl.textContent = message;
     this.toastEl.classList.add('lc-toast-show');
     window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
       this.toastEl.classList.remove('lc-toast-show');
-    }, 2600);
+    }, duration);
   }
 
   // 在当前标签页内跳转到指定地址。
@@ -906,11 +1447,9 @@ class GameStudio {
     window.location.href = url;
   }
 
-  // 基于站点根路径拼接查询参数地址，避免携带当前页面的旧参数。
+  // 基于入口页面拼接查询参数地址，避免携带当前页面的旧参数并兼容 file:// 入口。
   private baseUrl(query: Record<string, string>): string {
-    const url = new URL('./', window.location.href);
-    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    return url.toString();
+    return resolveAppQuery(query);
   }
 
   // 本体游戏地址。
@@ -921,6 +1460,11 @@ class GameStudio {
   // 后台配置地址：传入作品标识时打开对应作品的配置，否则打开本体后台配置。
   private editorUrl(projectId?: string): string {
     return projectId ? this.baseUrl({ editor: '1', project: projectId }) : this.baseUrl({ editor: '1' });
+  }
+
+  // 内置示例游玩地址：通过 example 参数直接运行对应示例配置。
+  private exampleUrl(id: string): string {
+    return this.baseUrl({ example: id });
   }
 
   // 作品游玩地址：preview 为 true 时运行草稿并启用预览模式（不写入战绩）。

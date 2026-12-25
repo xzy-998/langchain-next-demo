@@ -1312,6 +1312,90 @@
   margin-left: 0;
 }
 
+/* 备份恢复选项 */
+.st-check-group {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+}
+
+.st-check-row {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--lc-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.st-check-row:hover {
+  border-color: var(--lc-line-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.st-check-input {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin: 2px 9px 0 0;
+  accent-color: #edbf70;
+  cursor: pointer;
+}
+
+.st-check-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #cbd3e0;
+}
+
+/* 自动备份列表：显示时间、体积并提供一键恢复 */
+.st-backup-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.st-backup-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid var(--lc-line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.st-backup-item + .st-backup-item {
+  margin-top: 6px;
+}
+
+.st-backup-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: 10px;
+}
+
+.st-backup-name {
+  font-family: var(--lc-font-mono);
+  font-size: 12px;
+  color: #d9e0ec;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-backup-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--lc-faint);
+}
+
 /* 响应式 */
 @media (max-width: 1040px) {
   .st-hero {
@@ -1418,7 +1502,10 @@
 
 @media (max-width: 680px) {
   .st-topbar {
-    padding: 0 14px;
+    height: auto;
+    min-height: 58px;
+    flex-wrap: wrap;
+    padding: 8px 12px 6px;
   }
 
   .st-topbar .lc-brand-sub {
@@ -1426,16 +1513,20 @@
   }
 
   .st-top-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+    margin-left: 0;
+    margin-top: 2px;
+    overflow-x: visible;
   }
 
   .st-top-actions .lc-btn {
     flex-shrink: 0;
     margin-left: 6px;
-    padding: 6px 8px;
-    font-size: 11.5px;
+    margin-top: 4px;
+    padding: 8px 10px;
+    font-size: 12px;
   }
 
   .st-base-actions .lc-btn {
@@ -1444,10 +1535,6 @@
 }
 
 @media (max-width: 520px) {
-  .st-top-actions .lc-btn:nth-child(2) {
-    display: none;
-  }
-
   .st-hero-stats {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1513,4 +1600,72 @@
   .st-section-titles {
     margin-right: 0;
   }
+}
+
+/* 设置与数据管理弹窗 */
+.st-settings-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-settings-section {
+  padding: 14px 16px;
+  border: 1px solid rgba(237, 191, 112, 0.18);
+  border-radius: 14px;
+  background: rgba(8, 12, 20, 0.45);
+}
+
+.st-settings-section + .st-settings-section {
+  margin-top: 12px;
+}
+
+.st-settings-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #f0d7a6;
+}
+
+.st-settings-desc {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #9aa7bd;
+}
+
+.st-settings-path {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(4, 7, 12, 0.7);
+  color: #d9d2c3;
+  font-family: Consolas, "Microsoft YaHei", monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.st-settings-meta {
+  margin-top: 7px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #c5cddd;
+}
+
+.st-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.st-settings-actions .lc-btn {
+  margin: 0 8px 4px 0;
+}
+
+.st-settings-actions .lc-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }

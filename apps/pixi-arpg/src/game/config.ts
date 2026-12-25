@@ -28,7 +28,7 @@ export const COLORS = {
   violetDeep: 0x5b3fd6,
   bone: 0xf4ecd9,
   muted: 0x8f9bb3,
-  dim: 0x5f6b84,
+  dim: 0x7d8aa6,
   green: 0x6fe08a,
   blue: 0x5cb8ff,
   white: 0xffffff,

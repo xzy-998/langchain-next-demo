@@ -1,9 +1,22 @@
 import type { GameConfig, Item, Rarity, SlotId, StatKey } from './types.ts';
 import type { Rng } from './rng.ts';
 import { SLOT_ORDER, STAT_META, STAT_ORDER } from './config.ts';
+import {
+  rollItemSet,
+  rollLegendaryAffix,
+  type ItemSetId,
+  type LegendaryAffixId,
+} from './affixes.ts';
 
 let itemIdSeed = 1;
 const MAX_ITEM_LEVEL = 24;
+
+// 装备生成附加选项：可指定词缀或套装，也可提供优先套装以鼓励凑齐高阶套装效果。
+export interface ItemGenOptions {
+  affixId?: LegendaryAffixId;
+  setId?: ItemSetId;
+  preferredSetId?: ItemSetId;
+}
 
 // 保留指定小数位，避免装备词条出现浮点误差。
 function roundTo(value: number, digits: number): number {
@@ -73,13 +86,14 @@ export function rollRarity(rng: Rng, wave: number, bonus: number, config: GameCo
   return 0;
 }
 
-// 生成单件装备，包含主属性、随机词条、名称与战力评分。
+// 生成单件装备，包含主属性、随机词条、名称与战力评分；史诗与传说装备可附带传奇词缀与套装。
 export function generateItem(
   rng: Rng,
   level: number,
   rarity: Rarity,
   config: GameConfig,
   slot?: SlotId,
+  options?: ItemGenOptions,
 ): Item {
   const finalSlot = slot ?? rng.pick(SLOT_ORDER);
   const clampedLevel = Math.max(1, Math.min(MAX_ITEM_LEVEL, Math.round(level)));
@@ -153,6 +167,22 @@ export function generateItem(
     if (value > 0) stats[key] = value;
   }
 
+  // 史诗装备有半数概率附带传奇词缀或套装，传说装备必定同时附带。
+  let affixId: LegendaryAffixId | undefined;
+  let setId: ItemSetId | undefined;
+  if (config.rules.legendaryAffixEnabled !== false && rarityIndex >= 3) {
+    const opts = options ?? {};
+    const affixChance = rarityIndex >= 4 ? 1 : 0.5;
+    if (opts.affixId) affixId = opts.affixId;
+    else if (rng.next() < affixChance) affixId = rollLegendaryAffix(rng);
+    const setChance = rarityIndex >= 4 ? 1 : 0.55;
+    if (opts.setId) setId = opts.setId;
+    else if (rng.next() < setChance) {
+      if (opts.preferredSetId && rng.next() < 0.65) setId = opts.preferredSetId;
+      else setId = rollItemSet(rng);
+    }
+  }
+
   const slotNames = config.loot.slots[finalSlot].names;
   const baseName = rng.pick(slotNames);
   const prefix = rarityInfo.prefix ?? '';
@@ -165,6 +195,8 @@ export function generateItem(
     stats,
     score: 0,
   };
+  if (affixId) item.affixId = affixId;
+  if (setId) item.setId = setId;
   itemIdSeed += 1;
   item.score = calcItemScore(stats);
   return item;
@@ -184,7 +216,7 @@ export function generateStarterWeapon(): Item {
   };
 }
 
-// 根据波次与额外幸运值生成一件随机掉落装备，可指定装备部位。
+// 根据波次与额外幸运值生成一件随机掉落装备，可指定装备部位与词缀/套装选项。
 export function generateLootItem(
   rng: Rng,
   wave: number,
@@ -192,10 +224,11 @@ export function generateLootItem(
   minRarity: Rarity,
   slot: SlotId | undefined,
   config: GameConfig,
+  options?: ItemGenOptions,
 ): Item {
   const rarity = Math.max(minRarity, rollRarity(rng, wave, bonus, config)) as Rarity;
   const level = Math.max(1, wave + (rarity >= 3 ? 1 : 0));
-  return generateItem(rng, level, rarity, config, slot);
+  return generateItem(rng, level, rarity, config, slot, options);
 }
 
 // 返回装备槽对应的中文名称与图标字。

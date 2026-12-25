@@ -49,6 +49,11 @@ export function formatTime(seconds: number): string {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 }
 
+// 将剩余秒数按向上取整格式化为倒计时文本，避免首帧少一秒或最后一秒提前显示 00:00。
+export function formatCountdown(seconds: number): string {
+  return formatTime(Math.ceil(Math.max(0, seconds)));
+}
+
 // 为整数添加千分位分隔符。
 export function formatNumber(value: number): string {
   return Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');

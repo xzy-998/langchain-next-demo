@@ -1,4 +1,63 @@
-import type { GameplayMode, ModeRules, TowerKindMode } from './types.ts';
+import type { CombatStyle, GameplayMode, ModeRules, TowerKindMode } from './types.ts';
+
+export interface CombatStyleDef {
+  id: CombatStyle;
+  name: string;
+  glyph: string;
+  accent: string;
+  color: number;
+  tagline: string;
+  description: string;
+}
+
+// 主角战斗流派清单：编辑器、标题页与战斗逻辑共用同一套名称与说明。
+export const COMBAT_STYLES: CombatStyleDef[] = [
+  {
+    id: 'ember',
+    name: '烬刃',
+    glyph: '烬',
+    accent: '#ff9b4a',
+    color: 0xff9b4a,
+    tagline: '均衡近战，稳健推进',
+    description: '标准三段挥砍、环形裂空斩与穿透焚天剑气，攻守均衡；每次升级三选一强化构筑。',
+  },
+  {
+    id: 'frost',
+    name: '霜刃',
+    glyph: '霜',
+    accent: '#8fdcff',
+    color: 0x8fdcff,
+    tagline: '寒霜减速，控场压制',
+    description: '所有命中附带短暂霜冻减速，裂空斩与焚天剑气转为冰蓝色，适合风筝拉扯与守护核心。',
+  },
+  {
+    id: 'storm',
+    name: '雷刃',
+    glyph: '雷',
+    accent: '#ffe066',
+    color: 0xffe066,
+    tagline: '高频连击，闪电连锁',
+    description: '普攻间隔短 12%，命中时弹射连锁闪电；焚天斩分裂为三道散射剑气，适合清群与首领速杀。',
+  },
+  {
+    id: 'shadow',
+    name: '影刃',
+    glyph: '影',
+    accent: '#c58bff',
+    color: 0xc58bff,
+    tagline: '疾影突进，背刺暴击',
+    description: '普攻间隔短 8%，冲刺穿过敌人造成伤害并标记破绽，对被标记目标的攻击暴击率大幅提升，适合贴身游斗。',
+  },
+  {
+    id: 'bow',
+    name: '灵弓',
+    glyph: '弓',
+    accent: '#9be37a',
+    color: 0x9be37a,
+    tagline: '远程箭矢，风筝走位',
+    description: '普攻改为自动瞄准最近敌人的远程灵箭，保持三段连射节奏；可穿透障碍边缘并安全风筝首领。',
+  },
+];
 
 export interface GameplayModeDef {
   id: GameplayMode;
@@ -63,10 +122,62 @@ export const GAMEPLAY_MODES: GameplayModeDef[] = [
     goal: '完成全部悬赏契约',
     highlights: ['契约词缀', '精英目标', '装备奖励'],
   },
+  {
+    id: 'escort',
+    name: '护送灵火',
+    glyph: '护',
+    accent: '#ffb35c',
+    tagline: '护火前行，抵达终点',
+    description: '敌人绕过主角直扑灵火：护送灵火沿路径抵达终点即获胜，灵火生命归零则失败。可配置护送时长、灵火生命、出怪间隔与每批出怪数量。',
+    goal: '护送灵火抵达终点',
+    highlights: ['灵火生命', '持续敌潮', '进度推进'],
+  },
+  {
+    id: 'capture',
+    name: '占领据点',
+    glyph: '占',
+    accent: '#b48cff',
+    tagline: '立足阵眼，争夺据点',
+    description: '在时限内站进据点读条占领：据点内有敌人时进度暂停，离开后进度缓慢回落。据点数、占领秒数、判定半径、总时限与出怪间隔均可配置。',
+    goal: '在时限内占领全部据点',
+    highlights: ['多据点', '争夺读条', '限时压力'],
+  },
+  {
+    id: 'gate',
+    name: '命运之门',
+    glyph: '门',
+    accent: '#d68cff',
+    tagline: '清波选门，肉鸽构筑',
+    description: '每清空一波便开启一组命运之门：恩赐、财富、复苏、武装、力量、生机与血誓诅咒任你挑选；选项数量与诅咒之门开关可配置。',
+    goal: '清空波次并做出抉择',
+    highlights: ['选门构筑', '血誓诅咒', '恩赐翻倍'],
+  },
+  {
+    id: 'challenge',
+    name: '挑战模式',
+    glyph: '挑',
+    accent: '#ff6b8a',
+    tagline: '限时通关，冲击最高评级',
+    description: '在倒计时内清空全部波次即可通关，倒计时归零即失败；可附加最多四条挑战词缀调整难度，通关时按剩余时间评定 S / A / B / C 评级，并留档最高评级与最快通关用时。',
+    goal: '在时限内通关并冲击最高评级',
+    highlights: ['限时通关', 'S/A/B/C 评级', '挑战词缀', '最快通关留档'],
+  },
+  {
+    id: 'endless',
+    name: '无尽模式',
+    glyph: '尽',
+    accent: '#7fe3a8',
+    tagline: '无限循环，逐轮强化',
+    description: '波次按编排循环往复、永不终结：每完成一轮循环，敌人数量、精英与轮换首领都会逐轮增强；角色倒下即结算本局，冲击更高波次纪录。',
+    goal: '在无尽轮回中坚持更久',
+    highlights: ['无限波次', '逐轮强化', '轮换首领', '波次纪录'],
+  },
 ];
 
 export const DEFAULT_MODE_RULES: ModeRules = {
   mode: 'standard',
+  combatStyle: 'ember',
+  obstacleCount: 3,
   coreHp: 1200,
   coreRegen: 0,
   towerCount: 2,
@@ -100,11 +211,48 @@ export const DEFAULT_MODE_RULES: ModeRules = {
   bountyModifierEnabled: true,
   bountyLootEnabled: true,
   bossRushBlessingEnabled: true,
+  altarEnabled: true,
+  altarInterval: 4,
+  eliteAffixEnabled: true,
+  legendaryAffixEnabled: true,
+  waveEventsEnabled: true,
+  escortDuration: 75,
+  escortFlameHp: 1000,
+  escortSpawnInterval: 1.5,
+  escortSpawnBatch: 3,
+  captureZones: 2,
+  captureSeconds: 12,
+  captureRadius: 118,
+  captureTimeLimit: 150,
+  captureSpawnInterval: 1.6,
+  gateChoices: 3,
+  gateCurseEnabled: true,
+  challengeSeconds: 240,
+  challengeModifierIds: [],
+  endlessExtraPerCycle: 2,
+  endlessElitePerCycle: 1,
+  endlessBossEnabled: true,
 };
 
 // 判断任意值是否为受支持的塔型分配模式。
 export function isTowerKindMode(value: unknown): value is TowerKindMode {
   return value === 'cycle' || value === 'rapid' || value === 'cannon' || value === 'frost';
+}
+
+// 判断任意值是否为受支持的战斗流派编号。
+export function isCombatStyle(value: unknown): value is CombatStyle {
+  return (
+    value === 'ember' ||
+    value === 'frost' ||
+    value === 'storm' ||
+    value === 'shadow' ||
+    value === 'bow'
+  );
+}
+
+// 按编号查找战斗流派定义，未知编号回退到烬刃。
+export function getCombatStyle(value: unknown): CombatStyleDef {
+  return COMBAT_STYLES.find((style) => style.id === value) ?? COMBAT_STYLES[0];
 }
 
 // 判断任意值是否为受支持的玩法类型编号。

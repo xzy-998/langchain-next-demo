@@ -21,24 +21,42 @@ import type {
   ThemeConfig,
   WaveDef,
   WaveEntry,
+  WaveEventId,
 } from './types.ts';
 import { SLOT_ORDER } from './config.ts';
-import { DEFAULT_MODE_RULES, isGameplayMode, isTowerKindMode } from './modes.ts';
+import { DEFAULT_MODE_RULES, isCombatStyle, isGameplayMode, isTowerKindMode } from './modes.ts';
+import { isWaveEventId } from './events.ts';
+import { DEFAULT_ENDING, DEFAULT_INTRO } from './story.ts';
+import { isDailyModifierId, type DailyModifierId } from './daily.ts';
+import { CHALLENGE_MODIFIER_LIMIT } from './challenge.ts';
 
-export const CURRENT_GAME_VERSION = 2;
+export const CURRENT_GAME_VERSION = 5;
 
 export const DEFAULT_RECORD: RecordData = {
   bestWave: 0,
   bestLevel: 0,
   bestKills: 0,
   bestGold: 0,
+  bestScore: 0,
   totalKills: 0,
   victories: 0,
   runs: 0,
+  bestChallengeRank: 0,
+  bestChallengeTime: 0,
 };
 
-export const ENEMY_TYPES: EnemyType[] = ['crawler', 'archer', 'brute', 'bomber', 'assassin', 'shaman'];
-export const BOSS_KINDS: BossKind[] = ['golem', 'warden', 'matriarch', 'overlord'];
+export const ENEMY_TYPES: EnemyType[] = [
+  'crawler',
+  'archer',
+  'brute',
+  'bomber',
+  'assassin',
+  'shaman',
+  'flyer',
+  'totem',
+  'splitter',
+];
+export const BOSS_KINDS: BossKind[] = ['golem', 'warden', 'matriarch', 'overlord', 'mirage', 'arbiter'];
 
 export const ENEMY_BEHAVIOR_LABELS: Record<EnemyType, string> = {
   crawler: '近战追击 · 贴身爪击',
@@ -47,6 +65,9 @@ export const ENEMY_BEHAVIOR_LABELS: Record<EnemyType, string> = {
   bomber: '高速贴近 · 自爆范围伤害',
   assassin: '暗影突袭 · 蓄力直线穿刺',
   shaman: '后方施法 · 弹幕与群体治疗',
+  flyer: '空中游弋 · 无视障碍的快步弓手',
+  totem: '固定图腾 · 持续召唤爪牙',
+  splitter: '近战黏怪 · 死亡后分裂成两个小型个体',
 };
 
 export const BOSS_BEHAVIOR_LABELS: Record<BossKind, string> = {
@@ -54,6 +75,8 @@ export const BOSS_BEHAVIOR_LABELS: Record<BossKind, string> = {
   warden: '巨像型 · 冰霜震击、陨冰、冲锋与召唤',
   matriarch: '主母型 · 环形弹幕、新星、螺旋与瞬移',
   overlord: '主母型 · 强化弹幕、连续新星、螺旋与瞬移',
+  mirage: '主母型 · 环形弹幕、新星、螺旋、瞬移与镜影分身',
+  arbiter: '巨像型 · 震击、陨火、冲锋与机关轰击',
 };
 
 export const BOSS_DEFAULT_RADIUS: Record<BossKind, number> = {
@@ -61,6 +84,8 @@ export const BOSS_DEFAULT_RADIUS: Record<BossKind, number> = {
   warden: 56,
   matriarch: 52,
   overlord: 60,
+  mirage: 52,
+  arbiter: 54,
 };
 
 export const ENEMY_DEFAULT_RADII: Record<EnemyType, number> = {
@@ -70,6 +95,9 @@ export const ENEMY_DEFAULT_RADII: Record<EnemyType, number> = {
   bomber: 16,
   assassin: 19,
   shaman: 21,
+  flyer: 16,
+  totem: 24,
+  splitter: 22,
 };
 
 export interface BoonEffectPreset {
@@ -238,6 +266,22 @@ export const BOON_EFFECT_PRESETS: BoonEffectPreset[] = [
     make: (value) => ({ kind: 'special', key: 'executeDamage', value }),
     describe: (value) => `对生命低于 30% 的敌人伤害 +${percentText(value)}`,
   },
+  {
+    id: 'frostAmplify',
+    label: '对减速敌人伤害提升',
+    unit: 'percent',
+    defaultValue: 0.14,
+    make: (value) => ({ kind: 'special', key: 'frostAmplify', value }),
+    describe: (value) => `对被减速敌人伤害 +${percentText(value)}`,
+  },
+  {
+    id: 'towerPower',
+    label: '防御塔伤害提升',
+    unit: 'percent',
+    defaultValue: 0.12,
+    make: (value) => ({ kind: 'special', key: 'towerPower', value }),
+    describe: (value) => `防御塔伤害 +${percentText(value)}`,
+  },
 ];
 
 // 根据恩赐效果匹配编辑器预设编号。
@@ -297,10 +341,10 @@ const DEFAULT_BOONS: BoonDef[] = [
     name: '铁壁',
     glyph: '壁',
     color: 0x6fe08a,
-    desc: '生命上限 +32，并回复等量生命',
+    desc: '生命上限 +48，并回复等量生命',
     flavor: '以血肉筑起不屈的城墙。',
     maxStacks: 5,
-    effect: { kind: 'stat', key: 'maxHp', mode: 'add', value: 32 },
+    effect: { kind: 'stat', key: 'maxHp', mode: 'add', value: 48 },
   },
   {
     id: 'edge',
@@ -397,10 +441,10 @@ const DEFAULT_BOONS: BoonDef[] = [
     name: '收割',
     glyph: '收',
     color: 0x7df29a,
-    desc: '击杀敌人回复 1.5% 最大生命',
+    desc: '击杀敌人回复 0.6% 最大生命',
     flavor: '每一次倒下，都在为你续命。',
-    maxStacks: 5,
-    effect: { kind: 'special', key: 'healOnKill', value: 0.015 },
+    maxStacks: 3,
+    effect: { kind: 'special', key: 'healOnKill', value: 0.006 },
   },
   {
     id: 'greed',
@@ -433,20 +477,41 @@ const DEFAULT_BOONS: BoonDef[] = [
     effect: { kind: 'special', key: 'executeDamage', value: 0.2 },
   },
   {
+    id: 'rime',
+    name: '霜噬',
+    glyph: '霜',
+    color: 0x7cd6ff,
+    desc: '对被减速敌人伤害 +14%',
+    flavor: '寒意缠身之时，裂隙才会显露破绽。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'frostAmplify', value: 0.14 },
+  },
+  {
+    id: 'core',
+    name: '塔芯',
+    glyph: '塔',
+    color: 0xffb347,
+    desc: '防御塔伤害 +12%',
+    flavor: '与塔心共鸣，让每一道射线都更接近终焉。',
+    maxStacks: 5,
+    effect: { kind: 'special', key: 'towerPower', value: 0.12 },
+  },
+  {
     id: 'colossus',
     name: '巨像',
     glyph: '巨',
     color: 0x6fe08a,
-    desc: '生命上限 +12%',
+    desc: '生命上限 +8%',
     flavor: '像山一样站着，像山一样倒下。',
     maxStacks: 5,
-    effect: { kind: 'stat', key: 'maxHp', mode: 'multiply', value: 0.12 },
+    effect: { kind: 'stat', key: 'maxHp', mode: 'multiply', value: 0.08 },
   },
 ];
 
 const DEFAULT_WAVES: WaveDef[] = [
   {
     theme: '蚀影初现',
+    narrator: '余烬在风中低语，裂隙又一次呼吸。',
     entries: [group('crawler', 4, 0.8, 0.55), group('crawler', 4, 9, 0.6)],
   },
   {
@@ -507,6 +572,8 @@ const DEFAULT_WAVES: WaveDef[] = [
   },
   {
     theme: '血月降临',
+    event: 'bloodmoon',
+    narrator: '血月爬上城头，敌潮的脚步声骤然加快。',
     entries: [
       group('crawler', 6, 0.8, 0.4),
       group('bomber', 3, 2.4, 0.5),
@@ -582,6 +649,7 @@ const DEFAULT_WAVES: WaveDef[] = [
   },
   {
     theme: '幽影猎场',
+    event: 'hunt',
     entries: [
       group('assassin', 4, 1, 0.55),
       group('archer', 4, 3, 0.6),
@@ -618,6 +686,7 @@ const DEFAULT_WAVES: WaveDef[] = [
   },
   {
     theme: '裂隙回响',
+    event: 'swift',
     entries: [
       group('crawler', 7, 0.8, 0.36),
       group('archer', 5, 2.8, 0.55),
@@ -723,12 +792,105 @@ const DEFAULT_WAVES: WaveDef[] = [
 ];
 
 const DEFAULT_ENEMIES: Record<EnemyType, EnemyDef> = {
-  crawler: { name: '蚀影爬行者', hp: 46, damage: 10, speed: 114, radius: 18, xp: 11, scale: 1, color: 0x7c5cc4 },
-  archer: { name: '骸骨弓手', hp: 38, damage: 12, speed: 92, radius: 17, xp: 14, scale: 1, color: 0xb9c2d4 },
-  brute: { name: '石甲卫', hp: 155, damage: 20, speed: 64, radius: 30, xp: 26, scale: 1, color: 0x6b7280 },
-  bomber: { name: '爆裂囊虫', hp: 30, damage: 22, speed: 142, radius: 16, xp: 15, scale: 1, color: 0xff8a3d },
-  assassin: { name: '幽影刺客', hp: 58, damage: 16, speed: 138, radius: 19, xp: 18, scale: 1, color: 0x5fe3d4 },
-  shaman: { name: '腐化祭司', hp: 92, damage: 13, speed: 78, radius: 21, xp: 24, scale: 1, color: 0xb45cff },
+  crawler: {
+    name: '蚀影爬行者',
+    hp: 46,
+    damage: 10,
+    speed: 114,
+    radius: 18,
+    xp: 11,
+    scale: 1,
+    color: 0x7c5cc4,
+    lore: '最底层的蚀影，成群结队地涌向有余烬的地方。',
+  },
+  archer: {
+    name: '骸骨弓手',
+    hp: 38,
+    damage: 12,
+    speed: 92,
+    radius: 17,
+    xp: 14,
+    scale: 1,
+    color: 0xb9c2d4,
+    lore: '它们生前是王城的弓卫，死后仍记得如何瞄准活人。',
+  },
+  brute: {
+    name: '石甲卫',
+    hp: 155,
+    damage: 20,
+    speed: 64,
+    radius: 30,
+    xp: 26,
+    scale: 1,
+    color: 0x6b7280,
+    lore: '披着整块黑曜石甲的巨汉，每一步都让地面下陷。',
+  },
+  bomber: {
+    name: '爆裂囊虫',
+    hp: 30,
+    damage: 22,
+    speed: 142,
+    radius: 16,
+    xp: 15,
+    scale: 1,
+    color: 0xff8a3d,
+    lore: '体内满是灼热孢子的囊虫，临终前会扑向最近的活物。',
+  },
+  assassin: {
+    name: '幽影刺客',
+    hp: 58,
+    damage: 16,
+    speed: 138,
+    radius: 19,
+    xp: 18,
+    scale: 1,
+    color: 0x5fe3d4,
+    lore: '从影子里长出来的刺客，只对背脊与咽喉感兴趣。',
+  },
+  shaman: {
+    name: '腐化祭司',
+    hp: 92,
+    damage: 13,
+    speed: 78,
+    radius: 21,
+    xp: 24,
+    scale: 1,
+    color: 0xb45cff,
+    lore: '腐化祭司的低语能让同类重新站起来，必须先杀之。',
+  },
+  flyer: {
+    name: '裂翼蝠妖',
+    hp: 42,
+    damage: 11,
+    speed: 128,
+    radius: 16,
+    xp: 16,
+    scale: 1,
+    color: 0x8fb8ff,
+    lore: '裂隙的风把它从深渊托上夜空，从此再不肯落地。',
+  },
+  totem: {
+    name: '唤魔图腾',
+    hp: 120,
+    damage: 8,
+    speed: 30,
+    radius: 24,
+    xp: 24,
+    scale: 1.08,
+    color: 0xb45cff,
+    lore: '被腐化祭司用活人骨血浇筑的图腾，会不断唤来爪牙。',
+  },
+  splitter: {
+    name: '裂殖软泥',
+    hp: 86,
+    damage: 15,
+    speed: 96,
+    radius: 22,
+    xp: 22,
+    scale: 1,
+    color: 0x9b7bff,
+    lore: '被劈开时并不死去，只是分成两份继续蠕动。',
+  },
 };
 
 const DEFAULT_BOSSES: Record<BossKind, BossDef> = {
@@ -741,6 +903,7 @@ const DEFAULT_BOSSES: Record<BossKind, BossDef> = {
     accent: 0xff7a2f,
     xp: 160,
     lore: '它胸腔里的熔核，曾点燃整座王座。',
+    entrance: '“熔炉的看门人，从不允许活人靠近炉心。”',
   },
   warden: {
     name: '霜狱督军 · 赫尔加',
@@ -751,6 +914,7 @@ const DEFAULT_BOSSES: Record<BossKind, BossDef> = {
     accent: 0x8fe0ff,
     xp: 280,
     lore: '她将整座冻原的哀嚎，锻成了手中那柄霜刃。',
+    entrance: '“霜狱的锁链，锁住的从来不是囚犯。”',
   },
   matriarch: {
     name: '虚空主母 · 奈瑟拉',
@@ -761,6 +925,7 @@ const DEFAULT_BOSSES: Record<BossKind, BossDef> = {
     accent: 0x9b7bff,
     xp: 380,
     lore: '她不是从裂隙中诞生，她本身就是裂隙。',
+    entrance: '“蛛网已织好，就等一只不自量力的飞蛾。”',
   },
   overlord: {
     name: '深渊君王 · 奥萨隆',
@@ -771,6 +936,29 @@ const DEFAULT_BOSSES: Record<BossKind, BossDef> = {
     accent: 0xff5e6c,
     xp: 620,
     lore: '王座之下，万古长夜皆由他一念而生。',
+    entrance: '“跪下吧，裂隙之上，只有一位君王。”',
+  },
+  mirage: {
+    name: '千面幻后 · 薇拉',
+    title: '镜影之主',
+    hp: 9200,
+    radius: 52,
+    color: 0x1c2a4f,
+    accent: 0x6fe0ff,
+    xp: 340,
+    lore: '镜中映出千万个她，每一个都带着同样的杀意。',
+    entrance: '“看清楚了——哪一个才是我？”',
+  },
+  arbiter: {
+    name: '机关裁决者 · 泰洛斯',
+    title: '圣所裁决者',
+    hp: 11200,
+    radius: 54,
+    color: 0x1f3a33,
+    accent: 0xffd166,
+    xp: 420,
+    lore: '他把整座圣所改造成了会呼吸的机关。',
+    entrance: '“踏入此阵者，皆要接受万箭裁决。”',
   },
 };
 
@@ -835,6 +1023,8 @@ const BASE_GAME_CONFIG: GameConfig = {
     victorySub: '深渊的哀嚎归于沉寂，余烬重燃为王座之光。',
     defeatTitle: '余烬熄灭',
     defeatSub: '倒下的只是躯壳，余烬会在下一次征战中重燃。',
+    intro: DEFAULT_INTRO,
+    ending: DEFAULT_ENDING,
   },
   theme: {
     accent: 0xf6c56a,
@@ -885,6 +1075,8 @@ const BASE_GAME_CONFIG: GameConfig = {
     eliteDamageMult: 1.35,
     eliteXpMult: 3,
     eliteSpeedMult: 1.04,
+    bossHpMult: 1,
+    bossDamageMult: 1,
   },
   enemies: DEFAULT_ENEMIES,
   bosses: DEFAULT_BOSSES,
@@ -968,6 +1160,17 @@ function readBool(value: unknown, fallback: boolean): boolean {
   return fallback;
 }
 
+// 读取挑战词缀编号列表：过滤非法编号、去重并限制最多四条，非数组时回退默认列表。
+function readChallengeModifiers(value: unknown, fallback: DailyModifierId[]): DailyModifierId[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const ids: DailyModifierId[] = [];
+  for (const item of value) {
+    if (isDailyModifierId(item) && !ids.includes(item)) ids.push(item);
+    if (ids.length >= CHALLENGE_MODIFIER_LIMIT) break;
+  }
+  return ids;
+}
+
 // 读取颜色值，支持数字与十六进制字符串。
 function readColor(value: unknown, fallback: number): number {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -999,7 +1202,15 @@ function readBoonEffect(value: unknown, fallback: BoonEffect): BoonEffect {
     return cloneConfig(fallback);
   }
   if (kind === 'special') {
-    const validKeys: SpecialKey[] = ['damageReduction', 'healOnKill', 'goldGain', 'xpGain', 'executeDamage'];
+    const validKeys: SpecialKey[] = [
+      'damageReduction',
+      'healOnKill',
+      'goldGain',
+      'xpGain',
+      'executeDamage',
+      'frostAmplify',
+      'towerPower',
+    ];
     if (validKeys.includes(key as SpecialKey)) {
       const raw = readNumber(value.value, 0.05, 0.0001, 5);
       return { kind: 'special', key: key as SpecialKey, value: raw };
@@ -1032,7 +1243,13 @@ function readWaves(value: unknown, defaultWaves: WaveDef[]): WaveDef[] {
       });
     }
     if (entries.length === 0) entries.push(group('crawler', 5, 0.8, 0.5));
-    waves.push({ theme, entries });
+    // 字段顺序与默认波次保持一致（主题、事件、旁白、敌人编组），保证序列化往返稳定。
+    const wave = { theme } as WaveDef;
+    if (isWaveEventId(source.event)) wave.event = source.event;
+    const narrator = readText(source.narrator, '', 120);
+    if (narrator) wave.narrator = narrator;
+    wave.entries = entries;
+    waves.push(wave);
   });
   return waves.length > 0 ? waves : cloneConfig(defaultWaves);
 }
@@ -1071,7 +1288,7 @@ function readBoons(value: unknown, defaultBoons: BoonDef[]): BoonDef[] {
   return boons.length > 0 ? boons : cloneConfig(defaultBoons);
 }
 
-// 将旧版本配置按版本号逐级迁移到当前结构；v1 → v2 补齐特色开关与玩法规则参数默认值。
+// 将旧版本配置按版本号逐级迁移到当前结构；v1 → v2 补齐特色开关与玩法参数，v2 → v3 补齐流派与障碍物。
 function migrateGameConfig(raw: UnknownRecord): UnknownRecord {
   const rawVersion = typeof raw.version === 'number' && Number.isFinite(raw.version) ? Math.floor(raw.version) : 1;
   if (rawVersion >= CURRENT_GAME_VERSION) return raw;
@@ -1105,18 +1322,70 @@ function migrateGameConfig(raw: UnknownRecord): UnknownRecord {
     }
     migrated.rules = rawRules;
   }
+  if (rawVersion < 3) {
+    const rawRules = isRecord(migrated.rules) ? { ...migrated.rules } : {};
+    if (rawRules.combatStyle === undefined) rawRules.combatStyle = DEFAULT_MODE_RULES.combatStyle;
+    if (rawRules.obstacleCount === undefined) rawRules.obstacleCount = DEFAULT_MODE_RULES.obstacleCount;
+    migrated.rules = rawRules;
+  }
+  if (rawVersion < 4) {
+    // v3 → v4：补齐余烬祭坛、精英/传奇词缀、波次事件、护送/占点/命运之门参数与故事文案。
+    const rawRules = isRecord(migrated.rules) ? { ...migrated.rules } : {};
+    const v4Rules: Record<string, unknown> = {
+      altarEnabled: DEFAULT_MODE_RULES.altarEnabled,
+      altarInterval: DEFAULT_MODE_RULES.altarInterval,
+      eliteAffixEnabled: DEFAULT_MODE_RULES.eliteAffixEnabled,
+      legendaryAffixEnabled: DEFAULT_MODE_RULES.legendaryAffixEnabled,
+      waveEventsEnabled: DEFAULT_MODE_RULES.waveEventsEnabled,
+      escortDuration: DEFAULT_MODE_RULES.escortDuration,
+      escortFlameHp: DEFAULT_MODE_RULES.escortFlameHp,
+      escortSpawnInterval: DEFAULT_MODE_RULES.escortSpawnInterval,
+      escortSpawnBatch: DEFAULT_MODE_RULES.escortSpawnBatch,
+      captureZones: DEFAULT_MODE_RULES.captureZones,
+      captureSeconds: DEFAULT_MODE_RULES.captureSeconds,
+      captureRadius: DEFAULT_MODE_RULES.captureRadius,
+      captureTimeLimit: DEFAULT_MODE_RULES.captureTimeLimit,
+      captureSpawnInterval: DEFAULT_MODE_RULES.captureSpawnInterval,
+      gateChoices: DEFAULT_MODE_RULES.gateChoices,
+      gateCurseEnabled: DEFAULT_MODE_RULES.gateCurseEnabled,
+    };
+    for (const [key, value] of Object.entries(v4Rules)) {
+      if (rawRules[key] === undefined) rawRules[key] = value;
+    }
+    migrated.rules = rawRules;
+    const rawMeta = isRecord(migrated.meta) ? { ...migrated.meta } : {};
+    if (rawMeta.intro === undefined) rawMeta.intro = DEFAULT_INTRO;
+    if (rawMeta.ending === undefined) rawMeta.ending = DEFAULT_ENDING;
+    migrated.meta = rawMeta;
+  }
+  if (rawVersion < 5) {
+    // v4 → v5：补齐挑战模式限时/词缀与无尽模式轮次强化参数。
+    const rawRules = isRecord(migrated.rules) ? { ...migrated.rules } : {};
+    const v5Rules: Record<string, unknown> = {
+      challengeSeconds: DEFAULT_MODE_RULES.challengeSeconds,
+      challengeModifierIds: [...DEFAULT_MODE_RULES.challengeModifierIds],
+      endlessExtraPerCycle: DEFAULT_MODE_RULES.endlessExtraPerCycle,
+      endlessElitePerCycle: DEFAULT_MODE_RULES.endlessElitePerCycle,
+      endlessBossEnabled: DEFAULT_MODE_RULES.endlessBossEnabled,
+    };
+    for (const [key, value] of Object.entries(v5Rules)) {
+      if (rawRules[key] === undefined) rawRules[key] = value;
+    }
+    migrated.rules = rawRules;
+  }
   return migrated;
 }
 
-// 将任意来源的游戏配置归一化为完整可用结构，缺失字段回退默认模板。
-export function normalizeGameConfig(raw: unknown): GameConfig {
+// 将任意来源的游戏配置归一化为完整可用结构，缺失字段回退默认模板；可指定非法标识的回退值。
+export function normalizeGameConfig(raw: unknown, fallbackId?: string): GameConfig {
   const base = createDefaultGameConfig();
   if (!isRecord(raw)) return base;
   const source = migrateGameConfig(raw);
 
   const rawMeta = isRecord(source.meta) ? source.meta : {};
+  const fallbackMetaId = fallbackId && isValidGameId(fallbackId) ? fallbackId : base.meta.id;
   const meta: GameMeta = {
-    id: isValidGameId(readText(rawMeta.id, base.meta.id, 32)) ? readText(rawMeta.id, base.meta.id, 32) : base.meta.id,
+    id: isValidGameId(readText(rawMeta.id, fallbackMetaId, 32)) ? readText(rawMeta.id, fallbackMetaId, 32) : fallbackMetaId,
     title: readRequiredText(rawMeta.title, base.meta.title, 16),
     tagline: readText(rawMeta.tagline, base.meta.tagline, 30) || base.meta.tagline,
     overline: readText(rawMeta.overline, base.meta.overline, 40),
@@ -1127,6 +1396,8 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     victorySub: readText(rawMeta.victorySub, base.meta.victorySub, 58),
     defeatTitle: readRequiredText(rawMeta.defeatTitle, base.meta.defeatTitle, 20),
     defeatSub: readText(rawMeta.defeatSub, base.meta.defeatSub, 58),
+    intro: readText(rawMeta.intro, base.meta.intro, 420),
+    ending: readText(rawMeta.ending, base.meta.ending, 420),
   };
 
   const rawTheme = isRecord(source.theme) ? source.theme : {};
@@ -1188,6 +1459,8 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     eliteDamageMult: readNumber(rawScaling.eliteDamageMult, base.scaling.eliteDamageMult, 0.5, 50),
     eliteXpMult: readNumber(rawScaling.eliteXpMult, base.scaling.eliteXpMult, 0.5, 50),
     eliteSpeedMult: readNumber(rawScaling.eliteSpeedMult, base.scaling.eliteSpeedMult, 0.2, 5),
+    bossHpMult: readNumber(rawScaling.bossHpMult, base.scaling.bossHpMult, 0.2, 20),
+    bossDamageMult: readNumber(rawScaling.bossDamageMult, base.scaling.bossDamageMult, 0.2, 20),
   };
 
   const rawEnemies = isRecord(source.enemies) ? source.enemies : {};
@@ -1204,6 +1477,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
       xp: readNumber(source.xp, defaults.xp, 0, 100000),
       scale: readNumber(source.scale, defaults.scale, 0.3, 4),
       color: readColor(source.color, defaults.color),
+      lore: readText(source.lore, defaults.lore ?? '', 120),
     };
   }
 
@@ -1221,6 +1495,7 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
       accent: readColor(source.accent, defaults.accent),
       xp: readNumber(source.xp, defaults.xp, 0, 1000000),
       lore: readText(source.lore, defaults.lore, 100),
+      entrance: readText(source.entrance, defaults.entrance ?? '', 90),
     };
   }
 
@@ -1286,6 +1561,8 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
   const rawRules = isRecord(source.rules) ? source.rules : {};
   const rules: ModeRules = {
     mode: isGameplayMode(rawRules.mode) ? rawRules.mode : base.rules.mode,
+    combatStyle: isCombatStyle(rawRules.combatStyle) ? rawRules.combatStyle : base.rules.combatStyle,
+    obstacleCount: readInt(rawRules.obstacleCount, base.rules.obstacleCount, 0, 8),
     coreHp: readNumber(rawRules.coreHp, base.rules.coreHp, 100, 500000),
     coreRegen: readNumber(rawRules.coreRegen, base.rules.coreRegen, 0, 0.2),
     towerCount: readInt(rawRules.towerCount, base.rules.towerCount, 0, 6),
@@ -1319,6 +1596,27 @@ export function normalizeGameConfig(raw: unknown): GameConfig {
     bountyModifierEnabled: readBool(rawRules.bountyModifierEnabled, base.rules.bountyModifierEnabled),
     bountyLootEnabled: readBool(rawRules.bountyLootEnabled, base.rules.bountyLootEnabled),
     bossRushBlessingEnabled: readBool(rawRules.bossRushBlessingEnabled, base.rules.bossRushBlessingEnabled),
+    altarEnabled: readBool(rawRules.altarEnabled, base.rules.altarEnabled),
+    altarInterval: readInt(rawRules.altarInterval, base.rules.altarInterval, 2, 10),
+    eliteAffixEnabled: readBool(rawRules.eliteAffixEnabled, base.rules.eliteAffixEnabled),
+    legendaryAffixEnabled: readBool(rawRules.legendaryAffixEnabled, base.rules.legendaryAffixEnabled),
+    waveEventsEnabled: readBool(rawRules.waveEventsEnabled, base.rules.waveEventsEnabled),
+    escortDuration: readNumber(rawRules.escortDuration, base.rules.escortDuration, 15, 600),
+    escortFlameHp: readNumber(rawRules.escortFlameHp, base.rules.escortFlameHp, 50, 200000),
+    escortSpawnInterval: readNumber(rawRules.escortSpawnInterval, base.rules.escortSpawnInterval, 0.25, 5),
+    escortSpawnBatch: readInt(rawRules.escortSpawnBatch, base.rules.escortSpawnBatch, 1, 15),
+    captureZones: readInt(rawRules.captureZones, base.rules.captureZones, 1, 4),
+    captureSeconds: readNumber(rawRules.captureSeconds, base.rules.captureSeconds, 2, 120),
+    captureRadius: readNumber(rawRules.captureRadius, base.rules.captureRadius, 70, 260),
+    captureTimeLimit: readNumber(rawRules.captureTimeLimit, base.rules.captureTimeLimit, 10, 600),
+    captureSpawnInterval: readNumber(rawRules.captureSpawnInterval, base.rules.captureSpawnInterval, 0.25, 5),
+    gateChoices: readInt(rawRules.gateChoices, base.rules.gateChoices, 2, 4),
+    gateCurseEnabled: readBool(rawRules.gateCurseEnabled, base.rules.gateCurseEnabled),
+    challengeSeconds: readNumber(rawRules.challengeSeconds, base.rules.challengeSeconds, 30, 1800),
+    challengeModifierIds: readChallengeModifiers(rawRules.challengeModifierIds, base.rules.challengeModifierIds),
+    endlessExtraPerCycle: readInt(rawRules.endlessExtraPerCycle, base.rules.endlessExtraPerCycle, 0, 10),
+    endlessElitePerCycle: readInt(rawRules.endlessElitePerCycle, base.rules.endlessElitePerCycle, 0, 3),
+    endlessBossEnabled: readBool(rawRules.endlessBossEnabled, base.rules.endlessBossEnabled),
   };
 
   return { version: CURRENT_GAME_VERSION, meta, theme, player, scaling, enemies, bosses, waves, boons, loot, rules };
@@ -1346,4 +1644,67 @@ export function stringifyGameConfig(config: GameConfig): string {
 // 导出默认模板配置，供编辑器重置与说明使用。
 export function getBaseGameConfig(): GameConfig {
   return createDefaultGameConfig();
+}
+
+// 恩赐组合预设：编辑器内容库可一键把整套恩赐补充进当前作品的恩赐池。
+export interface BoonPack {
+  id: string;
+  name: string;
+  glyph: string;
+  description: string;
+  boonIds: string[];
+}
+
+export const BOON_PACKS: BoonPack[] = [
+  {
+    id: 'fury-edge',
+    name: '怒锋战意',
+    glyph: '锋',
+    description: '暴击、攻速与处决向的爆发输出组合。',
+    boonIds: ['rage', 'edge', 'lethal', 'swift', 'slayer', 'execute', 'harvest'],
+  },
+  {
+    id: 'iron-bulwark',
+    name: '不灭壁垒',
+    glyph: '垒',
+    description: '堆叠生命、减伤与吸血，站着把敌潮磨平。',
+    boonIds: ['titan', 'colossus', 'bulwark', 'leech', 'harvest', 'fleet'],
+  },
+  {
+    id: 'arcane-flow',
+    name: '奥术洪流',
+    glyph: '奥',
+    description: '技能伤害与冷却缩减为核心，兼顾续航。',
+    boonIds: ['arcane', 'sands', 'scholar', 'leech', 'rage', 'execute'],
+  },
+  {
+    id: 'tower-heart',
+    name: '守护塔心',
+    glyph: '塔',
+    description: '围绕防御塔与核心生存构筑的守护组合。',
+    boonIds: ['core', 'titan', 'bulwark', 'harvest', 'greed', 'scholar'],
+  },
+];
+
+// 把指定恩赐包中尚未存在的恩赐补充进配置，返回新增数量。
+export function applyBoonPackToConfig(config: GameConfig, packId: string): number {
+  const pack = BOON_PACKS.find((item) => item.id === packId);
+  if (!pack) return 0;
+  let added = 0;
+  const existing = new Set(config.boons.map((boon) => boon.id));
+  for (const boonId of pack.boonIds) {
+    if (existing.has(boonId)) continue;
+    const source = DEFAULT_BOONS.find((boon) => boon.id === boonId);
+    if (!source) continue;
+    config.boons.push(cloneConfig(source));
+    existing.add(boonId);
+    added += 1;
+  }
+  return added;
+}
+
+// 随机返回一个恩赐包编号，供内容库“随机组合”按钮使用。
+export function randomBoonPackId(seed = Math.random()): string {
+  const index = Math.floor(seed * BOON_PACKS.length) % BOON_PACKS.length;
+  return BOON_PACKS[Math.max(0, index)].id;
 }

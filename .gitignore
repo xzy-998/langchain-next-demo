@@ -49,3 +49,6 @@ Thumbs.db
 
 # 本地模型配置密钥与加密数据，绝不提交远程。
 /config/
+
+# 桌面端打包输出目录。
+apps/pixi-arpg/release

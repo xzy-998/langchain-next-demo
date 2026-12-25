@@ -53,9 +53,45 @@ export function makeText(content: string, opts: TextOpts = {}): Text {
   return text;
 }
 
-// 仅在文本内容改变时写入，避免重复排版。
-export function setText(target: Text, value: string): void {
+const fittedTextCache = new WeakMap<Text, { full: string; max: number }>();
+
+// 仅在文本内容改变时写入，避免重复排版；传入 maxWidth 时按可用宽度自动截断并追加省略号。
+export function setText(target: Text, value: string, maxWidth?: number): void {
+  if (maxWidth === undefined || maxWidth <= 0) {
+    fittedTextCache.delete(target);
+    if (target.text !== value) target.text = value;
+    return;
+  }
+  const cached = fittedTextCache.get(target);
+  if (cached && cached.full === value && cached.max === maxWidth) return;
+  fittedTextCache.set(target, { full: value, max: maxWidth });
   if (target.text !== value) target.text = value;
+  if (target.width <= maxWidth) return;
+  let trimmed = value;
+  while (trimmed.length > 1 && target.width > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+    target.text = `${trimmed}…`;
+  }
+}
+
+// 按最大高度适配多行文本：先等比缩小字号与行高，仍超出时从尾部截断并补省略号，避免压住下方按钮与徽标。
+export function fitTextHeight(target: Text, value: string, maxHeight: number, baseSize: number, baseLineHeight: number, minSize = 11): void {
+  target.style.fontSize = baseSize;
+  target.style.lineHeight = baseLineHeight;
+  target.text = value;
+  if (target.height <= maxHeight) return;
+  // 按高度比例同步缩小字号与行高，并保留可读下限。
+  const ratio = maxHeight / Math.max(1, target.height);
+  const size = Math.max(minSize, Math.floor(baseSize * ratio));
+  const lineHeight = Math.max(Math.round(size * 1.25), Math.floor(baseLineHeight * ratio));
+  target.style.fontSize = size;
+  target.style.lineHeight = lineHeight;
+  if (target.height <= maxHeight) return;
+  const chars = Array.from(value);
+  while (chars.length > 1 && target.height > maxHeight) {
+    chars.pop();
+    target.text = `${chars.join('')}…`;
+  }
 }
 
 // 绘制带切角的暗色面板，并可附带顶部高亮线。
@@ -218,6 +254,7 @@ export interface ButtonOptions {
 export interface UiButton {
   view: Container;
   setLabel: (label: string) => void;
+  setSubLabel: (label: string) => void;
   setEnabled: (enabled: boolean) => void;
 }
 
@@ -244,8 +281,20 @@ export function makeButton(opts: ButtonOptions): UiButton {
   root.addChild(bg, glow, label);
 
   let sub: Container | null = null;
-  if (opts.subLabel) {
-    const cap = makeKeyCap(opts.subLabel, { size: 'sm' });
+  let subText = opts.subLabel ?? '';
+  // 根据主标签与副键帽宽度重新居中排布按钮内容。
+  const layout = (): void => {
+    if (sub) {
+      root.removeChild(sub);
+      sub.destroy({ children: true });
+      sub = null;
+    }
+    if (!subText.trim()) {
+      label.anchor.set(0.5);
+      label.position.set(width / 2, height / 2);
+      return;
+    }
+    const cap = makeKeyCap(subText, { size: 'sm' });
     const gap = 12;
     const total = label.width + gap + cap.width;
     const startX = (width - total) / 2;
@@ -255,9 +304,8 @@ export function makeButton(opts: ButtonOptions): UiButton {
     cap.alpha = opts.primary ? 0.85 : 0.7;
     sub = cap;
     root.addChild(cap);
-  } else {
-    label.position.set(width / 2, height / 2);
-  }
+  };
+  layout();
 
   let enabled = true;
   let hovered = false;
@@ -322,6 +370,13 @@ export function makeButton(opts: ButtonOptions): UiButton {
     view: root,
     setLabel(next: string) {
       setText(label, next);
+      layout();
+      redraw();
+    },
+    setSubLabel(next: string) {
+      subText = next;
+      layout();
+      redraw();
     },
     setEnabled(next: boolean) {
       enabled = next;

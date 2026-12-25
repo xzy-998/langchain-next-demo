@@ -36,14 +36,30 @@ export function hexColor(value: number): string {
   return `#${Math.max(0, Math.min(0xffffff, Math.round(value))).toString(16).padStart(6, '0')}`;
 }
 
-// 组装字段外壳，包含标签、控件、提示与校验警告区域。
+let fieldSeq = 0;
+
+// 组装字段外壳，包含与控件关联的标签、控件、提示与校验警告区域。
 function fieldShell(label: string, control: HTMLElement, hint?: string): { wrap: HTMLElement; warn: HTMLElement } {
   const wrap = el('div', 'lc-field');
-  const head = el('span', 'lc-field-label', label);
+  if (!control.id) {
+    fieldSeq += 1;
+    control.id = `lc-field-${fieldSeq}`;
+  }
+  const head = el('label', 'lc-field-label', label);
+  head.htmlFor = control.id;
   const warn = el('span', 'lc-field-warn');
+  warn.id = `${control.id}-warn`;
   warn.hidden = true;
+  const describedBy: string[] = [];
   append(wrap, head, control);
-  if (hint) wrap.append(el('span', 'lc-field-hint', hint));
+  if (hint) {
+    const hintEl = el('span', 'lc-field-hint', hint);
+    hintEl.id = `${control.id}-hint`;
+    describedBy.push(hintEl.id);
+    wrap.append(hintEl);
+  }
+  describedBy.push(warn.id);
+  control.setAttribute('aria-describedby', describedBy.join(' '));
   wrap.append(warn);
   return { wrap, warn };
 }
@@ -57,14 +73,16 @@ export interface TextFieldOptions {
   maxLength?: number;
   mono?: boolean;
   wide?: boolean;
+  readOnly?: boolean;
   validate?: (value: string) => string | null;
 }
 
-// 创建单行文本输入字段，可附带即时校验提示。
+// 创建单行文本输入字段，可附带即时校验提示与只读状态。
 export function textField(options: TextFieldOptions): HTMLElement {
-  const input = el('input', `lc-input${options.mono ? ' lc-input-mono' : ''}`);
+  const input = el('input', `lc-input${options.mono ? ' lc-input-mono' : ''}${options.readOnly ? ' lc-input-readonly' : ''}`);
   input.type = 'text';
   input.value = options.value;
+  input.readOnly = Boolean(options.readOnly);
   if (options.placeholder) input.placeholder = options.placeholder;
   if (options.maxLength) input.maxLength = options.maxLength;
   const { wrap, warn } = fieldShell(options.label, input, options.hint);
@@ -75,6 +93,8 @@ export function textField(options: TextFieldOptions): HTMLElement {
     warn.textContent = message ?? '';
     warn.hidden = !message;
     wrap.classList.toggle('lc-field-invalid', Boolean(message));
+    if (message) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
   };
   input.addEventListener('input', () => {
     options.onInput(input.value);
@@ -213,13 +233,17 @@ export interface ColorFieldOptions {
 // 创建颜色选择字段，支持取色器与十六进制文本双向同步。
 export function colorField(options: ColorFieldOptions): HTMLElement {
   const wrap = el('div', 'lc-field lc-field-color');
-  const label = el('span', 'lc-field-label', options.label);
   const row = el('div', 'lc-color-row');
   const picker = el('input', 'lc-color-picker');
   picker.type = 'color';
+  fieldSeq += 1;
+  picker.id = `lc-field-${fieldSeq}`;
+  const label = el('label', 'lc-field-label', options.label);
+  label.htmlFor = picker.id;
   const hex = el('input', 'lc-input lc-input-mono lc-hex-input');
   hex.type = 'text';
   hex.maxLength = 7;
+  hex.setAttribute('aria-label', `${options.label}十六进制色值`);
   let current = options.value;
   const sync = (value: number): void => {
     current = value;

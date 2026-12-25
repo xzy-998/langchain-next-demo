@@ -1,0 +1,62 @@
+name: Pixi ARPG CI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/pixi-arpg/**'
+      - '.github/workflows/pixi-arpg-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/pixi-arpg/**'
+      - '.github/workflows/pixi-arpg-ci.yml'
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/pixi-arpg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/pixi-arpg/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: CSS 守卫检查
+        run: npm run check:css
+      - name: 类型检查与前端构建
+        run: npm run build
+      - name: 自动化测试
+        run: npm test
+      - name: 生成应用图标并校验
+        run: npm run icon
+
+  package-windows:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/pixi-arpg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/pixi-arpg/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: 构建 Windows 安装包
+        run: npm run electron:build
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixi-arpg-windows
+          path: apps/pixi-arpg/release/*.exe
+          if-no-files-found: error

@@ -2,18 +2,24 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#05070f" />
     <title>余烬裂隙 · Ember Rift</title>
   </head>
   <body>
     <div id="app">
       <div class="boot">
-        <div class="boot-mark">烬</div>
-        <div class="boot-title">余烬裂隙</div>
-        <div class="boot-tip">正在点燃裂隙之火…</div>
+        <div class="boot-mark" aria-hidden="true">烬</div>
+        <h1 class="boot-title">余烬裂隙</h1>
+        <div class="boot-tip" role="status">正在点燃裂隙之火…</div>
       </div>
     </div>
+    <noscript>
+      <div class="boot" style="position: fixed; inset: 0; z-index: 50">
+        <div class="boot-title">需要启用 JavaScript</div>
+        <div class="boot-tip">请启用 JavaScript 与 WebGL 后重新载入页面。</div>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
