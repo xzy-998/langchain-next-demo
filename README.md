@@ -8,8 +8,10 @@
 - `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
 - `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
 - `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
+- `pixi-lowcode`：基于 PixiJS 的可视化演示低代码工坊，面向教学课件、功能演示与内容汇报，支持导出独立离线 HTML。
+- `pixi-arpg`：基于 PixiJS 的动作 RPG《余烬裂隙》与低代码游戏工坊，支持可运行 HTML 导出及 Electron 桌面入口。
 
-三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
+五个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`、`pixi-lowcode`、`pixi-arpg`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
 
 ## 启动
 
