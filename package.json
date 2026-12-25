@@ -13,6 +13,7 @@
     "push:ai-chat": "node scripts/push-all.mjs ai-chat",
     "push:anime-frame-studio": "node scripts/push-all.mjs anime-frame-studio",
     "push:local-project-manager": "node scripts/push-all.mjs local-project-manager",
+    "push:pixi-arpg": "node scripts/push-all.mjs pixi-arpg",
     "electron:ui": "npm --prefix apps/electron run ui --",
     "electron": "npm --prefix apps/electron run electron --"
   },
@@ -24,6 +25,7 @@
     "push:ai-chat": "只推送 ai-chat 分支到 origin（Gitee）与 github 两个远程仓库",
     "push:anime-frame-studio": "只推送 anime-frame-studio 分支到 origin（Gitee）与 github 两个远程仓库",
     "push:local-project-manager": "只推送 local-project-manager 分支到 origin（Gitee）与 github 两个远程仓库",
+    "push:pixi-arpg": "只推送 pixi-arpg 分支到 origin（Gitee）与 github 两个远程仓库",
     "electron:ui": "一键启动工作台前端和 Electron 窗口，缺少依赖时自动安装",
     "electron": "无参数时自动启动主 Vue 前端并检测实际地址；传入前端地址时直接连接且不启动前端"
   },

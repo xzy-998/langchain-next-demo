@@ -6,10 +6,11 @@
 - `anime-frame-studio`：独立的动漫分镜工作台，负责分镜生成、帧播放和媒体编辑能力。
 - `ai-chat`：独立的桌面聊天与 AI 协作功能，包含自动化流程、任务协作和 Git 工作区管理。
 - `local-project-manager`：独立的本机项目管理工具，负责项目工作区、Git、Node、Docker、Nginx、健康检查和任务管理。
+- `pixi-arpg`：独立的 PixiJS 动作 RPG《余烬裂隙》与低代码小游戏工坊，包含十种玩法、后台配置器、独立 HTML 导出与 Electron 桌面端。
 
-三个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
+四个功能分支（`anime-frame-studio`、`ai-chat`、`local-project-manager`、`pixi-arpg`）分别维护其产品能力，按需求整合，不默认合并到 `master`。
 
-本仓库包含 NestJS 后端、Vue 3 网页前端和 Electron 安装包配置工具。
+本仓库包含 NestJS 后端、Vue 3 网页前端和 Electron 安装包配置工具，`apps/pixi-arpg` 分支另含独立的 PixiJS 小游戏项目。
 
 Electron 子项目是可视化打包工具：第一次请按 [NSIS 可视化打包工具首次使用教程](apps/electron/README.md) 用示例项目 `vue-userList` 打出安装包。接入自己的页面和自动更新时再看 [Electron 使用与功能说明](apps/electron/ELECTRON_GUIDE.md)。
 
@@ -20,6 +21,7 @@ langchain-next-demo/
 ├─ src/                         NestJS 后端
 ├─ apps/
 │  ├─ vue-frontend/             Vue 3 网页前端
+│  ├─ pixi-arpg/                余烬裂隙 · 小游戏工坊（PixiJS 动作 RPG 与创作工坊）
 │  └─ electron/                 Electron 可视化打包工具
 │  │  ├─ vue3-frontend/         安装包配置页面
 │  │  └─ vue-userList/          可替换的示例业务应用
@@ -107,7 +109,7 @@ npm run start:all
 | `npm run electron -- <前端地址>` | 直接使用指定 URL 打开 Electron，不启动前端 |
 | `npm run push:all` | 所有分支和标签同时推送到 origin（Gitee）与 github，github 上本地 master 映射为 main |
 | `npm run push:master` | 只推送 master：Gitee 推为 master，github 推为 main |
-| `npm run push:<分支名>` | 只推送指定分支到两个远程，支持 `push:ai-chat`、`push:anime-frame-studio`、`push:local-project-manager` |
+| `npm run push:<分支名>` | 只推送指定分支到两个远程，支持 `push:ai-chat`、`push:anime-frame-studio`、`push:local-project-manager`、`push:pixi-arpg` |
 
 根目录提供以上入口。不带地址时，命令启动主 Vue 前端，等待 Vite 就绪后使用实际监听地址打开 Electron；传入地址时直接连接，不启动或接管前端服务：
 
@@ -140,9 +142,28 @@ node node_modules/typescript/bin/tsc --noEmit
 
 双仓库推送统一通过 `npm run push:all` 或 `npm run push:<分支名>` 完成，封装的是 `scripts/push-all.mjs`；`scripts/prepare-start-all.mjs` 保留，需要时直接通过 `node scripts/<脚本名>` 调用。
 
+## 余烬裂隙与小游戏工坊（pixi-arpg）
+
+`apps/pixi-arpg` 是独立子项目，不依赖根目录依赖与后端服务，详见 [余烬裂隙 · 小游戏工坊](apps/pixi-arpg/README.md)。
+
+```powershell
+# 浏览器开发（http://127.0.0.1:33080）
+npm --prefix apps/pixi-arpg install
+npm --prefix apps/pixi-arpg run dev
+
+# 校验与测试
+npm --prefix apps/pixi-arpg run build
+npm --prefix apps/pixi-arpg test
+
+# 桌面端开发（先启动上面的开发服务器）与 Windows 安装包
+npm --prefix apps/pixi-arpg run electron:dev
+npm --prefix apps/pixi-arpg run electron:build
+```
+
 ## 操作文档
 
 - [Vue 3 网页前端](apps/vue-frontend/README.md)
+- [余烬裂隙 · 小游戏工坊](apps/pixi-arpg/README.md)（玩法、工坊、桌面端与数据存储）
 - [第一次使用可视化打包工具](apps/electron/README.md)（从安装依赖到打出 `.exe`）
 - [Electron 二次接入与功能说明](apps/electron/ELECTRON_GUIDE.md)（标题栏、更新、自己的业务项目）
 
