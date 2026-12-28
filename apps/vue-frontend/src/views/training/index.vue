@@ -15,7 +15,7 @@ const chat = useChatStore();
 const router = useRouter();
 const selectedModelKey = ref("");
 const durationHours = ref(12);
-const maxSamples = ref(5000);
+const maxSamples = ref(100000);
 const autoFixCode = ref(true);
 const localError = ref("");
 const now = ref(Date.now());
@@ -26,6 +26,7 @@ const fastDurations = [
   { label: "15 分钟", hours: 0.25 },
   { label: "1 小时", hours: 1 },
   { label: "12 小时", hours: 12 },
+  { label: "72 小时", hours: 72 },
 ];
 
 const categoryLabels: Record<TrainingCategory, string> = {
@@ -184,12 +185,12 @@ async function startTraining() {
   }
   const hours = Number(durationHours.value);
   const samples = Number(maxSamples.value);
-  if (!Number.isFinite(hours) || hours < 0.01 || hours > 48) {
-    localError.value = "训练时长必须在 0.01～48 小时之间。";
+  if (!Number.isFinite(hours) || hours < 0.01 || hours > 72) {
+    localError.value = "训练时长必须在 0.01～72 小时之间。";
     return;
   }
-  if (!Number.isInteger(samples) || samples < 1 || samples > 20000) {
-    localError.value = "样本上限必须是 1～20000 的整数。";
+  if (!Number.isInteger(samples) || samples < 1 || samples > 100000) {
+    localError.value = "样本上限必须是 1～100000 的整数。";
     return;
   }
   try {
@@ -330,11 +331,11 @@ onUnmounted(() => {
         </label>
         <label class="training-field">
           <span>训练时长（小时）</span>
-          <el-input-number v-model="durationHours" :min="0.01" :max="48" :step="0.25" :precision="2" :disabled="isRunning" controls-position="right" />
+          <el-input-number v-model="durationHours" :min="0.01" :max="72" :step="0.25" :precision="2" :disabled="isRunning" controls-position="right" />
         </label>
         <label class="training-field">
           <span>最大样本数</span>
-          <el-input-number v-model="maxSamples" :min="1" :max="20000" :step="100" :disabled="isRunning" controls-position="right" />
+          <el-input-number v-model="maxSamples" :min="1" :max="100000" :step="100" :disabled="isRunning" controls-position="right" />
         </label>
       </div>
 

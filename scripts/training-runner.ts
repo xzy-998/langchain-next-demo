@@ -95,7 +95,7 @@ async function resolveModelCredentials(args: Map<string, string>) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.has("list") || args.has("help")) {
-    console.log("用法：node --require ts-node/register/transpile-only scripts/training-runner.ts --hours 12 [--max-samples 5000] [--max-cycles 0] [--model 模型名] [--provider 供应商名] [--tasks id1,id2] [--no-auto-fix]");
+    console.log("用法：node --require ts-node/register/transpile-only scripts/training-runner.ts --hours 72 [--max-samples 100000] [--max-cycles 0] [--model 模型名] [--provider 供应商名] [--tasks id1,id2] [--no-auto-fix]");
     console.log("训练场任务集会自动生成短任务、长任务、超长任务、简单任务、复杂任务及记忆、缓存、压缩、分派、下一步专项样本。");
     console.log("默认每轮会话结束后按最佳变体自动修正运行策略代码（src/harness/strategy-profile.generated.ts 与前端压缩阈值文件），--no-auto-fix 可关闭。");
     return;

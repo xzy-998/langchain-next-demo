@@ -361,9 +361,9 @@ export class TrainingEngine {
     try { parsed = new URL(baseUrl); } catch { throw new Error("模型 Base URL 格式无效"); }
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("模型 Base URL 必须使用 HTTP 或 HTTPS");
     const durationHours = input.durationHours === undefined ? DEFAULT_DURATION_HOURS : Number(input.durationHours);
-    if (!Number.isFinite(durationHours) || durationHours < 0.01 || durationHours > 48) throw new Error("训练时长必须在 0.01～48 小时之间");
+    if (!Number.isFinite(durationHours) || durationHours < 0.01 || durationHours > 72) throw new Error("训练时长必须在 0.01～72 小时之间");
     const maxSamples = input.maxSamples === undefined ? DEFAULT_MAX_SAMPLES : Number(input.maxSamples);
-    if (!Number.isInteger(maxSamples) || maxSamples < 1 || maxSamples > 20000) throw new Error("样本上限必须是 1～20000 的整数");
+    if (!Number.isInteger(maxSamples) || maxSamples < 1 || maxSamples > 100000) throw new Error("样本上限必须是 1～100000 的整数");
     const maxCycles = input.maxCycles === undefined ? 0 : Number(input.maxCycles);
     if (!Number.isInteger(maxCycles) || maxCycles < 0 || maxCycles > 500) throw new Error("轮次上限必须是 0～500 的整数");
     const taskIds = Array.isArray(input.taskIds) && input.taskIds.length
