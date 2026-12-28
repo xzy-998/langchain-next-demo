@@ -1,0 +1,1340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3 Code 风格 · Visual reply 交互效果演示</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --panel-2: #f8f9fb;
+  --text: #14181f;
+  --muted: #5f6875;
+  --faint: #98a1ad;
+  --border: #e3e7ed;
+  --border-strong: #cdd4de;
+  --accent: #4f46e5;
+  --accent-2: #0ea5e9;
+  --accent-soft: #eef0ff;
+  --on-accent: #ffffff;
+  --bubble: #4f46e5;
+  --track: #eaeef3;
+  --ok: #16a34a;
+  --warn: #d97706;
+  --bad: #dc2626;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 12px 34px rgba(16, 24, 40, .07);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1117;
+  --panel: #151a22;
+  --panel-2: #1b212b;
+  --text: #e9edf3;
+  --muted: #9ba6b5;
+  --faint: #6b7686;
+  --border: #262f3c;
+  --border-strong: #394556;
+  --accent: #8b95ff;
+  --accent-2: #38bdf8;
+  --accent-soft: rgba(139, 149, 255, .14);
+  --on-accent: #0e1116;
+  --bubble: #4f46e5;
+  --track: #232c39;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 44px rgba(0, 0, 0, .45);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  transition: background .2s ease, color .2s ease;
+}
+button, input { font-family: inherit; }
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px);
+}
+.brand { display: flex; align-items: center; min-width: 0; }
+.logo {
+  position: relative;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin-right: 10px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.logo::after {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .92);
+}
+.brand-text { display: flex; flex-direction: column; min-width: 0; }
+.brand-text strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-text .sub {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thread {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 26px 20px 64px;
+}
+.msg-row.user { display: flex; justify-content: flex-end; }
+.bubble {
+  max-width: min(78%, 560px);
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--bubble);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.6;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, .18);
+}
+.msg-row.assistant { margin-top: 20px; }
+.agent-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.agent-name { margin-right: 8px; font-weight: 600; color: var(--text); }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .02em;
+}
+.pill::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.meta { color: var(--faint); font-size: 11.5px; }
+
+.visual {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  animation: cardIn .45s cubic-bezier(.22, .8, .28, 1) both;
+}
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(10px) scale(.995); }
+  to { opacity: 1; transform: none; }
+}
+.visual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.vh-left { min-width: 0; }
+.vh-title { font-size: 14.5px; font-weight: 650; letter-spacing: -.01em; }
+.vh-sub {
+  display: flex;
+  align-items: center;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.status-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
+}
+.vh-actions { display: flex; flex: 0 0 auto; margin-left: 10px; }
+.vh-actions .ghost + .ghost { margin-left: 6px; }
+.ghost {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.ghost:hover { border-color: var(--border-strong); background: var(--panel-2); color: var(--text); }
+.ghost:focus-visible,
+.vtab:focus-visible,
+.step:focus-visible,
+.bar-row:focus-visible,
+.fup:focus-visible,
+.fbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.vtabs {
+  display: flex;
+  padding: 0 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.vtabs::-webkit-scrollbar { display: none; }
+.vtab {
+  flex: 0 0 auto;
+  margin-bottom: -1px;
+  padding: 10px 12px 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
+}
+.vtab:hover { color: var(--text); }
+.vtab.is-active { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
+.vbody { padding: 16px 18px 18px; }
+.vpanel { display: none; }
+.vpanel.is-active { display: block; animation: panelIn .26s ease both; }
+@keyframes panelIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+.kpis { display: flex; flex-wrap: wrap; margin: -5px; }
+.kpi {
+  flex: 1 1 150px;
+  margin: 5px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+.kpi-val {
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.kpi-val.is-small { font-size: 21px; }
+.kpi-val .sep {
+  margin: 0 2px;
+  color: var(--faint);
+  font-size: 16px;
+  font-weight: 400;
+  vertical-align: 2px;
+}
+.kpi-label { margin-top: 5px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 16px 0 8px;
+}
+.section-head h3 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .01em; }
+.hint { font-size: 11.5px; color: var(--faint); }
+.bars { margin-top: 6px; }
+.bar-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.bar-row + .bar-row { margin-top: 2px; }
+.bar-row:hover { background: var(--panel-2); }
+.bar-row.is-active { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.bar-name {
+  flex: 0 0 168px;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bar-track {
+  flex: 1 1 auto;
+  height: 10px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--track);
+}
+.bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width .7s cubic-bezier(.22, .8, .28, 1);
+}
+.bars.is-grown .bar-fill { width: var(--w); }
+.bar-num {
+  flex: 0 0 52px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.bar-detail {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.bar-detail strong { color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+.steps { display: flex; flex-wrap: wrap; margin: -4px; }
+.step {
+  display: flex;
+  flex: 1 1 calc(33.333% - 8px);
+  align-items: flex-start;
+  min-width: 210px;
+  margin: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+.step:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.step.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.step-num {
+  flex: 0 0 auto;
+  width: 24px;
+  margin-right: 6px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.step-body { display: flex; flex-direction: column; min-width: 0; }
+.step-body strong {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.step-desc { margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.step-detail {
+  margin-top: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+.step-detail.is-flash { animation: flash .5s ease both; }
+@keyframes flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent); }
+  100% { box-shadow: 0 0 0 7px transparent; }
+}
+.sd-top { display: flex; align-items: center; flex-wrap: wrap; }
+.sd-index { margin-right: 8px; color: var(--accent); font-family: var(--mono); font-size: 11px; }
+.sd-name { font-family: var(--mono); font-size: 13px; font-weight: 650; }
+.sd-short { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+.sd-desc { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.sd-nav { display: flex; margin-top: 10px; }
+.sd-nav .ghost + .ghost { margin-left: 8px; }
+.flow { display: flex; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.flow-label { margin-right: 8px; color: var(--faint); font-size: 11.5px; }
+.flow-chip {
+  margin: 0 6px 6px 0;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.risk-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.filters { display: flex; flex-wrap: wrap; }
+.fbtn {
+  margin: 0 6px 6px 0;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.fbtn:hover { border-color: var(--border-strong); color: var(--text); }
+.fbtn.is-active { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.search {
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 240px;
+  margin-bottom: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  outline: none;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12.5px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search::placeholder { color: var(--faint); }
+.risks { margin-top: 2px; }
+.risk {
+  --sev: var(--muted);
+  margin-bottom: 8px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sev);
+  border-radius: 10px;
+  background: var(--panel-2);
+  animation: riskIn .26s ease both;
+}
+.risk.sev-high { --sev: var(--bad); }
+.risk.sev-mid { --sev: var(--warn); }
+.risk.sev-low { --sev: var(--ok); }
+.risk-head { display: flex; align-items: center; flex-wrap: wrap; }
+.sev-badge {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sev) 13%, transparent);
+  color: var(--sev);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.risk-head strong { font-size: 13px; font-weight: 600; line-height: 1.45; }
+.risk-desc { margin: 5px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+@keyframes riskIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.empty {
+  padding: 18px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.progress-row { display: flex; align-items: center; margin: 2px 0 12px; }
+.progress-track {
+  flex: 1 1 auto;
+  height: 8px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+.progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width .4s ease;
+}
+.progress-text { flex: 0 0 auto; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.checks { margin-bottom: 12px; }
+.check {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.check:hover { border-color: var(--border-strong); }
+.check input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 10px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.check-main { display: flex; flex-direction: column; min-width: 0; }
+.check-title { font-size: 13px; font-weight: 600; line-height: 1.5; }
+.check-sub { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.check.is-done { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); background: var(--accent-soft); }
+.check.is-done .check-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+
+.reply { margin-top: 14px; font-size: 14px; line-height: 1.75; color: var(--text); }
+.reply p { margin: 0 0 8px; }
+.reply code,
+.bubble code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.bubble code {
+  border-color: rgba(255, 255, 255, .22);
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+}
+.raw {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.raw summary {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.raw summary::-webkit-details-marker { display: none; }
+.raw summary::before {
+  content: '▸';
+  margin-right: 8px;
+  color: var(--faint);
+  font-size: 11px;
+  transition: transform .15s ease;
+}
+.raw[open] summary::before { transform: rotate(90deg); }
+.raw-body { padding: 0 14px 13px; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.raw-body p { margin: 0 0 6px; }
+
+.followups { display: flex; flex-wrap: wrap; margin-top: 18px; }
+.fup {
+  margin: 0 8px 8px 0;
+  padding: 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, transform .15s ease;
+}
+.fup:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+.fup::before { content: '↳ '; color: var(--faint); }
+
+body.is-overlay { overflow: hidden; }
+.visual:fullscreen,
+.visual.is-expanded {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+}
+.visual.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  animation: none;
+  box-shadow: none;
+}
+.visual:fullscreen { animation: none; }
+.visual:fullscreen .visual-head,
+.visual:fullscreen .vtabs,
+.visual.is-expanded .visual-head,
+.visual.is-expanded .vtabs { background: var(--panel); }
+.visual:fullscreen .vbody,
+.visual.is-expanded .vbody {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 22px 24px 32px;
+}
+
+.tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  max-width: 280px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #0f141c;
+  color: #f5f7fa;
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .28);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease;
+}
+.tooltip.is-on { opacity: 1; }
+.tooltip strong { display: block; margin-bottom: 2px; font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.tooltip span { color: #c7d0dc; font-size: 11.5px; }
+.toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  z-index: 70;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #11161f;
+  color: #f5f7fa;
+  font-size: 12.5px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .28);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 10px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 680px) {
+  .topbar { padding: 9px 12px; }
+  .thread { padding: 18px 12px 48px; }
+  .visual-head { flex-wrap: wrap; padding: 11px 12px; }
+  .vh-actions { margin-left: 0; margin-top: 8px; }
+  .vbody { padding: 13px 12px 14px; }
+  .bar-name { flex-basis: 112px; font-size: 11px; }
+  .kpi { flex-basis: calc(50% - 10px); }
+  .kpi-val { font-size: 22px; }
+  .step { flex-basis: calc(50% - 8px); min-width: 0; }
+  .sd-short { flex-basis: 100%; margin-top: 2px; margin-left: 0; }
+  .search { flex-basis: 100%; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    transition-duration: .001ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div class="brand-text">
+      <strong>T3 Code 风格 · Visual reply 演示</strong>
+      <span class="sub">内联可交互 HTML · 离线单文件 · 沙箱内运行</span>
+    </div>
+  </div>
+  <button class="ghost" id="themeBtn" type="button">深色</button>
+</header>
+
+<main class="thread">
+  <div class="msg-row user">
+    <div class="bubble">分析一下 <code>998_code</code> 当前项目，做成一张能点、能筛的可交互看板。</div>
+  </div>
+
+  <article class="msg-row assistant">
+    <div class="agent-head">
+      <span class="avatar" aria-hidden="true">A</span>
+      <span class="agent-name">Agent</span>
+      <span class="pill">HTML render</span>
+      <span class="meta">刚刚</span>
+    </div>
+
+    <section class="visual" id="visualCard" aria-label="998_code 项目全景可交互看板">
+      <div class="visual-head">
+        <div class="vh-left">
+          <div class="vh-title">998_code · 项目全景</div>
+          <div class="vh-sub"><span class="status-dot" aria-hidden="true"></span>ai-chat @ c017447 · 125 commits</div>
+        </div>
+        <div class="vh-actions">
+          <button class="ghost" id="replayBtn" type="button">重播动画</button>
+          <button class="ghost" id="fsBtn" type="button">全屏</button>
+        </div>
+      </div>
+
+      <div class="vtabs" role="tablist" aria-label="看板页签">
+        <button class="vtab is-active" id="vtab-scale" role="tab" aria-selected="true" aria-controls="vpanel-scale" data-vtab="scale" type="button">规模</button>
+        <button class="vtab" id="vtab-arch" role="tab" aria-selected="false" aria-controls="vpanel-arch" data-vtab="arch" tabindex="-1" type="button">架构</button>
+        <button class="vtab" id="vtab-risks" role="tab" aria-selected="false" aria-controls="vpanel-risks" data-vtab="risks" tabindex="-1" type="button">风险</button>
+        <button class="vtab" id="vtab-next" role="tab" aria-selected="false" aria-controls="vpanel-next" data-vtab="next" tabindex="-1" type="button">下一步</button>
+      </div>
+
+      <div class="vbody">
+        <section class="vpanel is-active" id="vpanel-scale" data-vpanel="scale" role="tabpanel" aria-labelledby="vtab-scale">
+          <div class="kpis">
+            <div class="kpi">
+              <div class="kpi-val"><span data-count="6719">0</span></div>
+              <div class="kpi-label">后端源码行数 · 55 个非测试文件</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-val"><span data-count="16246">0</span></div>
+              <div class="kpi-label">前端源码行数 · 60 个源文件</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-val is-small"><span data-count="22">0</span><span class="sep">/</span><span data-count="5">0</span><span class="sep">/</span><span data-count="65">0</span></div>
+              <div class="kpi-label">测试文件 · 后端 / 前端 / Electron</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-val"><span data-count="125">0</span></div>
+              <div class="kpi-label">提交次数 · ai-chat 分支</div>
+            </div>
+          </div>
+          <div class="section-head">
+            <h3>后端核心文件（行数 Top 10）</h3>
+            <span class="hint">悬停看说明 · 点击固定明细</span>
+          </div>
+          <div class="bars" id="backendBars"></div>
+          <div class="bar-detail" id="barDetail" aria-live="polite">点击任意条目查看文件职责；悬停可快速查看。</div>
+        </section>
+
+        <section class="vpanel" id="vpanel-arch" data-vpanel="arch" role="tabpanel" aria-labelledby="vtab-arch">
+          <div class="section-head">
+            <h3>请求处理链路 · 12 个插件</h3>
+            <span class="hint" id="stepPos">1 / 12</span>
+          </div>
+          <div class="steps" id="steps"></div>
+          <div class="step-detail" id="stepDetail" aria-live="polite">
+            <div class="sd-top">
+              <span class="sd-index" id="sdIndex">01 / 12</span>
+              <strong class="sd-name" id="sdName"></strong>
+              <span class="sd-short" id="sdShort"></span>
+            </div>
+            <p class="sd-desc" id="sdDesc"></p>
+            <div class="sd-nav">
+              <button class="ghost" id="stepPrev" type="button">← 上一步</button>
+              <button class="ghost" id="stepNext" type="button">下一步 →</button>
+            </div>
+          </div>
+          <div class="flow">
+            <span class="flow-label">常见入口</span>
+            <span class="flow-chip">聊天 /goal</span>
+            <span class="flow-chip">子代理分派</span>
+            <span class="flow-chip">工作流</span>
+            <span class="flow-chip">自动化</span>
+            <span class="flow-chip">桌面安装版</span>
+          </div>
+        </section>
+
+        <section class="vpanel" id="vpanel-risks" data-vpanel="risks" role="tabpanel" aria-labelledby="vtab-risks">
+          <div class="risk-tools">
+            <div class="filters" id="riskFilters" role="group" aria-label="按严重度筛选">
+              <button class="fbtn is-active" data-sev="all" aria-pressed="true" type="button">全部</button>
+              <button class="fbtn" data-sev="high" aria-pressed="false" type="button">高 3</button>
+              <button class="fbtn" data-sev="mid" aria-pressed="false" type="button">中 5</button>
+              <button class="fbtn" data-sev="low" aria-pressed="false" type="button">低 3</button>
+            </div>
+            <input class="search" id="riskSearch" type="search" placeholder="搜索风险关键词…" aria-label="搜索风险">
+          </div>
+          <div class="risks" id="riskList"></div>
+          <div class="empty" id="riskEmpty" hidden>没有匹配的风险项，换个关键词试试。</div>
+        </section>
+
+        <section class="vpanel" id="vpanel-next" data-vpanel="next" role="tabpanel" aria-labelledby="vtab-next">
+          <div class="progress-row">
+            <div class="progress-track" id="progressTrack" role="progressbar" aria-label="下一步完成进度" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-text" id="progressText">0 / 6</div>
+          </div>
+          <div class="checks" id="checklist"></div>
+          <button class="ghost" id="resetSteps" type="button">重置清单</button>
+        </section>
+      </div>
+    </section>
+
+    <div class="reply">
+      <p>上面这张看板是内联在回复里的 HTML，全部离线、沙箱内运行。四个页签对应 <strong>规模 / 架构 / 风险 / 下一步</strong>：条形图可以悬停或点击看明细，处理链路可以逐步点选，风险支持按等级筛选与关键词搜索，清单勾选会自动保存在本地。</p>
+      <p>想继续看哪一块，直接点下面的追问。</p>
+    </div>
+
+    <details class="raw">
+      <summary>查看纯文本摘要</summary>
+      <div class="raw-body">
+        <p>998_code 是一个 Electron 44.0.0 桌面端 + Vue 3.5 + NestJS 后端的本地 AI 编码工作台：后端 55 个非测试文件共 6,719 行，前端 60 个源文件共 16,246 行；测试文件为后端 22、前端 5、Electron 65（另有 7 个 .test.ts）；ai-chat 分支累计 125 次提交。</p>
+        <p>后端由 12 个插件组成请求处理链路，内置 20 个工具、49 条路由；前端 9 个页面、40 条斜杠命令；Electron 侧 workbench 顶层 95 个 JS 文件约 13,563 行。</p>
+        <p>主要风险集中在三个大文件（前端 chat.ts、后端 workspace.ts、mcp-manager.ts）、前后端手写契约与测试粒度；下一步优先拆分大文件、提取共享契约并细化单测。</p>
+      </div>
+    </details>
+  </article>
+
+  <div class="followups" aria-label="追问建议">
+    <button class="fup" data-vtab-target="risks" type="button">风险按严重度排一下</button>
+    <button class="fup" data-vtab-target="arch" type="button">这 12 个插件怎么串起来的？</button>
+    <button class="fup" data-vtab-target="next" type="button">下一步优先做什么？</button>
+  </div>
+</main>
+
+<div class="tooltip" id="tooltip" role="status"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict'
+
+  const THEME_KEY = 't3-demo-theme'
+  const STEPS_KEY = 't3-demo-steps'
+
+  const BAR_DATA = [
+    { name: 'workspace.ts', lines: 984, note: '10 个工作区工具：读写文件、列目录、搜索、打补丁、终端与后台进程，全部限制在授权目录内。' },
+    { name: 'mcp-manager.ts', lines: 511, note: 'MCP 服务器配置、连接生命周期与工具增量注册；服务器改名会重建连接。' },
+    { name: 'dispatch-runner.ts', lines: 466, note: '子代理分派：拆任务、并行执行、进度事件与结果汇总。' },
+    { name: 'chat.service.ts', lines: 457, note: '会话主流程：消息持久化、运行控制与事件分发。' },
+    { name: 'agent-loop.ts', lines: 414, note: '智能体循环：思考 → 工具调用 → 结果回填，直到给出最终回复。' },
+    { name: 'automation-engine.ts', lines: 292, note: '定时与触发式自动化任务的调度、重试与日志。' },
+    { name: 'chat.controller.ts', lines: 263, note: '核心会话入口，SSE 流式输出。' },
+    { name: 'workflow-runner.ts', lines: 225, note: '工作流编排：节点执行、超时判定与结果传递。' },
+    { name: 'automation-runner.ts', lines: 165, note: '自动化单次执行与日志落盘。' },
+    { name: 'llm.ts', lines: 152, note: 'OpenAI 兼容模型适配与重试。' }
+  ]
+
+  const PLUGINS = [
+    { name: 'toolsPlugin', desc: '工具注册表与带防护的执行管道', detail: '集中注册 20 个内置工具；执行前做路径、命令与权限校验，统一产出工具调用事件。' },
+    { name: 'systemPromptPlugin', desc: '按插槽拼装系统提示词', detail: '把身份说明、回复排版、工具约束与技能清单按顺序拼成系统提示词；中文回复的排版规则就在这一层。' },
+    { name: 'llmPlugin', desc: 'OpenAI 兼容模型适配与重试', detail: '对接兼容 Chat Completions 的服务商；统一处理流式输出、图片批次与失败重试。' },
+    { name: 'skillsPlugin', desc: '$技能名 触发内置技能', detail: '消息里出现 $技能名 时注入对应技能说明并限定其生效范围，不改变其他工具。' },
+    { name: 'compactPlugin', desc: '上下文压缩', detail: '当会话接近上下文上限时压缩较早消息，保留近期关键事实与未完成计划。' },
+    { name: 'planToolPlugin', desc: 'update_plan 计划工具', detail: '向模型提供更新计划的能力；计划模式下的等待用户确认在这里流转。' },
+    { name: 'workspacePlugin', desc: '10 个工作区工具', detail: '文件读写、列目录、搜索、打补丁、终端与后台进程，全部限制在授权目录内。' },
+    { name: 'browserPlugin', desc: '6 个内置浏览器工具', detail: '通过系统 Edge 的 CDP 控制标签页；仅桌面安装版在运行时注册。' },
+    { name: 'approvalPlugin', desc: '审批门', detail: '权限四档与审批白名单在这一层生效：需要确认的工具调用先挂起，通过后再继续。' },
+    { name: 'createHooksPlugin()', desc: 'hooks.json 扩展点', detail: '读取工作区的 hooks.json，在工具调用前后等生命周期插入自定义命令。' },
+    { name: 'mcpPlugin', desc: 'MCP 工具增量注册', detail: '从 mcp-manager 拉取已连接服务器的工具并补进工具注册表；服务器改名时重建连接。' },
+    { name: 'agentLoopPlugin', desc: '智能体循环', detail: '驱动完整回合：请求模型、执行工具、追加结果，直到模型给出最终回复或达到步数上限。' }
+  ]
+
+  const RISKS = [
+    { sev: 'high', title: '前端 chat.ts 2,730 行', desc: '会话状态、持久化、SSE 事件与多窗口逻辑集中在单一 store 文件，改动影响面大，测试粒度偏粗。' },
+    { sev: 'high', title: '后端 workspace.ts 984 行', desc: '10 个工作区工具同处一个文件，路径与命令安全校验同业务逻辑耦合，拆分与审查成本高。' },
+    { sev: 'high', title: '前后端契约手写', desc: 'SSE 事件与路由 DTO 没有共享类型定义，字段调整依赖两端同步修改，容易漏改。' },
+    { sev: 'mid', title: 'mcp-manager.ts 511 行', desc: 'MCP 配置解析、连接生命周期、工具注册与重命名重建集中在同一文件，回归时难以隔离。' },
+    { sev: 'mid', title: 'CSS 体量偏大', desc: '样式分散在多个全局样式表与组件中，历史遗留较多，未使用样式的清理需要反复核对。' },
+    { sev: 'mid', title: '测试粒度粗', desc: '现有测试以集成与端到端为主，纯函数与状态迁移的单测覆盖不足，失败定位偏慢。' },
+    { sev: 'mid', title: '外部 / 原生依赖多', desc: 'Electron、makensis、系统 Edge CDP 等依赖机器环境，CI 与本地行为容易不一致。' },
+    { sev: 'mid', title: '自动化与工作流规则多', desc: '重试、超时、恢复与队列分支多，单次改动需要覆盖的组合多，回归成本高。' },
+    { sev: 'low', title: 'workflows / workspaces 无独立 Nest 模块', desc: '职责通过 service 组合实现，结构清晰度略弱，但不影响当前功能与维护。' },
+    { sev: 'low', title: '分支长期分离', desc: 'ai-chat 与 master 差异大，整体合入风险高，需要分批沉淀与验证。' },
+    { sev: 'low', title: '仓库心智负担', desc: '后端、前端、桌面端与测试有四套运行方式，新成员上手依赖文档与脚本。' }
+  ]
+
+  const CHECK_ITEMS = [
+    { title: '拆 stores/chat.ts', sub: '按会话状态、流事件、持久化拆成 3 个模块' },
+    { title: '拆 workspace.ts', sub: '按文件读写、搜索、终端与后台进程、补丁拆组' },
+    { title: '建共享契约', sub: '把 SSE 事件和路由 DTO 提取为前后端共享类型' },
+    { title: '细化测试', sub: '给纯函数和状态迁移补单测，缩短反馈周期' },
+    { title: '评估主干沉淀', sub: '把稳定部分分批合入 master，减小分支差异' },
+    { title: '保持发布节奏', sub: '桌面端发布前保留全量回归，包括 native 安装包测试' }
+  ]
+
+  const SEV_TEXT = { high: '高', mid: '中', low: '低' }
+
+  function readJson (key, fallback) {
+    try {
+      const raw = localStorage.getItem(key)
+      return raw == null ? fallback : JSON.parse(raw)
+    } catch {
+      return fallback
+    }
+  }
+
+  function writeJson (key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch {}
+  }
+
+  const themeBtn = document.getElementById('themeBtn')
+  function applyTheme (theme) {
+    document.documentElement.setAttribute('data-theme', theme)
+    const dark = theme === 'dark'
+    themeBtn.textContent = dark ? '浅色' : '深色'
+    themeBtn.setAttribute('aria-label', dark ? '切换为浅色主题' : '切换为深色主题')
+  }
+  function initialTheme () {
+    try {
+      const saved = localStorage.getItem(THEME_KEY)
+      if (saved === 'light' || saved === 'dark') return saved
+    } catch {}
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
+  let theme = initialTheme()
+  applyTheme(theme)
+  themeBtn.addEventListener('click', () => {
+    theme = theme === 'dark' ? 'light' : 'dark'
+    applyTheme(theme)
+    try { localStorage.setItem(THEME_KEY, theme) } catch {}
+  })
+
+  let toastTimer = 0
+  const toastEl = document.getElementById('toast')
+  function toast (message) {
+    toastEl.textContent = message
+    toastEl.classList.add('is-on')
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-on'), 1800)
+  }
+
+  const tabs = Array.from(document.querySelectorAll('.vtab'))
+  const panels = Array.from(document.querySelectorAll('.vpanel'))
+  const visualCard = document.getElementById('visualCard')
+  const countFrames = new WeakMap()
+
+  function animateCounts (root) {
+    if (!root) return
+    root.querySelectorAll('[data-count]').forEach(el => {
+      const target = Number(el.dataset.count) || 0
+      const prev = countFrames.get(el)
+      if (prev) cancelAnimationFrame(prev)
+      const start = performance.now()
+      const duration = 750
+      function tick (now) {
+        const p = Math.min(1, (now - start) / duration)
+        const eased = 1 - Math.pow(1 - p, 3)
+        el.textContent = Math.round(target * eased).toLocaleString('en-US')
+        if (p < 1) countFrames.set(el, requestAnimationFrame(tick))
+        else countFrames.delete(el)
+      }
+      el.textContent = '0'
+      countFrames.set(el, requestAnimationFrame(tick))
+    })
+  }
+
+  const barsEl = document.getElementById('backendBars')
+  const barDetail = document.getElementById('barDetail')
+  const tooltipEl = document.getElementById('tooltip')
+  const maxLines = BAR_DATA.reduce((max, item) => Math.max(max, item.lines), 0)
+  const barRows = []
+
+  function positionTooltip (x, y) {
+    const rect = tooltipEl.getBoundingClientRect()
+    const pad = 14
+    let left = x + pad
+    let top = y + pad
+    if (left + rect.width > window.innerWidth - 8) left = x - rect.width - pad
+    if (top + rect.height > window.innerHeight - 8) top = y - rect.height - pad
+    tooltipEl.style.left = Math.max(8, left) + 'px'
+    tooltipEl.style.top = Math.max(8, top) + 'px'
+  }
+
+  function showTooltip (event, item) {
+    tooltipEl.textContent = ''
+    const title = document.createElement('strong')
+    title.textContent = item.name + ' · ' + item.lines.toLocaleString('en-US') + ' 行'
+    const note = document.createElement('span')
+    note.textContent = item.note
+    tooltipEl.append(title, note)
+    tooltipEl.classList.add('is-on')
+    positionTooltip(event.clientX, event.clientY)
+  }
+
+  function hideTooltip () {
+    tooltipEl.classList.remove('is-on')
+  }
+
+  function selectBar (item, row) {
+    barRows.forEach(r => r.classList.toggle('is-active', r === row))
+    barDetail.textContent = ''
+    const strong = document.createElement('strong')
+    strong.textContent = item.name
+    const rest = document.createTextNode(' · ' + item.lines.toLocaleString('en-US') + ' 行 — ' + item.note)
+    barDetail.append(strong, rest)
+  }
+
+  function renderBars () {
+    BAR_DATA.forEach(item => {
+      const row = document.createElement('button')
+      row.type = 'button'
+      row.className = 'bar-row'
+
+      const name = document.createElement('span')
+      name.className = 'bar-name'
+      name.textContent = item.name
+
+      const track = document.createElement('span')
+      track.className = 'bar-track'
+      const fill = document.createElement('span')
+      fill.className = 'bar-fill'
+      fill.style.setProperty('--w', (item.lines / maxLines * 100).toFixed(1) + '%')
+      track.appendChild(fill)
+
+      const num = document.createElement('span')
+      num.className = 'bar-num'
+      num.textContent = item.lines.toLocaleString('en-US')
+
+      row.append(name, track, num)
+      row.addEventListener('mouseenter', event => showTooltip(event, item))
+      row.addEventListener('mousemove', event => positionTooltip(event.clientX, event.clientY))
+      row.addEventListener('mouseleave', hideTooltip)
+      row.addEventListener('blur', hideTooltip)
+      row.addEventListener('click', () => selectBar(item, row))
+
+      barRows.push(row)
+      barsEl.appendChild(row)
+    })
+  }
+
+  function animateBars () {
+    barsEl.classList.remove('is-grown')
+    void barsEl.offsetWidth
+    requestAnimationFrame(() => barsEl.classList.add('is-grown'))
+  }
+
+  const stepsEl = document.getElementById('steps')
+  const stepPos = document.getElementById('stepPos')
+  const stepDetail = document.getElementById('stepDetail')
+  const sdIndex = document.getElementById('sdIndex')
+  const sdName = document.getElementById('sdName')
+  const sdShort = document.getElementById('sdShort')
+  const sdDesc = document.getElementById('sdDesc')
+  let currentStep = 0
+
+  function selectStep (index) {
+    currentStep = (index + PLUGINS.length) % PLUGINS.length
+    const plugin = PLUGINS[currentStep]
+    Array.from(stepsEl.children).forEach((el, idx) => el.classList.toggle('is-active', idx === currentStep))
+    const label = String(currentStep + 1).padStart(2, '0') + ' / ' + String(PLUGINS.length).padStart(2, '0')
+    stepPos.textContent = (currentStep + 1) + ' / ' + PLUGINS.length
+    sdIndex.textContent = label
+    sdName.textContent = plugin.name
+    sdShort.textContent = plugin.desc
+    sdDesc.textContent = plugin.detail
+  }
+
+  function renderSteps () {
+    PLUGINS.forEach((plugin, idx) => {
+      const step = document.createElement('button')
+      step.type = 'button'
+      step.className = 'step'
+      const num = document.createElement('span')
+      num.className = 'step-num'
+      num.textContent = String(idx + 1).padStart(2, '0')
+      const body = document.createElement('span')
+      body.className = 'step-body'
+      const name = document.createElement('strong')
+      name.textContent = plugin.name
+      const desc = document.createElement('span')
+      desc.className = 'step-desc'
+      desc.textContent = plugin.desc
+      body.append(name, desc)
+      step.append(num, body)
+      step.addEventListener('click', () => selectStep(idx))
+      stepsEl.appendChild(step)
+    })
+  }
+
+  document.getElementById('stepPrev').addEventListener('click', () => selectStep(currentStep - 1))
+  document.getElementById('stepNext').addEventListener('click', () => selectStep(currentStep + 1))
+
+  const riskListEl = document.getElementById('riskList')
+  const riskEmptyEl = document.getElementById('riskEmpty')
+  const riskSearchEl = document.getElementById('riskSearch')
+  const filterBtns = Array.from(document.querySelectorAll('#riskFilters .fbtn'))
+  let riskSev = 'all'
+
+  function renderRisks () {
+    const query = riskSearchEl.value.trim().toLowerCase()
+    riskListEl.textContent = ''
+    const list = RISKS.filter(risk => {
+      const matchSev = riskSev === 'all' || risk.sev === riskSev
+      const matchQuery = !query || (risk.title + ' ' + risk.desc).toLowerCase().includes(query)
+      return matchSev && matchQuery
+    })
+    list.forEach((risk, idx) => {
+      const card = document.createElement('article')
+      card.className = 'risk sev-' + risk.sev
+      card.style.animationDelay = (idx * 28) + 'ms'
+      const head = document.createElement('div')
+      head.className = 'risk-head'
+      const badge = document.createElement('span')
+      badge.className = 'sev-badge'
+      badge.textContent = SEV_TEXT[risk.sev]
+      const title = document.createElement('strong')
+      title.textContent = risk.title
+      head.append(badge, title)
+      const desc = document.createElement('p')
+      desc.className = 'risk-desc'
+      desc.textContent = risk.desc
+      card.append(head, desc)
+      riskListEl.appendChild(card)
+    })
+    riskEmptyEl.hidden = list.length > 0
+  }
+
+  filterBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      riskSev = btn.dataset.sev
+      filterBtns.forEach(b => {
+        const active = b === btn
+        b.classList.toggle('is-active', active)
+        b.setAttribute('aria-pressed', active ? 'true' : 'false')
+      })
+      renderRisks()
+    })
+  })
+  riskSearchEl.addEventListener('input', renderRisks)
+
+  const checklistEl = document.getElementById('checklist')
+  const progressFill = document.getElementById('progressFill')
+  const progressText = document.getElementById('progressText')
+  const progressTrack = document.getElementById('progressTrack')
+  let checkedSteps = readJson(STEPS_KEY, [])
+    .filter(n => Number.isInteger(n) && n >= 0 && n < CHECK_ITEMS.length)
+
+  function updateProgress () {
+    const total = CHECK_ITEMS.length
+    const done = checkedSteps.length
+    const pct = Math.round(done / total * 100)
+    progressFill.style.width = pct + '%'
+    progressText.textContent = done + ' / ' + total
+    progressTrack.setAttribute('aria-valuenow', String(done))
+  }
+
+  function renderChecklist () {
+    checklistEl.textContent = ''
+    CHECK_ITEMS.forEach((item, idx) => {
+      const done = checkedSteps.includes(idx)
+      const label = document.createElement('label')
+      label.className = 'check' + (done ? ' is-done' : '')
+      const input = document.createElement('input')
+      input.type = 'checkbox'
+      input.checked = done
+      const main = document.createElement('span')
+      main.className = 'check-main'
+      const title = document.createElement('span')
+      title.className = 'check-title'
+      title.textContent = item.title
+      const sub = document.createElement('span')
+      sub.className = 'check-sub'
+      sub.textContent = item.sub
+      main.append(title, sub)
+      input.addEventListener('change', () => {
+        if (input.checked) {
+          if (!checkedSteps.includes(idx)) checkedSteps.push(idx)
+        } else {
+          checkedSteps = checkedSteps.filter(n => n !== idx)
+        }
+        label.classList.toggle('is-done', input.checked)
+        writeJson(STEPS_KEY, checkedSteps)
+        updateProgress()
+      })
+      label.append(input, main)
+      checklistEl.appendChild(label)
+    })
+  }
+
+  document.getElementById('resetSteps').addEventListener('click', () => {
+    checkedSteps = []
+    writeJson(STEPS_KEY, checkedSteps)
+    renderChecklist()
+    updateProgress()
+    toast('清单已重置')
+  })
+
+  function setTab (name) {
+    tabs.forEach(tab => {
+      const active = tab.dataset.vtab === name
+      tab.classList.toggle('is-active', active)
+      tab.setAttribute('aria-selected', active ? 'true' : 'false')
+      tab.tabIndex = active ? 0 : -1
+    })
+    panels.forEach(panel => panel.classList.toggle('is-active', panel.dataset.vpanel === name))
+    if (name === 'scale') {
+      const scalePanel = document.getElementById('vpanel-scale')
+      animateCounts(scalePanel)
+      animateBars()
+    }
+  }
+
+  tabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => setTab(tab.dataset.vtab))
+    tab.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+      event.preventDefault()
+      const delta = event.key === 'ArrowRight' ? 1 : -1
+      const next = tabs[(idx + delta + tabs.length) % tabs.length]
+      next.focus()
+      setTab(next.dataset.vtab)
+    })
+  })
+
+  const fsBtn = document.getElementById('fsBtn')
+  let overlayFs = false
+  function setOverlayFs (on) {
+    overlayFs = on
+    visualCard.classList.toggle('is-expanded', on)
+    document.body.classList.toggle('is-overlay', on)
+    fsBtn.textContent = on ? '退出全屏' : '全屏'
+    if (on) visualCard.scrollTop = 0
+  }
+  fsBtn.addEventListener('click', async () => {
+    if (document.fullscreenElement === visualCard) {
+      try { await document.exitFullscreen() } catch {}
+      return
+    }
+    if (overlayFs) {
+      setOverlayFs(false)
+      return
+    }
+    let settled = false
+    const fallback = setTimeout(() => {
+      if (settled || document.fullscreenElement === visualCard) return
+      settled = true
+      setOverlayFs(true)
+    }, 400)
+    try {
+      await visualCard.requestFullscreen()
+      settled = true
+      clearTimeout(fallback)
+    } catch {
+      if (!settled) {
+        settled = true
+        clearTimeout(fallback)
+        setOverlayFs(true)
+      }
+    }
+  })
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === visualCard) {
+      setOverlayFs(false)
+      fsBtn.textContent = '退出全屏'
+    } else if (!overlayFs) {
+      fsBtn.textContent = '全屏'
+    }
+  })
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && overlayFs) setOverlayFs(false)
+  })
+
+  document.getElementById('replayBtn').addEventListener('click', () => {
+    const activePanel = panels.find(panel => panel.classList.contains('is-active'))
+    if (activePanel) {
+      activePanel.style.animation = 'none'
+      void activePanel.offsetWidth
+      activePanel.style.animation = ''
+      const name = activePanel.dataset.vpanel
+      if (name === 'scale') {
+        animateCounts(activePanel)
+        animateBars()
+      } else if (name === 'arch') {
+        selectStep(currentStep)
+        stepDetail.classList.remove('is-flash')
+        void stepDetail.offsetWidth
+        stepDetail.classList.add('is-flash')
+      } else if (name === 'risks') {
+        renderRisks()
+      } else if (name === 'next') {
+        progressFill.style.transition = 'none'
+        progressFill.style.width = '0%'
+        void progressFill.offsetWidth
+        progressFill.style.transition = ''
+        updateProgress()
+      }
+    }
+    toast('已重播动画')
+  })
+
+  document.querySelectorAll('.fup').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.vtabTarget
+      if (!target) return
+      setTab(target)
+      visualCard.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  })
+
+  renderBars()
+  renderSteps()
+  selectStep(0)
+  renderRisks()
+  renderChecklist()
+  updateProgress()
+
+  requestAnimationFrame(() => {
+    animateCounts(document.getElementById('vpanel-scale'))
+    animateBars()
+  })
+})()
+</script>
+</body>
+</html>

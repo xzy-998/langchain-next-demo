@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>998_code 项目分析 · T3 Code 风格</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f7;
+    --panel: #ffffff;
+    --panel-2: #fbfbfc;
+    --text: #17181b;
+    --muted: #6a6f78;
+    --border: #e5e6ea;
+    --border-strong: #d4d6dc;
+    --accent: #3b63f6;
+    --accent-soft: #eef2ff;
+    --ok: #1f8a4c;
+    --ok-soft: #e9f7ef;
+    --warn: #a66a00;
+    --warn-soft: #fff5df;
+    --bad: #c0392b;
+    --bad-soft: #fdecea;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 24px rgba(16, 24, 40, .04);
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  html[data-theme="dark"] {
+    --bg: #101214;
+    --panel: #171a1e;
+    --panel-2: #1b1f24;
+    --text: #e8eaed;
+    --muted: #969ba3;
+    --border: #272c33;
+    --border-strong: #343b44;
+    --accent: #8aa2ff;
+    --accent-soft: #1d2644;
+    --ok: #4cc38a;
+    --ok-soft: #16301f;
+    --warn: #e0a53a;
+    --warn-soft: #33270f;
+    --bad: #f27d71;
+    --bad-soft: #3a1c19;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: .88em;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+    word-break: break-word;
+  }
+  button { font-family: inherit; }
+
+  /* ---------- header ---------- */
+  .app-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
+  .header-row { display: flex; align-items: center; justify-content: space-between; padding-top: 14px; padding-bottom: 10px; }
+  .brand { display: flex; align-items: center; min-width: 0; }
+  .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-right: 10px; box-shadow: 0 0 0 4px var(--accent-soft); }
+  .brand-name { font-size: 16px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .pill { display: inline-block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px; margin-left: 10px; }
+  .header-actions { display: flex; align-items: center; }
+  .meta { color: var(--muted); font-family: var(--mono); font-size: 12px; margin-right: 12px; white-space: nowrap; }
+  .ghost-btn {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 11px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .ghost-btn:hover { border-color: var(--border-strong); background: var(--panel-2); }
+  .tabs { display: flex; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 0 auto;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 6px 11px;
+    margin-right: 2px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color .15s, background .15s;
+  }
+  .tab:hover { color: var(--text); background: var(--panel); }
+  .tab.is-active { color: var(--text); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); font-weight: 600; }
+
+  /* ---------- layout ---------- */
+  main { padding: 26px 0 60px; }
+  .tab-panel { display: none; }
+  .tab-panel.is-active { display: block; animation: fadeIn .18s ease; }
+  @keyframes fadeIn { from { opacity: .4; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  .page-head { margin-bottom: 18px; }
+  .eyebrow { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: .04em; }
+  h2 { font-size: 22px; margin: 3px 0 5px; letter-spacing: -.015em; }
+  .lead { margin: 0; color: var(--muted); max-width: 820px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 16px 18px;
+  }
+  .card + .card { margin-top: 12px; }
+  .card-title { font-size: 14px; font-weight: 650; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
+  .card-title small { color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: 11px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .row { display: flex; flex-wrap: wrap; }
+  .col { flex: 1 1 300px; min-width: 0; }
+
+  /* ---------- overview ---------- */
+  .status-strip {
+    display: flex; flex-wrap: wrap; align-items: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 16px; margin-bottom: 14px; font-size: 13px; color: var(--muted);
+  }
+  .status-item { margin-right: 18px; white-space: nowrap; }
+  .status-item b { color: var(--text); font-weight: 600; margin-left: 5px; }
+  .status-ok { color: var(--ok); font-weight: 600; }
+  .metrics { display: flex; flex-wrap: wrap; margin: -7px; }
+  .metric {
+    flex: 1 1 190px; margin: 7px; min-width: 0;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 15px 17px; cursor: pointer; text-align: left; color: inherit;
+    transition: border-color .15s, transform .15s;
+  }
+  .metric:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .metric-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .metric-value { font-size: 23px; font-weight: 660; letter-spacing: -.02em; line-height: 1.2; }
+  .metric-value small { font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 2px; }
+  .metric-sub { font-size: 12px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+  .judge-list { margin: 0; padding: 0; list-style: none; }
+  .judge-list li { display: flex; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .judge-list li:first-child { border-top: 0; }
+  .judge-mark { flex: 0 0 auto; width: 20px; font-weight: 700; }
+  .judge-ok { color: var(--ok); }
+  .judge-warn { color: var(--warn); }
+  .action-row { display: flex; flex-wrap: wrap; margin-top: 14px; }
+  .action-row .ghost-btn { margin-right: 8px; padding: 7px 13px; font-size: 13px; }
+
+  /* ---------- architecture ---------- */
+  .layer-grid { display: flex; flex-wrap: wrap; margin: -7px; }
+  .layer {
+    flex: 1 1 260px; margin: 7px; padding: 16px 18px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow); min-width: 0;
+  }
+  .layer-tag { display: inline-block; font-family: var(--mono); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 7px; margin-bottom: 8px; }
+  .layer h3 { margin: 0 0 4px; font-size: 16px; }
+  .layer p { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  .layer .facts { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+  .layer .facts li { padding: 2px 0; color: var(--muted); }
+  .flow-chain { display: flex; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .flow-node { font-family: var(--mono); font-size: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; padding: 3px 8px; margin: 3px 0; }
+  .flow-arrow { color: var(--muted); margin: 0 6px; font-size: 12px; }
+  .chain-row { padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .chain-row:first-child { border-top: 0; }
+  .chain-label { font-weight: 600; margin-bottom: 3px; }
+
+  /* ---------- bars ---------- */
+  .bars { margin-top: 2px; }
+  .bar-row { display: flex; align-items: center; margin: 5px 0; }
+  .bar-name { flex: 0 0 160px; font-family: var(--mono); font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
+  .bar-track { flex: 1; height: 9px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+  .bar-fill { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, transparent)); }
+  .bar-num { flex: 0 0 58px; text-align: right; font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* ---------- chips / lists ---------- */
+  .chip-wrap { display: flex; flex-wrap: wrap; margin: -3px; }
+  .chip { font-family: var(--mono); font-size: 11.5px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; padding: 2px 7px; margin: 3px; color: var(--muted); }
+  .chip.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); background: var(--accent-soft); }
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps li { position: relative; padding: 5px 0 5px 34px; counter-increment: step; font-size: 13px; border-top: 1px solid var(--border); }
+  .steps li:first-child { border-top: 0; }
+  .steps li::before {
+    content: counter(step, decimal-leading-zero);
+    position: absolute; left: 0; top: 7px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+    border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; line-height: 1.5;
+  }
+  .steps li b { font-weight: 600; }
+  .kv { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .kv li { padding: 4px 0; border-top: 1px solid var(--border); }
+  .kv li:first-child { border-top: 0; }
+  details.card { padding: 0; }
+  details.card > summary { cursor: pointer; padding: 14px 18px; font-weight: 650; font-size: 14px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::after { content: "+"; font-family: var(--mono); color: var(--muted); font-size: 16px; }
+  details.card[open] > summary::after { content: "−"; }
+  details.card .details-body { padding: 0 18px 15px; }
+
+  /* ---------- tests ---------- */
+  .test-grid { display: flex; flex-wrap: wrap; margin: -7px; }
+  .test-card { flex: 1 1 280px; margin: 7px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
+  .test-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .test-head h3 { margin: 0; font-size: 15px; }
+  .badge { display: inline-block; font-size: 11px; border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.bad { background: var(--bad-soft); color: var(--bad); }
+  .runner { font-family: var(--mono); font-size: 11px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; display: block; margin: 6px 0; overflow-x: auto; white-space: nowrap; }
+  .test-card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .test-card li { padding: 2px 0; }
+
+  /* ---------- risks ---------- */
+  .risk-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .filter-group { display: flex; flex-wrap: wrap; }
+  .filter-btn {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 11px; font-size: 12.5px; margin-right: 6px; cursor: pointer;
+  }
+  .filter-btn:hover { color: var(--text); }
+  .filter-btn.is-active { color: var(--text); border-color: var(--border-strong); font-weight: 600; background: var(--panel-2); }
+  .search-input {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; width: 210px; margin-top: 4px;
+  }
+  .search-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .risk { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 15px; margin-bottom: 8px; }
+  .risk-head { display: flex; align-items: center; margin-bottom: 3px; }
+  .sev { font-size: 11px; font-weight: 650; border-radius: 6px; padding: 1px 7px; margin-right: 8px; }
+  .sev-high { background: var(--bad-soft); color: var(--bad); }
+  .sev-mid { background: var(--warn-soft); color: var(--warn); }
+  .sev-low { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+  .risk-title { font-size: 13.5px; font-weight: 600; }
+  .risk p { margin: 2px 0; font-size: 12.5px; color: var(--muted); }
+  .risk .advice { color: var(--text); }
+  .risk-empty { color: var(--muted); font-size: 13px; padding: 18px; text-align: center; background: var(--panel); border: 1px dashed var(--border); border-radius: var(--radius); }
+
+  /* ---------- next steps ---------- */
+  .progress-wrap { display: flex; align-items: center; margin-bottom: 12px; }
+  .progress-track { flex: 1; height: 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: var(--accent); border-radius: 6px; transition: width .2s ease; }
+  .progress-text { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-left: 10px; white-space: nowrap; }
+  .check-item { display: flex; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); cursor: pointer; font-size: 13.5px; }
+  .check-item:first-child { border-top: 0; }
+  .check-item input { margin: 3px 10px 0 0; accent-color: var(--accent); }
+  .check-item.is-done .check-text { color: var(--muted); text-decoration: line-through; }
+  .quote { border-left: 3px solid var(--accent); padding: 8px 14px; background: var(--panel-2); border-radius: 0 8px 8px 0; color: var(--text); font-size: 13.5px; margin-top: 14px; }
+  footer { border-top: 1px solid var(--border); padding: 16px 0 30px; color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 720px) {
+    .wrap { padding: 0 14px; }
+    .bar-name { flex-basis: 120px; }
+    .meta { display: none; }
+    .metric { flex-basis: 150px; }
+    .search-input { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="wrap header-row">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-name">998_code 项目分析</span>
+      <span class="pill">T3 Code 风格 · Visual reply</span>
+    </div>
+    <div class="header-actions">
+      <span class="meta">ai-chat @ c017447</span>
+      <button id="themeToggle" class="ghost-btn" type="button" aria-label="切换主题">深色</button>
+    </div>
+  </div>
+  <nav class="wrap tabs" aria-label="报告章节">
+    <button class="tab is-active" type="button" data-tab="overview">01 概览</button>
+    <button class="tab" type="button" data-tab="architecture">02 架构</button>
+    <button class="tab" type="button" data-tab="backend">03 后端</button>
+    <button class="tab" type="button" data-tab="frontend">04 前端</button>
+    <button class="tab" type="button" data-tab="electron">05 桌面壳</button>
+    <button class="tab" type="button" data-tab="tests">06 测试</button>
+    <button class="tab" type="button" data-tab="risks">07 风险</button>
+    <button class="tab" type="button" data-tab="next">08 下一步</button>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <!-- 01 概览 -->
+  <section class="tab-panel is-active" id="tab-overview">
+    <div class="page-head">
+      <div class="eyebrow">01 · 概览</div>
+      <h2>这是一个分层清楚、完成度较高的本地优先桌面 AI 编程助手。</h2>
+      <p class="lead">后端决定怎么想与怎么做，前端决定怎么呈现，Electron 决定窗口、权限与打包。下面的数字均来自当前工作区源码统计与测试记录。</p>
+    </div>
+
+    <div class="status-strip">
+      <span class="status-item">状态<b class="status-ok">✓ 已完成</b></span>
+      <span class="status-item">范围<b>ai-chat 分支 @ c017447</b></span>
+      <span class="status-item">提交<b>125 次</b></span>
+      <span class="status-item">时间<b>2026-08-05 → 2026-12-18</b></span>
+      <span class="status-item">对象<b>998_code 桌面 AI 编程助手</b></span>
+    </div>
+
+    <div class="metrics">
+      <button class="metric" type="button" data-goto="backend">
+        <div class="metric-label">后端 src/</div>
+        <div class="metric-value">6,719<small>行</small></div>
+        <div class="metric-sub">55 个非测试文件</div>
+      </button>
+      <button class="metric" type="button" data-goto="frontend">
+        <div class="metric-label">前端 apps/vue-frontend</div>
+        <div class="metric-value">16,246<small>行</small></div>
+        <div class="metric-sub">60 个源文件</div>
+      </button>
+      <button class="metric" type="button" data-goto="electron">
+        <div class="metric-label">桌面壳 apps/electron/chat</div>
+        <div class="metric-value">≈870<small>行</small></div>
+        <div class="metric-sub">13 个文件（含测试）</div>
+      </button>
+      <button class="metric" type="button" data-goto="tests">
+        <div class="metric-label">测试文件</div>
+        <div class="metric-value">22 / 5 / 65</div>
+        <div class="metric-sub">后端 / 前端 / Electron</div>
+      </button>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-title">一页判断 <small>只需 30 秒</small></div>
+      <ul class="judge-list">
+        <li><span class="judge-mark judge-ok">✓</span><span><b>插件化内核</b>：<code>HarnessContext</code> + 12 个后端插件，能力全部由装配产生。</span></li>
+        <li><span class="judge-mark judge-ok">✓</span><span><b>事件化回合</b>：<code>message</code> / <code>reasoning</code> / <code>tool</code> / <code>plan</code> / <code>usage</code> / <code>done</code> / <code>interrupted</code> / <code>error</code>。</span></li>
+        <li><span class="judge-mark judge-ok">✓</span><span><b>安全基线</b>：路径边界、审批门、白名单、AES-256-GCM、IPC 可信来源校验。</span></li>
+        <li><span class="judge-mark judge-ok">✓</span><span><b>测试体系</b>：后端 ts-node、前端 strip-types、Electron <code>node</code> 逐文件运行三种运行器。</span></li>
+        <li><span class="judge-mark judge-warn">!</span><span><b>主要风险</b>：<code>stores/chat.ts</code>（2,730 行）与 <code>harness/plugins/workspace.ts</code>（984 行）偏大，前后端契约主要靠手写同步。</span></li>
+      </ul>
+      <div class="action-row">
+        <button class="ghost-btn" type="button" data-goto="architecture">查看架构 →</button>
+        <button class="ghost-btn" type="button" data-goto="risks">查看风险 →</button>
+        <button class="ghost-btn" type="button" data-goto="next">下一步 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 架构 -->
+  <section class="tab-panel" id="tab-architecture">
+    <div class="page-head">
+      <div class="eyebrow">02 · 架构</div>
+      <h2>三层职责清晰，边界干净。</h2>
+      <p class="lead">后端 NestJS + LangChain/LangGraph 负责智能体运行时；Vue 3 前端负责聊天工作台；Electron 负责窗口、权限、路径安全与打包。</p>
+    </div>
+
+    <div class="layer-grid">
+      <div class="layer">
+        <span class="layer-tag">src/ · NestJS 10</span>
+        <h3>后端 · 智能体运行时</h3>
+        <p>插件化内核、工具、审批、流式事件、分派、工作区、自动化、工作流、MCP。</p>
+        <ul class="facts">
+          <li>· 非测试 55 文件，6,719 行；测试 22 文件，3,290 行</li>
+          <li>· 12 个后端插件，20 个内置工具</li>
+          <li>· 49 条 HTTP 路由</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <span class="layer-tag">apps/vue-frontend · Vue 3.5</span>
+        <h3>前端 · 聊天工作台</h3>
+        <p>聊天时间线、输入区、侧栏、设置、模型库、MCP 面板、工作流与自动化页面。</p>
+        <ul class="facts">
+          <li>· 60 个源文件，16,246 行</li>
+          <li>· 9 个页面路由，40 条斜杠命令</li>
+          <li>· Pinia 3、Element Plus、xterm 6</li>
+        </ul>
+      </div>
+      <div class="layer">
+        <span class="layer-tag">apps/electron/chat · Electron 44.0.0</span>
+        <h3>桌面壳 · 窗口与安全</h3>
+        <p>窗口、后端进程生命周期、内置浏览器、终端桥接、IPC 安全、数据目录、NSIS 打包。</p>
+        <ul class="facts">
+          <li>· 13 个文件，约 870 行（含测试）</li>
+          <li>· 多窗口上限 6，单实例锁</li>
+          <li>· 与可视化工作台同仓（顶层 95 JS，13,563 行）</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-title">请求链路 <small>页面 → SSE → 事件 → 渲染</small></div>
+      <div class="chain-row">
+        <div class="chain-label">聊天请求链</div>
+        <div class="flow-chain">
+          <span class="flow-node">POST /api/chat/stream</span><span class="flow-arrow">→</span>
+          <span class="flow-node">ChatService.streamChat</span><span class="flow-arrow">→</span>
+          <span class="flow-node">AgentLoop.run</span><span class="flow-arrow">→</span>
+          <span class="flow-node">SSE 事件</span><span class="flow-arrow">→</span>
+          <span class="flow-node">readSse</span><span class="flow-arrow">→</span>
+          <span class="flow-node">Pinia chat.ts</span><span class="flow-arrow">→</span>
+          <span class="flow-node">时间线渲染</span>
+        </div>
+      </div>
+      <div class="chain-row">
+        <div class="chain-label">分派请求链</div>
+        <div class="flow-chain">
+          <span class="flow-node">POST /api/chat/dispatch</span><span class="flow-arrow">→</span>
+          <span class="flow-node">runDispatch</span><span class="flow-arrow">→</span>
+          <span class="flow-node">dispatch_subtasks</span><span class="flow-arrow">→</span>
+          <span class="flow-node">子任务编排</span><span class="flow-arrow">→</span>
+          <span class="flow-node">主模型整合</span><span class="flow-arrow">→</span>
+          <span class="flow-node">done</span>
+        </div>
+      </div>
+      <div class="chain-row">
+        <div class="chain-label">工作流请求链</div>
+        <div class="flow-chain">
+          <span class="flow-node">POST /api/workflows/run</span><span class="flow-arrow">→</span>
+          <span class="flow-node">runWorkflow</span><span class="flow-arrow">→</span>
+          <span class="flow-node">sequence / dynamic / coordinated</span>
+        </div>
+      </div>
+      <div class="chain-row">
+        <div class="chain-label">安装版链路</div>
+        <div class="flow-chain">
+          <span class="flow-node">main.js</span><span class="flow-arrow">→</span>
+          <span class="flow-node">utilityProcess.fork(backend.js)</span><span class="flow-arrow">→</span>
+          <span class="flow-node">bootstrap({ port: 0, host: "127.0.0.1", frontendRoot })</span><span class="flow-arrow">→</span>
+          <span class="flow-node">页面同源加载</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">运行约定 <small>端口与约定</small></div>
+      <ul class="kv">
+        <li>· 端口：NestJS <code>32000</code>，Vue <code>33000</code>，Swagger <code>/api-docs</code>；<code>main.ts</code> 明确拒绝 517 开头的端口，避开 Vite 默认端口。</li>
+        <li>· 联合启动：<code>npm run start:all</code> 并行启动三进程，等待 <code>127.0.0.1:32000</code> 与 <code>127.0.0.1:33000</code> 就绪后打开 <code>/#/chat</code>。</li>
+        <li>· 分支工作区链：<code>/api/workspaces/*</code> 操作任务分支的独立 worktree；<code>/api/workspace/*</code> 操作当前聊天根目录。</li>
+        <li>· 多产品线仓库：<code>master</code> 主干，另有 <code>ai-chat</code>、<code>anime-frame-studio</code>、<code>local-project-manager</code> 三条产品分支。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 03 后端 -->
+  <section class="tab-panel" id="tab-backend">
+    <div class="page-head">
+      <div class="eyebrow">03 · 后端</div>
+      <h2>一个 109 行的插件容器，撑起整套智能体运行时。</h2>
+      <p class="lead">后端按领域分 7 个模块 + 根文件，共 55 个非测试文件 6,719 行；控制器 27 条路由覆盖产品动作。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-title">核心文件规模 <small>行数 · 悬停查看说明</small></div>
+      <div class="bars" id="backendBars"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">插件装配顺序 · backendProfile <small>profile.ts 27 行</small></div>
+      <ol class="steps">
+        <li><b>toolsPlugin</b> · 工具注册表与带防护的执行管道</li>
+        <li><b>systemPromptPlugin</b> · 按插槽拼装系统提示词</li>
+        <li><b>llmPlugin</b> · OpenAI 兼容模型适配与重试</li>
+        <li><b>skillsPlugin</b> · <code>$技能名</code> 触发内置技能</li>
+        <li><b>compactPlugin</b> · 上下文压缩</li>
+        <li><b>planToolPlugin</b> · <code>update_plan</code> 计划工具</li>
+        <li><b>workspacePlugin</b> · 10 个工作区工具</li>
+        <li><b>browserPlugin</b> · 6 个内置浏览器工具</li>
+        <li><b>approvalPlugin</b> · 审批门</li>
+        <li><b>createHooksPlugin()</b> · <code>hooks.json</code> 钩子扩展点</li>
+        <li><b>mcpPlugin</b> · MCP 工具增量注册</li>
+        <li><b>agentLoopPlugin</b> · 智能体循环</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <div class="card-title">20 个内置工具 <small>另有动态 MCP 工具 mcp__&lt;key&gt;__&lt;tool&gt;</small></div>
+      <div class="chip-wrap">
+        <span class="chip accent">read_file</span><span class="chip accent">write_file</span><span class="chip accent">list_files</span><span class="chip accent">run_command</span><span class="chip accent">git_diff</span><span class="chip accent">git_command</span><span class="chip accent">run_process_background</span><span class="chip accent">process_output</span><span class="chip accent">process_stop</span><span class="chip accent">open_in_editor</span>
+        <span class="chip">browser_navigate</span><span class="chip">browser_snapshot</span><span class="chip">browser_click</span><span class="chip">browser_type</span><span class="chip">browser_evaluate</span><span class="chip">browser_close</span>
+        <span class="chip">update_plan</span><span class="chip">dispatch_subtasks</span><span class="chip">read_subtask_output</span><span class="chip">read_memory</span>
+      </div>
+      <p class="small muted" style="margin:8px 0 0;">工作区 10 个工具（accent 高亮）· 浏览器 6 个（仅桌面安装版注册）· 计划与编排 4 个。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-title">关键常量 <small>可复核数值</small></div>
+      <div class="chip-wrap">
+        <span class="chip">maxToolRounds = 8</span>
+        <span class="chip">maxFreeRounds = 2</span>
+        <span class="chip">审批等待 5 分钟</span>
+        <span class="chip">重试 10 次 / 约 1 分钟</span>
+        <span class="chip">HISTORY_MAX_MESSAGES = 120</span>
+        <span class="chip">后台进程最多 8 个</span>
+        <span class="chip">命令输出 ≤ 32,000 字符</span>
+        <span class="chip">分派 2～6 个子任务</span>
+        <span class="chip">research 并行 ≤ 4</span>
+      </div>
+    </div>
+
+    <details class="card" open>
+      <summary>会话、内联分派与工作区</summary>
+      <div class="details-body">
+        <ul class="kv">
+          <li>· <b>ChatService（457 行）</b>：<code>trackActive</code> 统一统计普通与分派回合的进行中数量；<code>setWorkspaceRoot</code> 在回合进行中或待审批时拒绝切换；构造时创建 Harness 并恢复当前工作区审批白名单。</li>
+          <li>· <b>内联分派（466 行）</b>：<code>dispatch_subtasks</code> 由主模型按需调用；<code>research</code> 只读并行，<code>work</code> 串行并经过全局写闸门；同回合只接受一次分派；长产出给整合者 2,000 字符摘录，需要时用 <code>read_subtask_output</code> 读全文。</li>
+          <li>· <b>工作区</b>：<code>git-workspaces.ts</code> 管理托管 worktree（<code>&lt;data&gt;/worktrees/&lt;sha256 前 24 位&gt;</code>）；<code>workspace-review.ts</code> 处理暂存、未暂存、未跟踪变更；<code>workspace-comparison.ts</code> 只读比较分支快照。</li>
+          <li>· <b>回合改动</b>：<code>captureTurnPatch</code> 用 <code>git diff HEAD --binary</code> 切片；<code>rollbackTurnPatch</code> 反向应用并删除新建文件；基线脏时不提供一键撤销。</li>
+        </ul>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>自动化、工作流、MCP 与代码审阅</summary>
+      <div class="details-body">
+        <ul class="kv">
+          <li>· <b>automations（569 行）</b>：一次性与间隔计划；动作支持提醒、命令、HTTP、日志关键字；<code>automations.json</code> 原子写，<code>automations.lock</code> 独占；命令复用 <code>runShell</code>，README 轮询带 ETag。</li>
+          <li>· <b>workflows（510 行）</b>：<code>sequence</code> / <code>dynamic</code> / <code>coordinated</code> 三种模式；测试角色必须用 JSON 报告并实际运行命令，<code>commandPassed</code> 要求 <code>exitCode === 0</code>、无 error / blocked / timedOut。</li>
+          <li>· <b>mcp（915 行）</b>：<code>mcp-manager.ts</code> 511 行；stdio 与 Streamable HTTP；工具名 <code>mcp__&lt;key&gt;__&lt;tool&gt;</code> 清理并截断到 64 字符；配置落盘加密，改名或连接字段变化会重建连接。</li>
+          <li>· <b>code-review（133 行）</b>：4 个只读接口，Host 与 Origin 限本机地址防 DNS 重绑定；响应关闭即取消 Git。</li>
+        </ul>
+      </div>
+    </details>
+  </section>
+
+  <!-- 04 前端 -->
+  <section class="tab-panel" id="tab-frontend">
+    <div class="page-head">
+      <div class="eyebrow">04 · 前端</div>
+      <h2>Vue 3 单页应用，按桌面聊天应用布局组织。</h2>
+      <p class="lead">60 个源文件 16,246 行；依赖少而稳：Vue 3.5.13、Pinia 3.0.1、Element Plus 2.9.7、xterm 6、Vite 6.1。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-title">目录规模分布 <small>行数</small></div>
+      <div class="bars" id="frontendBars"></div>
+    </div>
+
+    <div class="layer-grid" style="margin-top:14px;">
+      <div class="layer">
+        <h3>stores/chat.ts · 2,730 行</h3>
+        <p>全部聊天状态在一个 Pinia store：会话、消息、流式事件、工具、审批、队列、分派、diff 卡、项目、草稿、记忆、主题与备份。</p>
+      </div>
+      <div class="layer">
+        <h3>聊天组件</h3>
+        <p><code>chat-timeline.vue</code> 591 · <code>chat-composer.vue</code> 553 · <code>inbox-sidebar.vue</code> 510 · <code>memory-manager.vue</code> 331 · <code>task-inspector.vue</code> 220 · <code>terminal-panel.vue</code> 163 · <code>command-palette.vue</code> 148。</p>
+      </div>
+      <div class="layer">
+        <h3>lib/ 与 harness/</h3>
+        <p><code>chat-cache.ts</code> 406 · <code>llm-catalog.ts</code> 357 · <code>markdown.ts</code> 127（自实现渲染 + 400 条近似 LRU）· <code>sse.ts</code> 47 · 前端插件内核 355 行。</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-title">页面路由 <small>9 个 · hash 模式</small></div>
+      <div class="chip-wrap">
+        <span class="chip accent">/chat</span><span class="chip">/dashboard</span><span class="chip">/plugins</span><span class="chip">/skills</span><span class="chip">/automations</span><span class="chip">/code-review</span><span class="chip">/workflows</span><span class="chip">/model</span><span class="chip">/settings</span>
+      </div>
+      <ul class="kv" style="margin-top:8px;">
+        <li>· 斜杠命令共 40 条，分 5 组：会话类 13、会话工具 9、模型与控制 10、工作区 7、查找 1。</li>
+        <li>· 前端插件化：<code>uiProfile</code> 共 10 个插件；<code>kernel.ts</code> 与后端同构，多了 <code>desktopOnly</code> 标记。</li>
+        <li>· 样式：<code>chat.css</code> 2,176 · <code>style.css</code> 807 · <code>conversation-polish.css</code> 344 · <code>workspace.css</code> 120；上一轮清理 <code>31e771a</code> 删除未使用样式 513 行。</li>
+      </ul>
+    </div>
+
+    <details class="card">
+      <summary>其余页面与工具库</summary>
+      <div class="details-body">
+        <ul class="kv">
+          <li>· <b>MCP 面板</b> <code>mcp-panel.vue</code> 927 行：服务器增删改、stdio / Streamable HTTP 表单、连接状态、工具清单与调用测试。</li>
+          <li>· <b>设置页</b> <code>settings/index.vue</code> 470 行：AI 能力、工作区与权限、功能开关、外观、数据与隐私。</li>
+          <li>· <b>工作流</b> <code>views/workflows/index.vue</code> 422 行 + 6 个子组件 597 行；<b>自动化</b> 186 行 + 编辑器 148 行；<b>代码对比</b> 263 行。</li>
+          <li>· <b>无密钥</b>：缓存层 <code>chat-cache.ts</code> 合并 300ms 内变更，避免每个流式片段序列化全部历史；回收站保留 2 小时、上限 100 条。</li>
+        </ul>
+      </div>
+    </details>
+  </section>
+
+  <!-- 05 桌面壳 -->
+  <section class="tab-panel" id="tab-electron">
+    <div class="page-head">
+      <div class="eyebrow">05 · 桌面壳</div>
+      <h2>把 Nest 后端、Vue 前端、终端、浏览器与数据目录装进一个可控的本机窗口。</h2>
+      <p class="lead">入口为 <code>apps/electron/chat/</code>，共 13 个文件约 870 行（含测试）；与可视化工作台共享同一个 Electron 子项目。</p>
+    </div>
+
+    <div class="layer-grid">
+      <div class="layer">
+        <h3>main.js · 263 行</h3>
+        <p>单实例锁、窗口、托盘、内嵌后端进程、IPC、终端；<code>before-quit</code> 先等后端优雅停机。</p>
+      </div>
+      <div class="layer">
+        <h3>backend.js · 20 行</h3>
+        <p><code>utilityProcess.fork</code> 拉起 <code>backend.js</code>，<code>bootstrap({ port: 0, host: "127.0.0.1", frontendRoot })</code> 随机端口同源托管。</p>
+      </div>
+      <div class="layer">
+        <h3>browser-driver.js · 113 行</h3>
+        <p>隐藏 BrowserWindow 操作串行、单次超时 20 秒；<code>browser-scripts.js</code> 58 行提供页面脚本。</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-title">安全边界 <small>多层防线</small></div>
+      <ul class="kv">
+        <li>· 窗口层：<code>bindWorkbenchWindow</code> 绑定启动时可信规则，导航后页面不能重新授权。</li>
+        <li>· IPC 层：<code>assertWorkbenchSender</code> 校验窗口、主框架与可信地址；所有 IPC 经 <code>createTrustedIpcHandler</code> / <code>Listener</code> 包装。</li>
+        <li>· 路径层：<code>resolveTrustedPath</code>、<code>assertPathInside</code>、<code>assertAuthorizedProject</code> 多重校验；Windows 下统一小写比较。</li>
+        <li>· 导航层：只信任 <code>chatOrigin</code>；外链交系统浏览器；权限请求默认拒绝。</li>
+        <li>· 数据层：API Key、token、password、auth、headers、env 等字段 AES-256-GCM 加密。</li>
+        <li>· 进程层：后端在 <code>utilityProcess</code>，关闭先消息优雅释放，超时强杀；单实例锁防双后端。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-title">多窗口与缓存 <small>本批修复的真实 bug</small></div>
+      <ul class="kv">
+        <li>· <code>chatWindows</code> 上限 6；副窗口共享后端与缓存、独立会话视图。</li>
+        <li>· 缓存 IPC 在 <code>startChatInfrastructure()</code> 一次性注册，后续窗口只 <code>attachWindow(window)</code>。</li>
+        <li>· 关闭或退出前向每个窗口发 <code>chat-cache:flush</code> 握手，所有已就绪窗口确认 <code>flushed</code> 后才放行。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-title">可视化工作台 <small>与聊天应用同仓</small></div>
+      <ul class="kv">
+        <li>· <code>apps/electron/workbench/</code> 顶层 95 个 JS 文件 13,563 行；子目录 37 个 JS 4,535 行。</li>
+        <li>· 职责：项目选择与检测、依赖准备与修复、构建编排与缓存、产物中心与校验、自动更新发布。</li>
+        <li>· 共享模块：<code>ipc-guard.js</code>、<code>path-compare.js</code>、<code>electron-terminal-session.js</code>、<code>stream-logger.js</code>、<code>atomic-write.js</code>。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 06 测试 -->
+  <section class="tab-panel" id="tab-tests">
+    <div class="page-head">
+      <div class="eyebrow">06 · 测试</div>
+      <h2>三种运行器并存，各自适配现实约束。</h2>
+      <p class="lead">后端不能用 tsx（NestJS 装饰器元数据缺失）；Electron 原生 NSIS 用例耗时约 18 分钟，需要单独运行。</p>
+    </div>
+
+    <div class="test-grid">
+      <div class="test-card">
+        <div class="test-head"><h3>后端 · 22 个测试文件</h3><span class="badge ok">21/22 通过</span></div>
+        <code class="runner">node --require ts-node/register/transpile-only --test &lt;file&gt;</code>
+        <ul>
+          <li>3,290 行，按领域：harness 6、chat 2、automations 3、workflows 4、workspaces 4、mcp 1、code-review 1、根 1。</li>
+          <li>未通过项：<code>workflow.integration.test.ts</code>，依赖本机 <code>127.0.0.1:4901</code> 的 Postman 模拟服务。</li>
+          <li>测试写法：各文件自带 <code>test(name, fn)</code>，整文件只报 1 条文件级结果。</li>
+        </ul>
+      </div>
+      <div class="test-card">
+        <div class="test-head"><h3>前端 · 5 组测试</h3><span class="badge ok">全部通过</span></div>
+        <code class="runner">node --experimental-strip-types --no-warnings tests/&lt;file&gt;</code>
+        <ul>
+          <li>chat-trash 141 · chat-cache 74 · workflow-state 80 · workflow-review 76 · workspace-review 38。</li>
+          <li>类型与构建门禁：<code>vue-tsc --noEmit</code>、<code>vite build</code> 已通过。</li>
+          <li>无组件级测试与端到端测试。</li>
+        </ul>
+      </div>
+      <div class="test-card">
+        <div class="test-head"><h3>Electron · 65 个 .test.js</h3><span class="badge warn">含 18 分钟原生项</span></div>
+        <code class="runner">node &lt;file&gt; &amp;&amp; …</code>
+        <ul>
+          <li><code>package.json</code> 的 <code>test</code> 串联 62 个 <code>.test.js</code> + 7 个 <code>.test.ts</code>；3 个 <code>.test.js</code> 未入默认脚本。</li>
+          <li>原生 <code>script-generate.native.test.js</code> 真实调用 makensis 并执行卸载，耗时 17.5～18.4 分钟。</li>
+          <li>验证记录：前两轮完整通过；第三轮原生项按指示中途停止。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-title">运行经验 <small>已沉淀为规则</small></div>
+      <ul class="kv">
+        <li>· 全量后端测试统一用 ts-node 运行器；tsx 下 integration 与 mcp-manager 必挂。</li>
+        <li>· 批量误报先单独重跑再定性。</li>
+        <li>· 原生 NSIS 与 Postman 模拟服务不适合每次提交都跑，建议 CI 分三层。</li>
+        <li>· 测试结论来自 2026-12-18 的验证记录与既有全量回归记录。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 07 风险 -->
+  <section class="tab-panel" id="tab-risks">
+    <div class="page-head">
+      <div class="eyebrow">07 · 风险</div>
+      <h2>功能完成度领先于结构整洁度。</h2>
+      <p class="lead">下面按优先级列出可验证的风险与对应建议，支持按严重度筛选和关键词搜索。</p>
+    </div>
+
+    <div class="risk-toolbar">
+      <div class="filter-group" id="riskFilters">
+        <button class="filter-btn is-active" type="button" data-sev="all">全部 11</button>
+        <button class="filter-btn" type="button" data-sev="high">高 3</button>
+        <button class="filter-btn" type="button" data-sev="mid">中 5</button>
+        <button class="filter-btn" type="button" data-sev="low">低 3</button>
+      </div>
+      <input class="search-input" id="riskSearch" type="search" placeholder="搜索风险、文件或关键词…" aria-label="搜索风险">
+    </div>
+    <div id="riskList"></div>
+  </section>
+
+  <!-- 08 下一步 -->
+  <section class="tab-panel" id="tab-next">
+    <div class="page-head">
+      <div class="eyebrow">08 · 下一步</div>
+      <h2>如果继续投入，建议按以下顺序推进。</h2>
+      <p class="lead">勾选已完成的步骤，进度会保存在本机浏览器中；全部完成会显示完成状态。</p>
+    </div>
+
+    <div class="card">
+      <div class="progress-wrap">
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+        <span class="progress-text" id="progressText">0 / 6</span>
+      </div>
+      <div id="nextSteps"></div>
+      <div class="action-row">
+        <button class="ghost-btn" type="button" id="resetSteps">重置进度</button>
+      </div>
+    </div>
+
+    <div class="quote">结论 · 基础稳定，方向清楚。下一步优先拆结构与固化契约，暂不继续加功能。</div>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  数据来源：仓库源码统计、测试运行记录、提交历史（2026-12-18）· T3 Code 风格 Visual reply 交互示例，离线单文件，无外部依赖。
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- theme ---------- */
+  var root = document.documentElement;
+  var themeBtn = document.getElementById('themeToggle');
+  function applyTheme(theme) {
+    root.setAttribute('data-theme', theme);
+    themeBtn.textContent = theme === 'dark' ? '浅色' : '深色';
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem('t3-report-theme'); } catch (e) {}
+  var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(savedTheme || (prefersDark ? 'dark' : 'light'));
+  themeBtn.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem('t3-report-theme', next); } catch (e) {}
+  });
+
+  /* ---------- tabs ---------- */
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('.tab-panel'));
+  function showTab(name) {
+    tabs.forEach(function (t) { t.classList.toggle('is-active', t.getAttribute('data-tab') === name); });
+    panels.forEach(function (p) { p.classList.toggle('is-active', p.id === 'tab-' + name); });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () { showTab(t.getAttribute('data-tab')); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-goto]'), function (btn) {
+    btn.addEventListener('click', function () { showTab(btn.getAttribute('data-goto')); });
+  });
+
+  /* ---------- bar charts ---------- */
+  function renderBars(containerId, items) {
+    var container = document.getElementById(containerId);
+    if (!container) return;
+    var max = Math.max.apply(null, items.map(function (i) { return i.lines; }));
+    var html = items.map(function (item) {
+      var pct = Math.round((item.lines / max) * 100);
+      return '<div class="bar-row" title="' + item.name + ' · ' + item.lines + ' 行' + (item.note ? ' · ' + item.note : '') + '">' +
+        '<span class="bar-name">' + item.name + '</span>' +
+        '<span class="bar-track"><span class="bar-fill" style="width:' + pct + '%"></span></span>' +
+        '<span class="bar-num">' + item.lines.toLocaleString('zh-CN') + '</span>' +
+        '</div>';
+    }).join('');
+    container.innerHTML = html;
+  }
+
+  renderBars('backendBars', [
+    { name: 'workspace.ts', lines: 984, note: '10 个工具 + 路径/进程/补丁' },
+    { name: 'mcp-manager.ts', lines: 511, note: 'MCP 连接与工具桥接' },
+    { name: 'dispatch-runner.ts', lines: 466, note: '内联分派' },
+    { name: 'chat.service.ts', lines: 457, note: '会话与流式骨架' },
+    { name: 'agent-loop.ts', lines: 414, note: '智能体循环' },
+    { name: 'automation-engine.ts', lines: 292, note: '自动化引擎' },
+    { name: 'chat.controller.ts', lines: 263, note: '27 条路由' },
+    { name: 'workflow-runner.ts', lines: 225, note: '三种协作模式' },
+    { name: 'automation-runner.ts', lines: 165, note: '动作执行' },
+    { name: 'llm.ts', lines: 152, note: '模型适配与重试' }
+  ]);
+
+  renderBars('frontendBars', [
+    { name: 'stores/', lines: 3157, note: 'chat.ts 2,730 + workflow 309 + automations 118' },
+    { name: 'root styles', lines: 3505, note: 'chat.css 2,176 + style.css 807 + …' },
+    { name: 'views/', lines: 3915, note: '18 个文件，最大 mcp-panel 927' },
+    { name: 'components/', lines: 2840, note: '9 个聊天组件 + 2 个 desk' },
+    { name: 'lib/', lines: 1710, note: '12 个工具文件' },
+    { name: 'layout/', lines: 744, note: '标题栏 467 + 壳 214 + …' },
+    { name: 'harness/', lines: 355, note: '前端内核 + 命令插件' }
+  ]);
+
+  /* ---------- risks ---------- */
+  var RISKS = [
+    { sev: 'high', title: 'stores/chat.ts · 2,730 行', evidence: '会话、流式、审批、分派、diff、队列、缓存同处一个 store。', advice: '按会话生命周期、流式事件、工具审批、分派、diff 拆子模块，store 只做聚合与持久化协调。' },
+    { sev: 'high', title: 'harness/plugins/workspace.ts · 984 行', evidence: '工具注册、命令执行、后台进程、补丁采集、路径边界同处一文件。', advice: '拆工具定义层与进程 / 补丁 / 路径服务层，插件只做装配。' },
+    { sev: 'high', title: '前后端契约主要靠手写', evidence: 'chat-types.ts 190 行与后端事件结构靠人工同步，仅 WorkflowRunState 直接引用后端类型。', advice: '把 SSE 事件、工作流事件与 DTO 抽成共享类型包，或由 Schema 生成。' },
+    { sev: 'mid', title: 'mcp-manager.ts · 511 行', evidence: '配置持久化、连接管理、重试与工具桥接混在一个类。', advice: '分离传输层、配置层与工具适配层。' },
+    { sev: 'mid', title: 'CSS 体量偏大', evidence: 'chat.css 2,176 行、style.css 807 行。', advice: '按组件拆 scoped 样式或按区块分文件。' },
+    { sev: 'mid', title: '测试粒度偏粗', evidence: '后端测试文件常只报 1 个用例，失败定位与覆盖率不可见。', advice: '拆多条子用例，补覆盖率统计。' },
+    { sev: 'mid', title: '外部与原生依赖多', evidence: 'NSIS 原生测试约 18 分钟、node-pty 原生模块、Postman 模拟服务。', advice: 'CI 区分 unit / integration / native 三层并设独立任务。' },
+    { sev: 'mid', title: '自动化与工作流规则多', evidence: 'JSON 协议严格、校验分支多，模型输出不合法时需要明确报错。', advice: '保持现有可读错误文案，补协议样例与失败路径测试。' },
+    { sev: 'low', title: 'workflows 与 workspaces 无独立 Nest 模块', evidence: '全部经 ChatService 调用，边界靠文件组织。', advice: '若继续增长，可考虑抽成 Nest 模块或明确的服务层。' },
+    { sev: 'low', title: '分支长期分离', evidence: 'ai-chat 独立演进，共享层未沉淀主干。', advice: '定期评估 harness、secret-box、ipc-guard、path-compare 是否回归 master。' },
+    { sev: 'low', title: '仓库心智负担', evidence: 'chat 桌面壳、可视化工作台、两条其它产品分支同仓库。', advice: '保持 README 与目录说明同步，必要时在提交信息中写明作用范围。' }
+  ];
+  var SEV_LABEL = { high: '高', mid: '中', low: '低' };
+  var SEV_CLASS = { high: 'sev-high', mid: 'sev-mid', low: 'sev-low' };
+  var activeSev = 'all';
+  var searchQuery = '';
+  var riskList = document.getElementById('riskList');
+  var riskSearch = document.getElementById('riskSearch');
+
+  function renderRisks() {
+    var q = searchQuery.trim().toLowerCase();
+    var list = RISKS.filter(function (r) {
+      if (activeSev !== 'all' && r.sev !== activeSev) return false;
+      if (!q) return true;
+      return (r.title + ' ' + r.evidence + ' ' + r.advice).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!list.length) {
+      riskList.innerHTML = '<div class="risk-empty">没有匹配的风险条目。</div>';
+      return;
+    }
+    riskList.innerHTML = list.map(function (r) {
+      return '<article class="risk">' +
+        '<div class="risk-head"><span class="sev ' + SEV_CLASS[r.sev] + '">' + SEV_LABEL[r.sev] + '</span>' +
+        '<span class="risk-title">' + r.title + '</span></div>' +
+        '<p>' + r.evidence + '</p>' +
+        '<p class="advice">建议：' + r.advice + '</p>' +
+        '</article>';
+    }).join('');
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('#riskFilters .filter-btn'), function (btn) {
+    btn.addEventListener('click', function () {
+      activeSev = btn.getAttribute('data-sev');
+      Array.prototype.forEach.call(document.querySelectorAll('#riskFilters .filter-btn'), function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      renderRisks();
+    });
+  });
+  riskSearch.addEventListener('input', function () {
+    searchQuery = riskSearch.value;
+    renderRisks();
+  });
+  renderRisks();
+
+  /* ---------- next steps ---------- */
+  var STEPS = [
+    '拆 stores/chat.ts：先为队列、审批、分派、回合改动卡补行为测试，再按领域拆子模块。',
+    '拆 harness/plugins/workspace.ts：抽出路径边界服务、进程管理服务、回合补丁服务。',
+    '建共享契约：统一 SSE 事件、工作流事件与 DTO 类型，前后端同时引用。',
+    '细化测试：后端测试拆子用例；给 native NSIS 与 Postman 集成测试独立任务与超时。',
+    '评估主干沉淀：列出 harness、secret-box、ipc-guard、path-compare 在其它分支的使用方。',
+    '保持节奏：延续「功能 → 修复 → 清理」的提交批次与高信息量提交说明。'
+  ];
+  var STEPS_KEY = 't3-report-steps';
+  var nextWrap = document.getElementById('nextSteps');
+  var progressFill = document.getElementById('progressFill');
+  var progressText = document.getElementById('progressText');
+  var resetBtn = document.getElementById('resetSteps');
+  var doneSteps = {};
+  try { doneSteps = JSON.parse(localStorage.getItem(STEPS_KEY) || '{}') || {}; } catch (e) { doneSteps = {}; }
+
+  function renderSteps() {
+    nextWrap.innerHTML = STEPS.map(function (text, i) {
+      var checked = !!doneSteps[i];
+      return '<label class="check-item' + (checked ? ' is-done' : '') + '">' +
+        '<input type="checkbox" data-step="' + i + '"' + (checked ? ' checked' : '') + '>' +
+        '<span class="check-text">' + text + '</span></label>';
+    }).join('');
+    Array.prototype.forEach.call(nextWrap.querySelectorAll('input[type="checkbox"]'), function (box) {
+      box.addEventListener('change', function () {
+        var idx = box.getAttribute('data-step');
+        if (box.checked) doneSteps[idx] = true; else delete doneSteps[idx];
+        try { localStorage.setItem(STEPS_KEY, JSON.stringify(doneSteps)); } catch (e) {}
+        box.parentNode.classList.toggle('is-done', box.checked);
+        updateProgress();
+      });
+    });
+    updateProgress();
+  }
+  function updateProgress() {
+    var count = Object.keys(doneSteps).length;
+    var pct = Math.round((count / STEPS.length) * 100);
+    progressFill.style.width = pct + '%';
+    progressText.textContent = count + ' / ' + STEPS.length + (count === STEPS.length ? ' · 完成 ✓' : '');
+  }
+  resetBtn.addEventListener('click', function () {
+    doneSteps = {};
+    try { localStorage.removeItem(STEPS_KEY); } catch (e) {}
+    renderSteps();
+  });
+  renderSteps();
+})();
+</script>
+</body>
+</html>
