@@ -39,6 +39,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 import { chimeAsset, svgAsset } from './assets';
 
@@ -3084,7 +3085,7 @@ export function createEnglishAirportTemplate(): Project {
     buildSummaryPage(),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: 'At the Airport：机场出行英语情景课',
     description: '机场出行英语情景互动课件：登机牌视觉贯穿 11 页，覆盖词汇翻卡与配对、三幕值机对话热点、登机牌信息表、安检情景（对话补全 / 流程排序 / 情景热点 / 词汇翻卡 / 听力小测）、登机与广播（句式标签页 / 匹配 / 自评滑块与动态文本 / 掌握度柱状图）、行程时间线与口语打卡、角色扮演挑战、随堂检测、到达与转机（情景对话 / 对话排序 / 登机牌补全 / 转机小测 / 课堂流程 / 分层口语作业）与课堂小结，内嵌原创插画与提示音，适合中学英语情景课投影互动。',
     templateId: 'english-airport',
@@ -3113,4 +3114,48 @@ export function createEnglishAirportTemplate(): Project {
       chimeAsset({ id: AUDIO_SUCCESS, name: '通关提示音.wav', variant: 'success' }),
     ],
   });
+
+  // 游戏化后处理：SKYWAY 航空通关玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'playful',
+    badges: [
+      badge('badge-air-first', '首飞旅客', '连续 2 题首次作答正确', 'rocket', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-air-vocab', '词汇达人', '3 题以上首答正确率 80%', 'book', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-air-security', '安检通关', '2 题无提示全对', 'shield', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-air-roleplay', '情景演员', '累计表现分达到 500', 'mic', { kind: 'scoreAtLeast', points: 500 }),
+      badge('badge-air-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-air-listener', '广播听手', '经验等级达到 Lv.3', 'bell', { kind: 'levelAtLeast', level: 3 }),
+      badge('badge-air-gold', '金色登机牌', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-air-1', '出发词汇', 'air-vocab'),
+      pathNode('lp-air-2', '值机对话', 'air-dialogue'),
+      pathNode('lp-air-3', '安检情景', 'air-security'),
+      pathNode('lp-air-4', '登机广播', 'air-boarding'),
+      pathNode('lp-air-5', '随堂检测', 'air-quiz'),
+      pathNode('lp-air-6', '到达转机', 'air-arrival'),
+      pathNode('lp-air-7', '课堂小结', 'air-summary'),
+    ],
+    chapters: {
+      'air-vocab': { index: '01', total: '04', title: '出发大厅', subtitle: '认读登机牌与核心词汇' },
+      'air-security': { index: '02', total: '04', title: '安检通道', subtitle: '听、填、排三任务通关' },
+      'air-roleplay': { index: '03', total: '04', title: '角色扮演', subtitle: '综合运用机场情景对话' },
+      'air-arrival': { index: '04', total: '04', title: '到达与转机', subtitle: '到达对话与随堂检测' },
+    },
+    transitions: {
+      'air-dialogue': 'flip',
+      'air-info': 'slideLeft',
+      'air-boarding': 'push',
+      'air-timeline': 'slideUp',
+      'air-quiz': 'wipe',
+    },
+    goalCard: {
+      title: '目标：集齐 6 枚通关章',
+      points: ['配对机场核心词汇', '完成安检三任务', '随堂检测答对两题'],
+      minutes: 45,
+      rewardPreview: '金色登机牌',
+    },
+    hook: { text: '航班 EN-2026 即将起飞，登机牌看懂了吗？', x: 1000, y: 932, width: 680, height: 60 },
+  });
+  return project;
 }

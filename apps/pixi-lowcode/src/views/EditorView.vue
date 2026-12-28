@@ -437,7 +437,7 @@ onBeforeUnmount(() => {
   .editor-main :deep(.left-panel:not(.is-collapsed)) {
     position: absolute;
     top: 0;
-    left: 44px;
+    left: 60px;
     bottom: 0;
     z-index: 24;
     box-shadow: 12px 0 32px rgba(8, 20, 19, 0.24);

@@ -212,6 +212,8 @@ export function createTabsView(node: TabsNode, ctx: SceneBuildContext): NodeView
           activeIndex = index;
           renderTabs();
           buildContent(true);
+          // 标签页切换属于揭晓类动作，派发 reveal 事件触发轻量反馈
+          ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
           ctx.hooks?.requestAccessibleRefresh?.();
           // 切换后内容层从透明开始淡入，唤醒可能已暂停的渲染循环推进过渡
           ctx.requestRender();

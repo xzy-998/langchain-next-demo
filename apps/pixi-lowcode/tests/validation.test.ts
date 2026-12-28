@@ -11,13 +11,21 @@ import assert from 'node:assert/strict';
 import {
   SCHEMA_VERSION,
   normalizeAnimations,
+  normalizeChapterCard,
+  normalizeGameHooks,
+  normalizeGameSettings,
+  normalizeGuideConfig,
   normalizeInteractions,
   normalizeNodes,
+  normalizePageBeat,
   normalizeProject,
+  normalizeQuizBehavior,
   parseProjectFile,
   sanitizeUrl,
+  validateGameSettings,
 } from '../src/shared/validation';
-import { createNode, createProject } from '../src/shared/defaults';
+import { DEFAULT_GUIDE_CHARACTER, DEFAULT_QUIZ_BEHAVIOR, createDefaultGameSettings, createNode, createProject } from '../src/shared/defaults';
+import { cloneNodeDeep, clonePage } from '../src/shared/nodeOps';
 import { CHART_PALETTE, DEFAULT_FONT } from '../src/shared/palette';
 import type { InteractionEvent, SceneNode } from '../src/shared/types';
 
@@ -1588,4 +1596,561 @@ test('合法项目经 normalizeProject 规范化后再次规范化保持深度�
   assert.equal(twice.templateId, 'tpl-demo');
   assert.equal(twice.canvas.width, 1280);
   assert.equal(twice.pages[0].nodes.length, 18);
+});
+
+// ---------------- 游戏化配置规范化 ----------------
+
+test('旧项目未显式带 game 时规范化结果不新增 game 字段', () => {
+  const project = normalizeProject({ pages: [{ nodes: [] }] });
+  assert.equal('game' in project.settings, false);
+  assert.equal(project.settings.game, undefined);
+  assert.equal('beat' in project.pages[0], false);
+  assert.equal('guide' in project.pages[0], false);
+  assert.equal('chapter' in project.pages[0], false);
+  assert.equal('gameHooks' in project.pages[0], false);
+});
+
+test('四类判题节点创建与规范化都带默认 behavior，且不共享提示数组', () => {
+  for (const type of ['quizChoice', 'fillBlank', 'sortable', 'matching'] as const) {
+    const created = createNode(type);
+    assert.deepEqual(created.behavior, DEFAULT_QUIZ_BEHAVIOR, `${type} 默认行为不一致`);
+    const normalized = normalizeNodeOfType({ type, options: [] }, type);
+    const behavior = (normalized as { behavior?: typeof DEFAULT_QUIZ_BEHAVIOR }).behavior;
+    assert.deepEqual(behavior, DEFAULT_QUIZ_BEHAVIOR, `${type} 规范化默认行为不一致`);
+    assert.notEqual(behavior, DEFAULT_QUIZ_BEHAVIOR);
+    assert.notEqual(behavior!.hints, DEFAULT_QUIZ_BEHAVIOR.hints);
+  }
+  // 文本节点不受影响
+  assert.equal('behavior' in createNode('text'), false);
+});
+
+test('normalizeQuizBehavior 裁剪提示数量与长度并钳制边界值', () => {
+  const behavior = normalizeQuizBehavior({
+    attempts: 9,
+    hints: ['  提示一  ', '', '提示二', '提'.repeat(80), '提示四'],
+    autoHintAfterWrong: false,
+    hintPenalty: 0.9,
+    revealAnswer: false,
+    scoreWeight: 10,
+    scored: false,
+    timeLimitSec: 9999,
+    required: false,
+    allowRetry: false,
+    correctText: '答对了',
+    wrongText: '   ',
+    explanation: '解析',
+    extra: 'ignored',
+  });
+  assert.equal(behavior.attempts, 3);
+  assert.equal(behavior.hints.length, 3);
+  assert.equal(behavior.hints[0], '提示一');
+  assert.equal(behavior.hints[1], '提示二');
+  assert.equal(behavior.hints[2].length, 60);
+  assert.equal(behavior.autoHintAfterWrong, false);
+  assert.equal(behavior.hintPenalty, 0.5);
+  assert.equal(behavior.revealAnswer, false);
+  assert.equal(behavior.scoreWeight, 2);
+  assert.equal(behavior.scored, false);
+  assert.equal(behavior.timeLimitSec, 600);
+  assert.equal(behavior.required, false);
+  assert.equal(behavior.allowRetry, false);
+  assert.equal(behavior.correctText, '答对了');
+  assert.equal(behavior.wrongText, undefined);
+  assert.equal(behavior.explanation, '解析');
+  assert.equal('extra' in behavior, false);
+
+  const defaults = normalizeQuizBehavior(undefined);
+  assert.deepEqual(defaults, DEFAULT_QUIZ_BEHAVIOR);
+  assert.equal('hintPenalty' in defaults, false);
+});
+
+test('normalizeGameSettings 缺省值与默认设置一致且幂等', () => {
+  const defaults = normalizeGameSettings(undefined);
+  const template = createDefaultGameSettings();
+  assert.equal(defaults.enabled, template.enabled);
+  assert.equal(defaults.version, 1);
+  assert.deepEqual(defaults.scoring, template.scoring);
+  assert.deepEqual(defaults.combo, template.combo);
+  assert.deepEqual(defaults.xp, template.xp);
+  assert.deepEqual(defaults.stars, template.stars);
+  assert.deepEqual(defaults.hud, template.hud);
+  assert.deepEqual(defaults.results, template.results);
+  assert.equal(defaults.guide.enabled, template.guide.enabled);
+  assert.equal(defaults.guide.typingSpeed, template.guide.typingSpeed);
+  assert.equal(defaults.guide.defaultCharacter.name, template.guide.defaultCharacter.name);
+  assert.equal(defaults.guide.defaultCharacter.avatar, template.guide.defaultCharacter.avatar);
+  assert.equal(defaults.guide.bubble.radius, template.guide.bubble.radius);
+  assert.deepEqual(defaults.guide.characters, []);
+  assert.deepEqual(defaults.sound, template.sound);
+  assert.deepEqual(defaults.feedback, template.feedback);
+  assert.deepEqual(defaults.motion, template.motion);
+  assert.deepEqual(defaults.classroom, template.classroom);
+  assert.deepEqual(defaults.perf, template.perf);
+  assert.deepEqual(defaults, normalizeGameSettings('bad'));
+  assert.deepEqual(normalizeGameSettings(defaults), defaults);
+  const explicit = normalizeGameSettings({ enabled: true });
+  assert.equal(explicit.enabled, true);
+  assert.equal(explicit.version, 1);
+  assert.equal(explicit.hud.showScore, false);
+  assert.equal(explicit.results.showScore, true);
+  assert.equal(explicit.scoring.hintPenalty, 0);
+  assert.equal(explicit.sound.music.enabled, false);
+  assert.equal(explicit.motion.level, 'auto');
+  assert.equal(explicit.classroom.leaderboard, 'off');
+  assert.equal(explicit.theme.preset, 'classroom');
+  assert.equal(explicit.guide.defaultCharacter.name, '小帧');
+  assert.equal(explicit.guide.defaultCharacter.avatar, '🧭');
+  assert.equal(explicit.guide.typingSpeed, 28);
+  assert.equal(explicit.perf.tier2ResolutionScale, 0.7);
+});
+
+test('normalizeGameSettings 钳制各子项范围并过滤非法内容', () => {
+  const settings = normalizeGameSettings({
+    enabled: true,
+    scoring: {
+      basePoints: 99999,
+      attemptScores: [-10, 200, 55],
+      hintPenalty: 3,
+      maxAttempts: 0,
+      defaultWeight: 0.01,
+      defaultRequired: false,
+    },
+    combo: {
+      enabled: false,
+      tiers: [
+        { threshold: 6, multiplier: 9 },
+        { threshold: 3, multiplier: 1.5 },
+        { threshold: 3, multiplier: 2 },
+        { threshold: 1, multiplier: 1 },
+      ],
+      xpMilestones: [{ threshold: 5, xp: 500 }, { threshold: 2, xp: -1 }],
+      xpCapRatio: 9,
+      resetOnWrong: false,
+      carryAcrossPages: false,
+    },
+    xp: {
+      thresholds: [10, 5, 5, 80, -3, 200],
+      targetRatio: 5,
+      attemptFactors: [0.2, 3, 0.5],
+      perQuestionMin: 500,
+      perQuestionMax: 1,
+      completionBonus: 999,
+      zeroAfterCompleted: false,
+      roll: { baseSec: -1, perDecadeSec: 9, capSec: 99 },
+    },
+    stars: { enabled: false, twoStarAccuracy: 0.99, threeStarAccuracy: 0.1, threeStarNoHint: false, requireAllRequired: false },
+    badges: {
+      enabled: true,
+      items: [
+        { id: 'b1', name: '这是一个超过八个字的徽章名字', description: '描'.repeat(40), icon: 'not-exist', criterion: { kind: 'firstTryAccuracy', min: 3, minQuestions: 0 } },
+        { id: 'b2', name: '错误条件', description: '', icon: 'award', criterion: { kind: 'unknown' } },
+        { id: 'b3', name: '空章节', description: '', icon: 'award', criterion: { kind: 'hintFreeChapter', chapterId: '  ' } },
+        { id: 'b4', name: '隐藏', description: '说明', icon: 'target', criterion: { kind: 'comboPeak', count: 5 }, hidden: true },
+      ],
+      toastMs: 99999,
+      maxPerSession: 0,
+    },
+    hud: {
+      position: 'bottom',
+      scale: 9,
+      hidePages: ['p1', '', 'p2'],
+      showScore: true,
+      goalCard: { enabled: true, title: '目标', points: ['一', '二', '三', '四'], minutes: 9999, rewardPreview: '奖励' },
+    },
+    learningPath: {
+      nodes: Array.from({ length: 10 }, (_, i) => ({ id: `lp${i}`, label: '这是一个很长的标签', pageId: 'p1' })),
+      groupBy: 'weird',
+      showLabels: true,
+    },
+    results: {
+      trigger: 'nope',
+      delayMs: 99999,
+      acts: [{ id: 'report', enabled: false, durationMs: 5 }],
+      ctaText: '非常非常非常长的按钮文案超过十二个字',
+      ctaAction: 'bad',
+      scrimAlpha: 0.1,
+      reopenShortcut: ' R ',
+      pageId: 'p9',
+    },
+    guide: {
+      enabled: true,
+      defaultCharacter: { name: '名字超过八个字的角色', size: 999, position: 'up', accent: 'zzz' },
+      characters: Array.from({ length: 8 }, (_, i) => ({ id: `c${i % 5}`, name: `角色${i}` })),
+      bubble: { radius: 999, maxWidth: 1, fontSize: 99, background: 'red' },
+      typingSpeed: 999,
+      hideOnPages: ['p1'],
+    },
+    sound: {
+      volume: 5,
+      maxVoices: 99,
+      throttleMs: 999,
+      music: { enabled: true, volume: 1 },
+      cues: { correct: { gain: 9, enabled: false, pitchSemitones: 99 }, unknownCue: { gain: 1 }, click: { gain: 'x' } },
+    },
+    feedback: { intensity: 'extreme', particles: { maxActive: 9999, scale: 99 }, floatText: { maxActive: 99 }, screenShake: { enabled: true, maxOffsetPx: 100, decayPerSec: 99 }, firstFeedbackBudgetMs: 1, throttleMs: 9999 },
+    motion: { level: 'zoom' },
+    classroom: { leaderboard: 'top10', teams: Array.from({ length: 9 }, (_, i) => ({ name: `小组${i}` })), timerByType: { conceptSec: 9999 } },
+    theme: { preset: 'neon', accent: 'not-hex', radius: 999, hudStyle: 'glass', motionIntensity: 9 },
+    perf: { windowFrames: 1, sampleEveryFrames: 999, tier1ResolutionScale: 9, tier3MaxFps: 0, filtersDisabledFromTier: 9, initialTierRules: { lowEndTier: 7 } },
+  });
+
+  assert.equal(settings.scoring.basePoints, 1000);
+  assert.deepEqual(settings.scoring.attemptScores, [100, 55, 0]);
+  assert.equal(settings.scoring.hintPenalty, 0.5);
+  assert.equal(settings.scoring.maxAttempts, 1);
+  assert.equal(settings.scoring.defaultWeight, 0.25);
+  assert.equal(settings.scoring.defaultRequired, false);
+
+  assert.equal(settings.combo.enabled, false);
+  assert.deepEqual(settings.combo.tiers, [{ threshold: 2, multiplier: 1 }, { threshold: 3, multiplier: 1.5 }, { threshold: 6, multiplier: 5 }]);
+  assert.deepEqual(settings.combo.xpMilestones, [{ threshold: 2, xp: 0 }, { threshold: 5, xp: 200 }]);
+  assert.equal(settings.combo.xpCapRatio, 0.5);
+  assert.equal(settings.combo.resetOnWrong, false);
+
+  assert.deepEqual(settings.xp.thresholds, [0, 5, 10, 80, 200]);
+  assert.equal(settings.xp.targetRatio, 1.25);
+  assert.deepEqual(settings.xp.attemptFactors, [1, 0.5, 0.2]);
+  assert.equal(settings.xp.perQuestionMin, 100);
+  assert.equal(settings.xp.perQuestionMax, 100);
+  assert.equal(settings.xp.completionBonus, 100);
+  assert.equal(settings.xp.roll.baseSec, 0);
+  assert.equal(settings.xp.roll.perDecadeSec, 1);
+  assert.equal(settings.xp.roll.capSec, 5);
+
+  assert.equal(settings.stars.twoStarAccuracy, 0.95);
+  assert.equal(settings.stars.threeStarAccuracy, 0.95);
+  assert.equal(settings.stars.requireAllRequired, false);
+
+  assert.equal(settings.badges.items.length, 2);
+  assert.equal(settings.badges.items[0].name.length, 8);
+  assert.equal(settings.badges.items[0].description.length, 24);
+  assert.equal(settings.badges.items[0].icon, 'sparkles');
+  assert.deepEqual(settings.badges.items[0].criterion, { kind: 'firstTryAccuracy', min: 1, minQuestions: 1 });
+  assert.equal(settings.badges.items[1].hidden, true);
+  assert.equal(settings.badges.toastMs, 4000);
+  assert.equal(settings.badges.maxPerSession, 1);
+
+  assert.equal(settings.hud.position, 'top-left');
+  assert.equal(settings.hud.scale, 1.5);
+  assert.equal(settings.hud.showScore, true);
+  assert.deepEqual(settings.hud.hidePages, ['p1', 'p2']);
+  assert.deepEqual(settings.hud.goalCard.points, ['一', '二', '三']);
+  assert.equal(settings.hud.goalCard.minutes, 600);
+
+  assert.equal(settings.learningPath.nodes.length, 7);
+  assert.equal(settings.learningPath.nodes[0].label.length, 6);
+  assert.equal(settings.learningPath.groupBy, 'chapter');
+  assert.equal(settings.learningPath.showLabels, true);
+
+  assert.equal(settings.results.trigger, 'end');
+  assert.equal(settings.results.delayMs, 3000);
+  assert.deepEqual(settings.results.acts.map((act) => act.id), ['report', 'stars', 'xp', 'cta']);
+  assert.equal(settings.results.acts[0].enabled, false);
+  assert.equal(settings.results.acts[0].durationMs, 120);
+  assert.equal(settings.results.acts[1].enabled, true);
+  assert.equal(settings.results.ctaText.length, 12);
+  assert.equal(settings.results.ctaAction, 'restart');
+  assert.equal(settings.results.scrimAlpha, 0.5);
+  assert.equal(settings.results.reopenShortcut, 'r');
+  assert.equal(settings.results.pageId, 'p9');
+
+  assert.equal(settings.guide.defaultCharacter.name.length, 8);
+  assert.equal(settings.guide.defaultCharacter.size, 200);
+  assert.equal(settings.guide.defaultCharacter.position, 'left');
+  assert.equal(settings.guide.defaultCharacter.accent, DEFAULT_GUIDE_CHARACTER.accent.toLowerCase());
+  assert.equal(settings.guide.characters.length, 4);
+  assert.equal(new Set(settings.guide.characters.map((c) => c.id)).size, 4);
+  assert.equal(settings.guide.bubble.radius, 32);
+  assert.equal(settings.guide.bubble.maxWidth, 240);
+  assert.equal(settings.guide.bubble.fontSize, 32);
+  assert.equal(settings.guide.bubble.background, '#ffffff');
+  assert.equal(settings.guide.typingSpeed, 60);
+  assert.deepEqual(settings.guide.hideOnPages, ['p1']);
+
+  assert.equal(settings.sound.volume, 1);
+  assert.equal(settings.sound.maxVoices, 16);
+  assert.equal(settings.sound.throttleMs, 120);
+  assert.deepEqual(settings.sound.music, { enabled: true, volume: 0.5 });
+  assert.deepEqual(settings.sound.cues, { correct: { enabled: false, gain: 2, pitchSemitones: 24 } });
+
+  assert.equal(settings.feedback.intensity, 'auto');
+  assert.equal(settings.feedback.particles.maxActive, 400);
+  assert.equal(settings.feedback.particles.scale, 2);
+  assert.equal(settings.feedback.floatText.maxActive, 16);
+  assert.deepEqual(settings.feedback.screenShake, { enabled: true, maxOffsetPx: 18, decayPerSec: 5 });
+  assert.equal(settings.feedback.firstFeedbackBudgetMs, 60);
+  assert.equal(settings.feedback.throttleMs, 300);
+
+  assert.equal(settings.motion.level, 'auto');
+  assert.equal(settings.classroom.leaderboard, 'off');
+  assert.equal(settings.classroom.teams.length, 6);
+  assert.equal(settings.classroom.timerByType.conceptSec, 600);
+
+  assert.equal(settings.theme.preset, 'classroom');
+  assert.equal(settings.theme.accent, '#1d5c54');
+  assert.equal(settings.theme.radius, 40);
+  assert.equal(settings.theme.hudStyle, 'pill');
+  assert.equal(settings.theme.motionIntensity, 1.25);
+
+  assert.equal(settings.perf.windowFrames, 10);
+  assert.equal(settings.perf.sampleEveryFrames, 120);
+  assert.equal(settings.perf.tier1ResolutionScale, 1);
+  assert.equal(settings.perf.tier3MaxFps, 1);
+  assert.equal(settings.perf.filtersDisabledFromTier, 3);
+  assert.equal(settings.perf.initialTierRules.lowEndTier, 2);
+
+  // 规范化结果再次规范化保持深度一致（幂等）
+  assert.deepEqual(normalizeGameSettings(settings), settings);
+  assert.deepEqual(normalizeGameSettings(JSON.parse(JSON.stringify(settings))), settings);
+});
+
+test('normalizePageBeat / normalizeChapterCard / normalizeGuideConfig / normalizeGameHooks 规范化与幂等', () => {
+  const beat = normalizePageBeat({ enabled: true, staggerMs: 5, firstScreenBudgetMs: 99999, exitAcceleration: 1, maxStaggerItems: 99, segmentMinMs: 1, segmentMaxMs: 99, heroNodeIds: ['n1', '', 3, 'n2'] });
+  assert.deepEqual(beat, { enabled: true, staggerMs: 30, firstScreenBudgetMs: 2000, exitAcceleration: 0.75, maxStaggerItems: 12, segmentMinMs: 60, segmentMaxMs: 250, heroNodeIds: ['n1', 'n2'] });
+  assert.deepEqual(normalizePageBeat(beat), beat);
+  assert.equal(normalizePageBeat(undefined), undefined);
+  const minimalBeat = normalizePageBeat({});
+  assert.deepEqual(minimalBeat, { enabled: false, staggerMs: 50, firstScreenBudgetMs: 800, exitAcceleration: 0.65 });
+
+  const chapter = normalizeChapterCard({ index: '0002', total: '05', title: '这是一段超过十二个字的章节标题', subtitle: '副标题'.repeat(10), holdMs: 99999 });
+  assert.equal(chapter?.enabled, true);
+  assert.equal(chapter?.index, '0002');
+  assert.equal(chapter?.title.length, 12);
+  assert.equal(chapter?.subtitle.length, 24);
+  assert.equal(chapter?.holdMs, 2000);
+  assert.deepEqual(normalizeChapterCard(chapter), chapter);
+
+  const guide = normalizeGuideConfig({
+    enabled: true,
+    characterId: '',
+    bubbleSide: 'left',
+    yOffset: -999,
+    steps: [
+      { text: '', trigger: { kind: 'pageEnter' } },
+      { id: 's1', text: '点击卡片看看', trigger: { kind: 'click', nodeId: 'n1', key: 'Enter' }, autoAdvanceMs: 99999, emotion: 'happy', once: true },
+      { id: 's2', text: '答对啦', trigger: { kind: 'afterAnswer', correct: false } },
+      { id: 's3', text: '等待', trigger: { kind: 'afterMs', ms: 99999 } },
+      { id: 's4', text: '手动', trigger: { kind: 'manual' }, anchorNodeId: 'n2' },
+      { id: 's5', text: '未知触发', trigger: { kind: 'weird' } },
+    ],
+  });
+  assert.ok(guide);
+  assert.equal(guide!.characterId, 'default');
+  assert.equal(guide!.yOffset, -400);
+  assert.equal(guide!.steps.length, 5);
+  assert.deepEqual(guide!.steps[0].trigger, { kind: 'click', nodeId: 'n1', key: 'Enter' });
+  assert.equal(guide!.steps[0].autoAdvanceMs, 8000);
+  assert.equal(guide!.steps[0].emotion, 'happy');
+  assert.equal(guide!.steps[0].once, true);
+  assert.deepEqual(guide!.steps[1].trigger, { kind: 'afterAnswer', correct: false });
+  assert.deepEqual(guide!.steps[2].trigger, { kind: 'afterMs', ms: 60000 });
+  assert.deepEqual(guide!.steps[3].trigger, { kind: 'manual' });
+  assert.equal(guide!.steps[3].anchorNodeId, 'n2');
+  assert.deepEqual(guide!.steps[4].trigger, { kind: 'pageEnter' });
+  assert.deepEqual(normalizeGuideConfig(guide), guide);
+
+  const hooks = normalizeGameHooks([
+    { id: 'h1', event: 'correct', actions: [{ id: 'a1', type: 'gotoPage', mode: 'next' }], condition: { variable: 'game.combo', operator: 'gte', value: '3' } },
+    { id: 'h2', event: 'unknown', actions: [{ id: 'a2', type: 'restart' }] },
+    { id: 'h3', event: 'wrong', actions: [] },
+    'bad',
+  ]);
+  assert.equal(hooks.length, 2);
+  assert.equal(hooks[0].event, 'correct');
+  assert.deepEqual(hooks[0].condition, { variable: 'game.combo', operator: 'gte', value: '3' });
+  assert.equal(hooks[0].enabled, true);
+  assert.equal(hooks[1].event, 'correct');
+  assert.deepEqual(normalizeGameHooks(hooks), hooks);
+});
+
+test('normalizeProject 保留并规范化页面级扩展字段与 game 设置，再次规范化幂等', () => {
+  const raw = {
+    pages: [
+      {
+        id: 'p1',
+        nodes: [{ id: 'q1', type: 'quizChoice', behavior: { attempts: 2, hints: ['提示'] } }],
+        transition: { type: 'chapter', duration: 480, easing: 'easeOutCubic', exitRatio: 0.9 },
+        beat: { enabled: true, staggerMs: 60 },
+        guide: { enabled: true, steps: [{ text: '第一步' }] },
+        chapter: { index: '01', total: '03', title: '第一章', holdMs: 400 },
+        gameHooks: [{ id: 'h1', event: 'levelUp', actions: [{ type: 'restart' }] }],
+      },
+      { id: 'p2', nodes: [], transition: { type: 'fade', duration: 400, easing: 'linear' } },
+    ],
+    settings: { defaultTransition: { type: 'fade', duration: 420, easing: 'easeInOutCubic' }, game: { enabled: true, scoring: { basePoints: 200 } } },
+  };
+  const once = normalizeProject(raw);
+  assert.equal(once.settings.game?.enabled, true);
+  assert.equal(once.settings.game?.scoring.basePoints, 200);
+  assert.equal(once.settings.game?.hud.showScore, false);
+  assert.equal(once.pages[0].transition.type, 'chapter');
+  assert.equal(once.pages[0].transition.exitRatio, 0.4);
+  assert.equal('exitRatio' in once.pages[1].transition, false);
+  assert.equal(once.pages[0].beat?.enabled, true);
+  assert.equal(once.pages[0].guide?.steps.length, 1);
+  assert.equal(once.pages[0].chapter?.title, '第一章');
+  assert.equal(once.pages[0].gameHooks?.length, 1);
+  const quiz = once.pages[0].nodes[0];
+  assert.equal(quiz.type, 'quizChoice');
+  if (quiz.type === 'quizChoice') {
+    assert.equal(quiz.behavior?.attempts, 2);
+    assert.deepEqual(quiz.behavior?.hints, ['提示']);
+    assert.equal(quiz.behavior?.revealAnswer, true);
+  }
+  // 规范化后再经过一次规范化保持深度一致（幂等）
+  const stable = normalizeProject(once);
+  assert.deepEqual(normalizeProject(stable), stable);
+  assert.deepEqual(stable.settings.game, once.settings.game);
+  assert.deepEqual(stable.pages[0].nodes, once.pages[0].nodes);
+  assert.deepEqual(stable.pages[0].guide, once.pages[0].guide);
+});
+
+test('复制节点与页面时 behavior.hints 与页面扩展字段相互隔离', () => {
+  const node = createNode('quizChoice', { id: 'q1', behavior: { attempts: 2, hints: ['提示甲'], autoHintAfterWrong: true, revealAnswer: true, scoreWeight: 1, scored: true, timeLimitSec: 0, required: true, allowRetry: true } });
+  const idMap = new Map<string, string>();
+  const copy = cloneNodeDeep(node, idMap);
+  assert.equal(copy.type, 'quizChoice');
+  if (copy.type === 'quizChoice' && node.type === 'quizChoice') {
+    copy.behavior!.hints.push('提示乙');
+    assert.deepEqual(node.behavior!.hints, ['提示甲']);
+    assert.notEqual(copy.behavior, node.behavior);
+  }
+
+  const page = normalizeProject({
+    pages: [
+      {
+        id: 'p1',
+        nodes: [{ id: 'n1', type: 'text', text: '原文' }],
+        beat: { enabled: true, heroNodeIds: ['n1'] },
+        guide: { steps: [{ id: 's1', text: '引导', trigger: { kind: 'click', nodeId: 'n1' } }] },
+        chapter: { index: '01', title: '第一章' },
+        gameHooks: [{ id: 'h1', event: 'correct', condition: { variable: 'game.combo', operator: 'gte', value: '2' }, actions: [{ id: 'a1', type: 'show', nodeId: 'n1', effect: 'fade' }] }],
+      },
+    ],
+  }).pages[0];
+  const cloned = clonePage(page, '副本');
+  assert.notEqual(cloned.beat, page.beat);
+  assert.notEqual(cloned.beat!.heroNodeIds, page.beat!.heroNodeIds);
+  assert.notEqual(cloned.guide, page.guide);
+  assert.notEqual(cloned.guide!.steps[0], page.guide!.steps[0]);
+  assert.notEqual(cloned.chapter, page.chapter);
+  assert.notEqual(cloned.gameHooks, page.gameHooks);
+  assert.notEqual(cloned.gameHooks![0].condition, page.gameHooks![0].condition);
+  assert.notEqual(cloned.gameHooks![0].actions, page.gameHooks![0].actions);
+  assert.notEqual(cloned.gameHooks![0].actions[0].id, page.gameHooks![0].actions[0].id);
+  // 钩子中引用的节点 ID 已重映射到复制后的节点
+  const clonedNodeId = cloned.nodes[0].id;
+  const showAction = cloned.gameHooks![0].actions[0];
+  assert.equal(showAction.type, 'show');
+  if (showAction.type === 'show') {
+    assert.equal(showAction.nodeId, clonedNodeId);
+    assert.notEqual(showAction.nodeId, 'n1');
+  }
+});
+
+/** 通过 normalizeProject 规范化单个节点并按类型取回（用于四类判题节点的默认行为断言） */
+function normalizeNodeOfType(raw: Record<string, unknown>, type: SceneNode['type']): Extract<SceneNode, { type: typeof type }> {
+  const project = normalizeProject({ pages: [{ nodes: [raw] }] });
+  const found = project.pages[0].nodes.find((node) => node.type === type);
+  assert.ok(found, `未找到类型为 ${type} 的规范化节点`);
+  return found as Extract<SceneNode, { type: typeof type }>;
+}
+
+test('validateGameSettings 合规游戏化项目无告警', () => {
+  const project = createProject('校验项目');
+  const page = project.pages[0];
+  page.nodes.push(createNode('quizChoice', { id: 'q-clean' }));
+  const game = createDefaultGameSettings();
+  game.enabled = true;
+  game.badges.items = Array.from({ length: 5 }, (_, index) => ({
+    id: `badge-${index}`,
+    name: `徽章${index}`,
+    description: '完成一项挑战',
+    icon: 'trophy',
+    criterion: { kind: 'completeAll' as const },
+  }));
+  game.learningPath.nodes = Array.from({ length: 5 }, (_, index) => ({
+    id: `path-${index}`,
+    label: `节点${index}`,
+    pageId: page.id,
+    required: true,
+  }));
+  game.hud.goalCard = { enabled: true, title: '本课目标', points: ['读', '练', '测'], minutes: 20, rewardPreview: '证书' };
+  project.settings.game = game;
+  assert.deepEqual(validateGameSettings(project), []);
+  // 无 game 且普通页面同样无告警
+  assert.deepEqual(validateGameSettings(createProject('旧项目')), []);
+});
+
+test('validateGameSettings 对游戏化设置越界项给出中文告警与定位字段', () => {
+  const project = createProject('告警项目');
+  const page = project.pages[0];
+  page.transition = { type: 'fade', duration: 900, easing: 'easeOutCubic' };
+  page.beat = { enabled: true, staggerMs: 50, firstScreenBudgetMs: 1200, exitAcceleration: 0.65 };
+  // 4 个无限循环片段
+  for (let index = 0; index < 4; index += 1) {
+    const node = createNode('shape', { id: `loop-${index}` });
+    node.animations = [{ id: `clip-${index}`, name: '循环', trigger: 'manual', startMode: 'delay', delay: 0, duration: 800, easing: 'linear', repeat: -1, yoyo: true, enabled: true, keyframes: [] }];
+    page.nodes.push(node);
+  }
+  // 一个提示越界的计分题
+  const quiz = createNode('quizChoice', { id: 'q-bad' });
+  quiz.behavior = { ...DEFAULT_QUIZ_BEHAVIOR, hints: ['一', '二', '三', '四', '提'.repeat(65)], attempts: 5, scoreWeight: 3, timeLimitSec: 700 };
+  page.nodes.push(quiz);
+  const game = createDefaultGameSettings();
+  game.enabled = true;
+  game.badges.items = [
+    { id: 'dup', name: '超长名称的徽章呀吧', description: '说'.repeat(30), icon: 'not-an-icon', criterion: { kind: 'completeAll' } },
+    { id: 'dup', name: '重复', description: '短', icon: 'trophy', criterion: { kind: 'completeAll' } },
+  ];
+  game.learningPath.nodes = [
+    { id: 'p1', label: '超长的路径标签', pageId: 'missing-page', required: true },
+    { id: 'p1', label: '正常', pageId: page.id, required: true },
+  ];
+  game.feedback.particles.maxActive = 300;
+  game.feedback.floatText.maxActive = 20;
+  game.hud.goalCard = { enabled: true, title: '目标', points: ['1', '2', '3', '4'], minutes: 10, rewardPreview: '' };
+  project.settings.game = game;
+
+  const issues = validateGameSettings(project);
+  const fields = new Set(issues.map((issue) => issue.field));
+  const messages = issues.map((issue) => issue.message).join('\n');
+  assert.ok(fields.has(`pages.${page.id}.transition.duration`));
+  assert.ok(fields.has(`pages.${page.id}.beat.firstScreenBudgetMs`));
+  assert.ok(fields.has(`pages.${page.id}.nodes`));
+  assert.ok(fields.has(`pages.${page.id}.nodes.q-bad.behavior.hints`));
+  assert.ok(fields.has(`pages.${page.id}.nodes.q-bad.behavior.attempts`));
+  assert.ok(fields.has(`pages.${page.id}.nodes.q-bad.behavior.scoreWeight`));
+  assert.ok(fields.has(`pages.${page.id}.nodes.q-bad.behavior.timeLimitSec`));
+  assert.ok(fields.has('game.badges.items'));
+  assert.ok(fields.has('game.badges.items.0.name'));
+  assert.ok(fields.has('game.badges.items.0.description'));
+  assert.ok(fields.has('game.badges.items.0.icon'));
+  assert.ok(fields.has('game.badges.items.1.id'));
+  assert.ok(fields.has('game.learningPath.nodes'));
+  assert.ok(fields.has('game.learningPath.nodes.0.label'));
+  assert.ok(fields.has('game.learningPath.nodes.0.pageId'));
+  assert.ok(fields.has('game.learningPath.nodes.1.id'));
+  assert.ok(fields.has('game.feedback.particles.maxActive'));
+  assert.ok(fields.has('game.feedback.floatText.maxActive'));
+  assert.ok(fields.has('game.hud.goalCard.points'));
+  assert.ok(messages.includes('900ms') && messages.includes('无限循环'));
+  assert.ok(issues.some((issue) => issue.field === 'game.badges.items.1.id' && issue.level === 'error'));
+  assert.ok(issues.some((issue) => issue.field === 'game.learningPath.nodes.0.pageId' && issue.level === 'error'));
+  for (const issue of issues) assert.ok(/[\u4e00-\u9fa5]/.test(issue.message), '问题描述需为中文');
+});
+
+test('validateGameSettings 在启用游戏化但无可计分题时告警，练习题不计入', () => {
+  const project = createProject('无计分题');
+  const quiz = createNode('quizChoice', { id: 'practice' });
+  quiz.behavior = { ...DEFAULT_QUIZ_BEHAVIOR, scored: false, required: false };
+  project.pages[0].nodes.push(quiz);
+  const game = createDefaultGameSettings();
+  game.enabled = true;
+  project.settings.game = game;
+  const issues = validateGameSettings(project);
+  assert.ok(issues.some((issue) => issue.field === 'game.enabled' && issue.level === 'warn'));
+  // 加上一道计分题后不再告警
+  project.pages[0].nodes.push(createNode('fillBlank', { id: 'scored' }));
+  assert.ok(!validateGameSettings(project).some((issue) => issue.field === 'game.enabled'));
 });

@@ -199,10 +199,10 @@ const guideLines = computed(() => {
   return guides.value.map((guide) => {
     if (guide.orientation === 'v') {
       const x = guide.position * store.zoom + store.viewX;
-      return { key: `v-${guide.position}-${guide.kind}`, style: { left: `${x}px`, top: 0, width: '1px', height: '100%' } as CSSProperties, kind: guide.kind };
+      return { key: `v-${guide.position}-${guide.kind}`, style: { left: `${x}px`, top: 0, width: '1px', height: '100%' } as CSSProperties, kind: guide.kind, orientation: guide.orientation };
     }
     const y = guide.position * store.zoom + store.viewY;
-    return { key: `h-${guide.position}-${guide.kind}`, style: { left: 0, top: `${y}px`, height: '1px', width: '100%' } as CSSProperties, kind: guide.kind };
+    return { key: `h-${guide.position}-${guide.kind}`, style: { left: 0, top: `${y}px`, height: '1px', width: '100%' } as CSSProperties, kind: guide.kind, orientation: guide.orientation };
   });
   void w;
   void h;
@@ -943,7 +943,7 @@ onBeforeUnmount(() => {
       </svg>
 
       <!-- 吸附参考线 -->
-      <div v-for="line in guideLines" :key="line.key" class="guide-line" :class="`is-${line.kind}`" :style="line.style"></div>
+      <div v-for="line in guideLines" :key="line.key" class="guide-line" :class="[`is-${line.kind}`, `is-${line.orientation}`]" :style="line.style"></div>
 
       <!-- 缩放手柄与旋转手柄 -->
       <template v-if="handles">
@@ -1022,6 +1022,12 @@ onBeforeUnmount(() => {
 
       <!-- 空页面提示 -->
       <div v-if="store.currentPage && store.currentPage.nodes.length === 0" class="canvas-empty-tip">
+        <!-- 可添加元素类型图标提示 -->
+        <div class="canvas-empty-icons" aria-hidden="true">
+          <span class="empty-icon is-text"><UiIcon name="text" :size="15" /></span>
+          <span class="empty-icon is-shape"><UiIcon name="shapes" :size="15" /></span>
+          <span class="empty-icon is-image"><UiIcon name="image" :size="15" /></span>
+        </div>
         <div class="canvas-empty-title">这一页还是空的</div>
         <div class="canvas-empty-desc">从左侧工具栏点击文字、形状或组件即可添加到画布中央，或从左侧「素材」拖入图片。</div>
       </div>
@@ -1183,20 +1189,25 @@ onBeforeUnmount(() => {
 }
 .guide-line {
   position: absolute;
-  background: #ff3d7f;
+  background: var(--coral);
   z-index: 4;
   pointer-events: none;
-  opacity: 0.85;
+  opacity: 0.92;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
 }
 .guide-line.is-canvas {
-  background: #1d9bf0;
+  background: var(--mint);
+  box-shadow: 0 0 0 1px rgba(13, 42, 40, 0.28);
 }
 .guide-line.is-center {
-  background: repeating-linear-gradient(to bottom, #ff3d7f 0 4px, transparent 4px 8px);
+  background: repeating-linear-gradient(to bottom, var(--gold) 0 4px, transparent 4px 8px);
+  box-shadow: none;
 }
-.guide-line.is-center[style*="height: 1px"],
-.guide-line.is-center[style*="top"] {
-  background: repeating-linear-gradient(to right, #ff3d7f 0 4px, transparent 4px 8px);
+.guide-line.is-center.is-v {
+  background: repeating-linear-gradient(to bottom, var(--gold) 0 4px, transparent 4px 8px);
+}
+.guide-line.is-center.is-h {
+  background: repeating-linear-gradient(to right, var(--gold) 0 4px, transparent 4px 8px);
 }
 .marquee {
   position: absolute;
@@ -1432,5 +1443,99 @@ onBeforeUnmount(() => {
   line-height: 1.7;
   color: var(--muted);
   word-break: break-word;
+}
+/* 视觉增强：空页提示卡片、玻璃缩放条与点阵舞台层次 */
+.canvas-stage {
+  background-image: radial-gradient(rgba(22, 33, 31, 0.08) 1px, transparent 1px), radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.55), transparent 62%);
+}
+.canvas-empty-tip {
+  max-width: 360px;
+  padding: 20px 24px 18px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 16px 40px rgba(14, 27, 28, 0.14);
+  overflow: hidden;
+  animation: empty-tip-in 0.18s ease-out;
+}
+.canvas-empty-tip::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--gold), var(--mint));
+}
+@keyframes empty-tip-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+.canvas-empty-icons {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.empty-icon {
+  width: 32px;
+  height: 32px;
+  margin: 0 4px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.empty-icon.is-text {
+  background: rgba(244, 183, 64, 0.2);
+  color: #8a5b00;
+}
+.empty-icon.is-shape {
+  background: rgba(29, 92, 84, 0.12);
+  color: var(--pine);
+}
+.empty-icon.is-image {
+  background: rgba(95, 211, 196, 0.22);
+  color: #0d5a51;
+}
+.canvas-empty-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 0.01em;
+}
+.canvas-empty-desc {
+  color: var(--text-2);
+}
+.zoom-bar {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 8px 22px rgba(14, 27, 28, 0.14);
+  backdrop-filter: blur(10px) saturate(120%);
+}
+.zoom-btn,
+.zoom-value {
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.zoom-btn.is-on {
+  background: linear-gradient(180deg, #174540, #0f2e2b);
+  color: var(--gold);
+}
+.canvas-hint {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 4px 12px rgba(14, 27, 28, 0.08);
+  backdrop-filter: blur(8px);
+}
+.sel-toolbar {
+  animation: sel-toolbar-in 0.12s ease-out;
+}
+@keyframes sel-toolbar-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-empty-tip,
+  .sel-toolbar {
+    animation: none;
+  }
 }
 </style>

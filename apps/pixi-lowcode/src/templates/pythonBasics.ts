@@ -42,6 +42,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -5112,7 +5113,7 @@ function buildSummaryPage(): Page {
 // ---------------------------------------------------------------- 模板工厂
 /** 创建「Python 入门：条件与循环」内置模板项目 */
 export function createPythonBasicsTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: 'Python 入门：条件与循环',
     description:
       '面向初中信息技术编程入门课堂的互动课件模板：深蓝黑代码编辑器底色搭配 Python 黄与薄荷绿，11 页从生活中的判断情境讲到条件表达式、if / elif / else 分支、for 与 while 循环及 break / continue，包含成绩等级评定与九九乘法表两个综合案例、调试排错、六关闯关练习与分层作业；覆盖全部 21 类节点、全部节点与页面事件、全部交互动作，内嵌 3 张原创 SVG 图示与 3 段 WAV 提示音，代码示例与示例数据均可直接在课堂演示中修改。',
@@ -5161,4 +5162,48 @@ export function createPythonBasicsTemplate(): Project {
     ),
     assets: buildPythonAssets(),
   });
+
+  // 游戏化后处理：代码训练营小机的一天玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'tech',
+    badges: [
+      badge('badge-py-trainee', '见习训练师', '连续 2 题首次作答正确', 'cpu', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-py-cond', '条件达人', '4 题以上首答正确率 80%', 'zap', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 4 }),
+      badge('badge-py-loop', '循环高手', '3 题无提示全对', 'refresh', { kind: 'noHintPerfect', minQuestions: 3 }),
+      badge('badge-py-star', '代码新星', '累计表现分达到 700', 'star', { kind: 'scoreAtLeast', points: 700 }),
+      badge('badge-py-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-py-debug', '调试侦探', '经验等级达到 Lv.3', 'search', { kind: 'levelAtLeast', level: 3 }),
+      badge('badge-py-master', '训练营大师', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-py-1', '条件判断', 'py-cond'),
+      pathNode('lp-py-2', 'if 分支', 'py-if'),
+      pathNode('lp-py-3', 'for 循环', 'py-for'),
+      pathNode('lp-py-4', '循环迷宫', 'py-while'),
+      pathNode('lp-py-5', '成绩等级', 'py-grade'),
+      pathNode('lp-py-6', '调试诊所', 'py-debug'),
+      pathNode('lp-py-7', '闯关练习', 'py-arena'),
+    ],
+    chapters: {
+      'py-judge': { index: '01', total: '04', title: '训练营报到', subtitle: '判断信号灯与条件入门' },
+      'py-cond': { index: '02', total: '04', title: '条件门', subtitle: '条件表达式与比较运算符' },
+      'py-while': { index: '03', total: '04', title: '循环迷宫', subtitle: 'for 与 while 循环' },
+      'py-arena': { index: '04', total: '04', title: '六关竞技场', subtitle: '综合闯关检验代码能力' },
+    },
+    transitions: {
+      'py-if': 'zoom',
+      'py-for': 'circle',
+      'py-grade': 'cube',
+      'py-mul': 'slideRight',
+      'py-debug': 'wipe',
+    },
+    goalCard: {
+      title: '目标：帮小机闯过六关',
+      points: ['读懂条件表达式', '补全循环代码', '闯关练习一次答对'],
+      minutes: 34,
+      rewardPreview: '代码训练师徽章',
+    },
+    hook: { text: '机器人小机卡住了，怎样教它做选择？', x: 1240, y: 896, width: 580, height: 64 },
+  });
+  return project;
 }

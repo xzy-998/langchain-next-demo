@@ -1,15 +1,19 @@
 /**
  * 选择题节点视图：支持单选即时判题、多选与提交判题、解析反馈与重做。
- * 判题结果可写入项目变量，供条件交互继续使用。
+ * 判题由 QuestionController 驱动：答错显示剩余次数与提示阶梯、用尽次数揭示答案并锁定、
+ * 锁定后可「再做一次」不计分；判题结果写入项目变量供条件交互继续使用。
  */
 
 import { Container, Graphics, Rectangle, Text } from 'pixi.js';
+import type { QuestionOutput } from '@/shared/questionSession';
 import type { QuizChoiceNode } from '@/shared/types';
 import { clearContainer } from './draw';
+import { createQuestionController } from './questionUi';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const FONT_FAMILY = '"Microsoft YaHei", "PingFang SC", sans-serif';
 
 function drawCheckMark(g: Graphics, cx: number, cy: number, color: string): void {
   g.moveTo(cx - 6, cy);
@@ -35,6 +39,32 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
   const optionCount = Math.max(1, node.options.length);
   const effectiveMulti = node.multi;
   const effectiveSubmit = effectiveMulti || node.checkMode === 'submit';
+  // 揭示答案时展示的正确选项字母（如 B、D）
+  const answerLetters = node.options
+    .map((option, index) => (option.correct ? LETTERS[index] ?? String(index + 1) : ''))
+    .filter(Boolean)
+    .join('、');
+
+  const question = createQuestionController({
+    nodeId: node.id,
+    pageId: ctx.page.id,
+    nodeType: 'quizChoice',
+    behavior: node.behavior,
+    hooks: ctx.hooks,
+    correctText: node.correctText,
+    wrongText: node.wrongText,
+    explanation: node.explanation,
+    defaultCorrectText: '回答正确！',
+    defaultWrongText: '回答错误，再试一次。',
+    answerText: answerLetters,
+    onChange: (output) => handleStateChange(output),
+  });
+
+  const explanationMessage = question.explanationMessage();
+  const hasExplanation = explanationMessage.trim().length > 0;
+  const hasHints = question.hintTotal > 0;
+  const hasSecondary = hasExplanation || hasHints;
+  const hasTimeLimit = question.behavior.timeLimitSec > 0 && !ctx.editorMode;
 
   const shadow = createBlockShadow(node, { radius: style.radius });
   if (shadow) content.addChild(shadow);
@@ -50,7 +80,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
     const prefixText = new Text({
       text: node.prefix,
       style: {
-        fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+        fontFamily: FONT_FAMILY,
         fontSize: 17,
         fontWeight: '600',
         fill: style.accent,
@@ -70,7 +100,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
   const questionText = new Text({
     text: node.question || ' ',
     style: {
-      fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+      fontFamily: FONT_FAMILY,
       fontSize: style.questionSize,
       fontWeight: '700',
       fill: style.questionColor,
@@ -86,8 +116,8 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
   content.addChild(questionText);
 
   const optionsY = topY + questionText.height + 18;
-  const hasExplanation = node.explanation.trim().length > 0;
-  const feedbackHeight = hasExplanation ? 78 : 36;
+  // 配置了解析或提示时预留两行反馈区（状态行 + 提示/解析行）
+  const feedbackHeight = hasSecondary ? 78 : 36;
   const buttonHeight = 46;
   const footerHeight = feedbackHeight + 12 + buttonHeight;
   const footerTop = H - pad - footerHeight;
@@ -100,8 +130,31 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
   content.addChild(optionsLayer, footerLayer);
 
   const selected: boolean[] = node.options.map(() => false);
-  let answered = false;
-  let isCorrect = false;
+
+  // 限时倒计时（右上角显示剩余秒数，由 tick 刷新）
+  let countdownText: Text | null = null;
+  if (hasTimeLimit) {
+    countdownText = new Text({
+      text: '',
+      style: { fontFamily: FONT_FAMILY, fontSize: 15, fontWeight: '700', fill: style.accent },
+      resolution: 2,
+    });
+    countdownText.anchor.set(1, 0);
+    countdownText.position.set(W - pad, footerTop + 4);
+    countdownText.visible = false;
+    content.addChild(countdownText);
+  }
+
+  /** 刷新限时倒计时文本与显隐 */
+  const updateCountdown = (): void => {
+    if (!countdownText) return;
+    const timing = question.isTiming();
+    countdownText.visible = timing;
+    if (!timing) return;
+    const seconds = Math.ceil(question.remainingMs() / 1000);
+    const text = `剩余 ${seconds}s`;
+    if (countdownText.text !== text) countdownText.text = text;
+  };
 
   const optionBadgeGeometry = (rowH: number): { x: number; y: number; radius: number } => ({
     x: 34,
@@ -112,10 +165,13 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
   const buildOptions = (): void => {
     clearContainer(optionsLayer);
     const interactive = !ctx.editorMode;
+    const phase = question.state().phase;
+    const locked = phase === 'correct' || phase === 'revealed';
+    const showFeedback = phase === 'wrong' || locked;
     node.options.forEach((option, index) => {
       const isSelected = selected[index];
-      const showCorrect = answered && option.correct;
-      const showWrong = answered && isSelected && !option.correct;
+      const showCorrect = showFeedback && option.correct;
+      const showWrong = showFeedback && isSelected && !option.correct;
 
       let bgColor = style.optionBg;
       let borderColor = style.cardBorder;
@@ -137,7 +193,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       const row = new Container();
       row.position.set(pad, optionsY + index * (rowHeight + optionGap));
       row.eventMode = interactive ? 'static' : 'passive';
-      row.cursor = interactive && !answered ? 'pointer' : 'default';
+      row.cursor = interactive && !locked ? 'pointer' : 'default';
       row.hitArea = new Rectangle(0, 0, innerW, rowHeight);
 
       const bg = new Graphics();
@@ -159,7 +215,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
           : isSelected
             ? style.accent
             : style.accent;
-      const badgeAlpha = answered && !showCorrect && !showWrong ? 0.35 : 1;
+      const badgeAlpha = locked && !showCorrect && !showWrong ? 0.35 : 1;
       const badgeBg = new Graphics();
       badgeBg.circle(badge.x, badge.y, badge.radius);
       badgeBg.fill({ color: badgeColor, alpha: badgeAlpha });
@@ -188,7 +244,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       const text = new Text({
         text: option.text || ' ',
         style: {
-          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+          fontFamily: FONT_FAMILY,
           fontSize: style.fontSize,
           fontWeight: isSelected || showCorrect ? '600' : '500',
           fill: style.textColor,
@@ -206,7 +262,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       if (interactive) {
         row.on('pointertap', (event) => {
           event.stopPropagation();
-          if (answered) return;
+          if (question.isLocked()) return;
           if (effectiveMulti) {
             selected[index] = !selected[index];
             rebuild();
@@ -217,7 +273,9 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
             if (effectiveSubmit) {
               rebuild();
               ctx.requestRender();
-            } else evaluate();
+            } else {
+              evaluate();
+            }
           }
         });
       }
@@ -229,69 +287,118 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
     return node.options.every((option, index) => option.correct === selected[index]);
   };
 
-  const evaluate = (): void => {
-    answered = true;
-    isCorrect = calculateCorrect();
-    if (node.variableName && ctx.hooks) {
-      ctx.hooks.setVariable(node.variableName, isCorrect ? 'correct' : 'wrong');
-    }
+  /** 按当前判定状态写入项目变量（仅锁定或答错时写，进行中与提示不改写变量） */
+  const writeOutcomeVariable = (): void => {
+    if (ctx.editorMode || !node.variableName) return;
+    const phase = question.state().phase;
+    if (phase === 'correct') ctx.hooks?.setVariable(node.variableName, 'correct');
+    else if (phase === 'wrong' || phase === 'revealed') ctx.hooks?.setVariable(node.variableName, 'wrong');
+  };
+
+  /** 状态机变化后的统一重绘：写变量、重建选项与反馈区、刷新读屏摘要并请求重绘 */
+  function handleStateChange(output: QuestionOutput | null): void {
+    if (ctx.editorMode) return;
+    if (output !== null) writeOutcomeVariable();
     rebuild();
     ctx.hooks?.requestAccessibleRefresh?.();
-    // 判题后选项与反馈区整体重建，立即重绘并唤醒渲染循环
+    ctx.requestRender();
+  }
+
+  /** 提交当前选择：交由 QuestionController 判定并上报游戏会话 */
+  const evaluate = (): void => {
+    if (ctx.editorMode) return;
+    const correct = calculateCorrect();
+    question.submit(correct);
+  };
+
+  /** 请求下一级提示 */
+  const requestHint = (): void => {
+    if (ctx.editorMode || !question.canHint()) return;
+    question.requestHint();
+  };
+
+  /** 再做一次：清空选择并恢复变量，不计分重试（保留已用次数） */
+  const redo = (): void => {
+    if (ctx.editorMode || !question.canRetry()) return;
+    for (let i = 0; i < selected.length; i += 1) selected[i] = false;
+    if (node.variableName) ctx.hooks?.resetVariable?.(node.variableName);
+    question.retry();
+  };
+
+  /** 重置为未作答状态：进入页面或重新开始时调用，变量一并恢复 */
+  const resetState = (resetVariable = false): void => {
+    for (let i = 0; i < selected.length; i += 1) selected[i] = false;
+    // 点击“再做一次”时把变量恢复为初始值，避免记录文本与条件交互残留上一轮结果
+    if (resetVariable && node.variableName) ctx.hooks?.resetVariable?.(node.variableName);
+    question.reset(true);
+    rebuild();
+    ctx.hooks?.requestAccessibleRefresh?.();
     ctx.requestRender();
   };
 
-  const resetState = (resetVariable = false): void => {
-    for (let i = 0; i < selected.length; i += 1) selected[i] = false;
-    answered = false;
-    isCorrect = false;
-    // 点击“再做一次”时把变量恢复为初始值，避免记录文本与条件交互残留上一轮结果
-    if (resetVariable && node.variableName) ctx.hooks?.resetVariable?.(node.variableName);
-    rebuild();
-    ctx.hooks?.requestAccessibleRefresh?.();
-    ctx.requestRender();
-  };
+  /** 底部按钮描述：主按钮（提交答案 / 再做一次）与提示按钮 */
+  interface FooterButtonSpec {
+    label: string;
+    primary: boolean;
+    enabled: boolean;
+    action: () => void;
+  }
 
   const buildFooter = (): void => {
     clearContainer(footerLayer);
     footerLayer.position.set(0, footerTop);
     const interactive = !ctx.editorMode;
+    const state = question.state();
+    const phase = state.phase;
+    const locked = phase === 'correct' || phase === 'revealed';
 
     let statusText = '';
     let statusColor = style.textColor;
-    if (answered) {
-      statusText = isCorrect ? node.correctText : node.wrongText;
-      statusColor = isCorrect ? style.correctColor : style.wrongColor;
+    let emphasized = false;
+    if (phase === 'correct') {
+      statusText = question.correctMessage();
+      statusColor = style.correctColor;
+      emphasized = true;
+    } else if (phase === 'revealed') {
+      statusText = question.revealMessage();
+      statusColor = style.accent;
+      emphasized = true;
+    } else if (phase === 'wrong') {
+      statusText = `${question.wrongMessage()}${question.remainingClause()}`;
+      statusColor = style.wrongColor;
+      emphasized = true;
     } else if (effectiveSubmit) {
       statusText = effectiveMulti ? '可选择多个选项，完成后提交答案' : '选择你认为正确的选项后提交';
-      statusColor = style.textColor;
     } else {
       statusText = '点击选项作答';
-      statusColor = style.textColor;
     }
 
     const status = new Text({
       text: statusText || ' ',
       style: {
-        fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
-        fontSize: answered ? 21 : 16,
-        fontWeight: answered ? '700' : '500',
+        fontFamily: FONT_FAMILY,
+        fontSize: emphasized ? 21 : 16,
+        fontWeight: emphasized ? '700' : '500',
         fill: statusColor,
       },
       resolution: 2,
     });
-    status.alpha = answered ? 1 : 0.62;
+    status.alpha = emphasized ? 1 : 0.62;
     status.position.set(pad, 2);
     footerLayer.addChild(status);
 
-    if (answered && hasExplanation) {
-      const explanation = new Text({
-        text: node.explanation,
+    // 第二行：答错/作答中显示已揭示的提示；答对或揭示后显示解析
+    const hintMessage = question.hintMessage();
+    const showHintLine = !locked && hintMessage !== null;
+    const showExplanationLine = locked && hasExplanation;
+    if (showHintLine || showExplanationLine) {
+      const secondary = new Text({
+        text: showHintLine ? `提示：${hintMessage}` : explanationMessage,
         style: {
-          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+          fontFamily: FONT_FAMILY,
           fontSize: Math.max(14, Math.round(style.fontSize * 0.84)),
-          fontWeight: '400',
-          fill: style.textColor,
+          fontWeight: showHintLine ? '600' : '400',
+          fill: showHintLine ? style.accent : style.textColor,
           wordWrap: true,
           wordWrapWidth: innerW,
           breakWords: true,
@@ -300,51 +407,65 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
         },
         resolution: 2,
       });
-      explanation.position.set(pad, 32);
-      footerLayer.addChild(explanation);
+      secondary.position.set(pad, 32);
+      footerLayer.addChild(secondary);
     }
 
-    const showButton = effectiveSubmit || answered;
-    if (showButton) {
-      const label = answered ? '再做一次' : '提交答案';
-      const enabled = answered || !effectiveSubmit || selected.some(Boolean);
-      const buttonText = new Text({
-        text: label,
+    const buttons: FooterButtonSpec[] = [];
+    if (effectiveSubmit || locked) {
+      if (locked) {
+        if (question.canRetry()) buttons.push({ label: '再做一次', primary: true, enabled: true, action: redo });
+      } else {
+        buttons.push({ label: '提交答案', primary: true, enabled: selected.some(Boolean), action: evaluate });
+      }
+    }
+    if (hasHints && !locked) {
+      buttons.push({ label: question.hintButtonLabel(), primary: false, enabled: question.canHint(), action: requestHint });
+    }
+
+    const btnY = feedbackHeight + 12;
+    let cursorX = pad;
+    buttons.forEach((spec) => {
+      const labelText = new Text({
+        text: spec.label,
         style: {
-          fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+          fontFamily: FONT_FAMILY,
           fontSize: 18,
           fontWeight: '700',
-          fill: '#FFFFFF',
+          fill: spec.primary ? '#FFFFFF' : style.accent,
         },
         resolution: 2,
       });
-      const btnW = Math.max(136, buttonText.width + 52);
+      const btnW = Math.max(spec.primary ? 136 : 112, labelText.width + 52);
       const btnH = buttonHeight;
       const button = new Container();
-      button.position.set(pad, feedbackHeight + 12);
+      button.position.set(cursorX, btnY);
+      cursorX += btnW + 12;
       button.eventMode = interactive ? 'static' : 'passive';
-      button.cursor = interactive && enabled ? 'pointer' : 'default';
+      button.cursor = interactive && spec.enabled ? 'pointer' : 'default';
       button.hitArea = new Rectangle(0, 0, btnW, btnH);
       const btnBg = new Graphics();
       btnBg.roundRect(0, 0, btnW, btnH, Math.min(style.radius, btnH / 2));
-      btnBg.fill({ color: answered ? style.accent : style.accent, alpha: enabled ? 1 : 0.42 });
+      if (spec.primary) {
+        btnBg.fill({ color: style.accent, alpha: spec.enabled ? 1 : 0.42 });
+      } else {
+        btnBg.fill({ color: style.accent, alpha: spec.enabled ? 0.12 : 0.06 });
+        btnBg.stroke({ color: style.accent, width: 1.5, alignment: 0.5 });
+      }
       button.addChild(btnBg);
-      buttonText.anchor.set(0.5);
-      buttonText.position.set(btnW / 2, btnH / 2);
-      button.addChild(buttonText);
+      labelText.anchor.set(0.5);
+      labelText.position.set(btnW / 2, btnH / 2);
+      labelText.alpha = spec.enabled ? 1 : 0.55;
+      button.addChild(labelText);
       if (interactive) {
         button.on('pointertap', (event) => {
           event.stopPropagation();
-          if (answered) {
-            resetState(true);
-            return;
-          }
-          if (!enabled) return;
-          evaluate();
+          if (!spec.enabled) return;
+          spec.action();
         });
       }
       footerLayer.addChild(button);
-    }
+    });
   };
 
   const rebuild = (): void => {
@@ -353,7 +474,7 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
   };
   rebuild();
 
-  /** 生成当前题目状态下的读屏文本，包含判题反馈与解析 */
+  /** 生成当前题目状态下的读屏文本，包含键盘作答说明、判题反馈、剩余次数、提示与解析 */
   view.accessibleText = (): string[] => {
     const texts: string[] = [];
     if (node.prefix.trim()) texts.push(node.prefix);
@@ -362,18 +483,58 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       const letter = LETTERS[index] ?? String(index + 1);
       texts.push(`${letter}. ${option.text}`);
     });
-    if (answered) {
-      texts.push(isCorrect ? node.correctText : node.wrongText);
-      if (hasExplanation && node.explanation.trim()) texts.push(node.explanation);
-    } else if (effectiveSubmit) {
-      texts.push(effectiveMulti ? '可选择多个选项，完成后提交答案' : '选择你认为正确的选项后提交');
-    } else {
-      texts.push('点击选项作答');
+    const state = question.state();
+    const active = state.phase === 'idle' || state.phase === 'answering' || state.phase === 'wrong';
+    if (active) {
+      texts.push(
+        effectiveSubmit
+          ? `按数字键 1 到 ${optionCount} 选择答案，按回车提交`
+          : `按数字键 1 到 ${optionCount} 直接作答`,
+      );
     }
+    texts.push(...question.feedbackLines());
     return texts;
   };
 
   if (!ctx.editorMode) {
+    /** 键盘作答：数字键 1-9 选择选项，提交模式下回车提交答案 */
+    view.handleKey = (key: string): boolean => {
+      const locked = question.isLocked();
+      if (key === 'Enter') {
+        if (locked || !effectiveSubmit) return false;
+        if (!selected.some(Boolean)) return false;
+        evaluate();
+        return true;
+      }
+      if (key.length === 1 && key >= '1' && key <= '9') {
+        if (locked) return false;
+        const index = Number(key) - 1;
+        if (index < 0 || index >= node.options.length) return false;
+        if (effectiveMulti) {
+          selected[index] = !selected[index];
+          rebuild();
+          ctx.requestRender();
+        } else {
+          for (let i = 0; i < selected.length; i += 1) selected[i] = i === index;
+          if (effectiveSubmit) {
+            rebuild();
+            ctx.requestRender();
+          } else {
+            evaluate();
+          }
+        }
+        return true;
+      }
+      return false;
+    };
+    /** 推进限时倒计时（配置了 timeLimitSec 时生效）并刷新右上角剩余秒数 */
+    view.tick = (dtMs: number): void => {
+      if (!hasTimeLimit) return;
+      question.tick(dtMs);
+      updateCountdown();
+    };
+    /** 限时计时中需要逐帧推进倒计时 */
+    view.isBusy = () => hasTimeLimit && question.isTiming();
     view.onEnter = () => {
       resetState();
     };

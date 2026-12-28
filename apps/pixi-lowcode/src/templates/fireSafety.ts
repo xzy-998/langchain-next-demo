@@ -52,6 +52,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色
@@ -5531,7 +5532,7 @@ export function createFireSafetyTemplate(): Project {
     buildSummaryPage(),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '火场逃生：校园消防安全情景课',
     description:
       '面向中小学安全教育主题班会的互动课件：从火灾危害与隐患搜查、正确报警 119、灭火器五字诀、逃生姿势与路线、校园疏散演练、家庭消防计划、常见误区辨析，到情景闯关与安全承诺，11 页把消防安全知识讲清、练熟、记牢。',
@@ -5570,5 +5571,49 @@ export function createFireSafetyTemplate(): Project {
       ['fire_summary_quiz', ''],
     ),
   });
+
+  // 游戏化后处理：火场逃生黄金 90 秒玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'contrast',
+    badges: [
+      badge('badge-fire-guard', '安全小卫士', '连续 2 题首次作答正确', 'shield', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-fire-hazard', '隐患排雷', '4 题以上首答正确率 80%', 'search', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 4 }),
+      badge('badge-fire-report', '报警达人', '3 题无提示全对', 'bell', { kind: 'noHintPerfect', minQuestions: 3 }),
+      badge('badge-fire-ext', '灭火能手', '累计表现分达到 600', 'fire', { kind: 'scoreAtLeast', points: 600 }),
+      badge('badge-fire-combo', '连击达人', '达成 3 连击', 'zap', { kind: 'comboPeak', count: 3 }),
+      badge('badge-fire-escape', '逃生高手', '经验等级达到 Lv.2', 'target', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-fire-master', '消防达人', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-fire-1', '识险', 'fire-page-hazards'),
+      pathNode('lp-fire-2', '报警', 'fire-page-report'),
+      pathNode('lp-fire-3', '控火', 'fire-page-extinguisher'),
+      pathNode('lp-fire-4', '脱险', 'fire-page-escape'),
+      pathNode('lp-fire-5', '防火', 'fire-page-home'),
+      pathNode('lp-fire-6', '情景闯关', 'fire-page-challenge'),
+      pathNode('lp-fire-7', '课堂小结', 'fire-page-summary'),
+    ],
+    chapters: {
+      'fire-page-hazards': { index: '01', total: '05', title: '识险', subtitle: '火源隐患大搜查' },
+      'fire-page-report': { index: '02', total: '05', title: '报警', subtitle: '119 四要素' },
+      'fire-page-extinguisher': { index: '03', total: '05', title: '控火', subtitle: '灭火器使用' },
+      'fire-page-escape': { index: '04', total: '05', title: '脱险疏散', subtitle: '逃生姿势与 90 秒演练' },
+      'fire-page-challenge': { index: '05', total: '05', title: '情景闯关', subtitle: '四关连闯检验成果' },
+    },
+    transitions: {
+      'fire-page-danger': 'slideLeft',
+      'fire-page-drill': 'cube',
+      'fire-page-home': 'blinds',
+      'fire-page-myths': 'flip',
+    },
+    goalCard: {
+      title: '目标：通关消防训练营',
+      points: ['完成险情三连答', '排好灭火器四步', '情景闯关一次答对'],
+      minutes: 40,
+      rewardPreview: '安全小卫士徽章',
+    },
+    hook: { text: '火灾发生后，黄金 90 秒该做什么？', x: 160, y: 968, width: 760, height: 60, fill: '#FFD166', color: '#1B1B1B' },
+  });
+  return project;
 }
 

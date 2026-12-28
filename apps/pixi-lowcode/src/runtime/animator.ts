@@ -154,11 +154,14 @@ export class PageAnimator {
   private started = false;
   private sequence = 0;
   private reducedMotion?: () => boolean;
+  /** 外部传入的入场排布（拍编排编译结果）；为 null 时按传统线性规则 scheduleEnterClips 计算 */
+  private scheduleOverride: EnterSchedule | null = null;
 
-  constructor(views: Map<string, NodeView>, nodes: SceneNode[], reducedMotion?: () => boolean) {
+  constructor(views: Map<string, NodeView>, nodes: SceneNode[], reducedMotion?: () => boolean, scheduleOverride?: EnterSchedule | null) {
     this.views = views;
     this.nodes = nodes;
     this.reducedMotion = reducedMotion;
+    this.scheduleOverride = scheduleOverride ?? null;
     for (const node of flattenNodes(nodes)) this.nodesById.set(node.id, node);
   }
 
@@ -198,8 +201,7 @@ export class PageAnimator {
 
   /** 页面入场动画总时长（毫秒），无入场动画时为 0 */
   get enterTotal(): number {
-    if (!this.schedule) this.schedule = scheduleEnterClips(this.nodes);
-    return this.schedule.total;
+    return this.ensureSchedule().total;
   }
 
   /** 是否已启动入场序列 */
@@ -214,11 +216,12 @@ export class PageAnimator {
 
   /** 入场动画轨道排布，供编辑器时间线展示 */
   get scheduleItems(): EnterSchedule['items'] {
-    if (!this.schedule) this.schedule = scheduleEnterClips(this.nodes);
-    return this.schedule.items;
+    return this.ensureSchedule().items;
   }
 
   private ensureSchedule(): EnterSchedule {
+    // 拍编排结果优先；缺省时回退传统线性排布并缓存
+    if (this.scheduleOverride) return this.scheduleOverride;
     if (!this.schedule) this.schedule = scheduleEnterClips(this.nodes);
     return this.schedule;
   }

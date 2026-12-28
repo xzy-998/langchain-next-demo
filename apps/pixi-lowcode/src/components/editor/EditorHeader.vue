@@ -161,7 +161,16 @@ async function goHome(): Promise<void> {
       <button type="button" class="hdr-btn btn-help" title="使用帮助（F1）" aria-label="使用帮助" @click="store.showHelp = true">
         <UiIcon name="help" :size="17" />
       </button>
-      <button type="button" class="hdr-btn" :title="store.timelineOpen ? '收起时间线' : '展开时间线'" :aria-label="store.timelineOpen ? '收起时间线' : '展开时间线'" @click="store.toggleTimeline()">
+      <span class="hdr-sep"></span>
+      <button
+        type="button"
+        class="hdr-btn"
+        :class="{ 'is-on': store.timelineOpen }"
+        :aria-pressed="store.timelineOpen"
+        :title="store.timelineOpen ? '收起时间线' : '展开时间线'"
+        :aria-label="store.timelineOpen ? '收起时间线' : '展开时间线'"
+        @click="store.toggleTimeline()"
+      >
         <UiIcon name="chartBar" :size="17" />
       </button>
     </div>
@@ -190,11 +199,34 @@ async function goHome(): Promise<void> {
   display: flex;
   align-items: center;
   padding: 0 12px 0 8px;
-  background: var(--pine);
+  background: linear-gradient(160deg, #0f2e2b, #123b36 55%, #0d2a2c);
   color: #eaf4f1;
   position: relative;
   z-index: 30;
-  box-shadow: 0 2px 10px rgba(6, 16, 15, 0.25);
+  box-shadow: 0 2px 14px rgba(6, 16, 15, 0.3);
+}
+.ed-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(420px 180px at 12% 0%, rgba(95, 211, 196, 0.12), transparent 70%), radial-gradient(420px 180px at 88% 100%, rgba(244, 183, 64, 0.07), transparent 70%);
+}
+.ed-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(95, 211, 196, 0.35), rgba(244, 183, 64, 0.28), transparent);
+  pointer-events: none;
+}
+.ed-header-left,
+.ed-header-center,
+.ed-header-right {
+  position: relative;
+  z-index: 1;
 }
 .ed-header-left {
   display: flex;
@@ -214,13 +246,18 @@ async function goHome(): Promise<void> {
   width: 26px;
   height: 26px;
   border-radius: 7px;
-  background: var(--gold);
+  background: linear-gradient(145deg, #ffd873, #f4b740 60%, #d99a1f);
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
   margin-right: 8px;
-  box-shadow: 0 2px 8px rgba(244, 183, 64, 0.32);
+  box-shadow: 0 2px 10px rgba(244, 183, 64, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(95, 211, 196, 0.25);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.header-brand:hover {
+  transform: rotate(-4deg) scale(1.04);
+  box-shadow: 0 4px 14px rgba(244, 183, 64, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(95, 211, 196, 0.4);
 }
 .header-brand-mark {
   width: 0;
@@ -260,10 +297,12 @@ async function goHome(): Promise<void> {
   height: 22px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 11px;
-  color: rgba(234, 244, 241, 0.78);
+  color: rgba(234, 244, 241, 0.9);
   white-space: nowrap;
   flex: none;
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 .save-dot {
   width: 6px;
@@ -271,6 +310,30 @@ async function goHome(): Promise<void> {
   border-radius: 50%;
   margin-right: 6px;
   background: #56d39c;
+  box-shadow: 0 0 0 3px rgba(86, 211, 156, 0.18);
+}
+.tone-ok {
+  background: rgba(86, 211, 156, 0.12);
+  border-color: rgba(86, 211, 156, 0.2);
+}
+.tone-busy {
+  background: rgba(244, 183, 64, 0.14);
+  border-color: rgba(244, 183, 64, 0.24);
+  color: #ffe3a3;
+}
+.tone-busy .save-dot {
+  box-shadow: 0 0 0 3px rgba(244, 183, 64, 0.2);
+}
+.tone-dirty {
+  background: rgba(255, 255, 255, 0.08);
+}
+.tone-error {
+  background: rgba(255, 122, 89, 0.16);
+  border-color: rgba(255, 122, 89, 0.28);
+  color: #ffb7a3;
+}
+.tone-error .save-dot {
+  box-shadow: 0 0 0 3px rgba(255, 122, 89, 0.2);
 }
 .tone-busy .save-dot {
   background: var(--gold);
@@ -302,6 +365,8 @@ async function goHome(): Promise<void> {
   height: 34px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .hdr-btn {
   width: 32px;
@@ -363,10 +428,17 @@ async function goHome(): Promise<void> {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.16);
   color: #eef7f5;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.header-preview:hover {
+.header-preview:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.18);
   border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(6, 16, 15, 0.25);
+}
+.ed-header .btn:focus-visible,
+.ed-header .header-name:focus-visible,
+.ed-header .hdr-btn:focus-visible {
+  outline-color: var(--gold);
 }
 @media (max-width: 1100px) {
   .header-inspector-toggle {
@@ -416,6 +488,29 @@ async function goHome(): Promise<void> {
   .header-preview,
   .header-export {
     padding: 0 9px;
+  }
+}
+@media (max-width: 600px) {
+  .save-pill {
+    padding: 0 7px;
+  }
+  .save-pill span {
+    display: none;
+  }
+  .header-name {
+    max-width: 72px;
+  }
+  .hdr-sep {
+    display: none;
+  }
+  .ed-header-center {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ed-header-center::-webkit-scrollbar {
+    display: none;
   }
 }
 </style>

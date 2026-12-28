@@ -50,6 +50,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色
@@ -5172,7 +5173,7 @@ export function createChemistryNeutralizationTemplate(): Project {
     buildSummaryPage(),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '酸碱中和反应探究',
     description:
       '面向初中化学“酸和碱”的互动探究课件：从胃药、土壤改良与印染废水等生活情境出发，经氢氧化钠与盐酸的滴定实验、微观本质、pH 与指示剂、中和反应的应用、盐与复分解反应、随堂检测、虚拟实验台，到课堂小结与分层作业，10 页讲清酸碱中和反应。',
@@ -5205,4 +5206,48 @@ export function createChemistryNeutralizationTemplate(): Project {
     ),
     assets: buildAssets(),
   });
+
+  // 游戏化后处理：中和实验室除酸行动玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'tech',
+    badges: [
+      badge('badge-chem-trainee', '见习化验员', '连续 2 题首次作答正确', 'flask', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-chem-observe', '实验观察', '3 题以上首答正确率 80%', 'eye', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-chem-micro', '微观侦探', '2 题无提示全对', 'search', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-chem-formula', '配方大师', '累计表现分达到 400', 'layers', { kind: 'scoreAtLeast', points: 400 }),
+      badge('badge-chem-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-chem-ph', 'pH 达人', '经验等级达到 Lv.2', 'target', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-chem-cert', '中和认证', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-chem-1', '学习目标', 'chem-page-goals'),
+      pathNode('lp-chem-2', '实验探究', 'chem-page-lab'),
+      pathNode('lp-chem-3', '微观本质', 'chem-page-micro'),
+      pathNode('lp-chem-4', 'pH校准', 'chem-page-ph'),
+      pathNode('lp-chem-5', '中和应用', 'chem-page-app'),
+      pathNode('lp-chem-6', '随堂检测', 'chem-page-quiz'),
+      pathNode('lp-chem-7', '课堂小结', 'chem-page-summary'),
+    ],
+    chapters: {
+      'chem-page-goals': { index: '01', total: '04', title: '见习报到', subtitle: '明确任务与生活情境' },
+      'chem-page-micro': { index: '02', total: '04', title: '微观破案', subtitle: '中和反应的微观本质' },
+      'chem-page-app': { index: '03', total: '04', title: '除酸行动', subtitle: 'pH 校准与应用配方' },
+      'chem-page-quiz': { index: '04', total: '04', title: '终章检测', subtitle: '随堂检测检验成果' },
+    },
+    transitions: {
+      'chem-page-lab': 'slideUp',
+      'chem-page-ph': 'slideRight',
+      'chem-page-salt': 'cube',
+      'chem-page-sim': 'circle',
+    },
+    practice: ['chem-sum-vote'],
+    goalCard: {
+      title: '目标：完成中和实验室认证',
+      points: ['观察中和实验现象', '补全化学方程式', '随堂检测一次答对'],
+      minutes: 37,
+      rewardPreview: '见习化验员证书',
+    },
+    hook: { text: '酸与碱相遇，红色为何会消失？', x: 1120, y: 850, width: 680, height: 68 },
+  });
+  return project;
 }

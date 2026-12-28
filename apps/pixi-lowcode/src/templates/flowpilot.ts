@@ -38,6 +38,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // 视觉常量：深色控制台 + 电光薄荷，辅以万寿菊与珊瑚色
@@ -4272,7 +4273,7 @@ function buildCtaPage(): Page {
 
 /** 创建 FlowPilot 产品功能演示模板项目 */
 export function createFlowPilotTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: 'FlowPilot 产品功能演示',
     description:
       '虚构 SaaS 产品 FlowPilot（团队流程自动化协作平台）的 11 页发布会演示：深色控制台与电光薄荷视觉，覆盖痛点对比、产品界面模拟、三步核心流程、量化成效、客户之声与客户案例，并加入按规模计价的方案页、四周实施与安全集成路线、现场互动与常见问答；内嵌原创 SVG 看板与流程图示及 WAV 提示音。',
@@ -4307,5 +4308,51 @@ export function createFlowPilotTemplate(): Project {
     ),
     assets: buildAssets(),
   });
+
+  // 游戏化后处理：FlowPilot 上线评审·流程指挥官玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-fp-commander', '流程指挥官', '连续 2 题首次作答正确', 'play', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-fp-diag', '诊断达人', '2 题以上首答正确率 80%', 'search', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 2 }),
+      badge('badge-fp-data', '数据侦探', '2 题无提示全对', 'chartLine', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-fp-proof', '证据专家', '累计表现分达到 300', 'file', { kind: 'scoreAtLeast', points: 300 }),
+      badge('badge-fp-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-fp-reviewer', '上线评审官', '经验等级达到 Lv.2', 'flag', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-fp-release', '上线令', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-fp-1', '痛点诊断', 'fp-problem'),
+      pathNode('lp-fp-2', '产品体验', 'fp-product'),
+      pathNode('lp-fp-3', '核心流程', 'fp-flow'),
+      pathNode('lp-fp-4', '数据成效', 'fp-metrics'),
+      pathNode('lp-fp-5', '客户案例', 'fp-cases'),
+      pathNode('lp-fp-6', '安全上线', 'fp-security'),
+      pathNode('lp-fp-7', '签发上线', 'fp-faq'),
+    ],
+    chapters: {
+      'fp-problem': { index: '01', total: '05', title: '诊断关', subtitle: '找回团队被流程吞掉的时间' },
+      'fp-product': { index: '02', total: '05', title: '体验关', subtitle: '工作台与三步自动化机制' },
+      'fp-metrics': { index: '03', total: '05', title: '实证关', subtitle: '用数据证明流程收益' },
+      'fp-pricing': { index: '04', total: '05', title: '决策关', subtitle: '选对套餐，准备上线' },
+      'fp-faq': { index: '05', total: '05', title: '签发关', subtitle: '审核安全集成并签发上线令' },
+    },
+    transitions: {
+      'fp-product': 'zoom',
+      'fp-flow': 'push',
+      'fp-metrics': 'slideUp',
+      'fp-voices': 'slideRight',
+      'fp-cases': 'circle',
+      'fp-security': 'cube',
+    },
+    goalCard: {
+      title: '目标：签发 FlowPilot 上线令',
+      points: ['讲清 4.5 小时耗在哪', '用数据证明流程收益', '选对套餐并完成安全接入'],
+      minutes: 30,
+      rewardPreview: '流程指挥官徽章',
+    },
+    hook: { text: '200 人的公司，4.5 小时耗在哪些流程？', x: 1240, y: 800, width: 560, height: 64 },
+  });
+  return project;
 }
 

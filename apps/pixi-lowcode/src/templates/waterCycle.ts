@@ -51,6 +51,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色
@@ -4247,7 +4248,7 @@ export function createWaterCycleTemplate(): Project {
     buildQuizPage(),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '水循环：一滴水的环球旅行',
     description:
       '面向初中地理与小学科学拓展的互动课件：从地球水家底、水循环七环节与三种循环类型，到降水蒸发数据观察、植被覆盖率互动模拟、水资源与人类活动、海绵城市连线配对与课堂流程、随堂检测，11 页讲清一滴水的环球旅行；内嵌原创水循环全景与海绵城市剖面 SVG 图示及课堂提示音。',
@@ -4274,4 +4275,50 @@ export function createWaterCycleTemplate(): Project {
       ['wc_show_tip', 'no'],
     ),
   });
+
+  // 游戏化后处理：水滴环球通行证玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'playful',
+    badges: [
+      badge('badge-wc-pilot', '水滴领航员', '连续 2 题首次作答正确', 'cloud', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-wc-cycle', '循环解码', '3 题以上首答正确率 80%', 'refresh', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-wc-data', '数据侦探', '2 题无提示全对', 'chartLine', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-wc-sim', '模拟实验员', '累计表现分达到 450', 'flask', { kind: 'scoreAtLeast', points: 450 }),
+      badge('badge-wc-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-wc-saver', '节水卫士', '经验等级达到 Lv.2', 'leaf', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-wc-pass', '环球通行证', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-wc-1', '水的家底', 'wc-earth'),
+      pathNode('lp-wc-2', '七站环游', 'wc-cycle'),
+      pathNode('lp-wc-3', '三种循环', 'wc-loops'),
+      pathNode('lp-wc-4', '互动模拟', 'wc-sim'),
+      pathNode('lp-wc-5', '节水行动', 'wc-human'),
+      pathNode('lp-wc-6', '海绵城市', 'wc-sponge'),
+      pathNode('lp-wc-7', '通关终考', 'wc-quiz'),
+    ],
+    chapters: {
+      'wc-cycle': { index: '01', total: '04', title: '七站环游', subtitle: '循环图与三种水循环' },
+      'wc-data': { index: '02', total: '04', title: '雨季侦探', subtitle: '数据观察与实验模拟' },
+      'wc-human': { index: '03', total: '04', title: '城市挑战', subtitle: '节水行动与海绵城市' },
+      'wc-quiz': { index: '04', total: '04', title: '通关终考', subtitle: '随堂检测检验通行证' },
+    },
+    transitions: {
+      'wc-earth': 'slideLeft',
+      'wc-types': 'slideRight',
+      'wc-loops': 'cube',
+      'wc-sim': 'circle',
+      'wc-human': 'flip',
+      'wc-sponge': 'blinds',
+      'wc-sponge-lab': 'wipe',
+    },
+    goalCard: {
+      title: '目标：拿到环球通行证',
+      points: ['找出最重要水循环', '完成节水小任务', '随堂检测答对两题'],
+      minutes: 38,
+      rewardPreview: '环球通行证印章',
+    },
+    hook: { text: '一滴海水要经过几站才能回家？', x: 1120, y: 904, width: 680, height: 64 },
+  });
+  return project;
 }

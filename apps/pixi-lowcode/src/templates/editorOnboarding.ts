@@ -65,6 +65,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -4117,7 +4118,7 @@ function buildSummaryPage(): Page {
 // ---------------------------------------------------------------- 模板工厂
 /** 创建「编辑器新手引导：5 步做出第一个演示」内置模板项目 */
 export function createEditorOnboardingTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: '编辑器新手引导：5 步做出第一个演示',
     description:
       '面向首次使用帧演工坊 Pixi 低代码演示编辑器的用户：以精装手册风格用 10 页完成五步入门——从模板库或空白项目起稿、拖拽排版与图层、时间线动画、事件条件动作交互、预览与导出单文件离线 HTML，并补充 16 套页面布局、我的组件与常见排错清单；含 21 类节点、20 个全局变量、5 张原创 SVG 图示与 3 段内嵌 WAV 提示音。',
@@ -4158,5 +4159,48 @@ export function createEditorOnboardingTemplate(): Project {
     ),
     assets: buildOnboardingAssets(),
   });
+
+  // 游戏化后处理：编辑实习生入职训练营玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-onb-intern', '实习编辑', '连续 2 题首次作答正确', 'edit', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-onb-layout', '排版达人', '3 题以上首答正确率 80%', 'layers', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-onb-anim', '动画新手', '2 题无提示全对', 'play', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-onb-interact', '交互拼装', '累计表现分达到 500', 'cursor', { kind: 'scoreAtLeast', points: 500 }),
+      badge('badge-onb-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-onb-debug', '排错医生', '经验等级达到 Lv.3', 'help', { kind: 'levelAtLeast', level: 3 }),
+      badge('badge-onb-fulltime', '转正编辑', '完成全部必答题', 'graduationCap', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-onb-1', '界面总览', 'onb-overview'),
+      pathNode('lp-onb-2', '选择起点', 'onb-step1'),
+      pathNode('lp-onb-3', '拖拽排版', 'onb-step2'),
+      pathNode('lp-onb-4', '添加动画', 'onb-step3'),
+      pathNode('lp-onb-5', '配置交互', 'onb-step4'),
+      pathNode('lp-onb-6', '预览导出', 'onb-step5'),
+      pathNode('lp-onb-7', '通关考核', 'onb-summary'),
+    ],
+    chapters: {
+      'onb-overview': { index: '01', total: '04', title: '入职·工位', subtitle: '60 秒找工位与界面总览' },
+      'onb-step1': { index: '02', total: '04', title: '任务 1-2', subtitle: '起稿与拖拽排版' },
+      'onb-step3': { index: '03', total: '04', title: '任务 3-4', subtitle: '动画与交互动效' },
+      'onb-step5': { index: '04', total: '04', title: '任务 5 发布', subtitle: '预览、保存与导出' },
+    },
+    transitions: {
+      'onb-step2': 'zoom',
+      'onb-step4': 'blinds',
+      'onb-layouts': 'wipe',
+      'onb-faq': 'slideRight',
+    },
+    goalCard: {
+      title: '目标：通过编辑实习生上岗考核',
+      points: ['认领 6 个工位', '完成 5 项入职任务', '通过上岗考核'],
+      minutes: 18,
+      rewardPreview: '转正编辑徽章',
+    },
+    hook: { text: '5 步做出第一个演示，第 1 步做什么？', x: 1000, y: 900, width: 680, height: 64 },
+  });
+  return project;
 }
 

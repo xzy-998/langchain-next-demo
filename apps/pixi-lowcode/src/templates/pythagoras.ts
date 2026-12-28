@@ -15,6 +15,7 @@ import type { Asset, ButtonNode, GroupNode, Page, Project, SceneNode, TextNode }
 import {
   act, add, animate, btn, chart, effect, fillBlank, flip, group, hotspot, icon, img, interact,
   makeProject, matching, page, progress, quiz, richNotes, shape, slider, sortable, stepper, t, table, tabs, timer, vars, when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -1982,6 +1983,48 @@ export function createPythagorasTemplate(): Project {
     { id: 'asset-zhaoshuang', name: '赵爽弦图.svg', kind: 'image', mime: 'image/svg+xml', dataUrl: ASSET_ZHAOSHUANG_URL, width: 560, height: 560 },
     { id: 'asset-chime', name: '课堂提示音.wav', kind: 'audio', mime: 'audio/wav', dataUrl: ASSET_CHIME_URL, size: 10924 },
   ] satisfies Asset[];
+
+  // 游戏化后处理：勾股密室玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-area', '面积侦探', '连续 2 题首次作答正确', 'search', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-chord', '弦图解密者', '2 题以上首答正确率 80%', 'shapes', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 2 }),
+      badge('badge-zhaoshuang', '赵爽之印', '3 题无提示全对', 'star', { kind: 'noHintPerfect', minQuestions: 3 }),
+      badge('badge-triple', '勾股数猎人', '累计表现分达到 450', 'target', { kind: 'scoreAtLeast', points: 450 }),
+      badge('badge-museum', '史料馆馆长', '经验等级达到 Lv.2', 'book', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-master', '密室大师', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-pyth-1', '入口简报', 'pyth-goals'),
+      pathNode('lp-pyth-2', '面积密室', 'pyth-explore'),
+      pathNode('lp-pyth-3', '弦图密室', 'pyth-proof'),
+      pathNode('lp-pyth-4', '应用回廊', 'pyth-apply'),
+      pathNode('lp-pyth-5', '随堂试炼', 'pyth-quiz'),
+      pathNode('lp-pyth-6', '史料馆', 'pyth-history'),
+      pathNode('lp-pyth-7', '终极闯关', 'pyth-challenge'),
+    ],
+    chapters: {
+      'pyth-explore': { index: '01', total: '04', title: '面积密室', subtitle: '用面积拼图发现三边关系' },
+      'pyth-proof': { index: '02', total: '04', title: '弦图密室', subtitle: '用赵爽弦图证明勾股定理' },
+      'pyth-quiz': { index: '03', total: '04', title: '随堂试炼', subtitle: '随堂测验检验探究成果' },
+      'pyth-challenge': { index: '04', total: '04', title: '终极闯关', subtitle: '分层闯关挑战勾股定理' },
+    },
+    transitions: {
+      'pyth-goals': 'slideLeft',
+      'pyth-apply': 'push',
+      'pyth-lab': 'zoom',
+      'pyth-history': 'slideRight',
+    },
+    goalCard: {
+      title: '目标：破解勾股密室机关',
+      points: ['发现 a²+b²=c²', '用弦图说明为什么', '闯过三层练习'],
+      minutes: 40,
+      rewardPreview: '密室大师徽章',
+    },
+    hook: { text: '9 + 16 为什么恰好等于 25？', x: 1180, y: 900, width: 600, height: 64 },
+  });
 
   return project;
 }

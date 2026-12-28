@@ -45,6 +45,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge as gameBadge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -3056,7 +3057,7 @@ export function createSilkRoadTemplate(): Project {
     chimeAsset({ id: 'asset-silk-chime', name: '丝路提示音.wav', variant: 'chime' }),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '丝绸之路：一条路，连接东西方',
     description: '初中历史丝绸之路互动课件：11 页覆盖缘起、核心路线图、张骞通西域与丝路开拓、历史时间轴、交流清单、人物群像、丝路意义、随堂检测与文明互鉴等；采用敦煌沙色卷轴风，内置丝路驼队与长安—罗马 SVG 图示、古风 WAV 提示音、四维对比雷达图、滑块、填空、排序、配对与条件分支，适合课堂投影互动。',
     templateId: 'silk-road',
@@ -3083,4 +3084,49 @@ export function createSilkRoadTemplate(): Project {
     ),
     assets,
   });
+
+  // 游戏化后处理：丝路使者驼铃远征玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'calm',
+    badges: [
+      gameBadge('badge-silk-envoy', '丝路使者', '连续 2 题首次作答正确', 'flag', { kind: 'firstTryStreak', count: 2 }),
+      gameBadge('badge-silk-route', '路线图通', '3 题以上首答正确率 80%', 'globe', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      gameBadge('badge-silk-zhangqian', '张骞通使', '2 题无提示全对', 'users', { kind: 'noHintPerfect', minQuestions: 2 }),
+      gameBadge('badge-silk-history', '历史达人', '累计表现分达到 400', 'clock', { kind: 'scoreAtLeast', points: 400 }),
+      gameBadge('badge-silk-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      gameBadge('badge-silk-civ', '文明使者', '经验等级达到 Lv.2', 'heart', { kind: 'levelAtLeast', level: 2 }),
+      gameBadge('badge-silk-master', '丝路大师', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-silk-1', '缘起西域', 'silk-origin'),
+      pathNode('lp-silk-2', '路线图', 'silk-route'),
+      pathNode('lp-silk-3', '张骞通使', 'silk-zhangqian'),
+      pathNode('lp-silk-4', '历史时间轴', 'silk-timeline'),
+      pathNode('lp-silk-5', '人物群像', 'silk-people'),
+      pathNode('lp-silk-6', '随堂检测', 'silk-quiz'),
+      pathNode('lp-silk-7', '课堂小结', 'silk-summary'),
+    ],
+    chapters: {
+      'silk-origin': { index: '01', total: '04', title: '凿空西域', subtitle: '张骞通西域与丝路缘起' },
+      'silk-route': { index: '02', total: '04', title: '路线与交流', subtitle: '三条路线、双向物产与人物' },
+      'silk-people': { index: '03', total: '04', title: '人物与意义', subtitle: '人物群像与丝路意义' },
+      'silk-quiz': { index: '04', total: '04', title: '检测与互鉴', subtitle: '随堂检测与文明互鉴' },
+    },
+    transitions: {
+      'silk-route': 'circle',
+      'silk-zhangqian': 'wipe',
+      'silk-timeline': 'blinds',
+      'silk-exchange': 'slideUp',
+      'silk-meaning': 'zoom',
+      'silk-civilization': 'push',
+    },
+    goalCard: {
+      title: '目标：带回丝路印记',
+      points: ['排好张骞时间线', '配对丝路人物', '随堂检测一次答对'],
+      minutes: 38,
+      rewardPreview: '丝路使者印章',
+    },
+    hook: { text: '两千年前，一匹丝绸怎样走到罗马？', x: 1020, y: 752, width: 640, height: 64 },
+  });
+  return project;
 }

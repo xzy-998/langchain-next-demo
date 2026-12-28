@@ -40,6 +40,7 @@ import ImageFields from './fields/ImageFields.vue';
 import MatchingFields from './fields/MatchingFields.vue';
 import ProgressFields from './fields/ProgressFields.vue';
 import QuizFields from './fields/QuizFields.vue';
+import QuizBehaviorFields from './QuizBehaviorFields.vue';
 import ShapeFields from './fields/ShapeFields.vue';
 import SliderFields from './fields/SliderFields.vue';
 import SortableFields from './fields/SortableFields.vue';
@@ -72,16 +73,28 @@ const groupInfo = computed(() => {
   <ProgressFields v-else-if="props.node.type === 'progress'" :node="props.node as ProgressNode" />
   <HotspotFields v-else-if="props.node.type === 'hotspot'" :node="props.node as HotspotNode" />
   <FlipCardFields v-else-if="props.node.type === 'flipCard'" :node="props.node as FlipCardNode" />
-  <QuizFields v-else-if="props.node.type === 'quizChoice'" :node="props.node as QuizChoiceNode" />
+  <template v-else-if="props.node.type === 'quizChoice'">
+    <QuizFields :node="props.node as QuizChoiceNode" />
+    <QuizBehaviorFields :node="props.node" />
+  </template>
   <TabsFields v-else-if="props.node.type === 'tabs'" :node="props.node as TabsNode" />
   <TimerFields v-else-if="props.node.type === 'timer'" :node="props.node as TimerNode" />
   <EffectFields v-else-if="props.node.type === 'effect'" :node="props.node as EffectNode" />
   <StepperFields v-else-if="props.node.type === 'stepper'" :node="props.node as StepperNode" />
   <SliderFields v-else-if="props.node.type === 'slider'" :node="props.node as SliderNode" />
   <CodeBlockFields v-else-if="props.node.type === 'codeBlock'" :node="props.node as CodeBlockNode" />
-  <FillBlankFields v-else-if="props.node.type === 'fillBlank'" :node="props.node as FillBlankNode" />
-  <SortableFields v-else-if="props.node.type === 'sortable'" :node="props.node as SortableNode" />
-  <MatchingFields v-else-if="props.node.type === 'matching'" :node="props.node as MatchingNode" />
+  <template v-else-if="props.node.type === 'fillBlank'">
+    <FillBlankFields :node="props.node as FillBlankNode" />
+    <QuizBehaviorFields :node="props.node" />
+  </template>
+  <template v-else-if="props.node.type === 'sortable'">
+    <SortableFields :node="props.node as SortableNode" />
+    <QuizBehaviorFields :node="props.node" />
+  </template>
+  <template v-else-if="props.node.type === 'matching'">
+    <MatchingFields :node="props.node as MatchingNode" />
+    <QuizBehaviorFields :node="props.node" />
+  </template>
 
   <section v-else-if="props.node.type === 'group'" class="insp-section">
     <div class="insp-section-title">分组</div>
@@ -116,5 +129,15 @@ const groupInfo = computed(() => {
   font-size: 11.5px;
   color: var(--muted);
   line-height: 1.5;
+}
+/* 视觉增强：分组信息卡 */
+.group-info {
+  padding: 11px 12px;
+  border: 1px solid rgba(29, 92, 84, 0.12);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fbfdfc, #f4f9f7);
+}
+.group-count {
+  color: var(--pine);
 }
 </style>

@@ -1256,4 +1256,91 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--muted);
 }
+/* 视觉增强：工具轨渐变与金色激活条、飞出面板入场、搜索焦点环与示例配色 */
+.tool-rail-wrap {
+  z-index: 25;
+}
+.tool-rail {
+  background: linear-gradient(180deg, #f9fcfb, #eef4f1);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.6);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.tool-rail::-webkit-scrollbar {
+  display: none;
+}
+.rail-btn {
+  position: relative;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.rail-btn.is-active {
+  background: linear-gradient(180deg, #174540, #0f2e2b);
+  border-color: #0c2624;
+  color: var(--gold);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(8, 22, 20, 0.24);
+}
+.rail-btn.is-active::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 3px;
+  height: 20px;
+  margin-top: -10px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+.tool-flyout {
+  max-width: calc(100vw - 78px);
+  animation: tool-flyout-in 0.16s ease-out;
+}
+@keyframes tool-flyout-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.icon-search {
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.icon-search:focus-within {
+  border-color: var(--pine-3);
+  box-shadow: 0 0 0 2px rgba(29, 92, 84, 0.14);
+}
+.sample-title {
+  background: rgba(244, 183, 64, 0.22);
+  color: #7a5600;
+}
+.sample-subtitle {
+  background: rgba(95, 211, 196, 0.22);
+  color: #0d5a51;
+}
+.sample-body {
+  background: var(--paper);
+}
+.sample-quote {
+  background: rgba(29, 92, 84, 0.1);
+  color: var(--pine);
+}
+.sample-counter {
+  background: rgba(255, 122, 89, 0.14);
+  color: #a0361a;
+}
+.shape-tile:hover {
+  border-color: rgba(244, 183, 64, 0.65);
+  box-shadow: 0 3px 10px rgba(14, 27, 28, 0.08);
+}
+.upload-drop {
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.upload-drop:hover:not(:disabled) {
+  box-shadow: 0 4px 12px rgba(29, 92, 84, 0.1);
+}
+.preset-row:hover .ui-icon,
+.comp-row:hover .ui-icon {
+  color: var(--gold-deep);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-flyout {
+    animation: none;
+  }
+}
 </style>

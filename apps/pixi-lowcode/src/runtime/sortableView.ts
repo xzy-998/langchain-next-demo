@@ -6,8 +6,10 @@
 import { Container, Graphics, Rectangle } from 'pixi.js';
 import type { FederatedPointerEvent } from 'pixi.js';
 import { tintForBackground } from '@/shared/palette';
+import type { QuestionOutput } from '@/shared/questionSession';
 import type { SortableItem, SortableNode } from '@/shared/types';
 import { clearContainer, createText, roundRectPath } from './draw';
+import { createQuestionController } from './questionUi';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -81,6 +83,28 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     if (!correctIds.includes(id)) correctIds.push(id);
   }
 
+  const question = createQuestionController({
+    nodeId: node.id,
+    pageId: ctx.page.id,
+    nodeType: 'sortable',
+    behavior: node.behavior,
+    hooks: ctx.hooks,
+    correctText: node.correctText,
+    wrongText: node.wrongText,
+    explanation: node.explanation,
+    defaultCorrectText: '排序正确！',
+    defaultWrongText: '顺序还不对，再调整试试。',
+    onChange: (output) => handleStateChange(output),
+  });
+  const explanationMessage = question.explanationMessage();
+  const hasExplanation = explanationMessage.trim().length > 0;
+  const hasHints = question.hintTotal > 0;
+  // 解析或提示至少有一项时预留第二行反馈区（提示与解析复用同一文本区域）
+  const hasSecondary = hasExplanation || hasHints;
+  // 以最长的候选文本预量高度，保证任意提示或解析展示时都能落在预留区域内
+  const secondaryPreview =
+    [explanationMessage, ...question.behavior.hints].reduce((longest, text) => (text.length > longest.length ? text : longest), ' ') || ' ';
+
   /** 生成初始展示顺序：编辑器按原顺序，运行时按需确定性洗牌 */
   const buildInitialOrder = (): SortableItem[] => {
     if (items.length === 0) return [];
@@ -139,7 +163,6 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
   top += hintText.height + 12;
 
   // ---------- 底部反馈与按钮区域 ----------
-  const hasExplanation = node.explanation.trim().length > 0;
   const buttonH = Math.max(32, Math.min(44, Math.round(style.fontSize * 2.0)));
   const buttonFont = Math.max(13, Math.min(18, Math.round(style.fontSize * 0.85)));
   const feedbackFont = Math.max(13, Math.round(style.fontSize * 0.95));
@@ -148,7 +171,7 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
   const explLineH = Math.round(explFont * 1.4);
   const maxExplH = Math.max(0, Math.min(explLineH * 2, Math.round(H * 0.15)));
 
-  const explanationText = createText(node.explanation || ' ', {
+  const explanationText = createText(secondaryPreview, {
     color: style.itemTextColor,
     fontSize: explFont,
     fontWeight: 400,
@@ -157,7 +180,7 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     lineHeight: explLineH,
     resolution: 2,
   });
-  if (hasExplanation && maxExplH > 0) {
+  if (hasSecondary && maxExplH > 0) {
     let explSize = explFont;
     while (explanationText.height > maxExplH && explSize > 10) {
       explSize -= 1;
@@ -165,11 +188,11 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
       explanationText.style.lineHeight = Math.round(explSize * 1.4);
     }
   }
-  const explBlockH = hasExplanation ? Math.min(explanationText.height, maxExplH || explanationText.height) : 0;
+  const explBlockH = hasSecondary ? Math.min(explanationText.height, maxExplH || explanationText.height) : 0;
 
   const buttonsY = H - pad - buttonH;
-  const explY = hasExplanation ? buttonsY - 10 - explBlockH : buttonsY - 10;
-  const feedbackY = explY - (hasExplanation ? 6 : 0) - feedbackH;
+  const explY = hasSecondary ? buttonsY - 10 - explBlockH : buttonsY - 10;
+  const feedbackY = explY - (hasSecondary ? 6 : 0) - feedbackH;
   const footerTop = Math.max(top, feedbackY);
 
   const feedbackText = createText(' ', {
@@ -182,7 +205,7 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
   feedbackText.visible = false;
   content.addChild(feedbackText);
 
-  if (hasExplanation) {
+  if (hasSecondary) {
     explanationText.position.set(pad, explY);
     explanationText.alpha = 0.88;
     explanationText.visible = false;
@@ -256,7 +279,6 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
   let dragging = false;
   let dragIndex: number | null = null;
   let checked = false;
-  let checkedCorrect = false;
   let statusByOrder: ('correct' | 'wrong' | null)[] = [];
   let recentPointer = false;
   let recentTimer: number | null = null;
@@ -266,25 +288,61 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     if (node.variableName && hooks?.setVariable) hooks.setVariable(node.variableName, value);
   };
 
-  const renderFeedback = (): void => {
-    if (ctx.editorMode || !checked) {
-      feedbackText.visible = false;
-      explanationText.visible = false;
-      return;
-    }
-    feedbackText.text = checkedCorrect
-      ? node.correctText.trim() || '排序正确！'
-      : node.wrongText.trim() || '顺序还不对，再调整试试。';
-    feedbackText.style.fill = checkedCorrect ? style.correctColor : style.wrongColor;
-    feedbackText.visible = true;
-    if (hasExplanation) explanationText.visible = true;
+  /** 按当前判定阶段写入项目变量：答对写 1，答错或揭示写 0，进行中不改写 */
+  const writeOutcomeVariable = (): void => {
+    const phase = question.state().phase;
+    if (phase === 'correct') writeVariable('1');
+    else if (phase === 'wrong' || phase === 'revealed') writeVariable('0');
   };
 
-  /** 清除判题结果与反馈，保留当前顺序 */
+  /** 按判定状态刷新反馈主行与第二行（答错/作答中显示提示，答对/揭示后显示解析） */
+  function renderFeedback(): void {
+    feedbackText.visible = false;
+    explanationText.visible = false;
+    if (ctx.editorMode) return;
+    const phase = question.state().phase;
+    if (phase === 'correct') {
+      feedbackText.text = question.correctMessage();
+      feedbackText.style.fill = style.correctColor;
+      feedbackText.visible = true;
+      if (hasExplanation) {
+        explanationText.text = explanationMessage;
+        explanationText.style.fill = style.itemTextColor;
+        explanationText.style.fontWeight = '400';
+        explanationText.visible = true;
+      }
+      return;
+    }
+    if (phase === 'revealed') {
+      feedbackText.text = question.revealMessage();
+      feedbackText.style.fill = style.accent;
+      feedbackText.visible = true;
+      if (hasExplanation) {
+        explanationText.text = explanationMessage;
+        explanationText.style.fill = style.itemTextColor;
+        explanationText.style.fontWeight = '400';
+        explanationText.visible = true;
+      }
+      return;
+    }
+    if (phase === 'wrong' && checked) {
+      feedbackText.text = `${question.wrongMessage()}${question.remainingClause()}`;
+      feedbackText.style.fill = style.wrongColor;
+      feedbackText.visible = true;
+    }
+    const hintMessage = question.hintMessage();
+    if (!question.isLocked() && hintMessage) {
+      explanationText.text = `提示：${hintMessage}`;
+      explanationText.style.fill = style.accent;
+      explanationText.style.fontWeight = '600';
+      explanationText.visible = true;
+    }
+  }
+
+  /** 清除判题结果与反馈，保留当前顺序（不改变状态机，重试后再次提交才计新的一次尝试） */
   const clearChecked = (): void => {
     if (!checked) return;
     checked = false;
-    checkedCorrect = false;
     statusByOrder = [];
     renderFeedback();
   };
@@ -538,7 +596,7 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
   }
 
   function beginPress(index: number, event: FederatedPointerEvent): void {
-    if (!editable) return;
+    if (!editable || question.isLocked()) return;
     pressIndex = index;
     pressPos = event.getLocalPosition(content);
     activePointerId = typeof event.pointerId === 'number' ? event.pointerId : null;
@@ -608,23 +666,29 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
 
   // ---------- 判题与重置 ----------
   const runCheck = (): void => {
-    if (ctx.editorMode) return;
+    if (ctx.editorMode || question.isLocked()) return;
     detachWindowListeners();
+    // 先算好本次判定的逐项对错，状态机回调据此着色与显示反馈
     statusByOrder = order.map((item, index) => (item.id === correctIds[index] ? 'correct' : 'wrong'));
     checked = true;
-    checkedCorrect = statusByOrder.every((status) => status === 'correct');
     selectedIndex = null;
     dragging = false;
     dragIndex = null;
     pressIndex = null;
     activePointerId = null;
-    writeVariable(checkedCorrect ? '1' : '0');
-    renderFeedback();
-    rebuildItems();
-    ctx.requestRender();
+    const correct = statusByOrder.every((status) => status === 'correct');
+    question.submit(correct);
   };
 
+  /** 请求下一级提示 */
+  const requestHint = (): void => {
+    if (ctx.editorMode || !question.canHint()) return;
+    question.requestHint();
+  };
+
+  /** 重排 / 再做一次：恢复初始乱序并恢复变量，不计分重试（保留已用次数） */
   const resetOrder = (): void => {
+    if (ctx.editorMode || !question.canRetry()) return;
     detachWindowListeners();
     order = buildInitialOrder();
     selectedIndex = null;
@@ -633,73 +697,137 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     pressIndex = null;
     activePointerId = null;
     checked = false;
-    checkedCorrect = false;
     statusByOrder = [];
     writeVariable('0');
+    question.retry();
+  };
+
+  /** 状态机变化后的统一刷新：揭示时排成正确顺序、写变量、刷新反馈与按钮、重建条目并刷新读屏 */
+  function handleStateChange(output: QuestionOutput | null): void {
+    if (ctx.editorMode) return;
+    const phase = question.state().phase;
+    if (output !== null) writeOutcomeVariable();
+    if (phase === 'revealed') {
+      // 揭示答案：条目排成正确顺序并清除对错标记，反馈区显示答案提示与解析
+      const byId = new Map(items.map((item) => [item.id, item]));
+      order = correctIds.map((id) => byId.get(id)).filter((item): item is SortableItem => !!item);
+      statusByOrder = [];
+      checked = false;
+    } else if (phase === 'correct') {
+      statusByOrder = order.map((item, index) => (item.id === correctIds[index] ? 'correct' : 'wrong'));
+      checked = true;
+    } else if (phase === 'wrong') {
+      // 答错保留本次对错标记；请求提示时维持当前清除状态
+      if (output !== null && output.kind === 'wrong') checked = true;
+    } else {
+      checked = false;
+      statusByOrder = [];
+    }
     renderFeedback();
+    rebuildButtons();
     rebuildItems();
+    ctx.hooks?.requestAccessibleRefresh?.();
+    ctx.requestRender();
+  }
+
+  // 构建按钮（Pixi 绘制，运行时绑定 pointertap）；文案与可用性随判定状态变化
+  const rebuildButtons = (): void => {
+    clearContainer(buttonLayer);
+    const locked = question.isLocked();
+    const specs: { label: string; primary: boolean; enabled: boolean; action: () => void }[] = [
+      { label: '检查顺序', primary: true, enabled: !locked, action: runCheck },
+    ];
+    if (hasHints) {
+      specs.push({
+        label: question.hintButtonLabel() || '提示',
+        primary: false,
+        enabled: !locked && question.canHint(),
+        action: requestHint,
+      });
+    }
+    specs.push({ label: locked ? '再做一次' : '重排', primary: false, enabled: !locked || question.canRetry(), action: resetOrder });
+    const metrics = specs.map((spec) => {
+      const measure = createText(spec.label, {
+        color: '#FFFFFF',
+        fontSize: buttonFont,
+        fontWeight: spec.primary ? 700 : 600,
+        resolution: 2,
+      });
+      const width = Math.max(spec.primary ? 100 : 76, Math.ceil(measure.width) + buttonPadX * 2);
+      measure.destroy();
+      return width;
+    });
+    const totalWidth = metrics.reduce((sum, width) => sum + width, 0) + buttonGap * (specs.length - 1);
+    if (totalWidth > innerW) {
+      const factor = Math.max(0.4, innerW / totalWidth);
+      for (let i = 0; i < metrics.length; i += 1) metrics[i] = Math.max(46, Math.floor(metrics[i] * factor));
+    }
+    let cursorX = pad;
+    specs.forEach((spec, index) => {
+      const btnW = metrics[index];
+      const button = new Container();
+      button.position.set(cursorX, buttonsY);
+      cursorX += btnW + buttonGap;
+      if (editable) {
+        button.eventMode = 'static';
+        button.cursor = spec.enabled ? 'pointer' : 'default';
+        button.hitArea = new Rectangle(0, 0, btnW, buttonH);
+        button.on('pointertap', (event: FederatedPointerEvent) => {
+          event.stopPropagation();
+          recentPointer = false;
+          if (!spec.enabled) return;
+          spec.action();
+        });
+      }
+      const pill = new Graphics();
+      roundRectPath(pill, 0, 0, btnW, buttonH, buttonRadius);
+      if (spec.primary) {
+        pill.fill({ color: style.accent, alpha: spec.enabled ? 1 : 0.42 });
+      } else {
+        pill.fill({ color: style.accent, alpha: spec.enabled ? 0.12 : 0.06 });
+        pill.stroke({ color: style.accent, width: 1.5, alignment: 0.5 });
+      }
+      button.addChild(pill);
+      const label = createText(spec.label, {
+        color: spec.primary ? '#FFFFFF' : style.accent,
+        fontSize: buttonFont,
+        fontWeight: spec.primary ? 700 : 600,
+        resolution: 2,
+      });
+      label.anchor.set(0.5);
+      label.position.set(btnW / 2, buttonH / 2);
+      label.alpha = spec.enabled ? 1 : 0.55;
+      button.addChild(label);
+      buttonLayer.addChild(button);
+    });
+  };
+
+  /** 重置为未作答状态：进入页面或重新开始时调用，恢复初始乱序与变量 */
+  const resetFull = (): void => {
+    detachWindowListeners();
+    order = buildInitialOrder();
+    selectedIndex = null;
+    dragging = false;
+    dragIndex = null;
+    pressIndex = null;
+    activePointerId = null;
+    checked = false;
+    statusByOrder = [];
+    if (recentTimer !== null) {
+      window.clearTimeout(recentTimer);
+      recentTimer = null;
+    }
+    recentPointer = false;
+    question.reset(true);
+    writeVariable('0');
+    renderFeedback();
+    rebuildButtons();
+    rebuildItems();
+    ctx.hooks?.requestAccessibleRefresh?.();
     ctx.requestRender();
   };
 
-  // 构建按钮（Pixi 绘制，运行时绑定 pointertap）
-  const buttonSpecs: { label: string; primary: boolean; action: () => void }[] = [
-    { label: '检查顺序', primary: true, action: runCheck },
-    { label: '重排', primary: false, action: resetOrder },
-  ];
-  const buttonMetrics = buttonSpecs.map((spec) => {
-    const measure = createText(spec.label, {
-      color: '#FFFFFF',
-      fontSize: buttonFont,
-      fontWeight: spec.primary ? 700 : 600,
-      resolution: 2,
-    });
-    const width = Math.max(spec.primary ? 100 : 76, Math.ceil(measure.width) + buttonPadX * 2);
-    measure.destroy();
-    return width;
-  });
-  let totalButtonW = buttonMetrics.reduce((sum, width) => sum + width, 0) + buttonGap * (buttonSpecs.length - 1);
-  if (totalButtonW > innerW) {
-    const factor = innerW / totalButtonW;
-    totalButtonW = innerW;
-    for (let i = 0; i < buttonMetrics.length; i += 1) buttonMetrics[i] = Math.max(48, Math.floor(buttonMetrics[i] * factor));
-  }
-  let buttonX = pad;
-  buttonSpecs.forEach((spec, index) => {
-    const btnW = buttonMetrics[index];
-    const button = new Container();
-    button.position.set(buttonX, buttonsY);
-    buttonX += btnW + buttonGap;
-    if (editable) {
-      button.eventMode = 'static';
-      button.cursor = 'pointer';
-      button.hitArea = new Rectangle(0, 0, btnW, buttonH);
-      button.on('pointertap', (event: FederatedPointerEvent) => {
-        event.stopPropagation();
-        recentPointer = false;
-        spec.action();
-      });
-    }
-    const pill = new Graphics();
-    roundRectPath(pill, 0, 0, btnW, buttonH, buttonRadius);
-    if (spec.primary) {
-      pill.fill({ color: style.accent });
-    } else {
-      pill.fill({ color: style.accent, alpha: 0.12 });
-      pill.stroke({ color: style.accent, width: 1.5, alignment: 0.5 });
-    }
-    button.addChild(pill);
-    const label = createText(spec.label, {
-      color: spec.primary ? '#FFFFFF' : style.accent,
-      fontSize: buttonFont,
-      fontWeight: spec.primary ? 700 : 600,
-      resolution: 2,
-    });
-    label.anchor.set(0.5);
-    label.position.set(btnW / 2, buttonH / 2);
-    button.addChild(label);
-    buttonLayer.addChild(button);
-  });
-
+  rebuildButtons();
   rebuildItems();
 
   if (editable) {
@@ -712,27 +840,22 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     view.root.on('pointercancel', handleCancel);
     view.root.on('pointertap', handleRootTap);
 
-    view.onEnter = () => {
-      detachWindowListeners();
-      order = buildInitialOrder();
-      selectedIndex = null;
-      dragging = false;
-      dragIndex = null;
-      pressIndex = null;
-      activePointerId = null;
-      checked = false;
-      checkedCorrect = false;
-      statusByOrder = [];
-      if (recentTimer !== null) {
-        window.clearTimeout(recentTimer);
-        recentTimer = null;
-      }
-      recentPointer = false;
-      writeVariable('0');
-      renderFeedback();
-      rebuildItems();
-      ctx.requestRender();
+    /** 生成当前排序状态下的读屏文本，包含操作说明、当前顺序、判题反馈、剩余次数、提示与解析 */
+    view.accessibleText = (): string[] => {
+      const texts: string[] = [];
+      if (node.prompt.trim()) texts.push(node.prompt);
+      if (!question.isLocked()) texts.push('拖动条目或依次点击两项交换顺序，然后点击检查顺序');
+      order.forEach((item, index) => texts.push(`${index + 1}. ${item.text}`));
+      texts.push(...question.feedbackLines());
+      return texts;
     };
+    /** 推进限时倒计时（配置了 timeLimitSec 时生效） */
+    view.tick = (dtMs: number): void => {
+      if (question.behavior.timeLimitSec > 0) question.tick(dtMs);
+    };
+    /** 限时计时中需要逐帧推进倒计时 */
+    view.isBusy = () => question.behavior.timeLimitSec > 0 && question.isTiming();
+    view.onEnter = resetFull;
     view.onLeave = () => {
       detachWindowListeners();
       pressIndex = null;

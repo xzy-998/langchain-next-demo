@@ -50,7 +50,9 @@ export function applyNodeState(view: NodeView, state: ComposedNodeState): void {
   const { node, root } = view;
   root.position.set(state.x + node.width / 2, state.y + node.height / 2);
   root.rotation = degToRad(state.rotation);
-  root.scale.set(state.scaleX, state.scaleY);
+  // 与 JuiceFx 写入的弹性缩放系数相乘，避免直接覆盖 root.scale 造成相互冲突
+  const fx = view.fxScale ?? 1;
+  root.scale.set(state.scaleX * fx, state.scaleY * fx);
   root.skew.set(degToRad(state.skewX), degToRad(state.skewY));
   // 编辑器模式下隐藏节点保留半透明可见，方便继续选中与编辑
   root.alpha = view.editorMode && !node.visible ? Math.max(0, state.opacity * 0.38) : state.opacity;

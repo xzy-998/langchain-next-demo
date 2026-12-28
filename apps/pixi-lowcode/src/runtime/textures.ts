@@ -5,7 +5,66 @@
 
 import { CanvasSource, ImageSource, Texture } from 'pixi.js';
 import { buildIconDataUrl } from '@/shared/icons';
+import { normalizeHex } from '@/shared/palette';
 import type { Asset } from '@/shared/types';
+
+/** 粒子纹理种类：星点 / 彩纸 / 圆环 */
+export type ParticleTextureKind = 'spark' | 'confetti' | 'ring';
+
+/** 在 2D 画布上同步绘制粒子形状，返回 32×32 画布（不依赖异步图片加载） */
+function drawParticleCanvas(kind: ParticleTextureKind, color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 32, 32);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  if (kind === 'confetti') {
+    // 略微倾斜的圆角长条，像彩纸碎片
+    ctx.translate(16, 16);
+    ctx.rotate(-0.35);
+    ctx.beginPath();
+    const w = 18;
+    const h = 9;
+    const r = 2.5;
+    ctx.moveTo(-w / 2 + r, -h / 2);
+    ctx.lineTo(w / 2 - r, -h / 2);
+    ctx.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+    ctx.lineTo(w / 2, h / 2 - r);
+    ctx.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2);
+    ctx.lineTo(-w / 2 + r, h / 2);
+    ctx.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r);
+    ctx.lineTo(-w / 2, -h / 2 + r);
+    ctx.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'ring') {
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(16, 16, 11, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    // 星点：中心亮圆加四向尖角
+    ctx.beginPath();
+    ctx.arc(16, 16, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(16, 2);
+    ctx.lineTo(18.4, 13.6);
+    ctx.lineTo(30, 16);
+    ctx.lineTo(18.4, 18.4);
+    ctx.lineTo(16, 30);
+    ctx.lineTo(13.6, 18.4);
+    ctx.lineTo(2, 16);
+    ctx.lineTo(13.6, 13.6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  return canvas;
+}
 
 function loadHtmlImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -120,6 +179,25 @@ export class TextureStore {
       });
     this.pending.set(key, task);
     return null;
+  }
+
+  /** 获取粒子纹理（星点 / 彩纸 / 圆环）：同步绘制并缓存，按种类与颜色去重 */
+  getParticleTexture(kind: ParticleTextureKind, color: string): Texture | null {
+    if (this.disposed) return null;
+    const normalized = normalizeHex(color, '#F4B740');
+    const key = `particle:${kind}:${normalized}`;
+    const cached = this.textures.get(key);
+    if (cached) return cached;
+    const canvas = drawParticleCanvas(kind, normalized);
+    if (!canvas) return null;
+    try {
+      const source = new CanvasSource({ resource: canvas, resolution: 1 });
+      const texture = new Texture({ source });
+      this.textures.set(key, texture);
+      return texture;
+    } catch {
+      return null;
+    }
   }
 
   /** 读取图片资源的原始尺寸信息（用于图片节点占位与比例计算） */

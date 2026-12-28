@@ -27,6 +27,7 @@ import {
   act, add, animate, btn, chart, effect, fillBlank, flip, group, hotspot, icon, img, interact,
   makeProject, matching, page, progress, quiz, richNotes, shape, slider, sortable, stepper, t, table,
   tabs, timer, vars, when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与字体
@@ -2711,5 +2712,48 @@ export function createPoemMountainAutumnTemplate(): Project {
   });
 
   prefixPoemNodeIds(project);
+
+  // 游戏化后处理：诗境寻宝玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'calm',
+    badges: [
+      badge('badge-poem-enter', '入境画师', '连续 2 题首次作答正确', 'sun', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-poem-recite', '吟诵达人', '2 题以上首答正确率 80%', 'music', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 2 }),
+      badge('badge-poem-seal', '印章收藏家', '2 题无提示全对', 'star', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-poem-paint', '妙笔连线', '累计表现分达到 250', 'link', { kind: 'scoreAtLeast', points: 250 }),
+      badge('badge-poem-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-poem-scholar', '诗心学者', '经验等级达到 Lv.2', 'book', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-poem-master', '月下画师', '完成全部必答题', 'graduationCap', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-poem-1', '入境寻诗', 'poem-author'),
+      pathNode('lp-poem-2', '吟诵台', 'poem-recite'),
+      pathNode('lp-poem-3', '意象秘境', 'poem-imagery'),
+      pathNode('lp-poem-4', '画境拼图', 'poem-painting'),
+      pathNode('lp-poem-5', '手法解码', 'poem-technique'),
+      pathNode('lp-poem-6', '诗心试炼', 'poem-quiz'),
+      pathNode('lp-poem-7', '课堂小结', 'poem-summary'),
+    ],
+    chapters: {
+      'poem-recite': { index: '01', total: '04', title: '吟诵台', subtitle: '读准节奏，读出情感曲线' },
+      'poem-imagery': { index: '02', total: '04', title: '意象秘境', subtitle: '收集六个意象印章' },
+      'poem-technique': { index: '03', total: '04', title: '手法解码', subtitle: '赏析动静与表现手法' },
+      'poem-quiz': { index: '04', total: '04', title: '诗心试炼', subtitle: '随堂检测检验诗境收获' },
+    },
+    transitions: {
+      'poem-author': 'slideLeft',
+      'poem-emotion': 'zoom',
+      'poem-painting': 'cube',
+      'poem-theme': 'push',
+      'poem-distant': 'slideDown',
+    },
+    goalCard: {
+      title: '目标：点亮诗中有画长卷',
+      points: ['读出颔联节奏', '收集六个意象印章', '随堂检测一次答对'],
+      minutes: 44,
+      rewardPreview: '月下画师认证',
+    },
+    hook: { text: '四十字的画没有颜色，月光藏在哪？', x: 1150, y: 910, width: 650, height: 64, fill: '#1D5C54', color: '#FFF8EC' },
+  });
   return project;
 }

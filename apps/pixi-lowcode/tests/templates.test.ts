@@ -14,6 +14,8 @@ import { EASING_OPTIONS } from '@/shared/animation';
 import { ANIMATION_PRESETS, PRESET_GROUPS, getPreset } from '@/shared/animationPresets';
 import { normalizeProject } from '@/shared/validation';
 import { CANVAS_PRESETS } from '@/shared/defaults';
+import { TRANSITION_SPECS } from '@/shared/transitionOptions';
+import { compileBeatSchedule } from '@/shared/choreography';
 import type {
   Action,
   AnimationProps,
@@ -259,7 +261,7 @@ const VARIABLE_OPS: readonly ('set' | 'add' | 'toggle')[] = ['set', 'add', 'togg
 const PAGE_BG_TYPES: readonly PageBackground['type'][] = ['solid', 'gradient', 'image'];
 const PAGE_TRANSITION_TYPES: readonly TransitionType[] = [
   'none', 'fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'push', 'zoom', 'flip', 'wipe',
-  'circle', 'blinds', 'cube',
+  'circle', 'blinds', 'cube', 'chapter',
 ];
 
 const ANIMATION_PROP_KEYS: readonly (keyof AnimationProps)[] = [
@@ -867,14 +869,14 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
     ],
   );
 
-  // 页面：教师备注、无旁白、无自动翻页、转场至少 5 种且时长 420~620ms
+  // 页面：教师备注、无旁白、无自动翻页、转场至少 5 种且采用语义时长（TRANSITION_SPECS 默认值）
   const transitionTypes = new Set<TransitionType>();
   for (const pg of project.pages) {
     assert.ok(typeof pg.notes === 'string' && pg.notes.trim().length > 40, `${pg.id} 缺少教师备注`);
     assert.equal(pg.narration, null, `${pg.id} 不应配置旁白`);
     assert.equal(pg.autoAdvanceSec, 0, `${pg.id} 不应开启自动翻页`);
     transitionTypes.add(pg.transition.type);
-    assert.ok(pg.transition.duration >= 420 && pg.transition.duration <= 620, `${pg.id} 转场时长 ${pg.transition.duration} 超出 420~620ms`);
+    assert.equal(pg.transition.duration, TRANSITION_SPECS[pg.transition.type].defaultDurationMs, `${pg.id} 转场时长 ${pg.transition.duration} 应采用语义时长`);
     assert.ok(EASING_NAMES.has(pg.transition.easing), `${pg.id} 转场缓动 ${pg.transition.easing} 非法`);
   }
   assert.ok(transitionTypes.size >= 5, `转场类型仅 ${transitionTypes.size} 种，应至少 5 种`);
@@ -1211,5 +1213,285 @@ test('模板元信息与内容一致：标签、描述、课时与数据、备�
         if (claim) assert.equal(Number(claim[1]), meta.durationMin, `${meta.id} 声明课时 ${claim[1]} 与元信息 ${meta.durationMin} 不一致`);
       }
     }
+  }
+});
+
+test('教学模板批次 A 全部开启游戏化并满足骨架约束（徽章、学习路径、按拍入场、语义转场、题目行为与结算）', () => {
+  const gameTemplateIds = [
+    'photosynthesis', 'pythagoras', 'poem-mountain-autumn', 'english-airport', 'optics-lens', 'silk-road',
+    'water-cycle', 'chemistry-neutralization', 'fraction-intro', 'fire-safety', 'python-basics',
+  ] as const;
+  const validPresets = ['classroom', 'playful', 'calm', 'contrast', 'tech', 'custom'];
+  const validCriteria = new Set([
+    'completeAll', 'firstTryAccuracy', 'firstTryStreak', 'comboPeak', 'noHintPerfect', 'retryRecovery',
+    'scoreAtLeast', 'hintFreeChapter', 'levelAtLeast',
+  ]);
+  const questionTypes = new Set(['quizChoice', 'fillBlank', 'sortable', 'matching']);
+  const projects = new Map(PROJECT_TEMPLATES.map((meta) => [meta.id, meta.create()]));
+
+  for (const id of gameTemplateIds) {
+    const project = projects.get(id);
+    assert.ok(project, `缺少教学模板 ${id}`);
+    const game = project.settings.game;
+    assert.ok(game, `${id} 缺少 settings.game`);
+    assert.equal(game.enabled, true, `${id} 未开启游戏化`);
+    assert.ok(validPresets.includes(game.theme.preset), `${id} 主题预设 ${game.theme.preset} 非法`);
+    assert.ok(JSON.stringify(game).length <= 10240, `${id} settings.game 体积超过 10KB`);
+
+    // 徽章 6–8 枚：条件结构化、名称 ≤8 字、描述 ≤24 字、图标为内置图标
+    assert.equal(game.badges.enabled, true, `${id} 未启用徽章`);
+    assert.ok(game.badges.items.length >= 6 && game.badges.items.length <= 8, `${id} 徽章数量 ${game.badges.items.length} 应为 6–8 枚`);
+    const badgeIds = new Set<string>();
+    for (const item of game.badges.items) {
+      assert.ok(!badgeIds.has(item.id), `${id} 徽章 ID 重复 ${item.id}`);
+      badgeIds.add(item.id);
+      assert.ok(item.name.length >= 1 && item.name.length <= 8, `${id} 徽章 ${item.id} 名称长度非法`);
+      assert.ok(item.description.length <= 24, `${id} 徽章 ${item.id} 描述超过 24 字`);
+      assert.ok(ICONS[item.icon], `${id} 徽章 ${item.id} 图标 ${item.icon} 非内置图标`);
+      assert.ok(validCriteria.has(item.criterion.kind), `${id} 徽章 ${item.id} 条件类型 ${item.criterion.kind} 非法`);
+    }
+
+    // 学习路径 5–7 节点：标签 ≤6 字、页面引用可解析
+    assert.equal(game.learningPath.enabled, true, `${id} 未启用学习路径`);
+    assert.ok(game.learningPath.nodes.length >= 5 && game.learningPath.nodes.length <= 7, `${id} 学习路径节点数 ${game.learningPath.nodes.length} 应为 5–7`);
+    const pathIds = new Set<string>();
+    const pageIds = new Set(project.pages.map((pg) => pg.id));
+    for (const node of game.learningPath.nodes) {
+      assert.ok(!pathIds.has(node.id), `${id} 学习路径节点 ID 重复 ${node.id}`);
+      pathIds.add(node.id);
+      assert.ok(node.label.length >= 1 && node.label.length <= 6, `${id} 学习路径节点 ${node.id} 标签 ${node.label} 超过 6 字`);
+      assert.ok(pageIds.has(node.pageId), `${id} 学习路径节点 ${node.id} 引用了不存在的页面 ${node.pageId}`);
+    }
+
+    // 目标卡与四幕结算
+    assert.equal(game.hud.enabled, true, `${id} 未启用 HUD`);
+    assert.equal(game.hud.goalCard.enabled, true, `${id} 未配置目标卡`);
+    assert.ok(game.hud.goalCard.title.length > 0 && game.hud.goalCard.title.length <= 30, `${id} 目标卡标题长度非法`);
+    assert.ok(game.hud.goalCard.points.length >= 1 && game.hud.goalCard.points.length <= 3, `${id} 目标卡条目数非法`);
+    for (const point of game.hud.goalCard.points) assert.ok(point.length <= 30, `${id} 目标卡条目超过 30 字`);
+    assert.ok(game.hud.goalCard.rewardPreview.length <= 40, `${id} 目标卡奖励预览超过 40 字`);
+    assert.equal(game.results.enabled, true, `${id} 未启用结算`);
+    assert.equal(game.results.trigger, 'end', `${id} 结算触发应为 end`);
+    assert.deepEqual(game.results.acts.map((act) => act.id), ['report', 'stars', 'xp', 'cta'], `${id} 结算四幕顺序不正确`);
+    assert.equal(game.results.acts.reduce((sum, act) => sum + act.durationMs, 0), 6000, `${id} 结算四幕总时长应为 6000ms`);
+
+    // 页面：按拍配置、语义转场、章节卡、循环上限
+    let chapterCount = 0;
+    for (const pg of project.pages) {
+      const where = `${id}/${pg.id}`;
+      assert.ok(pg.beat, `${where} 缺少按拍配置`);
+      assert.equal(pg.beat.enabled, true, `${where} 未启用按拍`);
+      assert.ok(pg.beat.staggerMs >= 30 && pg.beat.staggerMs <= 80, `${where} 错峰步长 ${pg.beat.staggerMs} 越界`);
+      assert.ok(pg.beat.firstScreenBudgetMs >= 300 && pg.beat.firstScreenBudgetMs <= 2000, `${where} 首屏预算 ${pg.beat.firstScreenBudgetMs} 越界`);
+      assert.ok(pg.beat.exitAcceleration >= 0.6 && pg.beat.exitAcceleration <= 0.75, `${where} 退场加速 ${pg.beat.exitAcceleration} 越界`);
+      const timeline = compileBeatSchedule(pg.nodes, pg.beat, { reducedMotion: false });
+      assert.ok(timeline.tracks.length > 0, `${where} 没有入场轨道`);
+      assert.ok(timeline.firstScreenMs <= 800, `${where} 首屏入场 ${timeline.firstScreenMs}ms 超过 800ms`);
+      assert.ok(timeline.firstScreenMs <= pg.beat.firstScreenBudgetMs, `${where} 首屏入场 ${timeline.firstScreenMs}ms 超过预算 ${pg.beat.firstScreenBudgetMs}ms`);
+
+      const spec = TRANSITION_SPECS[pg.transition.type];
+      assert.ok(spec, `${where} 转场类型 ${pg.transition.type} 不在语义表中`);
+      assert.equal(pg.transition.duration, spec.defaultDurationMs, `${where} 转场时长 ${pg.transition.duration} 未采用语义时长 ${spec.defaultDurationMs}`);
+      assert.equal(pg.transition.easing, spec.enterEasing, `${where} 转场缓动 ${pg.transition.easing} 未采用语义缓动`);
+
+      const nodes = flatten(pg.nodes);
+      if (pg.transition.type === 'chapter') {
+        chapterCount += 1;
+        assert.ok(pg.chapter?.enabled, `${where} 章节页缺少 chapter 元数据`);
+        assert.ok(pg.chapter.index.length >= 1 && pg.chapter.index.length <= 4, `${where} 章节序号长度非法`);
+        assert.ok(pg.chapter.total.length >= 1 && pg.chapter.total.length <= 4, `${where} 章节总数长度非法`);
+        assert.ok(pg.chapter.title.length >= 1 && pg.chapter.title.length <= 12, `${where} 章节标题超过 12 字`);
+        assert.ok(pg.chapter.subtitle.length <= 24, `${where} 章节副标题超过 24 字`);
+        assert.equal(pg.chapter.holdMs, 600, `${where} 章节卡停留应为 600ms`);
+      } else {
+        assert.equal(pg.chapter, undefined, `${where} 非章节页不应写 chapter 元数据`);
+      }
+
+      const loops = nodes.reduce((sum, node) => sum + node.animations.filter((clip) => clip.repeat === -1).length, 0);
+      assert.ok(loops <= 3, `${where} 循环动画 ${loops} 个超过每页上限 3`);
+    }
+    assert.ok(chapterCount >= 3, `${id} 章节页仅 ${chapterCount} 个，应至少 3 个`);
+
+    // 封面：一句钩子 + 首个可操作入口（gotoPage 按钮）
+    const cover = project.pages[0];
+    const coverNodes = flatten(cover.nodes);
+    const hookNode = coverNodes.find((node) => node.id === `${cover.id}-hook-text`);
+    assert.ok(hookNode && hookNode.type === 'text', `${id} 封面缺少钩子文案`);
+    assert.ok(hookNode.text.trim().length >= 6 && hookNode.text.trim().length <= 30, `${id} 封面钩子长度非法`);
+    assert.ok(
+      coverNodes.some((node) => node.type === 'button' && node.interactions.some((item) => item.actions.some((action) => action.type === 'gotoPage'))),
+      `${id} 封面缺少可直达下一页的开始按钮`,
+    );
+
+    // 四类判题节点行为：3 次尝试、三级提示、答错自动提示、揭示答案、计分/必答可重做
+    let questionCount = 0;
+    let scoredCount = 0;
+    for (const pg of project.pages) {
+      for (const node of flatten(pg.nodes)) {
+        if (!questionTypes.has(node.type)) continue;
+        questionCount += 1;
+        const where = `${id}/${pg.id}/${node.id}`;
+        const behavior = (node as { behavior?: import('@/shared/types').QuizBehavior }).behavior;
+        assert.ok(behavior, `${where} 缺少 behavior 配置`);
+        assert.equal(behavior.autoHintAfterWrong, true, `${where} 未开启答错自动提示`);
+        assert.ok(behavior.scoreWeight >= 0.25 && behavior.scoreWeight <= 2, `${where} scoreWeight 越界`);
+        assert.equal(behavior.allowRetry, true, `${where} 未允许重做`);
+        assert.ok(behavior.timeLimitSec >= 0 && behavior.timeLimitSec <= 600, `${where} 限时越界`);
+        if (behavior.scored) {
+          scoredCount += 1;
+          assert.equal(behavior.attempts, 3, `${where} 计分题应为 3 次尝试`);
+          assert.equal(behavior.required, true, `${where} 计分题应为必答`);
+          assert.equal(behavior.revealAnswer, true, `${where} 未开启揭示答案`);
+          assert.equal(behavior.hints.length, 3, `${where} 应配置三级提示`);
+          for (const hint of behavior.hints) {
+            assert.ok(hint.length >= 1 && hint.length <= 60, `${where} 提示长度 ${hint.length} 越界`);
+          }
+        } else {
+          assert.equal(behavior.required, false, `${where} 练习/投票题不应标记必答`);
+          assert.equal(behavior.attempts, 1, `${where} 练习/投票题只需一次选择`);
+          assert.equal(behavior.hints.length, 0, `${where} 练习/投票题不配置提示`);
+        }
+      }
+    }
+    assert.ok(scoredCount >= 4, `${id} 计分题仅 ${scoredCount} 道，至少应有 4 道`);
+    assert.equal(questionCount >= scoredCount, true);
+  }
+});
+
+test('模板批次 B 全部开启游戏化并满足骨架约束（功能演示与内容汇报的轻玩法、徽章、学习路径、按拍与结算）', () => {
+  const batchBIds = [
+    'flowpilot', 'annual-review', 'pulse-3-dashboard', 'tea-consumer-insight', 'seed-pitch', 'delivery-sop',
+    'flowpilot-quickstart', 'editor-onboarding', 'component-gallery',
+  ] as const;
+  const validPresets = ['classroom', 'playful', 'calm', 'contrast', 'tech', 'custom'];
+  const validCriteria = new Set([
+    'completeAll', 'firstTryAccuracy', 'firstTryStreak', 'comboPeak', 'noHintPerfect', 'retryRecovery',
+    'scoreAtLeast', 'hintFreeChapter', 'levelAtLeast',
+  ]);
+  const questionTypes = new Set(['quizChoice', 'fillBlank', 'sortable', 'matching']);
+  const projects = new Map(PROJECT_TEMPLATES.map((meta) => [meta.id, meta.create()]));
+
+  // 全部 20 套内置模板均已开启游戏化（批次 A + 批次 B）
+  for (const meta of PROJECT_TEMPLATES) {
+    const project = projects.get(meta.id)!;
+    assert.equal(project.settings.game?.enabled, true, `${meta.id} 未开启游戏化`);
+  }
+
+  for (const id of batchBIds) {
+    const project = projects.get(id);
+    assert.ok(project, `缺少模板 ${id}`);
+    const game = project.settings.game;
+    assert.ok(game, `${id} 缺少 settings.game`);
+    assert.equal(game.enabled, true, `${id} 未开启游戏化`);
+    assert.ok(validPresets.includes(game.theme.preset), `${id} 主题预设 ${game.theme.preset} 非法`);
+    assert.ok(JSON.stringify(game).length <= 10240, `${id} settings.game 体积超过 10KB`);
+    // 内容汇报与功能演示不启用公开排名
+    assert.equal(game.classroom.leaderboard, 'off', `${id} 不应开启公开排名`);
+
+    // 徽章 6–8 枚
+    assert.equal(game.badges.enabled, true, `${id} 未启用徽章`);
+    assert.ok(game.badges.items.length >= 6 && game.badges.items.length <= 8, `${id} 徽章数量 ${game.badges.items.length} 应为 6–8 枚`);
+    const badgeIds = new Set<string>();
+    for (const item of game.badges.items) {
+      assert.ok(!badgeIds.has(item.id), `${id} 徽章 ID 重复 ${item.id}`);
+      badgeIds.add(item.id);
+      assert.ok(item.name.length >= 1 && item.name.length <= 8, `${id} 徽章 ${item.id} 名称长度非法`);
+      assert.ok(item.description.length <= 24, `${id} 徽章 ${item.id} 描述超过 24 字`);
+      assert.ok(ICONS[item.icon], `${id} 徽章 ${item.id} 图标 ${item.icon} 非内置图标`);
+      assert.ok(validCriteria.has(item.criterion.kind), `${id} 徽章 ${item.id} 条件类型 ${item.criterion.kind} 非法`);
+    }
+
+    // 学习路径 5–7 节点（组件奇境固定 6 节点、8 枚馆章）
+    assert.equal(game.learningPath.enabled, true, `${id} 未启用学习路径`);
+    assert.ok(game.learningPath.nodes.length >= 5 && game.learningPath.nodes.length <= 7, `${id} 学习路径节点数 ${game.learningPath.nodes.length} 应为 5–7`);
+    if (id === 'component-gallery') {
+      assert.equal(game.badges.items.length, 8, '组件奇境应为 8 枚馆章（上限内）');
+      assert.equal(game.learningPath.nodes.length, 6, '组件奇境学习路径应为 6 节点');
+    }
+    const pathIds = new Set<string>();
+    const pageIds = new Set(project.pages.map((pg) => pg.id));
+    for (const node of game.learningPath.nodes) {
+      assert.ok(!pathIds.has(node.id), `${id} 学习路径节点 ID 重复 ${node.id}`);
+      pathIds.add(node.id);
+      assert.ok(node.label.length >= 1 && node.label.length <= 6, `${id} 学习路径节点 ${node.id} 标签 ${node.label} 超过 6 字`);
+      assert.ok(pageIds.has(node.pageId), `${id} 学习路径节点 ${node.id} 引用了不存在的页面 ${node.pageId}`);
+    }
+
+    // 目标卡与四幕结算
+    assert.equal(game.hud.enabled, true, `${id} 未启用 HUD`);
+    assert.equal(game.hud.goalCard.enabled, true, `${id} 未配置目标卡`);
+    assert.ok(game.hud.goalCard.title.length > 0 && game.hud.goalCard.title.length <= 30, `${id} 目标卡标题长度非法`);
+    assert.ok(game.hud.goalCard.points.length >= 1 && game.hud.goalCard.points.length <= 3, `${id} 目标卡条目数非法`);
+    for (const point of game.hud.goalCard.points) assert.ok(point.length <= 30, `${id} 目标卡条目超过 30 字`);
+    assert.ok(game.hud.goalCard.rewardPreview.length <= 40, `${id} 目标卡奖励预览超过 40 字`);
+    assert.equal(game.results.enabled, true, `${id} 未启用结算`);
+    assert.equal(game.results.trigger, 'end', `${id} 结算触发应为 end`);
+    assert.deepEqual(game.results.acts.map((act) => act.id), ['report', 'stars', 'xp', 'cta'], `${id} 结算四幕顺序不正确`);
+    assert.equal(game.results.acts.reduce((sum, act) => sum + act.durationMs, 0), 6000, `${id} 结算四幕总时长应为 6000ms`);
+
+    // 页面：按拍入场 ≤800ms、语义转场、章节卡、循环上限 ≤3
+    let chapterCount = 0;
+    for (const pg of project.pages) {
+      const where = `${id}/${pg.id}`;
+      assert.ok(pg.beat && pg.beat.enabled, `${where} 缺少启用的按拍配置`);
+      assert.ok(pg.beat.staggerMs >= 30 && pg.beat.staggerMs <= 80, `${where} 错峰步长越界`);
+      assert.ok(pg.beat.firstScreenBudgetMs >= 300 && pg.beat.firstScreenBudgetMs <= 2000, `${where} 首屏预算越界`);
+      assert.ok(pg.beat.exitAcceleration >= 0.6 && pg.beat.exitAcceleration <= 0.75, `${where} 退场加速越界`);
+      const timeline = compileBeatSchedule(pg.nodes, pg.beat, { reducedMotion: false });
+      assert.ok(timeline.tracks.length > 0, `${where} 没有入场轨道`);
+      assert.ok(timeline.firstScreenMs <= 800, `${where} 首屏入场 ${timeline.firstScreenMs}ms 超过 800ms`);
+      const spec = TRANSITION_SPECS[pg.transition.type];
+      assert.ok(spec, `${where} 转场类型 ${pg.transition.type} 非法`);
+      assert.equal(pg.transition.duration, spec.defaultDurationMs, `${where} 转场时长未采用语义时长`);
+      assert.equal(pg.transition.easing, spec.enterEasing, `${where} 转场缓动未采用语义缓动`);
+      const nodes = flatten(pg.nodes);
+      if (pg.transition.type === 'chapter') {
+        chapterCount += 1;
+        assert.ok(pg.chapter?.enabled, `${where} 章节页缺少 chapter 元数据`);
+        assert.ok(pg.chapter.title.length >= 1 && pg.chapter.title.length <= 12, `${where} 章节标题超过 12 字`);
+        assert.ok(pg.chapter.subtitle.length <= 24, `${where} 章节副标题超过 24 字`);
+        assert.equal(pg.chapter.holdMs, 600, `${where} 章节卡停留应为 600ms`);
+      } else {
+        assert.equal(pg.chapter, undefined, `${where} 非章节页不应写 chapter 元数据`);
+      }
+      const loops = nodes.reduce((sum, node) => sum + node.animations.filter((clip) => clip.repeat === -1).length, 0);
+      assert.ok(loops <= 3, `${where} 循环动画 ${loops} 个超过每页上限 3`);
+    }
+    assert.ok(chapterCount >= 3, `${id} 章节页仅 ${chapterCount} 个，应至少 3 个`);
+
+    // 封面钩子与首个可操作入口
+    const cover = project.pages[0];
+    const coverNodes = flatten(cover.nodes);
+    const hookNode = coverNodes.find((node) => node.id === `${cover.id}-hook-text`);
+    assert.ok(hookNode && hookNode.type === 'text', `${id} 封面缺少钩子文案`);
+    assert.ok(hookNode.text.trim().length >= 6 && hookNode.text.trim().length <= 30, `${id} 封面钩子长度非法`);
+    assert.ok(
+      coverNodes.some((node) => node.type === 'button' && node.interactions.some((item) => item.actions.some((action) => action.type === 'gotoPage'))),
+      `${id} 封面缺少可直达下一页的开始按钮`,
+    );
+
+    // 四类判题节点行为：3 次尝试、三级提示、计分/必答；投票/练习题为非计分不必答
+    let scoredCount = 0;
+    for (const pg of project.pages) {
+      for (const node of flatten(pg.nodes)) {
+        if (!questionTypes.has(node.type)) continue;
+        const where = `${id}/${pg.id}/${node.id}`;
+        const behavior = (node as { behavior?: import('@/shared/types').QuizBehavior }).behavior;
+        assert.ok(behavior, `${where} 缺少 behavior 配置`);
+        assert.equal(behavior.autoHintAfterWrong, true, `${where} 未开启答错自动提示`);
+        assert.equal(behavior.allowRetry, true, `${where} 未允许重做`);
+        if (behavior.scored) {
+          scoredCount += 1;
+          assert.equal(behavior.attempts, 3, `${where} 计分题应为 3 次尝试`);
+          assert.equal(behavior.revealAnswer, true, `${where} 未开启揭示答案`);
+          assert.equal(behavior.hints.length, 3, `${where} 应配置三级提示`);
+          for (const hint of behavior.hints) assert.ok(hint.length >= 1 && hint.length <= 60, `${where} 提示长度越界`);
+        } else {
+          assert.equal(behavior.required, false, `${where} 练习/投票题不应标记必答`);
+          assert.equal(behavior.hints.length, 0, `${where} 练习/投票题不配置提示`);
+        }
+      }
+    }
+    assert.ok(scoredCount >= 4, `${id} 计分题仅 ${scoredCount} 道，至少应有 4 道`);
   }
 });

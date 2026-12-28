@@ -37,6 +37,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------- 视觉常量 ----------
@@ -2450,7 +2451,7 @@ function projectsPage(): Page {
       ],
       { id: chip.id, name: chip.title, x: chip.x, y: 660, width: 560, height: 96 },
     );
-    animate(chipGroup, 'riseIn', { startMode: 'delay', delay: 620 + index * 80, duration: 540 });
+    animate(chipGroup, 'riseIn', { startMode: 'delay', delay: index * 80, duration: 540 });
     add(p, chipGroup);
   });
 
@@ -5146,7 +5147,7 @@ function dataPage(): Page {
 
 /** 创建「2026 年度业务复盘」内置模板项目 */
 export function createAnnualReviewTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: '2026 年度业务复盘',
     description:
       '面向管理层与全员大会的年度经营复盘汇报：以年度刊物式排版依次呈现年度概览、收入与增长、业务结构、区域对比、重点项目、关键里程碑、增长模拟与风险应对、明年投入优先级投票、数据口径与问答准备及明年规划，内置滑块、翻转卡、投票、填空、排序、连线与步骤条等多种互动。',
@@ -5200,4 +5201,48 @@ export function createAnnualReviewTemplate(): Project {
       chimeAsset({ id: 'annual-audio-sparkle', name: '揭晓提示音.wav', variant: 'sparkle' }),
     ],
   });
+
+  // 游戏化后处理：年度经营复盘官玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-ar-officer', '复盘新官', '连续 2 题首次作答正确', 'briefcase', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-ar-verify', '数据验真', '2 题以上首答正确率 80%', 'check', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 2 }),
+      badge('badge-ar-structure', '结构解码', '2 题无提示全对', 'layers', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-ar-forecast', '推演能手', '累计表现分达到 300', 'chartLine', { kind: 'scoreAtLeast', points: 300 }),
+      badge('badge-ar-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-ar-advisor', '经营参谋', '经验等级达到 Lv.2', 'target', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-ar-master', '年度复盘官', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-ar-1', '年度概览', 'ar-kpi'),
+      pathNode('lp-ar-2', '收入增长', 'ar-revenue'),
+      pathNode('lp-ar-3', '业务结构', 'ar-structure'),
+      pathNode('lp-ar-4', '重点项目', 'ar-projects'),
+      pathNode('lp-ar-5', '增长模拟', 'annual-growth'),
+      pathNode('lp-ar-6', '数据口径', 'annual-data'),
+    ],
+    chapters: {
+      'ar-kpi': { index: '01', total: '04', title: '开卷·概览', subtitle: '用数字看懂 2026 成绩单' },
+      'ar-revenue': { index: '02', total: '04', title: '数字验真', subtitle: '收入、结构与区域对比' },
+      'ar-projects': { index: '03', total: '04', title: '增量拆解', subtitle: '重点项目与关键里程碑' },
+      'annual-growth': { index: '04', total: '04', title: '2027 推演', subtitle: '增长模拟与明年规划' },
+    },
+    transitions: {
+      'ar-structure': 'slideRight',
+      'ar-region': 'zoom',
+      'ar-milestones': 'wipe',
+      'annual-vote': 'cube',
+      'annual-data': 'circle',
+    },
+    practice: ['annual-vote-quiz'],
+    goalCard: {
+      title: '目标：完成 2026 年度复盘',
+      points: ['读懂年度成绩单', '核对数据口径', '选出 2027 优先方向'],
+      minutes: 32,
+      rewardPreview: '年度复盘官徽章',
+    },
+    hook: { text: '2026 的成绩单里，藏着哪三个确定性？', x: 1200, y: 750, width: 600, height: 64 },
+  });
+  return project;
 }

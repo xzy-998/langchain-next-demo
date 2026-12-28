@@ -52,6 +52,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------- 配色与通用样式 ----------------
@@ -5936,7 +5937,7 @@ export function createTeaConsumerInsightTemplate(): Project {
     ['tea_audio_count', '0'],
     ['tea_muted', 'false'],
   );
-  return makeProject({
+  const project = makeProject({
     name: '2026 新茶饮消费趋势调研',
     description:
       '明黄波普信息图风格的内容汇报模板，共 11 页：用几何奶茶杯、波点贴纸与高饱和色块，依次呈现调研方法、市场规模、价格带与品类、四类人群按钮切换画像、消费动机与场景、消费场景与价格带、竞争格局、品牌机会与人群洞察、趋势建议与调研口径问答；内嵌茶饮杯与风味轮、消费场景与门店两张原创 SVG 插画与两段 WAV 提示音，配合滑块、步骤条、拖拽排序、投票、填空、连线配对与翻转卡形成完整互动链。',
@@ -5957,4 +5958,51 @@ export function createTeaConsumerInsightTemplate(): Project {
     variables,
     assets: buildAssets(),
   });
+
+  // 游戏化后处理：新茶饮趋势侦探社玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'playful',
+    badges: [
+      badge('badge-tea-observer', '消费观察员', '连续 2 题首次作答正确', 'search', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-tea-sample', '样本侦探', '2 题以上首答正确率 80%', 'check', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 2 }),
+      badge('badge-tea-chart', '读图达人', '2 题无提示全对', 'chartBar', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-tea-trend', '趋势捕手', '累计表现分达到 300', 'chartLine', { kind: 'scoreAtLeast', points: 300 }),
+      badge('badge-tea-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-tea-persona', '人群解码', '经验等级达到 Lv.2', 'users', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-tea-advisor', '趋势顾问', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-tea-1', '调研方法', 'tea-method'),
+      pathNode('lp-tea-2', '市场规模', 'tea-market'),
+      pathNode('lp-tea-3', '人群画像', 'tea-persona'),
+      pathNode('lp-tea-4', '消费场景', 'tea-scene'),
+      pathNode('lp-tea-5', '竞争格局', 'tea-rival'),
+      pathNode('lp-tea-6', '品牌机会', 'tea-brand'),
+    ],
+    chapters: {
+      'tea-method': { index: '01', total: '04', title: '接案·样本', subtitle: '调研背景与研究方法' },
+      'tea-market': { index: '02', total: '04', title: '看盘·价格', subtitle: '市场规模与价格带' },
+      'tea-persona': { index: '03', total: '04', title: '读人·人群', subtitle: '人群画像与消费场景' },
+      'tea-brand': { index: '04', total: '04', title: '竞对·结案', subtitle: '竞争格局与品牌机会' },
+    },
+    transitions: {
+      'tea-market': 'slideUp',
+      'tea-price': 'wipe',
+      'tea-persona': 'circle',
+      'tea-scene': 'slideRight',
+      'tea-sceneprice': 'blinds',
+      'tea-rival': 'zoom',
+      'tea-trends': 'cube',
+      'tea-qa': 'flip',
+    },
+    practice: ['tea-br-quiz'],
+    goalCard: {
+      title: '目标：交出一份品牌机会企划',
+      points: ['读懂调研样本', '拆解人群与价格带', '找出品牌机会点'],
+      minutes: 28,
+      rewardPreview: '趋势观察员徽章',
+    },
+    hook: { text: '2400 份问卷里，年轻人为什么还在买茶？', x: 1020, y: 940, width: 780, height: 60, fill: '#1D5C54', color: '#FFF8EC' },
+  });
+  return project;
 }

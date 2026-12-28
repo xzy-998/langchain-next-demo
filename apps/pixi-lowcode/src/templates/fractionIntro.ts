@@ -53,6 +53,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 import { chimeAsset, svgAsset } from './assets';
 
@@ -4315,7 +4316,7 @@ export function createFractionIntroTemplate(): Project {
     buildSummaryPage(),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '分数的初步认识',
     description:
       '小学数学三年级互动课件：暖橙奶油底色配青绿与莓红点缀，10 页覆盖分物情境、二分之一、几分之一与几分之几、分数比大小、生活中的分数、闯关练习与互动演示台，内嵌披萨 / 月饼 / 分数墙等原创图示与提示音。',
@@ -4348,4 +4349,48 @@ export function createFractionIntroTemplate(): Project {
     ),
     assets: buildAssets(),
   });
+
+  // 游戏化后处理：分数王国公平分披萨玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'playful',
+    badges: [
+      badge('badge-frac-fair', '公平小助手', '连续 2 题首次作答正确', 'users', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-frac-half', '平均分达人', '3 题以上首答正确率 80%', 'target', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-frac-fold', '折纸小巧手', '2 题无提示全对', 'copy', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-frac-detect', '分数侦探', '累计表现分达到 450', 'search', { kind: 'scoreAtLeast', points: 450 }),
+      badge('badge-frac-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-frac-king', '分数王者', '经验等级达到 Lv.2', 'star', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-frac-pizza', '披萨大师', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-frac-1', '为什么分', 'frac-why'),
+      pathNode('lp-frac-2', '认识1/2', 'frac-half'),
+      pathNode('lp-frac-3', '折一折', 'frac-fold'),
+      pathNode('lp-frac-4', '几分之几', 'frac-more'),
+      pathNode('lp-frac-5', '比大小', 'frac-compare'),
+      pathNode('lp-frac-6', '闯关练习', 'frac-challenge'),
+      pathNode('lp-frac-7', '课堂小结', 'frac-summary'),
+    ],
+    chapters: {
+      'frac-why': { index: '01', total: '04', title: '分数王国', subtitle: '为什么需要分数与平均分' },
+      'frac-half': { index: '02', total: '04', title: '1/2 魔镜', subtitle: '认识分子、分母与分数线' },
+      'frac-more': { index: '03', total: '04', title: '巧克力工厂', subtitle: '几分之几与比大小' },
+      'frac-challenge': { index: '04', total: '04', title: '勇闯四关', subtitle: '闯关练习检验收获' },
+    },
+    transitions: {
+      'frac-fold': 'circle',
+      'frac-compare': 'blinds',
+      'frac-life': 'slideRight',
+      'frac-lab': 'wipe',
+    },
+    practice: ['frac-sm-poll'],
+    goalCard: {
+      title: '目标：集齐平均分徽章',
+      points: ['说出 1/2 的含义', '把分数从小到大排好', '闯关练习一次答对'],
+      minutes: 29,
+      rewardPreview: '平均分徽章',
+    },
+    hook: { text: '半块披萨，怎么写成一个数？', x: 1120, y: 860, width: 660, height: 64, fill: '#1D5C54', color: '#FFF8EC' },
+  });
+  return project;
 }

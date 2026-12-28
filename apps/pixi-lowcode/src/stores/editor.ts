@@ -6,6 +6,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { flattenNodes, scheduleEnterClips, type ScheduledClip } from '@/shared/animation';
+import { resolveEnterSchedule } from '@/shared/choreography';
 import {
   cleanAssetReferencesInInteractions,
   mergeTemplateAssets,
@@ -18,7 +19,7 @@ import {
   createClipFromPreset,
   getPreset,
 } from '@/shared/animationPresets';
-import { createNode, createPage } from '@/shared/defaults';
+import { DEFAULT_TRANSITION, createDefaultGameSettings, createNode, createPage } from '@/shared/defaults';
 import {
   computeAlign,
   computeDistribute,
@@ -59,6 +60,7 @@ import type {
   AnimationClip,
   Asset,
   ChartType,
+  GameSettings,
   Interaction,
   NodeType,
   Page,
@@ -291,15 +293,17 @@ export const useEditorStore = defineStore('editor', () => {
     return page.nodes.filter((node) => set.has(node.id));
   });
   const hasAssetsAudio = computed(() => (project.value?.assets ?? []).some((asset) => asset.kind === 'audio'));
+  // 当前页按拍编排后的入场片段（beat 未启用时与线性入场结果一致），供时间线面板展示
   const scheduleItems = computed<ScheduledClip[]>(() => {
     const page = currentPage.value;
     if (!page) return [];
-    return scheduleEnterClips(page.nodes).items;
+    return resolveEnterSchedule(page.nodes, page.beat, { reducedMotion: false }).schedule.items;
   });
+  // 当前页入场编排总时长（毫秒），用于时间线刻度与滚动范围
   const timelineDuration = computed(() => {
     const page = currentPage.value;
     if (!page) return 0;
-    return Math.max(0, Math.round(scheduleEnterClips(page.nodes).total));
+    return Math.max(0, Math.round(resolveEnterSchedule(page.nodes, page.beat, { reducedMotion: false }).totalMs));
   });
   const nonEnterClips = computed<NonEnterClipItem[]>(() => {
     const page = currentPage.value;
@@ -2082,6 +2086,19 @@ export const useEditorStore = defineStore('editor', () => {
     fitToken.value += 1;
   }
 
+  /** 更新项目游戏化设置：缺省时先补齐默认设置，再交给回调原地修改；label 为撤销标签，可合并连续输入 */
+  function updateGameSettings(label: string, fn: (game: GameSettings, project: Project) => void, options: { coalesce?: boolean } = {}): void {
+    const p = project.value;
+    if (!p) return;
+    mutate(label, () => {
+      const current = project.value;
+      if (!current) return;
+      if (!current.settings) current.settings = { defaultTransition: { ...DEFAULT_TRANSITION } };
+      if (!current.settings.game) current.settings.game = createDefaultGameSettings();
+      fn(current.settings.game, current);
+    }, { coalesce: options.coalesce ?? false });
+  }
+
   function addVariable(): void {
     const p = project.value;
     if (!p) return;
@@ -2335,6 +2352,7 @@ export const useEditorStore = defineStore('editor', () => {
     renameProject,
     updateDescription,
     setCanvasSize,
+    updateGameSettings,
     addVariable,
     updateVariable,
     removeVariable,

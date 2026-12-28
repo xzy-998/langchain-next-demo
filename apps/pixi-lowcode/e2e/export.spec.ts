@@ -82,6 +82,8 @@ test.describe('导出增强', () => {
     expect(html).toContain('window.PixiLowcode');
     expect(html).toContain('光合作用');
     expect(html).not.toMatch(/<script[^>]+src=/);
+    expect(html).not.toMatch(/url\(\s*['"]?https?:/i);
+    expect(html).toContain('<meta name="color-scheme" content="light">');
 
     // 直接以 file:// 打开导出文件，验证离线独立播放
     const offline = await context.newPage();
@@ -92,6 +94,11 @@ test.describe('导出增强', () => {
     await expect(offline.locator('.plc-page-btn')).toHaveText(/^1 \/ 11$/);
     await offline.locator('.plc-next').click();
     await expect(offline.locator('.plc-page-btn')).toHaveText(/^2 \/ 11$/);
+    // 游戏化运行时随导出文件离线可用：HUD 在第 2 页显示、静音按钮与读屏状态区存在
+    await expect(offline.locator('.plc-hud')).toBeVisible({ timeout: 15_000 });
+    await expect(offline.locator('.plc-mute')).toHaveCount(1);
+    await expect(offline.locator('.plc-sr-hud')).toHaveCount(1);
+    await expect(offline.locator('.plc-hud-goal')).toBeVisible({ timeout: 15_000 });
     await expect(offline.locator('.plc-sr-status')).toContainText('第 2 页');
 
     // 离线版本同样具备标注工具条

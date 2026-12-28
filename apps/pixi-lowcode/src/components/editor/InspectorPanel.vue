@@ -3,10 +3,12 @@
  * 右侧属性面板：未选中时显示页面设置与页面交互；
  * 单选节点时显示属性 / 动画 / 交互三个标签；多选时显示对齐、分布与批量操作。
  */
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
+import PageThumbSvg from '@/components/PageThumbSvg.vue';
 import { NODE_TYPE_LABELS } from '@/shared/defaults';
 import { nodeDisplayName } from '@/shared/nodeLabel';
+import { pageThumb, type PageThumb } from '@/lib/thumb';
 import type { AlignMode } from '@/lib/geometry';
 import { vFieldLabels } from '@/lib/fieldLabels';
 import { useEditorStore, type InspectorTab } from '@/stores/editor';
@@ -18,6 +20,23 @@ import TypeSpecificFields from './inspector/TypeSpecificFields.vue';
 
 const store = useEditorStore();
 
+/** 页面模式头部的默认缩略图（无项目或页面时占位） */
+const PAGE_THUMB_FALLBACK: PageThumb = { background: '#edf2ee', background2: '#edf2ee', gradient: false, marks: [] };
+
+/** 当前页缩略图：复用左侧页面卡片的同一套缩略图数据，随页面内容实时更新 */
+const pageThumbData = computed<PageThumb>(() => {
+  const project = store.project;
+  const page = store.currentPage;
+  if (!project || !page) return PAGE_THUMB_FALLBACK;
+  return pageThumb(page, project);
+});
+
+/** 当前页页面交互数量：展示在页面模式「页面交互」标签徽标中 */
+const pageInteractionCount = computed(() => store.currentPage?.interactions.length ?? 0);
+
+/** 属性面板正文滚动容器：切换页面 / 选中节点 / 标签页时回到顶部 */
+const inspBodyEl = ref<HTMLElement | null>(null);
+
 /** 单选节点（含分组子节点） */
 const node = computed(() => (store.selectedNodes.length === 1 ? store.selectedNodes[0] : null));
 /** 多选状态 */
@@ -27,6 +46,13 @@ const tab = computed<InspectorTab>(() => {
   if (store.inspectorTab !== 'props' && store.inspectorTab !== 'animation' && store.inspectorTab !== 'interaction') return 'props';
   return store.inspectorTab;
 });
+
+watch(
+  [() => store.currentPage?.id, () => store.selectedIds.join(','), tab],
+  () => {
+    if (inspBodyEl.value) inspBodyEl.value.scrollTop = 0;
+  },
+);
 
 const nodeClipCount = computed(() => node.value?.animations.length ?? 0);
 const nodeInteractionCount = computed(() => node.value?.interactions.length ?? 0);
@@ -67,18 +93,20 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
     <template v-if="!node && !multi">
       <div class="insp-head">
         <div class="insp-head-main">
-          <span class="insp-type-badge is-page"><UiIcon name="pages" :size="14" /></span>
+          <span class="insp-page-thumb" aria-hidden="true"><PageThumbSvg :thumb="pageThumbData" :rounded="6" /></span>
           <div class="insp-head-text">
             <strong class="ellipsis">页面设置</strong>
             <em class="ellipsis">{{ store.currentPage?.name ?? '未选择页面' }}</em>
           </div>
         </div>
         <div class="insp-tabs" role="tablist">
-          <button type="button" class="insp-tab" :class="{ 'is-active': tab === 'props' }" role="tab" @click="setTab('props')">页面属性</button>
-          <button type="button" class="insp-tab" :class="{ 'is-active': tab === 'interaction' }" role="tab" @click="setTab('interaction')">页面交互</button>
+          <button type="button" class="insp-tab" :class="{ 'is-active': tab === 'props' }" role="tab" :aria-selected="tab === 'props'" @click="setTab('props')">页面属性</button>
+          <button type="button" class="insp-tab" :class="{ 'is-active': tab === 'interaction' }" role="tab" :aria-selected="tab === 'interaction'" @click="setTab('interaction')">
+            页面交互<em v-if="pageInteractionCount > 0">{{ pageInteractionCount }}</em>
+          </button>
         </div>
       </div>
-      <div v-field-labels class="insp-body">
+      <div ref="inspBodyEl" v-field-labels class="insp-body">
         <template v-if="store.currentPage">
           <PagePropsEditor v-if="tab !== 'interaction'" />
           <InteractionEditor v-else :target="store.currentPage" kind="page" />
@@ -98,7 +126,7 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
           </div>
         </div>
       </div>
-      <div v-field-labels class="insp-body">
+      <div ref="inspBodyEl" v-field-labels class="insp-body">
         <section class="insp-section">
           <div class="insp-section-title">对齐</div>
           <div class="insp-section-body">
@@ -184,7 +212,7 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
           </button>
         </div>
       </div>
-      <div v-field-labels class="insp-body">
+      <div ref="inspBodyEl" v-field-labels class="insp-body">
         <template v-if="tab === 'animation'">
           <AnimationPanel :node="node" />
         </template>
@@ -238,6 +266,17 @@ const hasGroup = computed(() => store.selectedTopLevelNodes.some((item) => item.
 .insp-type-badge.is-page {
   background: rgba(244, 183, 64, 0.24);
   color: #8a5b00;
+}
+.insp-page-thumb {
+  width: 52px;
+  height: 30px;
+  flex: none;
+  margin-right: 8px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(29, 92, 84, 0.22);
+  background: var(--paper-2);
+  box-shadow: 0 1px 3px rgba(14, 27, 28, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.4);
 }
 .insp-type-badge.is-multi {
   background: rgba(29, 92, 84, 0.14);

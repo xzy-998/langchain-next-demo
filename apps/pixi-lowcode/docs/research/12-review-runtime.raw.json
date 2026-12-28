@@ -1,0 +1,1234 @@
+[
+  {
+    "label": "r12:runtime-reviewer-shared",
+    "area": "共享层 src/shared（types/defaults/validation/exportHtml/accessibleText/webglSupport/animation/animationPresets/transitionOptions/expression/variableRefs/nodeOps）；编辑器 src/components/editor（InspectorPanel、PagePropsEditor、AnimationPanel、InteractionEditor、ActionListEditor、TimelinePanel、ProjectSettingsDialog、ToolRail）与 src/stores/editor.ts；运行时 src/runtime（export-entry、player、types、scene、quiz/fillBlank/sortable/matching 视图、effectView、pixiPools、styles）；导出构建 vite.runtime.config.ts、src/lib/exportProject.ts、src/lib/exportExtras.ts、src/components/ExportDialog.vue；测试 tests/*.test.ts 与 e2e/*.spec.ts",
+    "findings": [
+      {
+        "detail": "types.ts 是编辑器、运行时、独立导出与项目文件导入导出共用的单一数据源。核心层次：AnimationProps(64-80) → Keyframe(82-86) → AnimationClip(93-111，含 trigger/startMode/delay/duration/easing/repeat/yoyo/enabled/keyframes)；BaseNode(150-174) 内嵌 animations/interactions；21 种节点为 discriminated union(705-726)；Interaction/Action/Condition 为 728-859；PageTransition(876-880) 仅 {type,duration,easing}；PageBackground(882-891) 8 字段；Page(899-910) 含 background/nodes/transition/interactions/notes/autoAdvanceSec/narration；Project(933-949) 含 schema/canvas/pages/assets/variables/settings/templateId；ProjectDoc(952-959) 是撤销快照范围并包含 settings，因此任何 settings 改动天然进入 undo/redo（editor.ts captureDoc 341-352、applyDoc 355-366）；ExportOptions(962-969) 与 PlayerBootOptions(972-982) 分离。实际新增一个字段要同时过四处：types.ts 类型 → defaults.ts 工厂（baseDefaults 140-175 / typeDefaults 178-683 / createPage 752-764 / createProject 767-816）→ validation.ts 白名单规范化 → 编辑器面板；节点新字段还要同步 nodeOps 克隆（44-140）、search（310 附近）、accessibleText（45-145）与 scene 视图分发（scene.ts:118-160）。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:64-111",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:150-174",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:705-726",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:861-982",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:140-175",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:752-816",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/stores/editor.ts:341-366"
+        ],
+        "gap": "模型里完全没有得分、连击、星级、徽章、音效、引导角色、结算、主题包装、学习路径、尝试次数/提示等任何游戏化字段；Page/ProjectSettings 也没有承载它们的扩展点。",
+        "recommendation": "以「全部可选、缺省即不启用」为原则扩展现有类型：项目级放 ProjectSettings.game（GameSettings），页面级按需放 Page.pathStep/beat/guide，节点级放 QuizBehavior（4 类题型）。每个新字段同步 defaults.ts 工厂、validation.ts 规范化与面板；节点级字段不新增节点类型时无需动 scene/nodeOps，若新增 HUD 类节点则必须补齐 scene.ts、TypeSpecificFields.vue、ToolRail.vue、search.ts、nodeOps.ts、accessibleText.ts 六处。",
+        "topic": "数据模型总览与「类型→默认值→校验→面板」五处联动约定"
+      },
+      {
+        "detail": "ProjectSettings 只有 defaultTransition（types.ts:929-931）。normalizeSettings(validation.ts:1164-1169) 只读取 raw.defaultTransition，其它键一律丢弃；createProject 在 defaults.ts:811-813 内联写入 settings，没有独立默认值工厂。ProjectSettingsDialog.vue 中默认过渡通过 patchDefaultTransition 直接 Object.assign(p.settings.defaultTransition, patch) 并走 store.commitLive（74-80），store 没有通用的 settings 更新方法。导出时 exportHtml 直接序列化整个 project（exportHtml.ts:62），历史版本记录保存完整 Project（lib/storageTypes.ts:8-14），所以 settings 新字段会在「导出→导入 normalizeProject」「历史版本恢复」「备份恢复」三条链路上被 normalizeSettings 裁剪。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:929-931",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:1164-1169",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:811-813",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/ProjectSettingsDialog.vue:74-80",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/exportHtml.ts:62"
+        ],
+        "gap": "没有 DEFAULT_PROJECT_SETTINGS 常量、没有 settings 的拆分规范化、store 没有 updateSettings/updateGameSettings 动作；也没有不破坏现有 deepEqual 断言的默认值策略。",
+        "recommendation": "新增 DEFAULT_PROJECT_SETTINGS + createDefaultGameSettings()（defaults.ts），normalizeSettings 内调用 normalizeGameSettings 并把缺省 game 视为 undefined 或补全默认（二选一并写清）；editor.ts 暴露 updateSettings(label, patch, {coalesce}) 走 mutate/commitLive；ProjectSettingsDialog 新增「游戏化设置」分区或独立 GameSettingsDialog（挂载点 EditorView.vue:313-323）。",
+        "topic": "ProjectSettings 过于单薄，normalizeSettings 为白名单，新增字段不加会被静默丢弃"
+      },
+      {
+        "detail": "节点校验 normalizeNode(validation.ts:491-1070) 先用 createNode(type) 的默认值做 sanitizeByDefaults(196-210)，再逐类型 clamp/hex/isOneOf；动画 normalizeAnimations(261-287) 校验 presetId 白名单(144/267)、delay 0~600000、duration 16~600000、repeat -1 或 0~999、关键帧排序补帧；动作 normalizeActionList(306-409) 限制嵌套深度 MAX_ACTION_DEPTH=4 与每层 30 个动作，wait 0~60000；交互 normalizeInteractions(426-445)；转场 normalizeTransition(1084-1091)；背景 normalizeBackground(1093-1114)；变量 normalizeVariables(1145-1162)；资产 normalizeAssets(1116-1143)；项目入口 normalizeProject(1172-1233)，缺省页面转场回退 settings.defaultTransition(1190)。该模块被 tests/validation.test.ts 的深度幂等测试约束（L1553-1591：normalizeProject(normalizeProject(x)) 必须 deepEqual）。sanitizeByDefaults 只适合纯默认值结构，无法表达「可空对象」「对象数组」「条件必填」。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:196-210",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:261-287",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:306-409",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:1084-1091",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:1164-1233",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/validation.test.ts:1553-1591"
+        ],
+        "gap": "没有 normalizeGameSettings / normalizeGuide / normalizeBadges / normalizeSfx 等函数；也没有针对「可选子配置」「对象数组上限」「表达式长度上限」的通用写法。",
+        "recommendation": "按现有风格为每个游戏化子配置写显式 normalize*（枚举 isOneOf、数值 clamp、hex 归一、对象数组限长如徽章 ≤10、引导台词 ≤30、提示 ≤3、路径节点 ≤7），保证 normalizeProject(normalizeProject(x)) deepEqual；不要指望 sanitizeByDefaults 处理可空/可选嵌套；条件表达式用 limitStr 截断到 500 字左右。",
+        "topic": "校验体系模式：枚举白名单 + 数值夹取 + 默认回退 + 幂等，游戏化配置必须复用同一写法"
+      },
+      {
+        "detail": "InspectorPanel.vue：页面模式有两个标签「页面属性/页面交互」(76-79)，分别渲染 PagePropsEditor(83) 与 InteractionEditor(kind=page)(84)；节点模式有三个标签「属性/动画/交互」(177-185)，分别渲染 AnimationPanel(188-190)、InteractionEditor(kind=node)(191-193)、TypeSpecificFields+NodeBaseFields(195-196)；多选模式为对齐/分布/批量操作(91-165)。InspectorTab 只有 'props'|'animation'|'interaction'（editor.ts:84），状态 ref 在 206。PagePropsEditor.vue 分区依次为：页面信息(96-110)、页面背景(112-189)、切换过渡(191-210)、演讲者备注(212-218)、自动翻页(220-229)、旁白音频(231-251)。ProjectSettingsDialog.vue 分区为：项目信息(112-122)、画布尺寸(124-153)、新建页面默认过渡(155-172)、项目变量(174-200)。EditorView.vue 在 313-323 统一挂载全部弹窗；EditorHeader.vue 在 170-182 有 设置/预览/导出 三个入口；节点配置组件在 TypeSpecificFields.vue(31-50 导入，84 等处按 type 分发) 与 fields/*.vue。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/InspectorPanel.vue:76-87",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/InspectorPanel.vue:168-198",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/inspector/PagePropsEditor.vue:96-251",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/ProjectSettingsDialog.vue:112-200",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/views/EditorView.vue:313-323",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/EditorHeader.vue:170-182",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/stores/editor.ts:84"
+        ],
+        "gap": "没有游戏化/关卡/引导/结算/主题的任何配置入口；页面属性面板没有关于「进入本页时触发的游戏事件/星级/关卡」的区块；节点属性没有计分、尝试次数、提示、音效等字段；也没有第四种 inspector 标签。",
+        "recommendation": "推荐三层落点：①项目级「游戏化设置」作为 ProjectSettingsDialog 新分区（或在 Header 加按钮打开独立 GameSettingsDialog，EditorView 挂载）；②页面级「关卡与引导」在 PagePropsEditor 的「切换过渡」之后新增 section，只存少量字段（pathStepId、guide 台词引用或 guideOverride、beat 配置）；③节点级在 TypeSpecificFields 对应的 QuizFields/FillBlankFields/SortableFields/MatchingFields 内增加「计分与尝试」折叠区（复用现有 ColorInput/NumberInput/ToggleInput），或把 InspectorTab 扩为 'props'|'animation'|'interaction'|'game' 并在新 GamePanel.vue 中集中管理节点行为。",
+        "topic": "编辑器面板结构：页面/多选/节点三态、标签页与游戏化设置的正确落点"
+      },
+      {
+        "detail": "PageTransition 只有 {type,duration,easing}（types.ts:876-880），TransitionType 有 13 个值（861-874），TRANSITION_OPTIONS（transitionOptions.ts:7-21）与校验白名单（validation.ts:82-96）需同步。DEFAULT_TRANSITION 为 fade/420ms/easeInOutCubic（defaults.ts:90-94），与调研的 fade 260ms、slide 300ms、zoom 380ms、章节 480ms 不一致。页面面板「切换过渡」在 PagePropsEditor.vue:191-210，时长输入 0~3000ms；项目默认过渡在 ProjectSettingsDialog.vue:155-172。运行时 gotoPage(1437-1500) 决定 useTransition（reducedMotion 时直接跳过 1453）、prepareTransition(1516-1543) 建遮罩、applyTransitionVisual(1544-1653) 实现 13 种视觉、completeTransition(1685-1708) 收尾；transitionLocked 在玩家点击时阻挡翻页。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:861-880",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:90-94",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/transitionOptions.ts:7-21",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/inspector/PagePropsEditor.vue:191-210",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1437-1543",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1544-1708"
+        ],
+        "gap": "没有「转场语义」（章节/段落/普通）、没有 enter/exit 非对称时长（退出比进入快 60%~75%）、没有语义预设时长表，也没有章节转场与章节节拍联动。",
+        "recommendation": "在 PageTransition 追加可选字段 semantic?: 'fade'|'slide'|'zoom'|'chapter'|'custom' 与 exitRatio?: number（0.25~0.4），提供 TRANSITION_SEMANTICS 预设表（260/300/380/480ms）并在 PagePropsEditor 增加「语义预设」快捷按钮；保持 DEFAULT_TRANSITION 不变以免破坏 validation.test.ts:103-110 与现有项目；运行时 applyTransitionVisual 在 exit 阶段用 duration*exitRatio（或反向语义），并保留 reducedMotion 直通。",
+        "topic": "页面转场：13 种视觉原语 + 3 字段，缺语义分层、章节转场与非对称退出时长"
+      },
+      {
+        "detail": "AnimationClip 字段见 types.ts:93-111（AnimationStartMode 'delay'|'afterPrev'|'withPrev'，delay 毫秒，duration，easing，repeat，yoyo，enabled，keyframes）；scheduleEnterClips(animation.ts:429-465) 顺序遍历扁平节点，用 previousEnd/previousStart 实现接续/同步，总时长取非无限片段最大值；createClipFromPreset(animationPresets.ts:720-762) 对新入场片段默认 afterPrev +80ms，打字机按字数算时长（700~5000ms）；动画预设 48 个分 6 组（animationPresets.ts:18、44 起），ANIMATABLE_PROPERTY_META 在 784。编辑器：AnimationPanel.vue 片段设置 550-620（排布方式、延迟/间隔、单次时长 40~120000、缓动+曲线预览、额外重复 -1~50、往返、启用），关键帧时间线在模板 620 之后；TimelinePanel.vue 拖动 delay 上限 60000(282/324)；PagePropsEditor.vue:86-91 计算本页入场总时长提示。运行时：animator.ts ensureSchedule(221-240)、start(249)、advance(309)、playClip(442)、showNode(591)、reducedMotion 判定(166)。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/animation.ts:412-465",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/animationPresets.ts:16-44",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/animationPresets.ts:720-806",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/inspector/AnimationPanel.vue:550-620",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/TimelinePanel.vue:253-330",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/animator.ts:221-249"
+        ],
+        "gap": "没有页面级统一错峰（30~80ms）配置；没有首屏 ≤800ms 的预算告警；没有「退出比进入快 60%~75%」的时长策略；没有按拍分组/节拍标记；时间线只能逐片段改 delay。",
+        "recommendation": "在 Page 增加可选 beat?: { enabled; staggerMs; firstScreenBudgetMs; exitAcceleration }；在 shared/animation.ts 增加纯函数 applyStagger(nodes, stepMs) 并在 scheduleEnterClips 中启用时对同一批入场片段自动改写成 afterPrev + staggerMs（关闭时完全走现有逻辑，保护 tests/animation.test.ts:590-700）；PagePropsEditor 的 enterDurationHint 增加「首屏超过 800ms」警示；TimelinePanel 展示节拍刻度并允许批量设置错峰。",
+        "topic": "节点动画与按拍编排：AnimationClip 字段、scheduleEnterClips 接续算法与时间线的能力边界"
+      },
+      {
+        "detail": "变量定义 Variable{id,name,initial}（types.ts:923-927），在 ProjectSettingsDialog.vue:174-200 管理（增删改、重命名同步引用）；重命名/删除的引用清理在 shared/variableRefs.ts:127-176，覆盖交互条件、动作、题型 variableName 与文本模板。交互结构 Interaction/Action/Condition 见 types.ts:728-859；动作共 14 种：gotoPage/playAnimation/stopAnimation/show/hide/toggle/setVariable/playAudio/stopAudio/openUrl/fullscreen/restart/resetPage/wait/branch（830-843）。编辑器：InteractionEditor.vue 事件选项(53-69)、操作符(84-93)、makeAction(107-142)、addInteraction(144-155)；ActionListEditor.vue 动作类型下拉(72-88)、makeAction(141-176)、上限 30/层(43)、嵌套深度 4(45)。规范化 normalizeActionList(validation.ts:306-409)。运行时 evaluateCondition(player.ts:1746-1800) 按单变量字符串比较；runActionList(1844-1975) 执行动作，setVariable 支持 set/add/toggle(1931-1943)。表达式引擎 expression.ts:722 与 templateText.ts:47 目前只服务动态文本，未被条件使用。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:728-859",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:300-409",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/inspector/ActionListEditor.vue:71-176",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/inspector/InteractionEditor.vue:53-155",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1746-1800",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1844-1975",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/expression.ts:722",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/variableRefs.ts:127-176"
+        ],
+        "gap": "没有计分/连击/徽章/音效/引导/结算类动作；条件只能比较单个变量且是字符串比较，无法做表达式或复合判断；没有 game.* 系统变量供条件、文本模板读取。",
+        "recommendation": "在 Action 联合类型新增 addScore、setCombo/resetCombo、awardBadge、playSfx、showGuide、openResult 等动作并同步 normalizeActionList、ActionListEditor（类型选项+表单分支）、player.runActionList 的 switch 与 action 计数上限；由 GameController 把 score/combo/level/stars 以保留名（如 game.score）写入 variables 并在 refreshVariableViews 后让现有文本插值与条件直接可读；可让 Condition.value 支持 {{ 表达式 }}，复用 evaluateExpression 与 templateText 的解析规则，同时让 variableRefs 能识别这些新引用。",
+        "topic": "变量/条件/动作的配置与执行：14 种动作、单变量 8 操作符条件，无游戏化动作与系统变量"
+      },
+      {
+        "detail": "选择题 quizView.ts：calculateCorrect(226-228)、evaluate(229-242) 写 variableName='correct'/'wrong' 后 rebuild+requestAccessibleRefresh，resetState(244-252) 可重置变量，buildFooter(255-330) 只渲染正确/错误文案与解析；accessibleText(360-370)。填空题/拖拽排序/连线配对写 1/0（文档见 FillBlankFields.vue:248、SortableFields.vue:143、MatchingFields.vue:161），各自内部有 checked/wrongFlags 等局部状态（fillBlankView.ts:292-305、sortableView.ts:260-290、matchingView.ts:246-265）。节点视图通过 ctx.hooks 访问播放器（runtime/types.ts RuntimeHooks 11-26：showHotspotTip/setVariable/resetVariable/getVariables/getOverlayHost/getStageTransform/requestAccessibleRefresh）；NodeView 提供 accessibleText(66-67)、setVisible、refresh、restart、isBusy 等扩展点（41-72）。无任何尝试次数/提示/计时/分值字段。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:226-252",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:255-370",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/types.ts:11-72",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:292-305",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:260-290",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/matchingView.ts:246-265"
+        ],
+        "gap": "4 类题型都没有 attempts/hint/scoring 配置；判题只产生一次变量写；没有「首次答对/第 2 次/第 3 次/用尽」的区分，无法驱动 100/70/40/0 计分、连击与星级；也没有 10 秒闭环计时与提示逐级解锁。",
+        "recommendation": "在 4 个节点类型增加可选 behavior?: QuizBehavior（attempts、attemptScores、hints、hintPenalty、timeLimitSec、scoreWeight、showAnswerAfter），defaults 里默认关闭；RuntimeHooks 增加 onAnswer?(payload: {nodeId, questionId, correct, attempt, elapsedMs}) 与 getGameState?()；各视图内实现尝试计数与三级提示渲染（可复用现有反馈文案槽位），最终结果仍写原有变量以兼容现有模板与分支；accessibleText 输出当前尝试/提示状态。",
+        "topic": "题型视图判题链路：只写变量，无尝试次数、三级提示、计分与统一答题事件"
+      },
+      {
+        "detail": "PresentationPlayer 单类约 2465 行，状态字段 127-200：variables Map<string,string>(143)、muted(151)、audioEl/effectAudioEl(149-150)、narration(152-155)、reducedMotion(193)、transitionLocked(175)、idleFrames(190)、tickerPaused(191)。音频链路：playTrack(1076)、playEffectAudio(1115)、stopAllAudio(1120)、toggleMute(602) 均基于 HTMLAudioElement，没有 Web Audio API 合成与音效偏好持久化。DOM 在 buildDom(317-420) 用 root.innerHTML 构建（327 起），按钮绑定在 bindUiEvents(425)；CSS 在 styles.ts PLAYER_STYLES(8)、injectPlayerStyles(546)、PLAYER_ICONS(556)。无障碍摘要 updateAccessiblePageSummary(1043-1074) 调用 shared/accessibleText.ts；减少动效 handleReducedMotionChange(1024-1033) 只跳过过渡。性能：isRenderIdle(2081)、handleTick(2126)、wakeTicker/handlePointerDown 等；effectView.ts 粒子用 Graphics 手动模拟(76、167-171、275-282)，未用 ParticleContainer；pixiPools.ts 负责应用销毁时清空 BigPool/TexturePool。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:126-200",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:317-425",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1043-1130",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:2081-2148",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/effectView.ts:160-300",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/styles.ts:8",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/pixiPools.ts:1-26"
+        ],
+        "gap": "没有游戏状态机、HUD DOM/图层、飘字/屏震/弹性缩放、合成音效与静音偏好；isRenderIdle 会在完全静止时暂停 ticker，新增的 HUD 动效/粒子/屏震若未登记 busy 或未调用 wakeTicker 会被冻住；减少动效偏好目前只作用于转场。",
+        "recommendation": "新增 src/runtime/gameController.ts（纯状态+事件，消费 shared/gameRules.ts）、src/runtime/feedback.ts（对象池化的飘字/粒子/屏震/弹性缩放，可复用 effectView 的粒子公式并升级为 ParticleContainer）、src/runtime/audioEngine.ts（Web Audio 振荡器+包络合成）；在 PresentationPlayer.init 创建、handleTick 推进、dispose 释放（并入 releaseSharedPixiPools 清理）；isRenderIdle 增加 feedback/game 活跃判定并在触发时 wakeTicker；所有手感强度乘以 reducedMotion 系数；HUD 放在 buildDom 的 DOM 覆盖层，注意鼠标穿透与键盘可达，并把得分/等级/引导文本并进无障碍摘要。",
+        "topic": "运行时播放器结构与可扩展点：音频只有素材播放器、无 HUD、空闲暂停会影响持续手感动画"
+      },
+      {
+        "detail": "导出管线：exportProjectHtml(exportProject.ts:34-38) → loadRuntimeCode(12-26，fetch 站点 runtime/pixi-lowcode-runtime.js 并缓存) → buildExportHtml(exportHtml.ts:52-125) 生成单文件 HTML：内联 #plc-project 项目 JSON(98)、#plc-options 启动选项(99)、运行时 IIFE(100)、启动脚本调用 window.PixiLowcode.boot()(101-121)；safeJsonForScript(25-32) 防 script 逃逸，safeInlineScript(35-37) 处理运行时里的 </script。运行时入口 export-entry.ts：boot(43-70) 读取两个 JSON、normalizeProject(53)、补全 PlayerBootOptions(55-62)、mountPlayer(64)；RUNTIME_VERSION='1.0.0'(12)。打包：vite.runtime.config.ts 入口固定 export-entry.ts(56)、iife 全局名 PixiLowcode(57-59)、outDir public/runtime(49)、inlineDynamicImports(63)、webglOnlyRuntimePlugin 用桩替换 WebGPURenderer/CanvasRenderer(8-35)；scripts/build-runtime.mjs 按源码 mtime 增量构建。当前产物 public/runtime/pixi-lowcode-runtime.js 为 844,823 字节（约 825KB）。体积分析 exportExtras.ts：阈值 2MB/300KB/1MB(11-15)，analyzeExportSize(138-202)，collectUsedAssetIds(106-122) 只从背景/旁白/交互 playAudio/图片节点收集素材引用。ExportDialog.vue 的 options(39-43)、generate(121-144)、播放设置开关(411-448)、体积面板(456 起)。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/exportHtml.ts:52-125",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/exportHtml.ts:40-49",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/export-entry.ts:12-70",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/vite.runtime.config.ts:8-67",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/lib/exportProject.ts:12-38",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/lib/exportExtras.ts:11-15",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/lib/exportExtras.ts:106-202",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/ExportDialog.vue:39-43",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/ExportDialog.vue:411-480"
+        ],
+        "gap": "启动/导出选项需要在 4 处手写同步（types.ts ExportOptions 962-969、PlayerBootOptions 972-982、exportHtml.toBootOptions 40-49、export-entry.boot 55-62），且 tests/exportHtml.test.ts:253-263 断言 toBootOptions 键集合精确等于 6 个；没有「启用游戏化/音效/HUD」的导出或启动开关；运行时未写入版本校验；exportHtml 壳内禁止 url(（测试 397-405），新增内联 CSS/图标需注意。",
+        "recommendation": "新增导出/启动开关时同步改上述四处与 ExportDialog 播放设置区，并更新 exportHtml.test 的键集合用例；音效走 Web Audio 合成（0 字节，无需改 exportHtml 壳），HUD 的 CSS/图标用内联 SVG/样式避免 url()；若未来引入音频/角色素材，需要把引用收集扩展到 GameSettings/GuideSettings 并加入 collectUsedAssetIds；保持 webglOnlyRuntimePlugin；当前距 2MB 告警还有约 1.2MB 余量，但项目内嵌图片/音频通常才是体积主因，建议为游戏化运行时增量单独做一次 bundle 对比并更新 RUNTIME_VERSION。",
+        "topic": "独立 HTML 导出链路、三处启动配置映射与体积风险"
+      },
+      {
+        "detail": "accessibleText.ts：collectNodeText(45-145) 按节点类型收集可见且可见覆盖后的文本，支持 PageAccessibilityOptions.isVisible/nodeTexts 覆盖（11-16），limits 摘要 400/详情 1200（26-27），buildPageAccessibilitySummary(163-183) 以「页面名：内容…」格式输出；player.updateAccessiblePageSummary(1043-1074) 在每次翻页/状态变化时拼接页码并写入 aria-live 区域。webglSupport.ts：WEBGL_UNAVAILABLE_MESSAGE(15-16)、detectWebGLSupport(19-41，探测后主动 loseContext)、describeRendererInitError(54-59)，被编辑器舞台与播放器/导出启动共用。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/accessibleText.ts:11-27",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/accessibleText.ts:45-183",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1043-1074",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/webglSupport.ts:15-59"
+        ],
+        "gap": "HUD 得分/连击/等级/徽章、引导角色台词、结算摘要都不在无障碍文本模型中；新增的粒子/屏震/弹性缩放如果只看转场开关会绕过 reducedMotion；WebGL 检测本身无需改动，但新增画布级粒子需沿用同一失败提示。",
+        "recommendation": "在 buildPageAccessibilitySummary 增加可选 gameTexts 参数（或 player 端拼接），把得分/等级/连击与当前引导台词纳入 details（摘要保持 400 字上限，避免刷屏）；连击/升级用节流的 polite live region 播报；引导气泡支持 Esc/回车关闭；所有手感动画统一读 reducedMotion 并给出强度系数 0。",
+        "topic": "无障碍文本与 WebGL 兼容模块的复用边界"
+      },
+      {
+        "detail": "单元测试用 node:test + node:assert/strict，npm test 为 `node --no-warnings --import ./tests/register-alias.mjs --test tests/*.test.ts`（package.json:19），别名与无扩展名解析由 tests/register-alias.mjs:22-36 注册；25 个测试文件全部只测纯模块（shared/lib 与少量纯运行时逻辑如 animationPresets/sceneDiff），无 DOM 环境。tsconfig.json 的 include 含 tests/**/*.ts，且 npm run build 会跑 vue-tsc --noEmit（package.json:13），因此测试夹具写死的类型字面量也会参与类型检查。高风险断言：validation.test.ts:108-110 用 deepEqual 断言默认 settings 只有 defaultTransition；1553-1591 断言 normalizeProject 幂等；exportHtml.test.ts:85-100 的 makeProject 字面量写死 settings，253-263 断言 toBootOptions 键集合恰好 6 个，397-405 断言导出 HTML 无外部 http 与 url(；presetsExpansion.test.ts:74-88 断言 48 个预设及分组数；animation.test.ts:740 断言预设不变量、590-700 断言 scheduleEnterClips；modelExpansion.test.ts:664-684 断言转场；e2e/export.spec.ts:13-24 断言 5 个体积项；e2e/runtime.spec.ts 覆盖翻页/演讲者视图/减少动效/WebGL 丢失。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/package.json:13-20",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/register-alias.mjs:22-36",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tsconfig.json:1-25",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/validation.test.ts:89-111",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/validation.test.ts:1553-1591",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/exportHtml.test.ts:85-100",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/exportHtml.test.ts:253-263",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/exportHtml.test.ts:397-405",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/tests/presetsExpansion.test.ts:74-88",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/e2e/export.spec.ts:13-24"
+        ],
+        "gap": "没有游戏规则/状态机/音效参数/转场的单元测试骨架；无 DOM/jsdom 或 fake timer 设施；e2e 尚未覆盖 HUD 与音效开关；现有断言对 settings 形状、启动选项键集合、预设数量、转场默认值都很敏感，改动容易误伤。",
+        "recommendation": "把所有可测的游戏规则抽到 src/shared/（gameRules.ts、gameSettings.ts、feedbackPresets.ts、sfxPresets.ts、badges.ts、transitionOptions.ts 的语义表、animation.ts 的 stagger 纯函数）并用 node:test 覆盖纯逻辑与边界；validation 新测试镜像现有写法并验证幂等；保留新字段可选以避免改夹具，但需同步更新 validation.test.ts:108-110、exportHtml.test.ts:253-263、e2e/export.spec.ts:18；e2e 新增 HUD 得分/连击、静音开关、reducedMotion 下隐藏强动效、导出文件离线可运行的用例。",
+        "topic": "测试结构、现有断言敏感点与新增能力测试落点"
+      }
+    ],
+    "newCapabilities": [
+      {
+        "configFields": [
+          "game.enabled: boolean = false",
+          "game.scoring.basePoints: number = 100",
+          "game.scoring.attemptScores: number[] = [100, 70, 40, 0]",
+          "game.scoring.hintPenalty: number = 0.1",
+          "game.combo.enabled: boolean = true",
+          "game.combo.tiers: {threshold:number;multiplier:number}[] = [{threshold:3,multiplier:1.5},{threshold:6,multiplier:2},{threshold:9,multiplier:3}]",
+          "game.combo.resetOnWrong: boolean = true",
+          "game.combo.idleDecayMs: number = 8000",
+          "game.stars.enabled: boolean = true",
+          "game.stars.completionThreshold: number = 0.6",
+          "game.stars.qualityAccuracy: number = 0.85",
+          "game.stars.qualityCombo: number = 6",
+          "game.sound.enabled: boolean = false",
+          "game.guide: GuideSettings | null = null",
+          "game.result.enabled: boolean = false",
+          "game.theme.preset: string = 'classroom'",
+          "game.leaderboard.enabled: boolean = false",
+          "game.leaderboard.public: boolean = false",
+          "game.leaderboard.showRank: boolean = false",
+          "game.motion.staggerMs: number = 60",
+          "game.motion.firstScreenBudgetMs: number = 800",
+          "game.motion.exitAcceleration: number = 0.65",
+          "game.motion.reducedMotionScale: number = 0",
+          "game.learningPath: LearningPathConfig | null = null"
+        ],
+        "dataModel": "export interface GameSettings {\n  enabled: boolean;\n  scoring: { basePoints: number; attemptScores: number[]; hintPenalty: number; wrongPenalty: number };\n  combo: { enabled: boolean; tiers: { threshold: number; multiplier: number }[]; resetOnWrong: boolean; idleDecayMs: number };\n  stars: { enabled: boolean; completionThreshold: number; qualityAccuracy: number; qualityCombo: number };\n  sound: SoundSettings;\n  guide: GuideSettings | null;\n  result: ResultSettings;\n  theme: ThemePackSettings;\n  leaderboard: { enabled: boolean; public: boolean; showRank: boolean; showInExport: boolean };\n  motion: { staggerMs: number; firstScreenBudgetMs: number; exitAcceleration: number; reducedMotionScale: number };\n  learningPath: LearningPathConfig | null;\n}\nexport interface ProjectSettings { defaultTransition: PageTransition; game?: GameSettings; }",
+        "description": "统一承载得分、连击、星级、音效、引导角色、学习路径、徽章、结算、主题包装、课堂竞争（默认不公开排名）与动效强度。全部可选、缺省不启用，老项目与现有模板零改动即可继续使用。",
+        "name": "GameSettings 项目级游戏化总配置",
+        "risks": "①validation.test.ts:108-110 的 deepEqual 会因新字段失败，需同步更新；②exportHtml.test.ts:85-100 的 makeProject 字面量需保持可选字段（用 game?: 而非必填）避免 vue-tsc 报错；③normalizeSettings 必须按白名单完整规范化否则导入丢失；④默认不公开排名是硬约束，UI 文案与导出都不得出现名次榜。",
+        "where": "src/shared/types.ts（ProjectSettings.game 与 GameSettings 子类型）、src/shared/defaults.ts（DEFAULT_PROJECT_SETTINGS / createDefaultGameSettings）、src/shared/validation.ts（normalizeGameSettings 及子配置）、src/components/ProjectSettingsDialog.vue 新增「游戏化设置」分区（或新 GameSettingsDialog 挂载于 src/views/EditorView.vue:313-323）、src/stores/editor.ts 新增 updateSettings/updateGameSettings"
+      },
+      {
+        "configFields": [
+          "attemptScores: number[] = [100, 70, 40, 0]",
+          "combo.tiers: {threshold:number;multiplier:number}[] = [{threshold:3,multiplier:1.5},{threshold:6,multiplier:2},{threshold:9,multiplier:3}]",
+          "xp.thresholds: number[] = [0, 120, 260, 420, 560, 660]",
+          "stars.thresholds: number[] = [1, 2, 3]",
+          "stars.qualityAccuracy: number = 0.85",
+          "stars.qualityCombo: number = 6",
+          "xpRoll.baseSec: number = 0.35",
+          "xpRoll.logFactor: number = 0.22",
+          "xpRoll.maxSec: number = 1.8",
+          "score.weight: number = 1",
+          "combo.idleDecayMs: number = 8000"
+        ],
+        "dataModel": "export interface GameSnapshot { score: number; xp: number; level: number; combo: number; maxCombo: number; answered: number; correct: number; accuracy: number; stars: number; }\nexport interface AnswerInput { questionId: string; correct: boolean; attempt: number; elapsedMs: number; weight?: number; comboBroken?: boolean; }\nexport interface GameEvent { type: 'score'|'combo'|'levelUp'|'star'|'wrong'; delta?: number; combo?: number; level?: number; text?: string; }\nexport function applyAnswer(state: GameSnapshot, input: AnswerInput, settings: GameSettings): { state: GameSnapshot; events: GameEvent[] };\nexport function comboMultiplier(combo: number, tiers: ComboSettings['tiers']): number;\nexport function xpThresholds(): number[];\nexport function levelOf(xp: number): number;\nexport function starsFor(state: GameSnapshot, settings: StarSettings): number;\nexport function xpRollDurationMs(gain: number): number;",
+        "description": "用不可变 reducer 实现一次答题的得分结算：按第几次尝试取 100/70/40/0，按连击档位 3/6/9 乘 1.5/2/3，累计 XP 并按 5 级阈值映射（满级 660），计算星级（1★完成 2★/3★质量），滚动动画时长按 0.35+0.22·log10(gain) 封顶 1.8s。所有数值规则可配置，纯函数便于 node:test 覆盖。",
+        "name": "GameRules 计分/连击/XP/星级纯规则引擎",
+        "risks": "①浮点乘算需统一四舍五入策略，避免 XP 与等级判定边界抖动；②restart/resetPage 必须清空 snapshot，且与现有 resetVariables(player.ts:1218) 顺序一致；③XP 计算 log10(gain) 在 gain=0 时需防错；④得分写回变量时要避免与用户已有变量名冲突（保留 game.* 前缀并校验）。",
+        "where": "src/shared/gameRules.ts（新，纯函数）、src/runtime/gameController.ts（新，运行时状态与事件）、tests/gameRules.test.ts（新）"
+      },
+      {
+        "configFields": [
+          "behavior.attempts: number = 3（范围 1~3）",
+          "behavior.attemptScores: number[] = [100, 70, 40]",
+          "behavior.hints: string[] = []（最多 3 条）",
+          "behavior.hintPenalty: number = 0.1",
+          "behavior.timeLimitSec: number = 0（编辑器快捷值 10）",
+          "behavior.scoreWeight: number = 1",
+          "behavior.showAnswerAfter: boolean = true",
+          "behavior.wrongHintDelayMs: number = 300"
+        ],
+        "dataModel": "export interface QuizBehavior {\n  attempts: number;            // 1~3\n  attemptScores: number[];     // [100, 70, 40]\n  hints: string[];             // 0~3 条，依次解锁\n  hintPenalty: number;         // 0~1\n  timeLimitSec: number;        // 0 关闭；10 为默认闭环\n  scoreWeight: number;\n  showAnswerAfter: boolean;\n  wrongHintDelayMs: number;\n}\nexport interface QuizChoiceNode extends BaseNode { /* ...原有字段 */ behavior?: QuizBehavior; }",
+        "description": "为四类题型统一提供：最多 3 次尝试并按尝试次数计分、三级提示逐级解锁、可选 10 秒限时闭环、用尽次数后揭示答案与解析、每题权重。最终判题仍写原 variableName，保持对现有条件分支与模板的兼容。",
+        "name": "QuizBehavior 题型尝试次数/三级提示/10 秒闭环",
+        "risks": "①quizView 等视图在判题后整体 rebuild，尝试/提示状态必须放在 rebuild 可复用闭包变量中并正确清理；②现有 tests 与模板依赖 variableName 写 'correct'/'wrong' 或 '1'/'0'，不能改变语义；③限时器需要接入 NodeView.isBusy/tick 并在 onLeave 清理；④accessibleText 需反映剩余尝试与提示状态，避免读屏重复播报。",
+        "where": "src/shared/types.ts（QuizChoiceNode/FillBlankNode/SortableNode/MatchingNode 增加 behavior?: QuizBehavior）、src/shared/defaults.ts、src/shared/validation.ts 四类题型 normalize、src/components/editor/inspector/fields/{QuizFields,FillBlankFields,SortableFields,MatchingFields}.vue、src/runtime/{quizView,fillBlankView,sortableView,matchingView}.ts、src/runtime/types.ts RuntimeHooks"
+      },
+      {
+        "configFields": [
+          "particles.enabled: boolean = true",
+          "particles.kind: 'confetti'|'sparkles'|'stars' = 'sparkles'",
+          "particles.count: number = 24",
+          "particles.maxCount: number = 120",
+          "particles.poolSize: number = 160",
+          "particles.speed: number = 1",
+          "floatText.enabled: boolean = true",
+          "floatText.risePx: number = 56",
+          "floatText.durationMs: number = 700",
+          "floatText.fontSize: number = 28",
+          "screenShake.enabled: boolean = true",
+          "screenShake.amplitudePx: number = 8",
+          "screenShake.durationMs: number = 180",
+          "screenShake.decay: number = 2.2",
+          "elasticScale.enabled: boolean = true",
+          "elasticScale.from: number = 0.88",
+          "elasticScale.to: number = 1.08",
+          "elasticScale.durationMs: number = 220",
+          "elasticScale.overshoot: number = 0.12",
+          "reducedMotionScale: number = 0"
+        ],
+        "dataModel": "export interface FeedbackSettings {\n  particles: { enabled: boolean; kind: 'confetti'|'sparkles'|'stars'; count: number; maxCount: number; poolSize: number; speed: number };\n  floatText: { enabled: boolean; risePx: number; durationMs: number; fontSize: number };\n  screenShake: { enabled: boolean; amplitudePx: number; durationMs: number; decay: number };\n  elasticScale: { enabled: boolean; from: number; to: number; durationMs: number; overshoot: number };\n  reducedMotionScale: number;\n}",
+        "description": "用对象池化容器实现答对彩纸/星光爆发、答错轻屏震、加分飘字、按钮弹性缩放与连击脉冲；遵守 60fps 预算与 reducedMotion，空闲时不阻断 ticker 暂停，销毁时归还池。",
+        "name": "JuiceFeedback 即时反馈手感层（粒子/飘字/屏震/弹性缩放）",
+        "risks": "①isRenderIdle(player.ts:2081) 会暂停 ticker，反馈层活跃时必须参与 busy 判定并调用 wakeTicker；②复用 effectView 粒子时注意 ParticleContainer 与 WebGL-only 打包体积；③多次反馈并发需要硬上限防掉帧；④应用销毁要释放池，避免复用挂着旧渲染器监听器的对象（参照 pixiPools.ts）；⑤reducedMotion 下必须降级为无位移的静态提示。",
+        "where": "src/runtime/feedback.ts（新）、src/shared/feedbackPresets.ts（新，参数表）、src/runtime/effectView.ts（复用粒子公式）、src/runtime/pixiPools.ts、src/runtime/player.ts（init/handleTick/isRenderIdle/wakeTicker/dispose）、src/runtime/styles.ts（HUD 相关 CSS）"
+      },
+      {
+        "configFields": [
+          "sound.enabled: boolean = false",
+          "sound.volume: number = 0.6",
+          "sound.muteByDefault: boolean = false",
+          "sound.sfx.correct: SfxPatch = {wave:'sine',freqStart:660,freqEnd:990,durationMs:180,attackMs:8,releaseMs:120,gain:0.5}",
+          "sound.sfx.wrong: SfxPatch = {wave:'triangle',freqStart:220,freqEnd:160,durationMs:220,attackMs:8,releaseMs:160,gain:0.4}",
+          "sound.sfx.combo3: SfxPatch = 三音上行 520→780→1040ms 260",
+          "sound.sfx.combo6: SfxPatch = 三音上行 620→930→1240ms 300",
+          "sound.sfx.combo9: SfxPatch = 三音上行 740→1110→1480ms 340",
+          "sound.sfx.levelUp: SfxPatch = 220→1320ms 440",
+          "sound.sfx.star: SfxPatch = 880→1760ms 260",
+          "sound.sfx.badge: SfxPatch = 1200ms 320",
+          "sound.sfx.click: SfxPatch = 420→360ms 60",
+          "sound.sfx.pageTurn: SfxPatch = 300→420ms 120",
+          "export.soundEnabled: boolean = false",
+          "bootOptions.soundEnabled: boolean = false"
+        ],
+        "dataModel": "export type SfxEvent = 'correct'|'wrong'|'combo3'|'combo6'|'combo9'|'levelUp'|'star'|'badge'|'click'|'pageTurn';\nexport interface SfxPatch { wave: OscillatorType; freqStart: number; freqEnd: number; durationMs: number; attackMs: number; releaseMs: number; gain: number; }\nexport interface SoundSettings { enabled: boolean; volume: number; muteByDefault: boolean; sfx: Partial<Record<SfxEvent, SfxPatch | null>>; }\nexport class AudioEngine { unlock(): Promise<void>; play(event: SfxEvent): void; setMuted(v: boolean): void; dispose(): void; }",
+        "description": "用 OscillatorNode + GainNode 包络合成正确/错误/连击/升级/星级/徽章/点击/翻页音效，不引入任何音频素材与外部 URL（导出零字节增量）；提供总音量、静音、首手势解锁 AudioContext，偏好写入 localStorage；与现有旁白/素材音频的 muted 状态互不冲突。",
+        "name": "SfxEngine Web Audio 合成音效与静音偏好",
+        "risks": "①浏览器自动播放策略要求首次用户手势后 resume AudioContext，需在 pointerdown/keydown 解锁；②iOS/Safari 对 Oscillator 与 AudioContext 状态差异需兜底静默失败；③不得出现外部 URL 或 url(（exportHtml.test.ts:397-405），合成参数必须内联；④新增启动开关会打破 exportHtml.test.ts:253-263 的键集合断言，需同步更新；⑤与 narration/素材音频共用静音按钮时状态需统一。",
+        "where": "src/shared/sfxPresets.ts（新，合成参数表）、src/runtime/audioEngine.ts（新）、src/runtime/player.ts（buildDom/toggleMute/handleKeyDown/dispose）、src/shared/types.ts（SoundSettings/ExportOptions.sound/PlayerBootOptions.sound）、src/shared/exportHtml.ts toBootOptions、src/runtime/export-entry.ts boot、src/components/ExportDialog.vue"
+      },
+      {
+        "configFields": [
+          "guide.enabled: boolean = false",
+          "guide.name: string = '引导员'",
+          "guide.avatarKind: 'emoji'|'icon'|'image' = 'emoji'",
+          "guide.avatar: string = '🧭'",
+          "guide.position: 'left'|'right'|'bottom' = 'left'",
+          "guide.bubble.background: string = '#FFFFFF'",
+          "guide.bubble.color: string = '#16211F'",
+          "guide.bubble.radius: number = 18",
+          "guide.bubble.maxWidth: number = 420",
+          "guide.bubble.fontSize: number = 20",
+          "guide.autoAdvanceMs: number = 4000",
+          "guide.lines: DialogueLine[] = []",
+          "guide.hookLines: string[] = []"
+        ],
+        "dataModel": "export interface DialogueLine { id: Id; text: string; trigger: 'pageEnter'|'quizCorrect'|'quizWrong'|'combo'|'idle'; delayMs?: number; durationMs?: number; once?: boolean; }\nexport interface GuideSettings {\n  enabled: boolean;\n  name: string;\n  avatarKind: 'emoji'|'icon'|'image';\n  avatar: string;\n  position: 'left'|'right'|'bottom';\n  bubble: { background: string; color: string; radius: number; maxWidth: number; fontSize: number };\n  lines: DialogueLine[];\n  hookLines: string[];\n  autoAdvanceMs: number;\n}",
+        "description": "支持角色形象（emoji/内置图标/图片素材）、左右站位、对话气泡样式与按触发条件（进入页面、答对、答错、连击）逐条播放的台词；提供「前 60 秒钩子」台词组，首次进入自动播放且可跳过；台词支持 {{ 变量 }} 插值以引用得分等动态值。",
+        "name": "GuideCharacter 引导角色与前 60 秒钩子台词",
+        "risks": "①气泡是 DOM 覆盖层，需避免遮挡右侧属性/控制条与移动端安全区，并处理 pointer-events；②图片头像需计入素材引用收集（exportExtras collectUsedAssetIds）与校验存在性；③角色文本会进入无障碍摘要，需限制长度避免挤占 400/1200 字预算；④多页台词状态在重置/restart 时要清空；⑤减少动效下气泡应无弹入动画。",
+        "where": "src/shared/types.ts（GuideSettings/DialogueLine，挂 ProjectSettings.game.guide 或 Page.guideOverride）、src/shared/defaults.ts、src/shared/validation.ts（normalizeGuide）、新 src/components/editor/inspector/GuideEditor.vue 或 PagePropsEditor.vue 新分区、src/runtime/guideView.ts（新）、src/runtime/player.ts、src/shared/accessibleText.ts"
+      },
+      {
+        "configFields": [
+          "learningPath.enabled: boolean = false",
+          "learningPath.showProgress: boolean = true",
+          "learningPath.position: 'top'|'bottom'|'left'|'right' = 'top'",
+          "learningPath.linear: boolean = false",
+          "learningPath.steps: PathStep[] = []（建议 5~7 个）",
+          "step.required: boolean = true"
+        ],
+        "dataModel": "export interface PathStep { id: Id; pageId: Id; title: string; icon?: string; required: boolean; }\nexport interface LearningPathConfig { enabled: boolean; showProgress: boolean; position: 'top'|'bottom'|'left'|'right'; steps: PathStep[]; linear: boolean; }\n// Page 可选：pathStepId?: Id",
+        "description": "把页面编排成 5–7 个路径节点，运行时显示当前节点、已完成节点与进度条；节点完成可由进入页面或该页题目通过驱动；编辑器支持增删、排序、绑定页面，页面删除时自动清理悬空引用。",
+        "name": "LearningPath 学习路径（5–7 节点）与进度 HUD",
+        "risks": "①页面删除/复制/重排（editor.ts deletePage 764、duplicatePage 750、movePage 780）必须维护 pageId 映射，否则产生悬空引用；②validation 需剔除不存在的 pageId 并限长；③HUD 位置可能与顶部进度条/控制条重叠；④路径状态要随 restart 重置并与变量体系可读（如 game.pathIndex）。",
+        "where": "src/shared/types.ts（LearningPathConfig/PathStep）、src/shared/defaults.ts、src/shared/validation.ts、ProjectSettingsDialog.vue 或新 LearningPathPanel.vue、src/stores/editor.ts（deletePage/duplicatePage 清理 pageId 引用）、src/runtime/pathHud.ts（新）、src/shared/accessibleText.ts"
+      },
+      {
+        "configFields": [
+          "result.enabled: boolean = false",
+          "result.autoOpenOnLastPage: boolean = true",
+          "result.showScore: boolean = true",
+          "result.showStars: boolean = true",
+          "result.showBadges: boolean = true",
+          "result.showRank: boolean = false",
+          "result.acts: {id,durationMs}[] = [{id:'intro',durationMs:2200},{id:'stats',durationMs:2600},{id:'rewards',durationMs:2600},{id:'outro',durationMs:1800}]",
+          "result.xpRollMaxMs: number = 1800",
+          "badges.length: number = 5~10",
+          "badge.hiddenUntilEarned: boolean = true"
+        ],
+        "dataModel": "export type BadgeCondition = string; // 表达式，例如 game.accuracy >= 0.85 && game.maxCombo >= 6\nexport interface BadgeConfig { id: Id; name: string; icon: string; description: string; condition: BadgeCondition; hiddenUntilEarned: boolean; }\nexport interface ResultSettings { enabled: boolean; autoOpenOnLastPage: boolean; showScore: boolean; showStars: boolean; showBadges: boolean; showRank: boolean; acts: { id: 'intro'|'stats'|'rewards'|'outro'; enabled: boolean; durationMs: number }[]; xpRollMaxMs: number; }\nexport interface BadgeBook { badges: BadgeConfig[]; }",
+        "description": "支持 5–10 枚徽章（条件用表达式在 game.* 变量上求值，复用 expression.ts）、结算四幕（开场、数据、星级与徽章、结束 CTA）每幕 2–3s、总 4–8s，XP 数字滚动按 0.35+0.22·log10(gain) 封顶 1.8s；可配置末页自动打开与「不公开排名」。",
+        "name": "Badges 与 ResultScene 结算四幕 + XP 滚动",
+        "risks": "①结算总时长需夹在 4~8s，减少动效下应直接展示最终态；②徽章条件表达式需限制语法与长度（复用 evaluateExpression 并做 try/catch），失败视为未获得；③结算层要可跳过、可重播且不破坏 restart 语义；④结算文本与徽章数需纳入无障碍摘要；⑤占位/图标不得引用外部图片。",
+        "where": "src/shared/badges.ts（新，徽章条件求值）、src/shared/types.ts（BadgeConfig/ResultSettings）、src/shared/defaults.ts、src/shared/validation.ts、新 src/components/editor/inspector/GameResultPanel.vue、src/runtime/resultScene.ts（新）、src/runtime/styles.ts"
+      },
+      {
+        "configFields": [
+          "semantic.fade = {type:'fade', duration:260, easing:'easeOutCubic', exitRatio:0.35}",
+          "semantic.slide = {type:'slideLeft', duration:300, easing:'easeOutCubic', exitRatio:0.3}",
+          "semantic.zoom = {type:'zoom', duration:380, easing:'easeOutCubic', exitRatio:0.3}",
+          "semantic.chapter = {type:'wipe', duration:480, easing:'easeInOutCubic', exitRatio:0.25}",
+          "transition.exitRatio: number = 0.35（范围 0.25~0.4）"
+        ],
+        "dataModel": "export type TransitionSemantic = 'fade'|'slide'|'zoom'|'chapter'|'custom';\nexport interface PageTransition { type: TransitionType; duration: number; easing: EasingName; semantic?: TransitionSemantic; exitRatio?: number; }\nexport interface TransitionSemanticPreset { semantic: TransitionSemantic; type: TransitionType; duration: number; easing: EasingName; exitRatio: number; }\nexport const TRANSITION_SEMANTICS: TransitionSemanticPreset[];",
+        "description": "在保留 13 种视觉原语与现有字段的前提下，新增语义预设（fade 260ms / slide 300ms / zoom 380ms / chapter 480ms）和退出更快比例（0.25~0.4，即退出比进入快 60%~75%）；页面面板可一键套用语义预设，章节页可配合章节节拍（音效/标题）使用。",
+        "name": "TransitionSemantics 语义转场、章节转场与非对称时长",
+        "risks": "①不得改动 DEFAULT_TRANSITION(420ms) 与既有类型语义，否则 validation.test.ts:89-111、modelExpansion.test.ts:664-684 与既有项目观感受影响；②exitRatio 只在两个根容器交叠阶段生效，需验证 13 种类型在 reduce 时长下遮罩/翻转/立方体的中间态；③reducedMotion 仍需直接跳过；④语义预设只写给新页面或用户显式套用时，避免批量重写已有页面。",
+        "where": "src/shared/types.ts（PageTransition.semantic/exitRatio）、src/shared/defaults.ts、src/shared/validation.ts normalizeTransition、src/shared/transitionOptions.ts（语义预设表）、PagePropsEditor.vue 切换过渡区、src/runtime/player.ts gotoPage/prepareTransition/applyTransitionVisual/completeTransition"
+      },
+      {
+        "configFields": [
+          "beat.enabled: boolean = false",
+          "beat.staggerMs: number = 60（范围 30~80）",
+          "beat.firstScreenBudgetMs: number = 800",
+          "beat.exitAcceleration: number = 0.65（范围 0.6~0.75，退出比进入快 60%~75%）"
+        ],
+        "dataModel": "export interface AnimationBeat { enabled: boolean; staggerMs: number; firstScreenBudgetMs: number; exitAcceleration: number; }\nexport interface Page { /* ...原有字段 */ beat?: AnimationBeat; }\nexport function applyStagger(nodes: SceneNode[], staggerMs: number): void;\nexport function firstScreenDuration(nodes: SceneNode[]): number;",
+        "description": "为入场动画提供页面级错峰：同批片段按 30~80ms 间隔自动接续（复用 afterPrev 机制），显示首屏总时长并提示是否超过 800ms；退出类片段按 exitAcceleration（0.6~0.75）自动缩短，配合转场形成「进入有节拍、退出更干脆」的节奏。",
+        "name": "StaggerSequence 按拍错峰编排与首屏预算",
+        "risks": "①scheduleEnterClips 被 tests/animation.test.ts:590-700 深度覆盖，beat 关闭时必须走原逻辑（stagger=0 等于现状）；②applyStagger 会改写 clip.startMode/delay，需要可撤销并进入历史，且与用户手动 delay 的关系要明确（建议仅在 delay 为 0/默认 80 时生效）；③TimelinePanel 拖拽与 AnimationPanel 单片段预览需读取新的实际开始时间；④首屏预算提示不能误把循环片段算入。",
+        "where": "src/shared/types.ts（Page.beat?: AnimationBeat）、src/shared/defaults.ts、src/shared/validation.ts（normalizePage 中处理 beat）、src/shared/animation.ts（新增 applyStagger 并在 scheduleEnterClips 中按开关启用）、AnimationPanel.vue、TimelinePanel.vue、PagePropsEditor.vue（enterDurationHint）、src/runtime/animator.ts ensureSchedule"
+      },
+      {
+        "configFields": [
+          "theme.preset: string = 'classroom'",
+          "theme.accent: string = '#1D5C54'",
+          "theme.accent2: string = '#F4B740'",
+          "theme.surface: string = '#FFFFFF'",
+          "theme.text: string = '#16211F'",
+          "theme.radius: number = 14",
+          "theme.hudStyle: 'pill'|'card'|'minimal' = 'pill'",
+          "theme.motionIntensity: number = 1（范围 0.5~1.5）",
+          "theme.fontFamily: string = '\"Microsoft YaHei\", \"PingFang SC\", \"Noto Sans SC\", sans-serif'"
+        ],
+        "dataModel": "export interface ThemePackSettings {\n  preset: string;\n  accent: string;\n  accent2: string;\n  surface: string;\n  text: string;\n  radius: number;\n  hudStyle: 'pill'|'card'|'minimal';\n  motionIntensity: number; // 0.5~1.5\n  fontFamily: string;\n}\nexport const THEME_PRESETS: { id: string; name: string; settings: ThemePackSettings }[];",
+        "description": "提供若干主题预设（课堂/闯关/科幻/极简等）与自定义覆盖：主色、辅色、表面色、圆角、字体栈、HUD 形态（胶囊/卡片/极简）与动效强度倍率；运行时把主题写入 CSS 变量供 HUD/引导/结算使用，导出文件内联样式，不使用 url()。",
+        "name": "ThemePackSettings 主题包装（HUD 风格与配色/圆角/动效强度）",
+        "risks": "①主题只作用于 HUD/引导/结算覆盖层，不应自动改写节点既有样式，避免破坏模板观感；②导出 HTML 壳的 CSS 不能出现 url(（exportHtml.test.ts:397-405），图标需内联 SVG 或字符；③motionIntensity 需与 reducedMotion 系数相乘并夹取到安全范围；④颜色字段必须走 hex 规范化并写入 validation。",
+        "where": "src/shared/themePresets.ts（新）、src/shared/types.ts（ThemePackSettings）、src/shared/defaults.ts、src/shared/validation.ts、ProjectSettingsDialog.vue（主题预设卡片）、src/runtime/styles.ts（HUD CSS 变量）"
+      }
+    ],
+    "reviewer": "资深 PixiJS / 前端架构评审（pixi-lowcode 游戏化改造 · 共享层 / 编辑器 / 导出）",
+    "testImpact": "一、现有测试与构建的直接影响（必须同步修改，否则会挂）：1) tests/validation.test.ts:108-110 用 deepEqual 断言默认 settings 仅含 defaultTransition；只要 ProjectSettings 新增默认字段（即使可选，normalizeSettings 若补全默认值也会多出键）该断言就会失败。建议把 game 做成 normalizeProject 时缺省不补全（保留 undefined）或在 normalizeSettings 中「仅 raw 中存在 game 才规范化」，并更新该断言。2) tests/exportHtml.test.ts:85-100 的 makeProject() 手写字面量 Project.settings；tsconfig.json 的 include 含 tests/**/*.ts 且 npm run build 执行 vue-tsc --noEmit（package.json:13），所以 ProjectSettings 若新增必填字段会导致类型检查失败。把 game 等新字段设为可选（game?: GameSettings）即可零改夹具；若设为必填则必须更新该夹具。3) tests/exportHtml.test.ts:253-263 断言 toBootOptions 返回键集合精确等于 ['enableKeyboard','includeNotes','loopPages','previewMode','showControls','showProgress']；一旦给 ExportOptions/PlayerBootOptions 增加 soundEnabled/showHud 等启动开关，该用例必须同步更新键列表，并补一条「新增字段透传且不修改输入」的用例。4) tests/validation.test.ts:1553-1591 的 normalizeProject 幂等测试要求新 normalizeGameSettings/normalizeGuide/normalizeBadges 等严格幂等（第二次规范化 deepEqual），这是新增校验代码的第一验收标准。5) tests/exportHtml.test.ts:397-405 断言导出 HTML 不含外部 http(s) 链接、不含 url(、不含带 src/href 的标签；新增的 HUD/引导/结算运行时 CSS 与图标只能内联，不能用 url() 或外部字体/音频。6) tests/presetsExpansion.test.ts:74-88 断言预设总数为 48 及 6 组数量（入场13/强调8/悬停4/退出8/循环7/特色8），tests/animation.test.ts:740 与 829-930 还有预设不变量与创建断言；如果为游戏手感新增动画预设（如 combo 脉冲、星级弹出），必须同步更新这些计数与分组断言。7) tests/animation.test.ts:590-700 覆盖 scheduleEnterClips；StaggerSequence 必须保证 beat 关闭时（默认）行为与现有完全一致，否则直接破坏这些用例。8) tests/validation.test.ts:89-111 与 tests/modelExpansion.test.ts:664-684 覆盖转场默认值 420ms 与 13 种类型回退；TransitionSemantics 不得改 DEFAULT_TRANSITION 与已有 type 语义。9) e2e/export.spec.ts:13-24 断言导出体积面板 .export-size-item 恰好 5 项且包含特定文案；ExportDialog 若增加新的体积分项或设置分组需同步调整 e2e 选择器/计数。10) tests/accessibleText.test.ts（7 个用例）对摘要文本有精确断言；HUD/引导/得分文本只有在启用时才加入摘要，且不得改变未启用项目与现有节点的输出顺序。11) tests/templates.test.ts:324-447 断言模板数量、页数、expectedTypes、ID 全局唯一等；若在模板中启用游戏化字段或新增节点类型，需同步更新 TEMPLATE_EXPECTATIONS 与预期类型集合；仅给模板项目的 settings 增加可选 game 不影响这些断言。12) tests/fileStorage.test.ts:42 的 settings: {} 是 Record<string, unknown> 类型，不受影响，但若 normalizeProject 在该测试路径上运行，需保证空 settings 仍能回退默认。\n\n二、新增测试落点（建议文件与覆盖点）：1) tests/gameRules.test.ts（新）：attempt 1/2/3/>3 对应 100/70/40/0；连击 3/6/9 档乘 1.5/2/3 的边界（2/3/5/6/8/9/10 连击）；答错连击清零；XP 5 级阈值 660 的边界；星级 1★/2★/3★ 判定；xpRollDurationMs(0/1/10/100/10000) 公式与 1.8s 封顶；restart 后 snapshot 归零；所有函数对非法输入回退。2) tests/gameSettingsValidation.test.ts（新，或并入 validation.test.ts）：normalizeGameSettings 对缺省/非法枚举/越界数值/超长数组（徽章>10、引导台词>30、提示>3、路径节点>7）的夹取与回退；normalizeProject(normalizeProject(x)) 幂等；旧项目（无 game 字段）导入不产生额外键或产生稳定默认值；攻击性输入（__proto__、字符串形式的数字、NaN）处理。3) tests/quizBehavior.test.ts（新）：把题型尝试/提示状态机抽成纯函数（如在 src/shared/quizAttempts.ts 中 expose canRetry/hintFor/scoreForAttempt），断言 3 次尝试与提示解锁顺序；视图内逻辑只用 e2e 验证。4) tests/transitionSemantics.test.ts（新，或扩展 validation.test.ts/modelExpansion.test.ts）：语义预设时长 260/300/380/480 与 exitRatio 0.25~0.4 夹取、缺省值回退、旧数据无 semantic 时行为不变。5) tests/animation 相关（扩展 tests/animation.test.ts）：applyStagger 在 staggerMs=0/30/60/80 时对 afterPrev/delay/withPrev 三种 startMode 的重写结果与首屏总时长；firstScreenDuration 排除循环片段；与原 scheduleEnterClips 一致性。6) tests/exportHtml.test.ts 扩展：新增播放/音效/HUD 启动选项后 toBootOptions 的键集合、透传与不修改输入；buildExportHtml 在项目带 game/guide 时仍无外部 URL、JSON 可往返解析；导出 HTML 中不出现 url(。7) tests/exportExtras.test.ts 扩展：若引导角色使用图片素材，collectUsedAssetIds 能识别并避免误报未使用；新增字段增加 projectBytes 但不影响 runtimeBytes 断言。8) e2e/runtime.spec.ts 扩展：启用游戏化后答对显示 HUD 得分与连击、答错触发提示；静音按钮切换后 localStorage 偏好持久化（强制无声音环境时用 AudioContext 状态断言）；prefers-reduced-motion 下不出现屏震/粒子（可用 Canvas 像素或 DOM 标记断言）；结算四幕可跳过。9) e2e/export.spec.ts 扩展：导出文件在 iframe 中离线运行并出现游戏化 HUD；体积面板仍正常展示（若新增分项同步 count）。10) e2e/editor.spec.ts 扩展：项目设置中新增游戏化分区可开关与保存，刷新后状态持久化；页面属性新增区块不破坏现有面板标签切换；撤销/重做对 settings 变更生效（ProjectDoc 已含 settings）。\n\n三、建议的测试执行与工程策略：单元测试只把纯逻辑放在 src/shared（gameRules、gameSettings 规范化、feedback/sfx 参数表、stagger、transition 语义表），由 node:test 直接覆盖，避免 jsdom；运行时 DOM/HUD/AudioContext 行为放 Playwright e2e（现有 e2e 已覆盖 runtime/export/editor/storage/resilience/content 六个 spec）；每次改动后按 package.json 的 test 与 build（vue-tsc --noEmit + vite build）双验证，并在实现前后对比 public/runtime/pixi-lowcode-runtime.js 的体积增量（当前 844,823 字节）与 build:runtime 增量构建是否触发。"
+  },
+  {
+    "label": "r12:runtime-reviewer-core",
+    "area": "运行时核心（页面生命周期/转场/动画求值与调度/反馈与音频/场景与纹理缓存/性能/可访问性/导出配置契约），路径前缀 apps/pixi-lowcode/",
+    "findings": [
+      {
+        "topic": "页面创建/销毁/切换与生命周期状态机",
+        "detail": "页面由 buildActive() 同步装配：先 buildPageScene（scene.ts 创建 root、背景层、递归节点视图），再 new PageAnimator，并在 root 内插入一个覆盖全画布的 backdrop 用于 backgroundClick（player.ts:1244-1274）。切页入口只有一个 gotoPage(index,{transition,fresh})（1437-1499）：先 completeTransition(false) 收尾在途转场 → hideInputLayer → pageGeneration+1 → deactivateCurrent（1427-1434：pageLeave 交互、清自动翻页、stopAllAudio、隐藏热点提示、关目录）→ pageGeneration+1 → buildActive → 有转场则进入 pending 分支（1464-1484：transitionLocked、world.interactiveChildren=false、next.animator.start()+notifyEnter()、prepareTransition、applyTransitionVisual(0)）；无转场则立即 removeChild+old.scene.destroy()（1486-1493）。真正“激活”的收尾集中在 finishActivation（1336-1357）：pageGeneration+1、清 visibilityOverrides、显示 inputLayer、reducedMotion 下 finishEntrancesImmediately、pageEnter 交互、startNarration、startAutoAdvance、控件/备注/读屏摘要、annotations.clearPage、onPageChange、presenter 同步。scene.destroy（scene.ts:208-235）会退订纹理订阅、逐个 onLeave/dispose，再 root.destroy({children:true})；Pixi v8 的 Sprite.destroy({children:true}) 不会销毁 texture（未传 texture 选项），因此共享 TextureStore 缓存跨页复用是正确的。restart（1728-1734）先 resetVariables 再 gotoPage(0,{fresh:true, transition:NO_TRANSITION})；resetPage（1737-1742）同页重建；destroy（2350-2457）清 pending 双页、current、tipLayer、textures.dispose、app.destroy 并 TexturePool.clear + releaseSharedPixiPools。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/player.ts:1244-1274",
+          "apps/pixi-lowcode/src/runtime/player.ts:1437-1499",
+          "apps/pixi-lowcode/src/runtime/player.ts:1336-1357",
+          "apps/pixi-lowcode/src/runtime/player.ts:1685-1706",
+          "apps/pixi-lowcode/src/runtime/player.ts:1427-1434",
+          "apps/pixi-lowcode/src/runtime/player.ts:2350-2457",
+          "apps/pixi-lowcode/src/runtime/scene.ts:28-116",
+          "apps/pixi-lowcode/src/runtime/scene.ts:167-186",
+          "apps/pixi-lowcode/src/runtime/scene.ts:194-238"
+        ],
+        "gap": "没有 Page 级 enter/exit 生命周期事件供反馈/游戏状态层订阅；没有下一页预构建与纹理预热（buildPageScene 同步执行，重页切页有卡顿风险）；返回上一页一律重建，页面内状态不保留；ActivePage 没有 entered 标志，completeTransition(false) 会把从未 finishActivation 的中间页当 current 再跑 pageLeave（见下一条）。",
+        "recommendation": "把页面切换抽为 SceneManager/PageTransitionController：ActivePage 增加 entered 标志保证 pageEnter/pageLeave 成对；提供 onPageEnter/onPageLeave/onTransitionStart/onTransitionEnd 事件；增加下一页预构建与纹理预热（空闲时构建离屏场景，切换时挂载）；restart/resetPage 同样触发可幂等的 activate/deactivate。"
+      },
+      {
+        "topic": "13 种 TransitionType 的实际实现、公式与时长语义",
+        "detail": "类型定义与 UI 白名单：shared/types.ts:861-874（none/fade/slideLeft/slideRight/slideUp/slideDown/push/zoom/flip/wipe/circle/blinds/cube 共 13）；transitionOptions.ts:7-21；validation.ts:82-96 白名单；DEFAULT_TRANSITION = fade / 420ms / easeInOutCubic（defaults.ts:90-94）；编辑器 PagePropsEditor.vue:196-206 可改 type、duration(0-3000ms)、easing。运行时只有 applyTransitionVisual 一处 switch（player.ts:1544-1664）：fade 1549-1552 只淡入 next.alpha（old 保持 1，不做交叉淡出）；slideLeft/Right/Up/Down 1553-1564 只移动 next 从画布外滑入，old 静止被盖住（不是推出）；push 1565-1568 next 从右进 + old 向左移出；zoom 1569-1579 next scale 0.9→1、alpha 0→1，old scale 1→1.05、alpha 1→0.4；flip 1580-1595 前半把 old.scale.x 压到 0.02，后半展开 next.scale.x（无透视、无 old 背面）；wipe 1596-1604 用 next.root.mask 的 Graphics 每帧 clear()+rect(0,0,width*progress,height)；circle 1605-1616 mask 半径 = progress*hypot(w,h)/2，每帧 clear()+circle；blinds 1617-1631 8 条水平带（BLINDS_BAND_COUNT=8，player.ts:105），每帧 clear()+8 个 rect；cube 1632-1659 前半折 old（cos）+左移 8% 宽，后半展开 next（sin）+右移；none 不进分支（gotoPage 1453 要求 type!=='none' 且 duration>0）。遮罩在 prepareTransition（1516-1542）创建并 addChild 到 next.root；zoom/flip/cube 用 centerRoot（1501-1505）把 pivot/position 设为画布中心。时长只有页面级单一 duration（默认 420，任意类型共用），缓动用共享 ease()（handleTick 2134），没有按类型默认时长、没有方向/相机参数、没有 chapter/幕间类型、没有转场音效。应用条件：仅 gotoPage 且存在旧页、非 fresh、非 reducedMotion、目标页 config.type!=='none' 且 duration>0（1453）；配置取目标页 transition（1451）；restart/resetPage 用 NO_TRANSITION（101、1733、1741）；首屏 init 无转场（292-296）；项目 settings.defaultTransition 仅在创建/规范化时落到每页。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/player.ts:1501-1514",
+          "apps/pixi-lowcode/src/runtime/player.ts:1516-1542",
+          "apps/pixi-lowcode/src/runtime/player.ts:1544-1664",
+          "apps/pixi-lowcode/src/runtime/player.ts:1451-1453",
+          "apps/pixi-lowcode/src/shared/types.ts:861-880",
+          "apps/pixi-lowcode/src/shared/transitionOptions.ts:7-21",
+          "apps/pixi-lowcode/src/shared/defaults.ts:90-94",
+          "apps/pixi-lowcode/src/shared/validation.ts:82-96",
+          "apps/pixi-lowcode/src/shared/validation.ts:1084-1091",
+          "apps/pixi-lowcode/src/components/editor/inspector/PagePropsEditor.vue:196-206"
+        ],
+        "gap": "13 种转场共用同一个 duration/easing，缺少研究给出的语义默认值（fade 260 / slide 300 / zoom 380 / 章节 480）；fade 不暗化旧页、slide 不动旧页；无章节幕间/标题卡、无相机推拉、无 morph 共享元素；无转场音效 cue；wipe/circle/blinds 每帧 clear()+重建路径且 mask 为页面子节点，开销偏高；无“跳过/中断”语义。",
+        "recommendation": "新建 src/runtime/transitions.ts 承载 TransitionRunner，并建立按类型的默认时长表（fade 260、四向 slide 300、push 320、zoom 380、flip 360、wipe/circle/blinds 360、cube 400、chapter 480），仅当用户显式关闭“使用语义默认值”时才采用单值；fade 改为 old 1→0.35 的交叉淡入；slide 增加 old 反向 12% 位移；遮罩改为预建对象只改 scale/position；把章节幕间（chapter）与转场解耦为 Interstitial（可跳过），转场开始/结束发事件供音效与反馈层门控。"
+      },
+      {
+        "topic": "转场期间的中断、时序与状态一致性（含无障碍错位）",
+        "detail": "handleKeyDown 在 pending 时直接 return（player.ts:2240），转场期间无法用 →/Space 跳过；step()（1709-1725）会 gotoPage → 1441 completeTransition(false) 把当前转场瞬间结束，再开始下一次，快速连按会跳过中间页的 finishActivation（该页 pageEnter/旁白/自动翻页/读屏都不执行）。completeTransition(false)（1685-1706）只设 current=pending.next 而不调用 finishActivation，于是随后 gotoPage 的 deactivateCurrent（1455）会对一个从未 pageEnter 的页面执行 pageLeave；而 completeTransition(true) 才在末尾 finishActivation。转场期间视觉上 next 已绘制，但读屏摘要仍指向旧页（updateAccessiblePageSummary 用 this.current?.index，1048；current 直到 completeTransition 才更新），存在最多 duration 的“画面-读屏”错位；pageEnter、旁白、自动翻页、presenter 同步也都被推迟到转场结束。旧页 animator 与所有 view.tick 在转场期间不推进（handleTick 2132 只 advance next；tick 只在 animator.advance 377-385 内调用），旧页粒子/计时器/脉冲冻结；但因 pending 存在 isRenderIdle 固定返回 false（2083），ticker 持续跑。计时用 ticker deltaMS 且 handleTick 截断 100ms（2128），掉帧或后台标签会使转场在真实时间上拉长；autoAdvance 却是 setTimeout 真实时钟（1360-1425），两者不同源。reducedMotion 在转场中被开启时直接 completeTransition(true)（1024-1038）。pending 期间 autoAdvanceBlocked 为真（1362），world.interactiveChildren=false（1466/1701），next 的 DOM 覆盖层 inputLayer 被隐藏（1444），转场结束后才显示（1343）。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/player.ts:1024-1038",
+          "apps/pixi-lowcode/src/runtime/player.ts:1043-1071",
+          "apps/pixi-lowcode/src/runtime/player.ts:1359-1371",
+          "apps/pixi-lowcode/src/runtime/player.ts:1441",
+          "apps/pixi-lowcode/src/runtime/player.ts:1464-1484",
+          "apps/pixi-lowcode/src/runtime/player.ts:1685-1706",
+          "apps/pixi-lowcode/src/runtime/player.ts:2126-2147",
+          "apps/pixi-lowcode/src/runtime/player.ts:2240",
+          "apps/pixi-lowcode/src/runtime/player.ts:1709-1725"
+        ],
+        "gap": "不能跳过/中断转场；画面与读屏在转场期间不同步；enter/leave 生命周期可能不成对；旧页持续动画被冻结；转场时长不受真实时间保护；没有转场前后钩子供反馈层做门控（庆祝/音效/自动翻页）。",
+        "recommendation": "在 TransitionRunner 上提供 skip()/finishNow()/interrupt(direction)；handleKeyDown 在 pending 时不再直接 return，→/Space 落终态、← 先落终态再回退 120ms fade；completeTransition(false) 也补齐 entered 标记或统一走幂等 activate；转场开始即更新读屏摘要/onPageChange（或播报“进入第 n 页”）；转场期间继续以真实时间推进旧页 tick 或先播退出动画；增加 transitionStart/transitionEnd 事件给反馈层与音效层门控。"
+      },
+      {
+        "topic": "PageAnimator 关键帧求值、触发方式与播放控制",
+        "detail": "纯函数求值在 shared/animation.ts：ease()（92-130，16 种缓动含 easeOutBack/Elastic/Bounce）；evaluateKeyframes（151-187）按属性独立轨道插值，未在关键帧出现的属性不打断该轨道（缺失属性沿用外侧值），区间共用同一 clip.easing；evaluateClip（201-230）支持 repeat（0=一次、n=额外 n 次、-1 无限）、yoyo（奇偶周期反向）、结束后按方向取终帧；mergeAnimationProps（263-378）位移/旋转/斜切/模糊/色相加，缩放/透明度/亮度/饱和度/progress/countProgress/wipe 乘；composeNodeState（381-400）与节点基础值合成。触发方式只有 AnimationTrigger = 'enter'|'click'|'hover'|'manual'（shared/types.ts:88，validation.ts:275），没有 exit；退出组 8 个预设（animationPresets.ts:396-480，fadeOut/riseOut/dropOut/slideOutLeft/Right/zoomOut/fold-out/blur-out）trigger 都是 'manual'，切页时不会自动播退场。PageAnimator（animator.ts:144-629）：start()（249-266）按 scheduleEnterClips 建 EnterInstance 并立即 apply 所有片段 t=0 初始帧防延迟闪现；advance（309-388）按 pageTime-start 推进 enter；handleClick（504-535）/handleHoverEnter（538-565）/handleHoverLeave（568-588）驱动 click/hover 片段，悬停离开用 easeOutQuad 在 120-260ms 内 lerp 回中性（82-92、584）；playClip（442-477）与 stopClip（480-501）驱动 manual；showNode（591-609）走 slotTweens（进入默认 320ms easeOutCubic、退出 220ms easeInCubic），slotVisual（119-142）提供 fade/rise/drop/slideLeft/slideRight/zoom/pop/none；每帧还会遍历 views 调 view.tick(dt)（377-385），flushTouched→applyNodeById（227-240）对每个 touched 节点线性扫描全部 enterInstances/manualInstances 合并属性（O(touched×instances)）。同一节点多片段只是 add/multiply 叠合，没有 layer 优先级/抢占（例如入场未结束再点 click 是叠加不是覆盖）。seek（391-412）只还原入场排布并清空 manual/slotTweens；clearPlayback（415-425）恢复基础状态。reducedMotion 下：手动片段直接落终帧（applyClipFinalState 171-190）、hover 不播、showNode 0ms、finishAnimationsImmediately（297-306）直落终态。编辑器 editorStage.ts:199/222 复用同一 PageAnimator 做 seek（326），但 previewClip（约 344-386）自己用 rAF+evaluateClip，不走 animator.advance，存在两套推进路径。",
+        "files": [
+          "apps/pixi-lowcode/src/shared/animation.ts:92-130",
+          "apps/pixi-lowcode/src/shared/animation.ts:151-230",
+          "apps/pixi-lowcode/src/shared/animation.ts:263-400",
+          "apps/pixi-lowcode/src/shared/types.ts:88-111",
+          "apps/pixi-lowcode/src/runtime/animator.ts:25-56",
+          "apps/pixi-lowcode/src/runtime/animator.ts:227-246",
+          "apps/pixi-lowcode/src/runtime/animator.ts:249-388",
+          "apps/pixi-lowcode/src/runtime/animator.ts:391-425",
+          "apps/pixi-lowcode/src/runtime/animator.ts:442-477",
+          "apps/pixi-lowcode/src/runtime/animator.ts:504-609",
+          "apps/pixi-lowcode/src/lib/editorStage.ts:344-386"
+        ],
+        "gap": "没有 exit 触发；没有同属性主控/层优先级；没有暂停、倍速、跳过到终态、按段重播；（除 reducedMotion）没有动画开始/结束/关键帧 cue 回调；hover 离开用固定 120-260ms 线性回中而非原曲线；编辑器单片段预览与运行时不是同一条推进路径。",
+        "recommendation": "为 AnimationClip 增加 layer（loop/enter/emphasis/exit）与 cueMs，为 AnimationTrigger 评估新增 'exit'（或由 Page 级 exit 排布驱动）；PageAnimator 引入统一 PlaybackClock（play/pause/rate/skipToEnd/seek），并在片段开始/结束/cue 处派发事件（供 SoundSynth 同帧触发与 GameState 记账）；同一节点同一属性由最高 layer 抢占；editorStage.previewClip 改走同一求值入口保证所见即所得。"
+      },
+      {
+        "topic": "入场排布能力、按拍编排缺失与编辑器时间线耦合",
+        "detail": "当前唯一的自动排布是 scheduleEnterClips（shared/animation.ts:429-464）：按 flattenNodes 深度优先遍历节点的 enter 片段，start 只由 clip.startMode 决定（delay=绝对延迟；afterPrev=previousEnd+delay；withPrev=previousStart+delay，442-445），previousStart/previousEnd 只记住“上一个片段”，没有拍、组、角色、阅读方向概念；总时长取有限片段最大 end（456-462），无限循环不计入总时长但仍在跑。createClipFromPreset（animationPresets.ts:720-763）在已有入场时自动设 startMode='afterPrev'、delay=80（733-741），这是现网唯一的错峰机制（固定 80ms，无总预算封顶、无超 6 项共享落点、无 start/center/edges/grid 方向、无 lead/support/decor 角色、无 hold）。页面退出没有 scheduleExitClips：deactivateCurrent（player.ts:1427-1434）只跑 pageLeave 交互；退场动画只能靠 wait+playAnimation 手拼，且 inputLayer 已在 gotoPage 1444 隐藏。没有首屏 ≤800ms / 单段 >800ms / 同屏运动对象数 / 入场总时长 >2s 的诊断或拦截；48 个预设里多个 880-900ms 与无限循环片段会直接叠加。编辑器强耦合：TimelinePanel.vue（1-140，enterTracks 31-67、clipStyle 125-135）与 stores/editor.ts（294-317：scheduleItems、timelineDuration、nonEnterClips）直接消费 scheduleEnterClips 的 ScheduledClip{nodeId,start,end,infinite}；PagePropsEditor.vue:87/105 显示入场片段数与总时长；拖拽改的是 clip.delay/duration。任何 Beat/Stage/stagger/exit 编排模型都要同步扩展 ScheduledClip 与时间线消费端，否则编辑器失去一致性。模块级无分段门（Stage Gate）、无拍间 hold、无“跳过到终态”控制。",
+        "files": [
+          "apps/pixi-lowcode/src/shared/animation.ts:412-464",
+          "apps/pixi-lowcode/src/shared/animationPresets.ts:396-480",
+          "apps/pixi-lowcode/src/shared/animationPresets.ts:720-763",
+          "apps/pixi-lowcode/src/runtime/player.ts:1427-1434",
+          "apps/pixi-lowcode/src/components/editor/TimelinePanel.vue:1-140",
+          "apps/pixi-lowcode/src/stores/editor.ts:294-317",
+          "apps/pixi-lowcode/src/components/editor/inspector/PagePropsEditor.vue:87-105",
+          "apps/pixi-lowcode/src/lib/editorStage.ts:316-338"
+        ],
+        "gap": "按拍编排的数据模型、自动错峰算法、总时长预算、退出编排、分段门、旁白/音效 cue 轨全部缺失；首屏 ≤800ms 类约束既不校验也不提示；时间线只可视化“按节点逐个 delay”的线性模型。",
+        "recommendation": "新增 src/shared/choreography.ts 纯函数（compileChoreography：Beat→绝对毫秒轨道；stagger = min(stepMs, totalBudgetMs/count)，超 6 项共享落点；退出反序且时长 = 进入×0.7；输出确定性 CompiledTimeline），Page 增加可选 choreography 字段，默认缺省时 scheduleEnterClips 行为逐字节不变（兼容现有测试与模板）；PageAnimator 消费编译结果并支持 seek/pause/skip；TimelinePanel 增加拍分组标题、lead 标记、一键错峰与预算诊断；先以 3-5 套模板试点。"
+      },
+      {
+        "topic": "反馈能力现状盘点：粒子、飘字、屏震、弹性、得分、连击、进度、结算、引导角色与对话气泡",
+        "detail": "逐通道现状：①粒子：仅 EffectNode（shared/types.ts:488-503）与 effectView.ts，5 种 kind（confetti/sparkles/snow/bubbles/fireflies），每帧用单个 Graphics clear()+逐粒子路径重绘（drawParticles 207-262），粒子是普通数组、emit（166-174）每次重建，count 夹 4-400，只能矩形区域发射，无对象池、无 ParticleContainer、无定向/锥形发射；show 动作触发 effect 节点时会调 view.restart()（player.ts:1820），loop=true 时 isBusy 恒真（effectView.ts:293）；reducedMotion 下停并清空（264-273）。②飘字：无（hotspot tip 是点击提示，不是反馈飘字）。③屏震/命中停顿：无。④弹性反馈：预设里有 easeOutElastic/easeOutBounce/easeOutBack 与 pop/shake/heartbeat 等（animationPresets.ts:213-324），但只按 clip 手动/入场播放，quizView 判题不自动触发；判题只是 rebuild 静态变色+文案（quizView.ts:231-333）。⑤得分/连击/XP/等级/星级/徽章/结算：无内置状态，现有“计分”全部靠模板变量手工拼（如 photosynthesis.ts:1806 的 quiz_score、opticsLens.ts:2408 的条件分支；setVariable add 仅 Number 相加 player.ts:1934-1938）；结束界面 plc-ended（player.ts:375-382）只用于退出/重播，不是学习结算。⑥进度：只有 `.plc-progress` 顶部页进度条（player.ts:330、507-510；styles.ts:30-46）和 ProgressNode 静态 value×progress 进度条（basicViews.ts:338-444），无学习路径 5-7 节点、无当前步骤/下一步。⑦引导角色/对话气泡：无角色/对话框/步骤队列；只有热点气泡 showHotspotTip（player.ts:2002-2076）：每次新建 Text+Graphics+BlurFilter（2028），170ms 淡入缩放（2067-2076），单实例（activeTipNodeId 2004）。⑧现有 DOM 覆盖层先例：.plc-input-layer(z2)、标注 canvas/toolbar(z30-45)、.plc-progress(z20)、.plc-controls(z40)、.plc-overlay(z50)、.plc-blank(z58)、.plc-ended(z65)（styles.ts:22-46、196-213、274-452）。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/effectView.ts:49-313",
+          "apps/pixi-lowcode/src/runtime/player.ts:330-384",
+          "apps/pixi-lowcode/src/runtime/player.ts:507-510",
+          "apps/pixi-lowcode/src/runtime/player.ts:1931-1950",
+          "apps/pixi-lowcode/src/runtime/player.ts:2002-2076",
+          "apps/pixi-lowcode/src/runtime/basicViews.ts:338-444",
+          "apps/pixi-lowcode/src/runtime/basicViews.ts:531-546",
+          "apps/pixi-lowcode/src/runtime/quizView.ts:231-333",
+          "apps/pixi-lowcode/src/runtime/styles.ts:22-46",
+          "apps/pixi-lowcode/src/shared/types.ts:488-503",
+          "apps/pixi-lowcode/src/shared/animationPresets.ts:213-324"
+        ],
+        "gap": "全部游戏化反馈通道（粒子爆发、飘字、屏震、顿帧、自动弹性、得分、连击、XP/等级、星级、徽章、学习路径进度、结算、引导角色与对话气泡）缺失或与判题脱节；现有粒子不可复用于反馈，热点气泡不可队列化，进度只有页级。",
+        "recommendation": "新建 FeedbackDirector（事件→配方→多通道同帧）+ JuiceFx 表现层（池化粒子/飘字/缩放回弹/震屏/闪色，独立 fxLayer 并与 world 同步 stageTransform）；判题视图改发统一事件；得分/连击/进度状态由 GameState 统一持有；引导角色与气泡独立成 GuideDirector 并走独立图层避免与 tipLayer 冲突；HUD/结算走 DOM 覆盖层（可读屏、可 e2e 断言），z-index 置于 24-38 与 controls 不冲突。"
+      },
+      {
+        "topic": "判题闭环与交互事件总线缺失（无尝试次数/提示/统一事件）",
+        "detail": "quizView.ts:29-380 是纯闭包状态（answered/isCorrect/selected），evaluate（231-242）调 ctx.hooks.setVariable(node.variableName, isCorrect?'correct':'wrong')，rebuild 静态重绘，answered 后锁定选项（207），没有 attempts、没有三级提示、没有多选部分分（更没有 100/70/40/0 三次尝试递减），重置只有“再做一次”（resetState 244-258）。fillBlank（fillBlankView.ts:386）、matching（matchingView.ts:246）、sortable（sortableView.ts:266）、stepper（stepperView.ts:274-275）、slider（sliderView.ts:205-206）各自直接 setVariable，没有统一的“完成/正确/质量/尝试次数”事件。RuntimeHooks（runtime/types.ts:11-26）只有 showHotspotTip/setVariable/resetVariable/getVariables/getOverlayHost/getStageTransform/requestAccessibleRefresh，没有 emitGameEvent/emitFeedback/getNodeBounds。交互动作 Action union（shared/types.ts:830-843）只有 13 种基础 + wait + branch，runActionList（player.ts:1844-1975）按序执行、wait 用 window.setTimeout（1860-1877）、branch 递归（1879-1906）、gotoPage/restart/resetPage 延迟到列表末尾执行（1911-1919、1973），没有“发反馈/加分/播音效/推进进度/弹引导”动作。事件源只有节点 pointertap/over/down（wireSceneInteractions 1276-1334，双击=480ms 内二次 pointertap 且先跑 click 再跑 doubleClick 1291-1302，pointercancel 也触发 pressUp 1331）与页面 pageEnter/pageLeave/keyDown/backgroundClick（1779-1798）。动作链限 MAX_ACTION_CHAIN_LENGTH=200（103、1857-1858），validation 限分支深度 4 层、每层 30 个（validation.ts:300-303）。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/quizView.ts:29-120",
+          "apps/pixi-lowcode/src/runtime/quizView.ts:207-258",
+          "apps/pixi-lowcode/src/runtime/fillBlankView.ts:386",
+          "apps/pixi-lowcode/src/runtime/matchingView.ts:246",
+          "apps/pixi-lowcode/src/runtime/sortableView.ts:266",
+          "apps/pixi-lowcode/src/runtime/stepperView.ts:274-275",
+          "apps/pixi-lowcode/src/runtime/sliderView.ts:205-206",
+          "apps/pixi-lowcode/src/runtime/types.ts:11-26",
+          "apps/pixi-lowcode/src/shared/types.ts:830-859",
+          "apps/pixi-lowcode/src/runtime/player.ts:1746-1998",
+          "apps/pixi-lowcode/src/runtime/player.ts:1276-1334",
+          "apps/pixi-lowcode/src/shared/validation.ts:300-303"
+        ],
+        "gap": "没有统一活动事件总线（答题/完成/尝试次数/连击/升级/页面阶段）；判题视图拿不到尝试次数与提示状态；交互动作不能驱动反馈/游戏状态；模板只能靠变量+条件分支手拼，无法声明式配置得分、提示链与奖励。",
+        "recommendation": "定义轻量 GameEvent/ActivityBus（同步订阅，零依赖）并挂到 RuntimeHooks（emit/on）；quizView 等改为 attempts 状态机（3 次尝试 100/70/40/0 + 三级提示，未答对也发 attempt 事件）；新增项目级 gameplayHooks（事件→已有 Action 列表）作为默认方案，避免直接扩 Action/InteractionEvent 联合而触发模板覆盖测试；如确需扩 Action union，必须同步 validation、defaults、nodeOps 克隆重映射、变量重命名与 templates.test 的 ACTION_TYPES 覆盖断言。"
+      },
+      {
+        "topic": "音频链路现状：HTMLAudioElement 单轨与无法叠播/合成/同帧同步",
+        "detail": "player.ts 只有两个 HTMLAudioElement：audioEl（旁白）与 effectAudioEl（交互音效）（149-157、271-282），后者注释明确为独立音轨避免打断旁白。playTrack（1076-1101）在素材切换时 pause()+src+load()+play()，同一素材已在播时再触发只是重复 play() 不会重启；单个 effectAudioEl 使后一条音效必打断前一条，快速连点只响一次，冷启动延迟不可控；无 Web Audio、无振荡器合成、无音量/音效分类开关（只有总静音 toggleMute 602-610，mute 按钮 innerHTML 由 playerIcon 切换 607）。旁白由 startNarration/attemptNarration 管理（1136-1166），自动播放被拦时记 narrationBlocked 并显示“点击播放旁白”按钮（1185-1190）；空白屏会暂停并记忆两轨状态、退出恢复（910-981）；stopAllAudio（1120-1126）连旁白一起停；runActionList 的 playAudio（1945-1946）只接受素材 assetId，stopAudio（1948-1949）停全部；切页 deactivateCurrent 调 stopAllAudio（1431），destroy 释放两元素（2385-2396）。模板的答对音是内嵌 WAV 素材（如勾股模板 asset-chime）。导出体积告警按音频素材字节统计（exportExtras.ts:185-193），合成音效不增加素材体积。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/player.ts:149-157",
+          "apps/pixi-lowcode/src/runtime/player.ts:271-282",
+          "apps/pixi-lowcode/src/runtime/player.ts:602-610",
+          "apps/pixi-lowcode/src/runtime/player.ts:910-981",
+          "apps/pixi-lowcode/src/runtime/player.ts:1076-1126",
+          "apps/pixi-lowcode/src/runtime/player.ts:1136-1190",
+          "apps/pixi-lowcode/src/runtime/player.ts:1931-1950",
+          "apps/pixi-lowcode/src/shared/types.ts:787-795",
+          "apps/pixi-lowcode/src/lib/exportExtras.ts:185-193"
+        ],
+        "gap": "没有 Web Audio 合成与总线；音效无法复音叠播、无法与动画关键帧/视觉同帧、无法按连击升调或按事件限流；没有独立音效开关/音量持久化；mute 按钮不暴露 aria-pressed 状态；素材音效需内嵌 WAV 增大导出体积。",
+        "recommendation": "新建 src/shared/soundPresets.ts（纯数据配方，可单测）+ src/runtime/soundSynth.ts（懒建 AudioContext、master/sfx/bgm/voice 总线、DynamicsCompressor 限幅、voice 池 ≤12、同 cue 40ms 节流、±3-6% 音高扰动、visibilitychange suspend、destroy close）+ src/runtime/sfx.ts（事件→cue、连击音高 1+combo×0.1、偏好持久化）；首个 pointerdown/keydown 手势内 resume() 并预解码共享噪声 buffer；保留 HTMLAudioElement 仅播项目素材（旁白/长音频），合成 cue 走 Web Audio；mute 按钮加 aria-pressed 与动态 label；导出 boot options 透传 sound 配置。"
+      },
+      {
+        "topic": "场景与纹理缓存、对象池与内存风险",
+        "detail": "TextureStore（textures.ts:37-155）生命周期 = 整个播放器：textures Map 以 asset:<id> / icon:<name>:<color>:<strokeWidth>:<bucket> 为键（73、102-103），无容量上限/LRU/引用计数；getIconTexture 按 32px 向上取整 bucket（上限 512），多色图标会累积；setAssets（49-51）只换引用不清旧缓存；dispose（142-154）才统一销毁。通知风暴：notify（59-68）在每次加载结束调用，每个未就绪的图片/图标/背景视图都 subscribe（basicViews.ts:31-59、scene.ts:69-81、tabsView.ts:20-38），N 张图的页面在加载期产生约 O(N²) 次回调与 getter 检查（加载完即退订，属瞬时）。whenSettled（131-139）16ms 轮询 + 4s 超时。对象池：全局只有 pixiPools.ts:8-19 在 destroy 时清 BigPool/TexturePool（防复用到挂旧渲染器监听器的对象）；业务层无池：热点 tip 每次新建 Text+Graphics+BlurFilter（player.ts:2002-2055，2028 新建 BlurFilter）；effectView 每次 emit 重建数组（166-174）；clearContainer 逐个 destroy 不回收（draw.ts:194-203）；createText 每次 new Text+TextStyle（draw.ts:125-166）。presenter 预览：previewCache 最多 12 张 640px PNG dataURL（player.ts:834-842），key = pageIndex + 全量变量签名（766-768），变量一变就产生新 key；previewFailed 无上限，只在 openPresenter（626）与 context restore（1019）清空；runPresenterPreviewQueue（845-881）串行调 renderProjectPage（863），后者每次新建离屏 Application（pageRaster.ts:77-89）、新 TextureStore、3 轮 whenSettled+24ms+render（123-127），并 TexturePool.clear + releaseSharedPixiPools（132-141）——演讲者打开且快速翻页时会反复创建/销毁 WebGL 上下文并清全局池。滤镜/阴影：viewUtils.ts 按节点懒建 BlurFilter(quality 3)+ColorMatrixFilter（69-110），无 filterArea；createBlockShadow/createShapeShadow 每个卡片新建 BlurFilter（155-194），大页多卡片时 GPU 成本高。scene.destroy 的共享纹理安全性见第 1 条。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/textures.ts:37-155",
+          "apps/pixi-lowcode/src/runtime/basicViews.ts:31-59",
+          "apps/pixi-lowcode/src/runtime/scene.ts:64-82",
+          "apps/pixi-lowcode/src/runtime/scene.ts:208-235",
+          "apps/pixi-lowcode/src/runtime/pixiPools.ts:8-19",
+          "apps/pixi-lowcode/src/runtime/player.ts:181-187",
+          "apps/pixi-lowcode/src/runtime/player.ts:766-768",
+          "apps/pixi-lowcode/src/runtime/player.ts:811-881",
+          "apps/pixi-lowcode/src/runtime/player.ts:2002-2076",
+          "apps/pixi-lowcode/src/runtime/effectView.ts:166-174",
+          "apps/pixi-lowcode/src/runtime/pageRaster.ts:61-143",
+          "apps/pixi-lowcode/src/runtime/viewUtils.ts:69-110",
+          "apps/pixi-lowcode/src/runtime/viewUtils.ts:155-194"
+        ],
+        "gap": "无业务对象池（粒子/飘字/Text/提示气泡）；纹理与预览缓存无逐出/预算；previewFailed 无上限；离屏栅格化每次重建 Pixi Application；滤镜/阴影无 filterArea 或烘焙；粒子单 Graphics 全量重绘。",
+        "recommendation": "新建 src/runtime/pools.ts（Sprite/Text/粒子/飘字 acquire/release + 统计）；TextureStore 增按页引用计数/LRU 与 release；pageRaster 复用常驻离屏 rasterizer（或 OffscreenCanvas）并缓存页/变量签名结果；previewFailed 设上限并在变量变化时清；tip/引导气泡改池化；viewUtils 给滤镜设 filterArea，静态阴影烘焙为纹理或 cacheAsTexture，低配时关闭滤镜；粒子超过阈值改用 ParticleContainer（单纹理、设 boundsArea）。"
+      },
+      {
+        "topic": "帧循环、性能预算与低配降级",
+        "detail": "init 使用 preference:'webgl'、resolution=Math.min(2, devicePixelRatio||1)、autoStart:true、sharedTicker:false（player.ts:252-262），无 maxFPS 上限（高刷屏会按刷新率逐帧推进并每帧推 dt）。handleTick（2126-2147）：dt 先 Math.min(100, deltaMS)（2128），然后转场或当前页 animator.advance(dt)，再 updateTipAnim；isRenderIdle（2081-2095）每帧遍历全部 views 调 isBusy，连续 2 帧静止则 pauseTickerForIdle（2098-2107）停 ticker 并 render 一帧；任意 pointerdown/up/cancel/move/keydown/wheel 唤醒（476-481、2122-2124）。循环入场片段（repeat=-1）在 scheduleEnterClips 中 infinite 且 isBusy 恒真（animator.ts:195），加上 hotspot pulse（basicViews.ts:531-546）、loop 粒子（effectView.ts:293）、运行中计时器，使页面永远无法进入 idle，ticker 常驻 60fps。每帧成本：animator.advance 遍历所有 view 调 tick（377-385）；applyNodeById 对每个 touched 节点线性扫描全部实例（227-240）；isRenderIdle 再遍历一遍 views；没有“同屏运动对象数/滤镜数/活跃粒子数”预算。时间源：动画用 ticker deltaMS（双重截断 100ms/120ms），自动翻页与动作 wait 用 setTimeout 真实时间（1360-1425、1860-1877），不同源，掉帧时动画落后真实时间。导出运行时（public/runtime/pixi-lowcode-runtime.js）实测约 845KB raw/241KB gzip（docs/research 记录），离线 file:// 无 gzip，新增反馈/音效/编排代码需守体积预算。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/player.ts:250-262",
+          "apps/pixi-lowcode/src/runtime/player.ts:189-191",
+          "apps/pixi-lowcode/src/runtime/player.ts:2081-2147",
+          "apps/pixi-lowcode/src/runtime/player.ts:2149-2186",
+          "apps/pixi-lowcode/src/runtime/animator.ts:193-197",
+          "apps/pixi-lowcode/src/runtime/animator.ts:309-388",
+          "apps/pixi-lowcode/src/runtime/basicViews.ts:531-546",
+          "apps/pixi-lowcode/src/runtime/effectView.ts:264-293",
+          "apps/pixi-lowcode/src/shared/animation.ts:445-462",
+          "apps/pixi-lowcode/src/runtime/pageRaster.ts:123-127"
+        ],
+        "gap": "没有帧时间采样、fps 看门狗、质量档位与降级顺序；没有粒子/滤镜/飘字预算；循环动画数量不受控；没有开发可观测面板；ticker 无法按需限制 30fps；动画与自动翻页/动作计时不同源。",
+        "recommendation": "新建 src/runtime/perf.ts（PerformanceGovernor）：最近 30 帧均值/单帧阈值触发档位，降级顺序 粒子→震屏→滤镜→分辨率（0.75-1），并设滞回与冷却；app.ticker.maxFPS 可配（默认 0，低配 30）；限制同屏循环动画 1-3 个；isRenderIdle 维护 dirty 标记避免每帧全量遍历；暴露 window.__plcPerf 供 e2e 断言；`?debug=perf` 面板显示活跃粒子/飘字/转场/首反馈延迟。"
+      },
+      {
+        "topic": "可访问性（reduced-motion、键盘、aria）现状",
+        "detail": "reduced-motion：accessibility.ts:9-55 只读/监听 (prefers-reduced-motion: reduce)；player.ts 194/236-237 保存；处理是粗粒度全局：转场直接跳过（1453）、入场 finishEntrancesImmediately（1345）、手动片段落终帧（animator 171-190、451-454）、hover 不播、showNode 0ms（596）、粒子停清（effectView 266-273）、热点脉冲静态（basicViews 531-546）、CSS 过渡/动画全禁（styles.ts:534-542）。没有 motionLevel 分级（full/calm/off）、没有用户覆盖与持久化、没有“减少闪光/关闭震屏/关闭音效”独立开关。键盘：root tabIndex=0、role=application（325-328）；handleKeyDown（2188-2327）支持 ←→↑↓ PgUp/PgDn Space 翻页、Home/End、F 全屏、N 备注、P 演讲者、A 标注、L 激光、B/W 黑白屏、Esc 逐层关闭（标注→目录→备注→退出预览）、Ctrl/Cmd+Z 撤销；isNativeActivationTarget 让出按钮/链接上的 Space/Enter（2201）；文本输入目标跳过（2190）；enableKeyboard 为 false 时，除 Esc/Ctrl+Z 外的快捷键与翻页都不生效（2239）；pending 期间全部禁用（2240）。画布内交互节点（quiz 选项、fillBlank、matching、sortable、stepper、hotspot）都是 Pixi 显示对象，不能 Tab 聚焦、不能键盘激活、无 aria 角色/标签；role=application 又让读屏依赖自定义键盘，形成可达性缺口。读屏：.plc-sr-status(role=status aria-live=polite aria-atomic) 与 .plc-sr-content(role=region)（383-384）；updateAccessiblePageSummary（1043-1071）在 finishActivation、refreshVariableViews、executeShowAction、quiz 判题（经 requestAccessibleRefresh）调用；buildPageAnnouncement（accessibility.ts:69-85）输出“第 n 页，共 m 页：summary”；nodeTexts 来自 view.accessibleText（quizView.ts:366-367 等）、图片 alt 已纳入；缺：转场期间不更新、得分/连击/进度/结算无播报设计。其它：blank overlay role=button aria-label（332、938）；ended overlay role=dialog aria-modal（375）；context overlay role=alert aria-live=assertive（368）；控制条按钮均有 aria-label 与 :focus-visible 焦点环（styles.ts:95-96），但 mute 按钮 aria-label 固定“静音切换”（361），不随状态变且无 aria-pressed。",
+        "files": [
+          "apps/pixi-lowcode/src/runtime/accessibility.ts:9-85",
+          "apps/pixi-lowcode/src/runtime/player.ts:236-237",
+          "apps/pixi-lowcode/src/runtime/player.ts:1024-1038",
+          "apps/pixi-lowcode/src/runtime/player.ts:1043-1071",
+          "apps/pixi-lowcode/src/runtime/player.ts:1453",
+          "apps/pixi-lowcode/src/runtime/player.ts:2188-2327",
+          "apps/pixi-lowcode/src/runtime/player.ts:323-385",
+          "apps/pixi-lowcode/src/runtime/player.ts:602-610",
+          "apps/pixi-lowcode/src/runtime/animator.ts:166-190",
+          "apps/pixi-lowcode/src/runtime/animator.ts:451-454",
+          "apps/pixi-lowcode/src/runtime/effectView.ts:264-273",
+          "apps/pixi-lowcode/src/runtime/styles.ts:534-542"
+        ],
+        "gap": "缺分级动效档位与用户偏好持久化；缺震屏/闪光/音效独立开关；画布内交互节点无键盘焦点与读屏可达；转场期间读屏与画面不同步；得分/连击/进度/结算没有 aria-live 播报；mute 按钮状态语义不完整；无字幕/旁白文本。",
+        "recommendation": "扩展 accessibility.ts 为 motionLevel: 'auto'|'full'|'calm'|'off' + reduceFlash/reduceShake/reduceSound 设置并写 localStorage（reduced-motion 自动→calm）；calm 下转场统一映射 150-240ms fade、关屏震/缩放/粒子但保留颜色+文字；为 canvas 内交互节点提供 DOM 镜像/键盘作答模式（Tab 聚焦选项、数字键选择、Enter 提交）或至少焦点环+键盘选择；新反馈层把“答对/连击/得分/进度”写入 sr-status（与页摘要合并去抖）；mute 按钮加 aria-pressed 与动态 label。"
+      },
+      {
+        "topic": "配置契约、规范化与导出链路：新字段必须穿过的地方",
+        "detail": "启动配置是白名单式：ExportOptions（shared/types.ts:962-969，6 字段+title）→ toBootOptions（shared/exportHtml.ts:40-50）→ 内联 #plc-options → export-entry.ts:54-62 用 `!== false` 兜底旧导出（只覆盖 showControls/enableKeyboard/showProgress/loopPages/includeNotes/previewMode:false）；内置预览 PreviewModal.vue:36-46 直接构造 PlayerBootOptions（含 previewMode:true、hideExit:true）；DEFAULT_EXPORT_OPTIONS（defaults.ts:97-105）；ExportDialog.vue:39-40 展开默认；exportHtml.test.ts:222-266 精确断言 toBootOptions 的 key 集合与 deepEqual。项目/页面配置是白名单式：ProjectSettings 只有 defaultTransition（types.ts:929-931；validation.ts:1164-1169）；Page（899-910）只有 id/name/background/nodes/transition/interactions/notes/autoAdvanceSec/narration；normalizeProject（validation.ts:1185-1210）逐字段构造，未知字段会被丢弃（导入/粘贴模板会静默丢失新字段）；normalizeTransition（1084-1091）、normalizeAnimations（261-287，trigger 白名单 275）；templates.test.ts:781 与 modelExpansion 多处要求规范化幂等与 JSON 往返。页面克隆/保存：clonePage（shared/nodeOps.ts:214-231）用 `...page` 展开后仅浅拷贝 background/transition/narration，新嵌套对象会被共享引用；saved page template 校验与保存（lib/snippets.ts:119、194、222）只处理 transition 的 cloneJson；sceneDiff snapshot（lib/sceneDiff.ts:164-180）只含 id/background/nodes，页面级新字段变化不会触发布局刷新。导出运行时是单 IIFE（vite.runtime.config.ts:52-70；scripts/build-runtime.mjs），所有 src/runtime 与 src/shared 新模块自动进 bundle；每页额外写 3 轮离屏 render 与全局池清理；exportExtras.ts:11-15 的体积告警阈值 2MB 总/300KB 素材/1MB 音频，ExportDialog 固定 5 个分类（e2e/export.spec.ts:24-30 断言数量与 .export-size-item 文本）。",
+        "files": [
+          "apps/pixi-lowcode/src/shared/types.ts:899-982",
+          "apps/pixi-lowcode/src/shared/exportHtml.ts:40-70",
+          "apps/pixi-lowcode/src/runtime/export-entry.ts:12-70",
+          "apps/pixi-lowcode/src/components/PreviewModal.vue:36-46",
+          "apps/pixi-lowcode/src/shared/defaults.ts:90-105",
+          "apps/pixi-lowcode/src/shared/defaults.ts:752-765",
+          "apps/pixi-lowcode/src/shared/validation.ts:1084-1091",
+          "apps/pixi-lowcode/src/shared/validation.ts:1164-1233",
+          "apps/pixi-lowcode/src/shared/nodeOps.ts:214-231",
+          "apps/pixi-lowcode/src/lib/snippets.ts:119-222",
+          "apps/pixi-lowcode/src/lib/sceneDiff.ts:164-180",
+          "apps/pixi-lowcode/vite.runtime.config.ts:52-70",
+          "apps/pixi-lowcode/src/lib/exportExtras.ts:11-15"
+        ],
+        "gap": "当前契约完全没有 gameplay/motion/sound 配置入口；新增任何页面/项目字段若不在 normalizeProject、defaults、clonePage、snippets、toBootOptions、PlayerBootOptions、PreviewModal、ExportDialog 同步，就会出现导入丢字段、克隆共享引用、预览与导出一致性破坏；导出启动项与体积分类是硬编码白名单。",
+        "recommendation": "新增 ProjectSettings.gameplay / Page.guide / Page.choreography / PageTransition 扩展字段时：在 defaults 给出完整默认值并显式输出（保证规范化幂等）；normalize 用白名单逐字段构造并对深层对象深拷贝；clonePage 深拷贝新对象；snippets 保存/实例化带上新字段；toBootOptions 增加 showHud/sound/motionLevel 等并在 export-entry 用 `!== false` 兜底旧导出（同时更新 exportHtml.test）；不要新增导出体积分类（保持 5 项 e2e 断言）；运行时新逻辑尽量纯函数放 src/shared 以便单测，导出体积增量控制在 ≤30KB raw。"
+      }
+    ],
+    "newCapabilities": [
+      {
+        "name": "FeedbackDirector + JuiceFx 游戏反馈层",
+        "where": "新建 src/runtime/feedback.ts（事件→配方→通道编排，零 Pixi 依赖，可单测）+ src/runtime/juiceFx.ts（Pixi 表现层：粒子 Sprite 池/飘字 Text 池/弹性缩放/震屏 trauma/闪色，挂到 player 新增 fxLayer）；扩展 src/runtime/player.ts（init 建 fxLayer、handleTick 推进、finishActivation/gotoPage 门控与清理、runActionList 支持反馈事件、destroy 释放）、src/runtime/quizView.ts、fillBlankView.ts、matchingView.ts、sortableView.ts、stepperView.ts、src/runtime/accessibility.ts（降级读取）、src/runtime/styles.ts（可选安全区/调试）",
+        "description": "统一反馈编排：GameEvent（correct/wrong/attempt/combo/levelUp/star/badge/pageEnter/buttonPress/hint）在 1 帧内解析为配方并同帧触发多通道（≤100ms 首反馈）：粒子三档（轻 6-8 / 中 10-20 / 重 30-40，≤200 活跃，对象池），飘字 600-900ms、同目标 60-150ms 合并、同屏 ≤12，弹性回弹 180-250ms（只缩视觉 content 不缩碰撞），震屏 trauma²（默认 0，仅连对≥3/里程碑启用，maxOffset 4-18px、衰减 1.6/s），可选顿帧 0-80ms，闪色遵守 ≤3 次/秒；reduced-motion 降级为颜色+文字+静态描边；重复事件冷却与优先级抢夺；对外暴露 `feedback.emit(event)` 与调试计数。",
+        "dataModel": "export type FeedbackEventKind = 'correct'|'wrong'|'attempt'|'combo'|'levelUp'|'star'|'badge'|'pageEnter'|'buttonPress'|'hint'|'custom'; export interface FeedbackEvent { kind: FeedbackEventKind; nodeId?: string; x?: number; y?: number; intensity?: 'small'|'medium'|'large'; combo?: number; value?: number; label?: string; source?: 'quiz'|'action'|'page' } export type FeedbackChannel = { type:'particles'; count:number; colors:string[]; speed:number; lifeMs:number; spreadDeg?:number } | { type:'floatingText'; text:string; risePx:number; lifeMs:number } | { type:'scalePop'; to:number; durationMs:number; easing:EasingName } | { type:'shake'; trauma:number; maxOffsetPx:number } | { type:'hitStop'; ms:number } | { type:'flash'; color:string; alpha:number } | { type:'sound'; cue:string }; export interface FeedbackRecipe { id:string; on:FeedbackEventKind[]; intensity?: 'small'|'medium'|'large'; channels:FeedbackChannel[]; priority:number; cooldownMs:number; reducedFallback?:FeedbackChannel[]; gate?: 'inTransition'|'inResults'|'always' } export interface FeedbackSettings { enabled:boolean; strength:number; particles:boolean; floatingText:boolean; scalePop:boolean; screenShake:boolean; hitStopMs:number; flash:boolean; flashLimitPerSec:number; maxParticles:number; maxFloatingText:number; combineWindowMs:number }",
+        "configFields": [
+          "gameplay.feedback.enabled: boolean = true",
+          "gameplay.feedback.strength: number = 0.7",
+          "gameplay.feedback.particles: boolean = true",
+          "gameplay.feedback.floatingText: boolean = true",
+          "gameplay.feedback.scalePop: boolean = true",
+          "gameplay.feedback.screenShake: boolean = false",
+          "gameplay.feedback.hitStopMs: number = 0",
+          "gameplay.feedback.flash: boolean = true",
+          "gameplay.feedback.flashLimitPerSec: number = 3",
+          "gameplay.feedback.maxParticles: number = 200",
+          "gameplay.feedback.maxFloatingText: number = 12",
+          "gameplay.feedback.combineWindowMs: number = 80"
+        ],
+        "risks": "反馈缩放若作用在 view.root 会改变 hitArea/裁剪并和 animator 的 applyNodeState 每帧覆写冲突（应只缩 content 或用独立叠加层）；震屏作用于 world 会晃动文字、按钮与 mask/指针（应只震场景容器，排除 tipLayer/HUD）；未池化粒子/飘字与无上限会掉帧并破坏 isRenderIdle 休眠；与转场/结算/答对锁输入需门控，避免反馈叠加阻塞 >400ms；e2e 用 trackPageErrors 严格断言零错误，销毁/切页未清理会失败；reduced-motion 下必须只保留静态可读通道。"
+      },
+      {
+        "name": "SoundSynth + SfxController 音效合成器（Web Audio，零素材）",
+        "where": "新建 src/shared/soundPresets.ts（纯数据配方表：wave/notes/stepMs/durMs/gain/attack/release/filter/priority，运行时与编辑器共用，可单测）、src/runtime/soundSynth.ts（懒创建 AudioContext、master/sfx/bgm/voice 总线、DynamicsCompressor 限幅、voice 槽位池、unlock、suspend/close）、src/runtime/sfx.ts（GameEvent→cue 解析、连击音高 1+combo×0.1、同 cue 冷却、偏好持久化）；扩展 src/runtime/player.ts（首个 pointerdown/keydown 手势 unlock、toggleMute 接总线、blank/visibilitychange suspend、destroy close、替代 effectAudioEl 播合成 cue 但保留 HTMLAudio 播素材）、src/runtime/styles.ts（静音/音量按钮 aria-pressed）、src/runtime/export-entry.ts + src/shared/exportHtml.ts（sound 选项透传）",
+        "description": "零素材合成 12-24 条课堂 cue（correct/wrong/combo3/combo6/combo9/levelUp/star/badge/click/hint/transition/chapter/timerTick/timerEnd/reveal），四套主题（standard/soft/playful/calm）；AudioContext 仅在首个用户手势后创建并 resume，未解锁时丢弃请求不排队；图结构 voice gain → bus → master gain → 限幅器；AudioBufferSourceNode 每次新建、ended 时 disconnect；同 cue 40ms 节流、复音 ≤12、满员偷最低优先级（20ms 淡出）；连击按半音升调、重复音 ±3-6% 随机失谐；visibilitychange/BGM 闪避；导出 HTML 不增加音频素材体积（增量目标 ≤12KB minified/≤4KB gzip）。",
+        "dataModel": "export type SfxCueId = 'correct'|'wrong'|'combo3'|'combo6'|'combo9'|'levelUp'|'star'|'badge'|'click'|'hint'|'transition'|'chapter'|'timerTick'|'timerEnd'|'reveal'; export interface SfxCueSpec { id:SfxCueId; label:string; category:'ui'|'feedback'|'reward'|'transition'|'timer'; wave:OscillatorType|'noise'; notes:number[]; stepMs:number; durMs:number; gain:number; attackMs:number; releaseMs:number; slideToHz?:number; filterHz?:number; priority:number } export interface SfxPreferences { muted:boolean; masterVolume:number; sfxVolume:number; bgmVolume:number; voiceVolume:number; theme:'standard'|'soft'|'playful'|'calm'; events:{ [K in SfxCueId]?: boolean } } export interface VoiceSlot { id:string; cue:SfxCueId; source:AudioScheduledSourceNode|null; gain:GainNode|null; startedAt:number; endsAt:number; priority:number; token:number } export interface SoundState { unlocked:boolean; running:boolean; muted:boolean; activeVoices:number; pendingUnlock:boolean }",
+        "configFields": [
+          "sound.enabled: boolean = true",
+          "sound.muted: boolean = false",
+          "sound.masterVolume: number = 0.7",
+          "sound.sfxVolume: number = 0.8",
+          "sound.bgmVolume: number = 0.4",
+          "sound.voiceVolume: number = 1",
+          "sound.theme: 'standard'|'soft'|'playful'|'calm' = 'standard'",
+          "sound.maxVoices: number = 12",
+          "sound.cueCooldownMs: number = 40",
+          "sound.unlockOnGesture: boolean = true",
+          "sound.persistPreference: boolean = true",
+          "sound.cueOverrides: Partial<Record<SfxCueId, boolean>> = {}"
+        ],
+        "risks": "自动播放策略：手势前 new AudioContext 可能产生控制台警告/错误，e2e trackPageErrors 会判失败（必须懒创建）；Node 单测无 AudioContext，纯逻辑需放 shared 并支持注入 fake context；iOS 需手势内 resume + 1 采样静音 buffer 预热；每次新建 source 忘记 disconnect 会泄漏；页面 destroy/切页/空白屏/全屏切换需统一 suspend/stop；与素材音频（旁白/长音）并发时的 ducking 与 stopAllAudio 语义要明确；导出运行时体积与旧导出（无 sound 选项）向后兼容。"
+      },
+      {
+        "name": "ChoreographyDirector 多动画编排（拍点/阶段/预算/分层优先级）",
+        "where": "新建 src/shared/choreography.ts（纯函数：Beat→绝对毫秒轨道、stagger 计算、预算封顶、退出反序、确定性采样）；扩展 src/shared/types.ts（Page.choreography、AnimationClip.layer/role/cueMs，AnimationTrigger 可选扩展 'exit'）、src/shared/animation.ts（保留 scheduleEnterClips 原语义作为无编排回退）、src/runtime/animator.ts（PageAnimator 消费编译轨道、layer 抢占、pause/rate/skipToEnd/onCue、exit 播放）、src/runtime/player.ts（切页前播 exit、skip、与转场协调）、src/shared/validation.ts（normalizeChoreography）、src/lib/editorStage.ts（seek 走同一编译轨道）、src/stores/editor.ts + src/components/editor/TimelinePanel.vue + src/components/editor/inspector/AnimationPanel.vue（拍分组/lead 星标/一键错峰/预算诊断）",
+        "description": "把“逐节点 delay”升级为按拍编排：每页 3-5 拍（Stage），每拍 1 个 lead + 若干 support/decor；自动错峰 start = beatStart + idx × min(stepMs, totalBudgetMs/count)，超过 6（正文）/12（首屏）项共享落点；阅读方向 start/center/end/edges/grid；Enter 总预算默认 ≤800ms，单段 100-450ms；Exit 反向错峰、时长 = 进入 ×0.7，切页前先播 exit 再进入转场；同节点同属性按 layer 抢占（Exit > Emphasis > Enter > Loop）；hold/分段门（Stage 末“继续”）；cueMs 关键帧命中回调供 SoundSynth 同帧与旁白对齐；支持 pause/rate/skipToEnd/确定性 seek；无 choreography 配置时与现网延迟计算完全一致。",
+        "dataModel": "export type AnimationLayer = 'loop'|'enter'|'emphasis'|'exit'; export interface Beat { id:string; leadNodeId?:string; memberIds:string[]; stepMs:number; from:'start'|'center'|'end'|'edges'|'grid'; overlap:number; holdMs:number } export interface Stage { id:string; title:string; beatIds:string[]; gate:boolean; holdMs:number } export interface Choreography { beats:Beat[]; totalBudgetMs:number; exitStaggerMs:number; exitDurationRatio:number; maxLooping:number; stages?:Stage[] } export interface CompiledCue { nodeId:string; clipId:string; start:number; end:number; layer:AnimationLayer; infinite:boolean } export interface CompiledTimeline { cues:CompiledCue[]; totalMs:number; exitCues:CompiledCue[]; sortedStarts:number[] } export interface AnimatorPlayback { state:'idle'|'playing'|'paused'|'skipping'; rate:number; timeMs:number }",
+        "configFields": [
+          "page.choreography.beats: Beat[] = []",
+          "page.choreography.totalBudgetMs: number = 800",
+          "page.choreography.stepMs: number = 50",
+          "page.choreography.holdMs: number = 120",
+          "page.choreography.from: 'start'|'center'|'end'|'edges'|'grid' = 'start'",
+          "page.choreography.overlap: number = 0.2",
+          "page.choreography.exitStaggerMs: number = 40",
+          "page.choreography.exitDurationRatio: number = 0.7",
+          "page.choreography.maxLooping: number = 3",
+          "page.choreography.skippable: boolean = true",
+          "clip.layer: AnimationLayer = 'enter'（由原 trigger 推导）",
+          "clip.role: 'lead'|'support'|'decor' = 'support'",
+          "clip.cueMs: number = 0"
+        ],
+        "risks": "新增 AnimationTrigger 'exit' 会打破 tests/templates.test.ts 的 CLIP_TRIGGERS 覆盖断言与 tests/animation.test.ts 的 trigger 列表，需同步测试与骨架模板（或把 exit 独立于 trigger 由 Page 级排布驱动）；改动 scheduleEnterClips 会牵连 TimelinePanel/editorStage/store 与 animation.test 的排布用例，必须保持默认路径逐字节一致；退出动画会拉长切页，与转场/自动翻页/presenter 跳转冲突；编辑器 seek 必须确定性（禁 Math.random/当前时间）；现有模板节奏会变化，建议按默认关闭/渐进迁移。"
+      },
+      {
+        "name": "TransitionDirector 转场增强（语义默认时长、可跳过、章节幕间、相机过渡）",
+        "where": "新建 src/runtime/transitions.ts（从 player.ts:1516-1706 抽离 TransitionRunner/CameraRig/Interstitial，含 skip/finishNow/interrupt）；扩展 src/shared/transitionOptions.ts（TRANSITION_SPECS：分组/默认时长/风险标签）、src/shared/types.ts（PageTransition 加字段，TransitionType 增 'chapter'|'morph'，Page 可加 interstitial）、src/shared/defaults.ts（TRANSITION_DEFAULTS）、src/shared/validation.ts:82-96,1084-1091、src/runtime/player.ts（gotoPage/step/handleTick/handleKeyDown/finishActivation/completeTransition/destroy 改调 runner）、src/runtime/accessibility.ts（motionLevel 降级）、src/components/editor/inspector/PagePropsEditor.vue:196-206、src/runtime/styles.ts（章节卡 DOM 样式）",
+        "description": "语义化转场：fade 260（old 1→0.35 交叉淡入）、slide 300（方向明确 + old 反向 12% 位移）、push 320、zoom 380、flip 360、wipe/circle/blinds 360、cube 400、chapter 480（章节标题卡/sting，累计进度显示，≥300ms 后可跳过）；每类有默认时长与缓动，用户可显式覆盖；转场可中断（→/Space/点击落终态，← 先落终态再 120ms fade 回退）；skippableAfterMs 后显示 Hint；转场 cue 触发 SoundSynth（视觉先出、声音滞后 0-70ms）；可选 camera {from,to,anchorNodeId} 做推拉/平移到锚点（zoom 用对数倍率 300-940ms）；reduced-motion/calm 映射为 150-240ms fade 或 0ms；wipe/circle/blinds 遮罩预建只改 scale/position；可选旧页 RenderTexture 快照降级双页重绘；转场开始/结束派发事件供反馈层门控。",
+        "dataModel": "export type TransitionGroup = 'basic'|'camera'|'chapter'|'advanced'|'off'; export interface TransitionSpec { type:TransitionType; duration:number; easing:EasingName; group:TransitionGroup; interruptible:boolean; skippableAfterMs:number; soundCue?:string; reducedMotionFallback:'fade'|'none'; camera?:CameraPose|null; chapter?:ChapterCardSpec|null } export interface CameraPose { x:number; y:number; zoom:number; anchorNodeId?:string } export interface ChapterCardSpec { index:number; title:string; subtitle?:string; holdMs:number; theme?:string } export type TransitionPhase = 'enter'|'hold'|'exit'; export interface TransitionRunState { type:TransitionType; elapsed:number; total:number; phase:TransitionPhase; skipped:boolean; startedAt:number; token:number } export interface TransitionEvent { kind:'start'|'skip'|'end'|'cancel'; pageIndex:number; type:TransitionType; elapsed:number }",
+        "configFields": [
+          "page.transition.type: TransitionType = 'fade'",
+          "page.transition.duration: number = 300（按类型默认：fade 260 / slide* 300 / push 320 / zoom 380 / flip 360 / wipe·circle·blinds 360 / cube 400 / chapter 480 / none 0）",
+          "page.transition.easing: EasingName = 'easeOutCubic'",
+          "page.transition.interruptible: boolean = true",
+          "page.transition.skippableAfterMs: number = 300",
+          "page.transition.soundCue: boolean = true",
+          "page.transition.reducedMotionFallback: 'fade'|'none' = 'fade'",
+          "page.transition.camera: CameraPose | null = null",
+          "page.transition.chapter: ChapterCardSpec | null = null",
+          "settings.motionLevel: 'auto'|'full'|'calm'|'off' = 'auto'"
+        ],
+        "risks": "会触碰 templates.test.ts:803-820 的 PAGE_TRANSITION_TYPES 与 pythagoras 转场时长 420-620ms、≥5 种断言；改默认时长会改变现有模板观感；章节卡与自动翻页/自动播放/演讲者跳转需统一取消与清理；interrupt/skip 状态要与 autoAdvance、presenter、reducedMotion 切换、destroy 统一幂等清理；Pixi 8.24 的 RenderTexture 频繁新建存在泄漏风险（研究提醒 #11409），需常驻 1-2 张或升级确认；旧导出页需回退默认时长。"
+      },
+      {
+        "name": "GameState / Scoring 游戏状态（XP 5 级 660 阈值、连击 3/6/9 ×1.5/×2/×3、星级、徽章、学习路径）",
+        "where": "新建 src/shared/gameplay.ts（纯函数：xpForEvent、comboMultiplier、levelForXp([0,60,150,280,450,660])、starRating、路径推进、纯 reducer）、src/runtime/gameState.ts（Player 持有、订阅 GameEvent、只读快照、可选 localStorage 持久化）；扩展 src/shared/types.ts（ProjectSettings.gameplay、BadgeDef、LearningPathNode）、src/shared/expression.ts（只读表达式变量 xp/level/combo/accuracy/stars）、src/runtime/player.ts（init/restart/resetPage/订阅刷新）、quizView.ts 等判题视图上报、src/shared/validation.ts + defaults.ts、src/shared/exportHtml.ts（boot 透传）",
+        "description": "内置课堂激励闭环（默认关闭，按项目开启）：答对基础 10 XP + 连击小奖（封顶 10，≤ 总 XP 20%，XP 不乘倍率）；Score 连击 3-5×1.5、6-8×2、9+×3 封顶，错答清零（可配）；XP 累计 0/60/150/280/450/660 升 5 级（级差 60/90/130/170/210，溢出结转、满级封顶）；每页/每阶段星级 1★完成、2★/3★质量（准确率/尝试次数阈值 0.8/0.95）；徽章在规则满足时解锁（xp/combo/accuracy/nodes/page）；学习路径 5-7 节点单调推进；默认不公开排名（showRanking=false，全部本地，不采集姓名）；restart 默认重置、可配置跨会话保留；向表达式暴露只读变量并供 HUD/反馈/结算订阅。",
+        "dataModel": "export interface ComboTier { min:number; multiplier:number } export interface BadgeDef { id:string; name:string; description:string; icon:string; rule: { kind:'xp'|'combo'|'accuracy'|'nodes'|'page'; value:number } } export interface LearningPathNode { id:string; label:string; pageId?:string; weight:number } export interface GameplayConfig { enabled:boolean; xp:{ base:number; levels:number[]; comboBonusCap:number }; combo:{ tiers:ComboTier[]; resetOnWrong:boolean }; stars:{ mode:'completion'|'quality'; qualityThresholds:[number,number] }; badges:BadgeDef[]; path:LearningPathNode[]; showRanking:boolean; persistKey:string; resetOnRestart:boolean } export interface GameState { xp:number; level:number; levelProgress:number; score:number; combo:number; maxCombo:number; attempts:number; correct:number; wrong:number; nodesDone:string[]; stars:Record<string,1|2|3>; badges:string[]; pathIndex:number; startedAt:number } export interface GameEvent { kind:'answer'|'complete'|'hint'|'skip'|'pageEnter'; nodeId?:string; pageId?:string; correct?:boolean; attempts?:number; quality?:number; xp?:number } export interface SessionSummary { xpGained:number; levelBefore:number; levelAfter:number; stars:1|2|3; badges:string[]; maxCombo:number; accuracy:number; durationMs:number }",
+        "configFields": [
+          "settings.gameplay.enabled: boolean = false",
+          "settings.gameplay.xp.base: number = 10",
+          "settings.gameplay.xp.levels: number[] = [0, 60, 150, 280, 450, 660]",
+          "settings.gameplay.xp.comboBonusCap: number = 10",
+          "settings.gameplay.combo.tiers: ComboTier[] = [{min:3,multiplier:1.5},{min:6,multiplier:2},{min:9,multiplier:3}]",
+          "settings.gameplay.combo.resetOnWrong: boolean = true",
+          "settings.gameplay.stars.mode: 'completion'|'quality' = 'quality'",
+          "settings.gameplay.stars.qualityThresholds: [number, number] = [0.8, 0.95]",
+          "settings.gameplay.badges: BadgeDef[] = []",
+          "settings.gameplay.path: LearningPathNode[] = []",
+          "settings.gameplay.showRanking: boolean = false",
+          "settings.gameplay.persistKey: string = 'plc-progress'",
+          "settings.gameplay.resetOnRestart: boolean = true"
+        ],
+        "risks": "默认必须关闭以不影响现有模板/测试；切勿把 XP/等级写入 project.variables，否则破坏 templates.test.ts:830-835 的变量精确断言（应通过表达式只读区暴露）；公开排名与扣分有政策/动机风险（研究明确不公开个人排名）；localStorage 在 file:// 或隐私模式可能抛错需 try/catch；模板自定义 quiz_score 与内置 score 双轨要避免冲突；重复作答刷 XP 需去重（每节点/每次尝试只记一次）；持久化数据结构需版本迁移。"
+      },
+      {
+        "name": "ProgressHUD + ResultsOverlay 学习路径进度与奖励结算",
+        "where": "新建 src/runtime/progressHud.ts（DOM 覆盖层，player.ts buildDom 追加 .plc-hud，z-index 24-35，pointer-events:none，参考 styles.ts:22-46 的层序）+ src/runtime/resultsView.ts（结算四幕：入场 2-3s + 内容 4-8s，XP 滚动 0.35+0.22·log10(gain) 封顶 1.8s，可跳过）；扩展 src/runtime/styles.ts（.plc-hud-*/.plc-results-* 与 reduced-motion 规则）、src/runtime/player.ts（finishActivation/visibility/restart/destroy 驱动，末页或章节末触发结果）、src/runtime/gameState.ts（订阅）、src/runtime/presenter.ts（PresenterState 增加进度/分数摘要）、src/shared/types.ts（HUD/Results 配置）",
+        "description": "HUD：顶部/右下常驻 5-7 段学习路径，当前段高亮 + “第 n 步 / 共 m 步”，推进 320ms easeOutCubic，里程碑弹跳 180ms（1→1.25→1），单调不回退，首屏预填已完成段，4s 自动收起，可点击展开；结算：四幕（标题 2-3s → 星级 1★/2★/3★ 逐颗弹出 → XP 滚动带动画 → 徽章+行动按钮），总计 4-8s、可跳过、不阻塞输入 >1s，XP 滚动按 0.35+0.22·log10(gain) 封顶 1.8s；DOM 而非 canvas 以支持读屏（aria-live 摘要）与 e2e 选择器；reduced-motion 下仅 150ms 透明度切换并跳过滚动；restart 清空 HUD/结算状态，destroy 移除 DOM。",
+        "dataModel": "export interface HudState { visible:boolean; path:LearningPathNode[]; currentIndex:number; completedIds:string[]; xp:number; level:number; combo:number; score:number; autoHideAt:number } export interface ResultsAct { id:'title'|'stars'|'xp'|'badges'|'actions'; enterMs:number; holdMs:number } export interface ResultsScene { title:string; stars:1|2|3; xpGained:number; xpBefore:number; xpAfter:number; levelBefore:number; levelAfter:number; badges:BadgeDef[]; stats:{ correct:number; total:number; maxCombo:number; accuracy:number; durationMs:number }; acts:ResultsAct[]; skippable:boolean } export interface XpRollState { from:number; to:number; elapsed:number; durationMs:number } export interface ResultsConfig { enabled:boolean; introMs:number; contentMs:number; skippable:boolean; xpRoll:boolean; confetti:boolean }",
+        "configFields": [
+          "settings.gameplay.hud.enabled: boolean = false",
+          "settings.gameplay.hud.position: 'top'|'bottomRight'|'bottomLeft' = 'top'",
+          "settings.gameplay.hud.autoHideMs: number = 4000",
+          "settings.gameplay.hud.milestonePulseMs: number = 180",
+          "settings.gameplay.hud.showStepLabel: boolean = true",
+          "settings.gameplay.results.enabled: boolean = false",
+          "settings.gameplay.results.introMs: number = 2200",
+          "settings.gameplay.results.contentMs: number = 6000",
+          "settings.gameplay.results.skippable: boolean = true",
+          "settings.gameplay.results.xpRoll: boolean = true",
+          "settings.gameplay.results.confetti: boolean = true",
+          "settings.gameplay.stars.enabled: boolean = true"
+        ],
+        "risks": "DOM 层序与 .plc-controls(z40)、.plc-annot-toolbar(z30-45)、.plc-blank(z58)、.plc-ended(z65) 冲突；pointer-events 误设会挡画布点击；结算期间输入锁定需 ≤1s 且可跳过；读屏与 .plc-sr-status 重复播报；e2e 现有断言（.plc-page-btn 文本、.plc-ended、重复打开无残留）不能被影响；默认关闭的项目不渲染任何节点、不增加导出运行时开销之外的体积；结算动画/粒子需走 Feedback 层与 reduced-motion 降级。"
+      },
+      {
+        "name": "GuideDirector 叙事引导（角色 + 对话气泡 + 钩子/步骤）",
+        "where": "新建 src/runtime/guide.ts（角色容器 + 气泡，复用 draw.ts createText/roundRectPath；坐标/避让参考 player.ts:2002-2076 的 showHotspotTip 但支持队列、多行、尾巴、逐字）；扩展 src/shared/types.ts（Page.guide/GuideCharacter/GuideStep 或新节点类型）、src/shared/validation.ts（角色图片资产校验）、src/runtime/player.ts（finishActivation 启动、deactivateCurrent 停止、destroy 清理、动作驱动）、src/runtime/accessibleText.ts + accessibility.ts（当前台词写入读屏摘要）、src/runtime/styles.ts（若气泡走 DOM 以利读屏）",
+        "description": "每页可配 1 个引导角色（图片资产或内置头像图标）+ 1-5 条台词（pageEnter 前 60 秒钩子、idle 提示、afterAnswer 错题提示、manual 总结），支持逐字显示（默认 22ms/字，可跳过）、队列串行、可选自动推进、气泡锚定角色或指定节点（toGlobal→world 坐标，参考 tip 布局 2039-2045 与边界夹取）；同一时刻只显示 1 个引导且避开 quiz 解析/选项区域；reduced-motion 下即时全显；台词纳入读屏摘要；独立 guideLayer（不与 tipLayer 抢单实例）。",
+        "dataModel": "export interface GuideCharacter { name:string; assetId?:string; avatarIcon?:string; accent:string; position:'bottomLeft'|'bottomRight'|'topLeft'|'topRight' } export interface GuideStep { id:string; text:string; trigger:'pageEnter'|'idle'|'afterAnswer'|'manual'; waitMs?:number; anchorNodeId?:string; autoAdvanceMs?:number; soundCue?:string; condition?:Condition|null } export interface GuideConfig { enabled:boolean; character:GuideCharacter|null; steps:GuideStep[]; typewriterMs:number; bubbleWidth:number; maxLines:number; skippable:boolean; avoidQuiz:boolean } export interface GuideState { visible:boolean; stepIndex:number; revealedChars:number; anchor:{ x:number; y:number }|null; queued:number }",
+        "configFields": [
+          "page.guide.enabled: boolean = false",
+          "page.guide.character: GuideCharacter | null = null",
+          "page.guide.steps: GuideStep[] = []",
+          "page.guide.typewriterMs: number = 22",
+          "page.guide.bubbleWidth: number = 420",
+          "page.guide.maxLines: number = 5",
+          "page.guide.skippable: boolean = true",
+          "page.guide.autoAdvanceMs: number = 0",
+          "page.guide.position: 'bottomLeft'|'bottomRight'|'topLeft'|'topRight' = 'bottomLeft'",
+          "page.guide.avoidQuiz: boolean = true"
+        ],
+        "risks": "角色与气泡易在投影上遮挡内容或制造噪声，必须默认关闭、限同屏 1 个与 ≤5 行；逐字效果在 reduced-motion/低配下应即时；与 hotspot tip 共用 tipLayer 会互相清空，必须独立图层或统一队列；角色图片增加导出体积（需纳入 assetReferences 与 exportExtras 统计）；文字长度需按阅读速度（3-5 字/秒）校验；气泡文本要同步进 sr-content 防读屏漏读。"
+      },
+      {
+        "name": "GameplayHooks 事件总线与声明式动作（不破坏 Action 联合的推荐接入方式）",
+        "where": "扩展 src/shared/types.ts（新增 GameplayTrigger/GameplayHook/GameplayAction，Project 增加 gameplayHooks；如扩 Action union 则同步 InteractionEvent）、src/shared/validation.ts（normalizeActionList:314-... 与 normalizeProject，保留 MAX_ACTION_DEPTH=4/每层 30 限制）、src/shared/defaults.ts（默认工厂）、src/shared/variableRefs.ts + src/shared/nodeOps.ts（新动作/钩子引用节点、变量、资源时同步重命名与克隆重映射）、src/runtime/player.ts（runActionList:1908-1970 新增分支；runNodeInteractions/runPageInteractions 派发 GameEvent）、src/runtime/feedback.ts/sfx.ts/gameState.ts/guide.ts（动作执行目标）、src/components/editor/inspector/InteractionEditor.vue + src/shared/fieldLabels.ts",
+        "description": "让交互动作可以驱动反馈/得分/音效/引导/结算，但默认不扩 Action/InteractionEvent 联合：项目级 gameplayHooks 声明 `{ on: 事件, nodeId/pageId?, condition?, once?, actions: Action[] }`，由 FeedbackDirector 在 GameEvent 发生时执行已有动作（复用 wait/branch/show/playAnimation/setVariable 等），需要新能力时用 `gameplay` 动作或短指令（feedback/sfx/xp/score/hud/guide/results）。提供防重入深度、单次/冷却、条件复用现有 Condition；事件来源包括判题（correct/wrong/attempt）、连击 3/6/9、升级、星级、徽章、节点完成、页面进入/离开、答对 streak。",
+        "dataModel": "export type GameplayTrigger = 'correct'|'wrong'|'attempt'|'combo3'|'combo6'|'combo9'|'levelUp'|'starEarned'|'badgeEarned'|'nodeComplete'|'correctStreak'|'pageEnter'|'pageLeave'; export interface GameplayHook { id:string; on:GameplayTrigger; nodeId?:string; pageId?:string; condition?:Condition|null; actions:Action[]; once?:boolean; cooldownMs?:number } export interface GameplayAction extends ActionBase { type:'gameplay'; op:'feedback'|'sfx'|'xp'|'score'|'hud'|'guide'|'results'; intensity?:'small'|'medium'|'large'; cue?:string; value?:string; nodeId?:string } export interface GameEvent { kind:GameplayTrigger; nodeId?:string; pageId?:string; attempts?:number; correct?:boolean; value?:number; combo?:number }",
+        "configFields": [
+          "project.gameplayHooks: GameplayHook[] = []",
+          "hook.on: GameplayTrigger = 'correct'",
+          "hook.condition: Condition | null = null",
+          "hook.actions: Action[] = []",
+          "hook.once: boolean = false",
+          "hook.cooldownMs: number = 0",
+          "gameplayAction.op: 'feedback'|'sfx'|'xp'|'score'|'hud'|'guide'|'results' = 'feedback'",
+          "gameplayAction.intensity: 'small'|'medium'|'large' = 'medium'",
+          "gameplayAction.cue: string = 'correct'",
+          "gameplayAction.nodeId: string = ''"
+        ],
+        "risks": "若直接把新类型加入 Action/InteractionEvent 联合，tests/templates.test.ts:1041-1042 的 ACTION_TYPES 覆盖断言与 1009-1043 的触发/事件覆盖断言会失败（骨架模板必须覆盖全部类型）；新动作引用节点/变量时需在 variableRefs.ts、nodeOps.ts 克隆/重映射中同步，否则复制页面/删除变量会产生悬空引用；事件→动作→事件可能递归（需深度限制与防重入）；MAX_ACTION_CHAIN_LENGTH=200 与 validation 4 层/30 个限制要延续；编辑器需同步字段标签与属性面板；导出体积与旧项目规范化幂等。"
+      },
+      {
+        "name": "PerformanceGovernor + RuntimePools 性能看门狗、对象池与分级降级",
+        "where": "新建 src/runtime/perf.ts（帧采样、档位、降级顺序、预算、暴露 window.__plcPerf）；新建 src/runtime/pools.ts（Sprite/Text/粒子/飘字池 acquire/release 与统计）；扩展 src/runtime/pixiPools.ts、src/runtime/player.ts（handleTick:2126-2147 采样、ticker.maxFPS/minFPS、resolution 降级、isRenderIdle:2081-2095、handleVisibilityChange）、src/runtime/animator.ts（循环动画计数与降级）、src/runtime/viewUtils.ts（filterArea、阴影烘焙/cacheAsTexture、低配关滤镜）、src/runtime/accessibility.ts（motionLevel）、src/shared/types.ts（ProjectSettings.perf / PlayerBootOptions.perf）",
+        "description": "以最近 30 帧帧时间驱动 4 档（high/medium/low/minimal）自适应：连续 1.5s 平均 <50fps 或单帧 >50ms 达阈值即降档，顺序 particles→shake→filters→resolution（resolutionScale 0.75-1），设滞回与冷却防抖；ticker 可设 maxFPS（低配 30）、minFPS=10 夹 delta；循环动画 ≤3、活跃粒子 ≤200、飘字 ≤12；保留“静止 2 帧停 ticker”；静态滤镜/阴影烘焙与 filterArea 减少 render pass；`?debug=perf` 显示活跃 tween/粒子/飘字/音频并发/首反馈延迟/顿帧 P50-P95；导出 HTML 同样生效；新增逻辑不改变默认高配画面。",
+        "dataModel": "export type QualityTier = 'high'|'medium'|'low'|'minimal'; export interface PerfSample { t:number; dtMs:number } export interface PerfBudget { targetFps:number; maxFpsCap:number; maxParticles:number; maxFloatingText:number; maxLoopingClips:number } export interface PerfState { tier:QualityTier; avgFrameMs:number; p95FrameMs:number; slowFrames:number; resolutionScale:number; particlesScale:number; shakeScale:number; filtersEnabled:boolean; lastChangeAt:number } export interface PoolStats { sprites:{ total:number; active:number }; texts:{ total:number; active:number }; particles:{ total:number; active:number } } export interface PerfConfig { enabled:boolean; targetFps:number; lowFpsThreshold:number; windowMs:number; maxFrameMs:number; degradeOrder:('particles'|'shake'|'filters'|'resolution')[]; minResolutionScale:number; maxParticles:number; maxFloatingText:number; exposeDebug:boolean }",
+        "configFields": [
+          "settings.perf.enabled: boolean = true",
+          "settings.perf.targetFps: number = 60",
+          "settings.perf.maxFpsCap: number = 0（0=跟随刷新率）",
+          "settings.perf.lowFpsThreshold: number = 50",
+          "settings.perf.windowMs: number = 1500",
+          "settings.perf.maxFrameMs: number = 50",
+          "settings.perf.degradeOrder: ('particles'|'shake'|'filters'|'resolution')[] = ['particles','shake','filters','resolution']",
+          "settings.perf.minResolutionScale: number = 0.75",
+          "settings.perf.maxParticles: number = 200",
+          "settings.perf.maxFloatingText: number = 12",
+          "settings.perf.maxLoopingClips: number = 3",
+          "settings.perf.exposeDebug: boolean = false"
+        ],
+        "risks": "headless/CI 帧率波动会导致自动降档，e2e 需固定 high 档或关闭自动降级（通过 boot 选项/URL 参数），避免结果不稳定；滞回/冷却不足会档位抖动；降分辨率影响投影清晰度；与 reduced-motion 的优先级要明确（reduced-motion 先于性能降级）；deltaMS 受 ticker speed/100ms 截断影响，采样需用 elapsedMS 或 performance.now()；对象池需保证销毁/切页后对象不残留渲染器引用（与 pixiPools 协作），并在 destroy 时清空池。"
+      }
+    ],
+    "reviewer": "资深 PixiJS / 前端架构评审专家（运行时核心）",
+    "testImpact": "现有单测只导入 src/shared 与 src/lib（从不导入 src/runtime），所以新能力应把纯逻辑（配方表、编排编译、计分、转场默认表/校验）放 src/shared 才能被 node --test 覆盖；runtime 内的 Pixi/Web Audio 代码只能靠 e2e 与构建产物验证。\n\n会被现有测试直接卡住的点：\n1) tests/exportHtml.test.ts:222-266 对 toBootOptions 做 deepEqual 与精确 key 集合断言——新增 showHud/sound/motionLevel/perf 等启动项必须同步 BASE_OPTIONS、两处期望对象与 keys 数组，否则失败；同时保留 previewMode:false 并新增「旧导出缺少新字段时用 !== false 兜底」用例（export-entry.ts:54-62）。\n2) tests/presetsExpansion.test.ts:14-20、74-86 精确断言 48 个预设与分组数（入场13/强调8/悬停4/退出8/循环7/特色8）——加预设必须改计数；仅给 AnimationPreset 增加 role/intensity 字段不会破坏该断言。tests/animation.test.ts:740-776 的 trigger 校验列表是本地 ['enter','click','hover','manual']，若新预设使用 'exit' 触发会失败。\n3) tests/templates.test.ts:244-255 的 CLIP_TRIGGERS/START_MODES/NODE_EVENTS/PAGE_EVENTS/ACTION_TYPES 与 1009-1043 的“骨架模板必须覆盖全部触发/事件/动作类型且 size 相等”断言：若扩 AnimationTrigger('exit')、InteractionEvent、Action('gameplay')，必须同步这些常量并在勾股模板补一条使用，否则失败；推荐默认用项目级 gameplayHooks（事件→已有 Action）绕开该联合，降低测试与模板改动。\n4) tests/templates.test.ts:803-820 PAGE_TRANSITION_TYPES 与 866-877 勾股模板转场时长 420-620ms、≥5 种，以及 tests/modelExpansion.test.ts:664-683（circle/blinds/cube 保留、未知回退 fade）：新增 TransitionType 需改 validation.ts:82-96 与该白名单；仅增加 PageTransition 可选字段（interruptible/skippableAfterMs/chapter/camera）不改类型时这些测试仍绿；但若把模板改为语义默认时长（260-480）会触发 420-620 断言，需分批迁移或保留模板显式时长。\n5) tests/templates.test.ts:830-835（勾股变量精确列表）与 680（photosynthesis 含 quiz_score）：GameState 绝不可把 XP/等级/连击写进 project.variables，否则失败；通过表达式只读区或单独 runtime 状态提供。\n6) 规范化幂等：tests/templates.test.ts:781、modelExpansion.test.ts:212/574、regressions.test.ts:26 要求 normalizeProject 输出显式默认值且二次规范化 deepEqual。新增 settings.gameplay、page.choreography、page.guide、PageTransition 扩展字段必须在 normalizeProject/normalizeSettings/normalizePage 中显式输出、颜色小写、深拷贝，且 normalize 后再 normalize 结果一致。\n7) tests/sceneDiff.test.ts:208-221 与 tests/animation.test.ts:590-699（scheduleEnterClips）：无 choreography 时 scheduleEnterClips 必须保持现有 startMode/delay 语义与总时长；sceneDiff snapshot 目前只含 id/background/nodes，新增页面字段不影响现有用例，但若希望编辑器感知页面级编排变动需扩 snapshot。\n8) e2e/runtime.spec.ts（5-88、152-173、175-201）会断言：.plc-page-btn 文本、.plc-next/.plc-prev、.plc-annotate/.plc-annot-toolbar、.plc-blank、.plc-sr-status/.plc-sr-content、“再次打开预览无残留”、reducedMotion 下翻页与播报、WebGL 丢失恢复；trackPageErrors 把 console.error 视为失败。新 HUD/结算/音效必须：默认（gameplay 关闭）零新增 DOM；启动前不创建 AudioContext 避免警告；destroy/切页彻底清理 DOM 与音频；HUD pointer-events:none 不挡画布。e2e/export.spec.ts:24-30 断言 .export-size-item 数量为 5 与 iframe 中 .plc-root/.plc-page-btn “1 / 11”——不要新增导出体积分类、默认不改变页数与渲染；tests/exportExtras.test.ts 的体积阈值断言基于传入 runtimeCode，新模块体积只影响真实导出告警（建议 ≤30KB raw）。\n\n需补充的测试：\n- 单测（放 shared 纯函数）：tests/choreography.test.ts（Beat→绝对毫秒、step=min(stepMs,budget/count)、超 6 项共享落点、exit 反序与 0.7 时长、hold、seek 确定性、无配置时与 scheduleEnterClips 完全一致）；tests/gameplay.test.ts（XP 阈值 [0,60,150,280,450,660]、连击 3/6/9→1.5/2/3、错答清零、星级 1/2/3、徽章规则、路径单调、重复作答去重、restart 重置、持久化迁移与损坏 JSON 容错）；tests/soundPresets.test.ts（每条 cue 字段合法：attack≥3ms、增益≤0.5、总时长落在 15-60/80-220/250-500/500-1000ms 档、notes 在合理频率、theme 主题完整）；tests/transitionDefaults.test.ts（每类型默认时长与校验回退、旧配置迁移默认值、reducedMotionFallback 映射）；tests/feedbackRecipes.test.ts（事件→通道、强度分档、合并窗口、同屏上限、reduced-motion 降级结果）；tests/perf.test.ts（采样窗口、阈值、滞回、降级顺序幂等）。\n- 集成/运行时（可给 RUNTIME 增加 `?debug` 或 window.__plcDebug 计数器，或通过 DOM HUD 断言）：e2e/runtime.spec.ts 新增：答对触发反馈（粒子/飘字计数、HUD XP 滚动）、连击 3/6/9 里程碑、答错抖动且不罚分、reduced-motion 下关震屏/缩放但保留颜色文本、转场中按 →/Space 落终态（≤1 帧）与 ← 回退、章节转场可跳过、音效在首次手势前零 console 错误、手势后播放且静音按钮 aria-pressed 同步、结算四幕可跳过且 destroy 后无残留、键盘作答与 sr-status 播报得分；e2e/export.spec.ts 新增：导出 HTML 中 gameplay/sound 配置透传、关闭时零 HUD/零 AudioContext、开启后离线 file:// 可运行。\n- 回归：扩 Action/AnimationTrigger/TransitionType 时同步更新 templates.test 的覆盖常量与骨架模板，并运行全量 `npm test` 与 `npm run test:e2e`（含 build:runtime 后导出体积检查）。"
+  },
+  {
+    "label": "r12:runtime-reviewer-nodes",
+    "area": "pixi-lowcode 互动节点视图与运行时反馈/游戏化改造评审（src/runtime/*View.ts、src/runtime/player.ts、src/shared/types.ts、src/shared/defaults.ts、src/shared/validation.ts、编辑器字段面板与测试）",
+    "findings": [
+      {
+        "topic": "互动节点现状总览：18 类视图的交互方式与反馈形式",
+        "detail": "选择题 quizView：点击选项行 pointertap（L206-222），单选即时模式直接 evaluate（L220、L232-242），多选或 checkMode=submit 走 effectiveSubmit（L37）提交；反馈为选项底色 correct/wrong（alpha 0.14 + 2px 描边，L146-151）、徽章换 ✓/✗（L154-170）、底部 status 文案 correctText/wrongText（L260-271）、解析（L287-305）；「再做一次」重建并 resetVariable（L244-253、L336-341）。填空题 fillBlankView：DOM 叠加 input + 提交检查/重做按钮（L493-543），Enter 提交（L448-455），反馈仅为输入框边框 correct/wrong（L341-359）+ 文案 + 解析（L294-306）+ 变量 1/0（L385-387、L401）；修改输入即清除判题（L437-447）。拖拽排序 sortableView：拖拽（7px 阈值 L553-577）+ 点击交换（L502-518）+ 检查顺序/重排（L610-642），反馈为条目边框、序号徽章、✓/✗（L309-319、L393-398、L469-474）+ 文案 + 变量 1/0。连线配对 matchingView：点击选中左右卡片连线并替换冲突（L270-299）+ 检查/重做（L441-464），反馈为连线/卡片描边颜色（L376-382、L391-408）+ 文案 + 变量 1/0；mode=drag 未实现。滑块 sliderView：拖动/点击滑轨实时写变量（L219-233、L204-207），无对错判定与动效。步骤条 stepperView：点击切换高亮并写索引（L273-287、L292-310）。标签页 tabsView：点击切换 + 190ms 淡入上移（L205-219、L244-251）。计时器 timerView：开始/暂停/重置 + tick 倒计时（L83-165、L172-184），结束只改边框与文案（L175-181）。热点 basicViews：点击由播放器弹气泡（L524-530 + player L2002-2056，170ms 淡入与 0.94→1 缩放 L2067-2076），另有脉冲 tick（L531-546）。翻牌：440ms 水平翻转（L654-709）。按钮：hover lift/scale + press 0.975（L288-308）。粒子 effectView：5 种粒子自动/重启发射（L79-164、L295-310）。文本/形状/图片/图标/表格/代码块/图表：静态（详见静态节点条目）。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:206-348",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:294-456",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:269-476",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/matchingView.ts:270-464",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sliderView.ts:204-284",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/stepperView.ts:273-321",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/tabsView.ts:205-260",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/timerView.ts:83-212",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:288-331",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:524-546",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:654-727",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/effectView.ts:79-310"
+        ],
+        "gap": "所有互动节点的判定反馈都停留在「颜色 + 文案」二值反馈：没有得分、连击、尝试次数、提示阶梯、星级、音效、粒子、飘字、屏震或弹性缩放；操作型节点只有状态变化，没有事件外发和完成度概念。",
+        "recommendation": "先建统一 FeedbackEvent 总线与 QuestionSession（见 newCapabilities 1/4），优先接入 quizChoice、fillBlank、sortable、matching 四个判题节点，再为 hotspot/flipCard/tabs/stepper/slider/timer/button 增加事件与完成度；静态节点通过 focus/dim 与 feedback 动画触发器参与氛围反馈。"
+      },
+      {
+        "topic": "选择题：一次判题即锁定，无重试、提示、得分、星级，也没有庆祝/鼓励动效",
+        "detail": "evaluate（L232-242）直接置 answered=true、locked（光标与 pointertap 拦截见 L140、L209）、写变量 correct/wrong（L235-237），随后 rebuild（L350-353）整体重建选项与底部区，无任何过渡；单选即时模式点击即判（L220），没有「选中→确认」或「错误→再试一次」路径；底部按钮只有「提交答案 / 再做一次」（L307-347），重做会 resetVariable（L249）；没有 attempts 字段、没有 hints 概念、没有 test 判分/星级/计时，也没有 tick/isBusy（无任何动画）。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:37",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:112-226",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:232-253",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:255-353",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:421-433",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:381-414"
+        ],
+        "gap": "缺少 10 秒闭环的尝试/重试状态机、3 次尝试 100/70/40/0 分档、三级提示、错误鼓励（抖动 + 文案 + 继续作答）与正确庆祝（弹性缩放 + 粒子 + 飘字 + 音效）、连击与星级。",
+        "recommendation": "在 quizView 引入 questionSession（attempt、phase、hintLevel），答错且未达上限时解锁选项并展示第 N 次尝试 + 鼓励文案 + 抖动；答对时触发 emitFeedback({kind:'answer', correct:true, attempt, points, anchor})；底部增加「提示（1/3）」按钮；耗尽尝试后 reveal 正确项与解析，写回变量保持 'correct'/'wrong' 兼容。"
+      },
+      {
+        "topic": "填空题：DOM 叠加层只有边框变色与文案，无逐空反馈、尝试与提示，读屏状态未覆盖",
+        "detail": "submit（L389-403）逐空 trim+toLowerCase 比对（L393-395），wrongFlags 驱动 input 边框颜色（L341-359）与 feedbackText/explanation（L294-306），写变量 1/0（L385-387、L401）；redo 清空（L405-418）；输入变化清除 submitted（L437-447）；DOM 叠加层用 getStageTransform 定位（L317-383、L366-383、L493-559），并监听 window resize 与 plc-resize（L550-552）；但 fillBlankView 没有 override view.accessibleText（对比 quizView L357-374、tabsView L230-242），也没有 tick/isBusy；错误输入没有任何逐空高亮动画、提示、剩余尝试次数或部分分概念。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:290-306",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:341-359",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:389-418",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:437-456",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:493-559",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:587-637",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/types.ts:41-72"
+        ],
+        "gap": "无逐空对错标记（仅输入框边框）、无部分分与尝试次数、无提示、无最终显示答案、无反馈动效、无 accessibleText 覆盖（尝试/提示/对错对读屏不可见）。",
+        "recommendation": "用 questionSession 管理 attempt 与 hints，逐空返回 correct/wrong 结果并写回 input 的 aria-invalid 与 data-state；提交后对错误输入做 200ms 抖动（border 过渡），正确时整卡弹性放大 + 飘字 + 少量粒子；新增 view.accessibleText 拼接尝试次数、提示与对错；结算按正确空比例计算 partialCredit。"
+      },
+      {
+        "topic": "拖拽排序：静态勾叉与文案，无拖动手感、无部分分、无尝试与动画",
+        "detail": "rebuildItems（L303-476）按 checked 状态给条目边框、序号徽章、✓/✗ 标记上色（L309-319、L345-368、L393-398、L469-474），renderFeedback（L269-281）改文案颜色，explanation 静态显示；runCheck（L610-625）写变量 1/0（L621）；任何后续交互都通过 clearChecked（L283-290）清掉判题，但没有 attempt 计数；拖动过程无目标位占位/吸附/缩放反馈，也没有 tick/isBusy。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:269-290",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:303-476",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:494-577",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:610-642",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:715-735"
+        ],
+        "gap": "没有按位置部分计分、没有尝试次数与提示、没有拖拽落位/换位补间与错误抖动、没有正确庆祝，检查后结果只靠颜色。",
+        "recommendation": "引入 questionSession(partialCredit) 与提示；runCheck 后对正确条目短暂弹性放大、错误条目横向抖动并在文案中报「还有 N 个位置不对（第 2 次挑战）」；拖动时给目标槽位描边高亮与 120ms 让位补间；答对时沿条目飞入粒子 + 飘字 + 音效。"
+      },
+      {
+        "topic": "连线配对：mode=drag 声明且被校验，但运行时从未实现；检查仅颜色与文案",
+        "detail": "MatchingNode.mode 定义在 shared/types.ts L692，默认值 defaults.ts L655，规范化 validation.ts L1035，但 matchingView 全文件没有读取 node.mode，只实现了点击选中（handleCardTap L270-299），因此编辑器里选择「拖拽」模式没有实际效果。runCheck（L441-452）要求 links.length === count 且全部正确才算对（L444-446），写变量 1/0（L448），反馈为连线颜色（L376-382）与卡片描边（L391-408、L417-436）+ 文案 + 解析；没有逐条错对提示、尝试、提示、部分分或动效。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:685-698",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:640-672",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:1017-1053",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/matchingView.ts:270-299",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/matchingView.ts:362-452"
+        ],
+        "gap": "拖拽模式是空承诺（编辑器可选项无效）；没有逐条连线反馈、尝试次数、提示、部分分，连线与卡片无补间/弹性/粒子反馈。",
+        "recommendation": "要么实现 drag 模式（pointerdown 卡片后跟随指针画橡皮筋线，落点吸附，松手建连），要么在编辑器与校验中明确禁用并为「点击配对」增加连中反馈；同时按 item 级返回对错，用 questionSession 计 attempt，连线出现时 150ms 描边展开，答对时整卡弹性缩放 + 连线闪亮 + 音效。"
+      },
+      {
+        "topic": "操作型节点（滑块/步骤条/标签页/计时器/热点/翻牌/按钮/粒子）缺少目标判定、完成度与事件输出",
+        "detail": "滑块：applyPointer（L219-233）每次指针移动都 writeVariable（L204-207），播放器 setVariableDirect → refreshVariableViews + updateAccessiblePageSummary（player L1224-1228、L1204-1216、L1043-1071）逐次全量刷新；没有目标区间/提交判定；resetValue（L276-282）不写回变量，导致 onEnter/restart 后变量残留旧值。步骤条：selectStep（L278-287）写索引（L273-276）后瞬时重绘，没有完成态、没有动画。标签页：切换 190ms 淡入（L244-251）是唯一动效，无变量、无「全部浏览」完成事件、无 reducedMotion 判断。计时器：tick（L172-184）到点只改边框和文案（L175-181），不写变量、不发事件、无最后 3 秒提示；TimerNode 无 variableName（types L477-486）；存在 dead code（L215-216 void status; void Text）。热点：点击只调用 showHotspotTip（L524-530），脉冲 tick（L531-546），没有「已发现」状态、计数或变量。翻牌：点击仅在 440ms 内翻转（L654-709），无事件/变量/首次翻牌反馈。按钮：refreshVisual（L288-308）的 glow 只做 1.02 缩放（L297），无音效、涟漪或点击粒子。粒子：emit 只在节点自身边界内喷发（effectView L166-174），没有对外 burst 接口；restart（L308-310）只能整节点重放。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sliderView.ts:204-284",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/stepperView.ts:273-321",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/tabsView.ts:205-260",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/timerView.ts:172-216",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:288-331",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:524-546",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:654-727",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/effectView.ts:166-174",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:477-486",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:459-466"
+        ],
+        "gap": "这些节点目前只能被动展示或改状态：没有目标区间（滑块）、完成度（步骤/标签/热点/翻牌）、计时结束事件与变量、点击手感（音效/涟漪），也没有可供模板或奖励系统消费的反馈事件。",
+        "recommendation": "统一为每个操作型节点补 emitFeedback 调用与可选 variableName（timer/tabs/flipCard/hotspot/button），新增 slider targetMin/targetMax + checkMode，timer warnAtSec + finishFeedback，hotspot collect/oncePerSession，tabs completeWhenAll，stepper completeOnLast；slider 拖动节流写变量（requestAnimationFrame 合并），resetValue 时写回初值。"
+      },
+      {
+        "topic": "静态 PPT 式节点清单：文本/形状/图片/图标/表格/代码块/图表不参与任何反馈与焦点",
+        "detail": "textView 只在动画进度驱动下做打字机与数字滚动（L38-46、L81-90），变量刷新才重建（L92-98）；shapeView 只对 line/arrow 响应 progress（L149-156）；tableView 全静态（L35-162）；codeBlockView 注释即写明「不绑定交互，静态创建一次即可」（L1-4、L49-267）；image/icon 仅纹理订阅（basicViews L63-209）；chartView 仅 progress 展开（L446、L660、L874、L1086、L1175-1182）；这些节点在答对/答错/连击时没有任何强调、降权、抖动、发光或音效，页面也没有「当前讲解焦点」。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/textView.ts:31-98",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/shapeView.ts:120-158",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/tableView.ts:35-162",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/codeBlockView.ts:1-4",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/chartView.ts:1175-1182",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:63-209"
+        ],
+        "gap": "静态内容节点没有可被反馈系统驱动的强调/焦点能力，答题对错不会改变页面其余元素的注意力分配，导致页面整体仍是「幻灯片」。",
+        "recommendation": "为 FeedbackDirector 增加页面级 focus/dim（目标节点 1.0→1.06→1.0 强调 250-350ms，其余节点 150-200ms 降权到 opacity 0.35 / saturation 0.6，离开自动恢复 200ms 且同屏仅一个焦点组）；同时给 AnimationTrigger 增加 feedback 触发，让作者可为静态节点配置「答对弹跳 / 答错抖动」片段。"
+      },
+      {
+        "topic": "无统一事件总线：RuntimeHooks 只有数据写入，视图事件无法被得分/连击/音效/粒子统一挂接",
+        "detail": "runtime/types.ts 的 RuntimeHooks（L11-26）只有 7 项：showHotspotTip、setVariable、resetVariable、getVariables、getOverlayHost、getStageTransform、requestAccessibleRefresh；NodeView（L41-72）没有事件回调，只有 update/tick/isBusy/onEnter/onLeave/restart/refresh/setVisible/accessibleText/dispose。各判题视图直接 ctx.hooks.setVariable（quizView L236、fillBlankView L386/L401、sortableView L266/L621、matchingView L246/L448、sliderView L206、stepperView L275）；播放器只把节点 interactions 的 click/hover/press 绑定到 view.root（player L1276-1334），runNodeInteractions（L1772-1777）仅在那些指针事件里被调用；唯一的专门回调是 showHotspotTip（player L2002-2056）。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/types.ts:11-26",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/types.ts:41-72",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:210-222",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1276-1334",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1772-1798",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:2002-2065"
+        ],
+        "gap": "没有一个同步、统一、可扩展的反馈事件出口：得分、连击、音效、粒子、读屏刷新、分支动作若分别散落在各 View 里实现，会出现重复计算、顺序不一致、无法统一关闭（reducedMotion/静音）的问题。",
+        "recommendation": "在 RuntimeHooks 增加 emitFeedback(event)（可选，editorMode 为 null 时安全无操作），由 PresentationPlayer 统一分发：先写奖励状态与 rw_* 变量，再触发新交互事件，再交给 FeedbackDirector 播动画与音效，最后刷新读屏；视图只负责报告语义事件与锚点，保持纯表现层。"
+      },
+      {
+        "topic": "现有变量/条件/动作系统可挂接点与限制：能判题但不能计分、播放反馈或触发音效",
+        "detail": "Condition（types L845-849）只有 eq/neq/gt/lt/gte/lte/truthy/falsy 8 种运算符，字符串比较且无表达式；evaluateCondition 在 player L1746-1770；变量只有 Map<string,string>（player L143、L1218-1242），setVariable 动作 op 仅 set/add/toggle（types L780-785、player L1931-1944）；动作全集（types L750-843）13 种，无反馈、音效合成、计分动作；playAudio 需要项目音频素材（types L787-795、player L1945-1947）；InteractionEvent（types L728-738）只有 click/doubleClick/hoverEnter/hoverLeave/pressDown/pressUp/pageEnter/pageLeave/keyDown/backgroundClick，白名单见 validation L110-124；AnimationTrigger（types L88）只有 enter/click/hover/manual。模板只能手工拼：opticsLens.ts L2401-2417 用「查看结果」按钮 + wait(250) + 嵌套 branch 判 quiz_score/blank_score + show/hide 反馈卡来模拟结算；photosynthesis.ts L1832 用文本插值 {{quiz_score == 'correct' ...}} 显示对错。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:728-859",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:88",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:110-124",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:300-445",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1746-1798",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1844-1975",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/opticsLens.ts:2401-2417",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/photosynthesis.ts:1832"
+        ],
+        "gap": "没有 answerCorrect/answerWrong/complete/combo 等答题事件，没有 feedback/playSfx/addScore 动作，也没有反馈类动画触发；模板作者无法声明「答对 → 庆祝 + 加分 + 解锁下一关」，只能靠按钮 + 分支 + 显隐手工堆砌。",
+        "recommendation": "扩展 InteractionEvent（节点：answerCorrect/answerWrong/attempt/hintUsed/complete/explore/timerEnd；页面新增 answerCorrect/answerWrong/combo/complete）、Action（feedback/playSfx/addScore）、AnimationTrigger（feedback），并让播放器在分发 FeedbackEvent 时调用 runNodeInteractions/runPageInteractions；同步更新 validation 白名单、ActionListEditor 选项与 tests/templates.test.ts 白名单。"
+      },
+      {
+        "topic": "判题变量语义不统一，且与模板既有 quiz_score 冲突风险高",
+        "detail": "quizChoice 写 'correct'/'wrong'（quizView L235-237），fillBlank（L385-387、L401）、sortable（L264-267、L621）、matching（L244-247、L448）写 '1'/'0'，slider 写数值字符串（L204-207），stepper 写索引（L273-276），timer/tabs/flipCard/hotspot/button 不写变量。模板依赖这些语义：opticsLens.ts L2369/L2408 用 quiz_score == 'correct' 与 blank_score == '1'；photosynthesis.ts L1806/L1832 用 quiz_score == 'correct' 做文本插值；pythagoras.ts L850/L881 又把 quiz_score 设为 '1' 来演示 badge；poemMountainAutumn.ts L1518/L1587 同样混用。若新的 RewardSession 复用 quiz_score 存分数，将直接破坏现有模板的条件与插值。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:235-237",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:385-401",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:264-267",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/matchingView.ts:244-247",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/opticsLens.ts:2369",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/opticsLens.ts:2408",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/photosynthesis.ts:1806",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/photosynthesis.ts:1832",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/pythagoras.ts:881",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/templates/poemMountainAutumn.ts:1587"
+        ],
+        "gap": "四种判题节点输出两套语义（correct/wrong 与 1/0），模板已广泛依赖；若引入计分，缺少独立命名空间与迁移约定，存在破坏既有模板的真实风险。",
+        "recommendation": "保留并冻结现有 variableName 的写法与取值（绝不改），奖励与统计统一写保留前缀变量 rw_points/rw_xp/rw_level/rw_combo/rw_max_combo/rw_multiplier/rw_attempts/rw_correct/rw_wrong/rw_stars/rw_accuracy/rw_hints/rw_answered/rw_total/rw_elapsed_ms；在变量选择器里把 rw_* 单列为「游戏化内置变量」分组，并在项目设置与文档中声明保留前缀。"
+      },
+      {
+        "topic": "无「尝试/失败」生命周期与重试语义：错误态要么锁死要么等价于无限重试",
+        "detail": "quizChoice 判题后 answered=true 且拦截点击（L140、L209），只能整题「再做一次」；fillBlank 提交后修改任意输入会清掉 submitted 与 allCorrectState（L437-447），但没有 attempt 计数与信息；sortable 任何点击/拖动都 clearChecked（L283-290、L518、L528、L563）；matching 任何卡片点击都清 checked（L272-276）。四类节点都没有 attempts 字段，错误后既没有「第 2 次挑战 / 剩余尝试次数」提示，也没有最终揭示答案与部分得分的状态机。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:140-209",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:437-447",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/sortableView.ts:283-290",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/matchingView.ts:272-276"
+        ],
+        "gap": "缺失 questionSession 的 idle→answered→solved/exhausted 状态与 attempt 计数，无法落地 3 次尝试 100/70/40/0、错误鼓励、提示阶梯与最终揭示答案。",
+        "recommendation": "新增共享 questionSession 纯逻辑模块（放 src/shared 以便 Node 测试）：记录 attempt、hintLevel、startedAtMs，submit 返回 {correct, points, exhausted, revealAnswer, feedback}；四类视图按 transition 决定是否继续可交互、是否展示「再试一次/查看答案」与下一次提示；保留 legacy variableName 写入时机不破坏模板。"
+      },
+      {
+        "topic": "反馈零动效且 reducedMotion 覆盖不全；新增动画必须接入 isBusy/requestRender 否则会被空闲暂停冻结",
+        "detail": "现有互动视图只有 tabs 190ms 淡入（tabsView L244-251）、flipCard 440ms 翻转（basicViews L678-709）、hotspot 脉冲（L531-546）、effect 粒子（effectView L266-291）会逐帧更新；quiz/sortable/matching/fillBlank/stepper/slider/timer 均无 tick/isBusy。reducedMotion 只在 basicViews（L534、L661、L680）与 effectView（L264-273）被判断。播放器 handleTick（player L2126-2147）在有动画时推进 animator.advance（其中遍历所有视图 tick，animator L377-385），连续 2 帧 isRenderIdle（player L2081-2095）为真即 pauseTickerForIdle 停表；ctx.requestRender 才会 wakeTicker（player L1253-1256）。因此视图内新加的补间若只有 tick 没有 isBusy，会在静止 2 帧后被停表卡住；另 animator 每次 applyNodeState 都会写 root.position/rotation/scale（viewUtils L49-60），反馈弹跳不应直接改 root。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/tabsView.ts:244-253",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/basicViews.ts:654-727",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:2081-2147",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/animator.ts:376-385",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/viewUtils.ts:17-60"
+        ],
+        "gap": "判题节点没有正确庆祝（弹性缩放、粒子、飘字、屏震、hitstop）与错误鼓励（4px 抖动、红色脉冲、降低音调音效），也没有统一的 reducedMotion 降级策略。",
+        "recommendation": "由播放器级 FeedbackDirector 统一驱动反馈动效（tick 挂在 player.handleTick，isRenderIdle 计入 director.busy），视图内的短动效（抖动/弹跳）用 view.tick + view.isBusy + 启动时 ctx.requestRender；在 createShell（viewUtils L17-30）root 与 content 之间新增 fx 容器承载反馈变换，避免与 animator 的 root 写入冲突；reducedMotion 下用 opacity/颜色切换代替位移与粒子。"
+      },
+      {
+        "topic": "全仓库无 Web Audio 合成音效，静音只作用于 HTMLAudioElement",
+        "detail": "src 下没有任何 AudioContext/OscillatorNode 使用（已检索确认）；播放器只有 audioEl/effectAudioEl 两个 HTMLAudioElement（player L271-282），playTrack 播放项目音频素材（L1076-1094），toggleMute（L602-608）只设置两个 audio 元素的 muted；playAudio 动作要求 assetId（types L787-795），导出项目若不带音频素材就没有任何声音能力。研究要求的正确/错误/连击/完成/计时提示音必须零素材合成。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:271-282",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:602-608",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1076-1094",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:787-795",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/types.ts:972-982"
+        ],
+        "gap": "没有合成音效引擎、没有用户手势解锁 AudioContext 的流程、没有连击音阶与并发声道上限、静音偏好不覆盖合成音效、ExportOptions/PlayerBootOptions 也没有声音开关。",
+        "recommendation": "新增 SfxSynth（单例 AudioContext + 共享压缩器 + SFX 总线，12 种 cue 参数表），在首次 pointerdown/keydown 解锁；toggleMute 同步置 masterGain=0，并把静音偏好持久化到 localStorage；为控制导出体积，音效全部用 Web Audio 合成不引入素材；是否扩展 PlayerBootOptions 需评估 tests/exportHtml.test.ts 的精确键集合断言（可先放在 ProjectSettings 内）。"
+      },
+      {
+        "topic": "性能与渲染约束：庆祝粒子不宜复用 effectView 的单 Graphics 全量重绘，奖励变量写回需节流",
+        "detail": "effectView 每帧 clear 单个 Graphics 并逐个重绘最多 400 个粒子（L166-174、L207-262），没有对象池也无 ParticleContainer；sliderView 每次 move 都写变量（sliderView L219-233 → player.setVariableDirect L1224-1228 → refreshVariableViews L1204-1216 + updateAccessiblePageSummary L1043-1071）；animator.advance 每帧遍历全部视图调用 tick（animator L377-385）；fillBlank 通过 window resize + plc-resize + ResizeObserver 重定位 DOM 叠加层（fillBlankView L550-557）；播放器静止 2 帧后停表（player L2141-2143）。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/effectView.ts:166-262",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1204-1242",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:2081-2147",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/animator.ts:376-385",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:545-571"
+        ],
+        "gap": "没有可复用的粒子爆发池与预算控制；奖励变量与读屏摘要会在连续输入（滑块拖动、连击加分）时高频全量刷新；无法保证 60fps 与低端机/省电降级。",
+        "recommendation": "新增播放器级 ParticleBurstPool（共享纹理 + 池化 Sprite 或 Pixi 8 ParticleContainer，容量与单次爆发上限 60，冷却 60ms，reducedMotion/低端机降级为 0-8 粒子）；奖励变量写回用 rAF 微批或 30-60ms 防抖；读屏摘要在反馈结束帧统一刷新一次而非每次 setVariable；isRenderIdle 计入粒子池与 Director。"
+      },
+      {
+        "topic": "可访问性与读屏反馈缺口：仅 quiz/tabs 覆盖 accessibleText，尝试/提示/连击/星级不可读",
+        "detail": "只有 quizView（L357-374）和 tabsView（L230-242）override 了 accessibleText；fillBlank/sortable/matching/stepper/timer/slider/hotspot/flipCard 都没有；播放器在 updateAccessiblePageSummary（player L1043-1071）里收集 view.accessibleText 并覆盖共享摘要（shared/accessibleText.ts L50-145，quiz 仅 question/options，fillBlank 仅 question）；quiz 在 evaluate/reset 后调用 requestAccessibleRefresh（L239、L251），fillBlank 提交后不刷新摘要；fillBlank 的 DOM input 有 aria-label（L519）但无 aria-live 反馈区；结算、连击、星级均无读屏播报通道。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/quizView.ts:357-374",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/tabsView.ts:230-242",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/fillBlankView.ts:389-403",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/player.ts:1043-1071",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/accessibleText.ts:79-138"
+        ],
+        "gap": "答题后的尝试次数、剩余尝试、提示内容、连击/得分/星级、最终答案与结算结果都不会进入读屏摘要或 aria-live，视障学习者无法获得与视觉反馈对等的信息。",
+        "recommendation": "FeedbackEvent 分发时在 player 的 srStatus 里追加简洁播报（如「第 2 次尝试，还有 2 次机会」）；为 fillBlank/sortable/matching/stepper/timer/slider/hotspot/flipCard 增加 accessibleText 覆盖；结算面板用 role=alertdialog + aria-live=assertive 并支持 Esc/Enter；补充 tests/accessibleText.test.ts 用例。"
+      },
+      {
+        "topic": "编辑器、默认值、校验、克隆与搜索的同步成本：新增字段必须同时改 7 处以上",
+        "detail": "每个题目类节点都有专属字段面板（src/components/editor/inspector/fields/QuizFields.vue、FillBlankFields.vue、SortableFields.vue、MatchingFields.vue、TimerFields.vue、SliderFields.vue、TabsFields.vue、StepperFields.vue 等），目前均无尝试/提示/计分/反馈字段；项目设置弹窗 ProjectSettingsDialog.vue 仅编辑 defaultTransition 与变量（L78、L160-168、L176-191）；默认值在 defaults.ts L381-672，规范化在 validation.ts L723-1053，normalizeSettings 在 validation.ts L1164-1169 只返回 defaultTransition；cloneNodeDeep 只对既有嵌套对象/数组做隔离（nodeOps.ts L163-201，浅拷贝 L120-129）；搜索字段在 search.ts L170-333；变量重命名/删除靠 `'variableName' in node` 通用处理（variableRefs.ts L137-140、L163-166）；createNode 用 mergeOneLevel 做一层合并（defaults.ts L124-138、L686-697）。",
+        "files": [
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/editor/inspector/fields/QuizFields.vue:1-120",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/ProjectSettingsDialog.vue:78",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/components/ProjectSettingsDialog.vue:160-191",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/defaults.ts:686-697",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:723-1053",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/validation.ts:1164-1169",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/nodeOps.ts:117-201",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/search.ts:170-333",
+          "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/shared/variableRefs.ts:137-166"
+        ],
+        "gap": "若新增字段只改类型与视图而不改 defaults/validation/clone/搜索/面板，导入与复制会丢字段或共享数组引用（hints、attemptScores），编辑器也无法配置；没有共享的 QuestionFeedbackConfig 规范化函数，四个题目节点各自复制一份校验逻辑。",
+        "recommendation": "抽出 normalizeQuestionFeedback 供四类节点复用、normalizeSettings 增加 reward/feedback/settlement；nodeOps.cloneNodeDeep 在四类节点的分支里复制 hints/attemptScores/feedback 等嵌套字段；四个字段面板统一加「作答与反馈」分组，项目设置加「游戏化」分组；搜索只索引 hints 文本；同步更新相关的 deepEqual 测试。"
+      }
+    ],
+    "newCapabilities": [
+      {
+        "name": "FeedbackEvent 统一反馈总线（RuntimeHooks 扩展）",
+        "where": "D:/实验项目/langchain-next-demo/.claude/worktrees/pixi-lowcode/apps/pixi-lowcode/src/runtime/types.ts:11-26（RuntimeHooks）、src/runtime/types.ts:41-72（NodeView）、src/runtime/player.ts:210-222（hooks 构造与新增 dispatchFeedback）、新增 src/shared/feedback.ts（纯类型/映射函数）",
+        "description": "在各互动视图中判定或操作完成后调用 ctx.hooks?.emitFeedback?.({kind,nodeId,nodeType,correct,attempt,points,anchor,...})，由 PresentationPlayer 同步统一分发：先更新 RewardSession 并写 rw_* 变量，再按事件运行 runNodeInteractions/runPageInteractions（新事件），再交给 FeedbackDirector（动效/音效），最后请求读屏刷新。视图不直接接触 DOM 音频、粒子或浏览器 API；锚点为设计坐标（可由节点 x/y/width/height 或 event.getLocalPosition(content) 换算），播放器参照 showHotspotTip 的 world.toLocal 方式换算（player.ts:2039-2046）。editorMode 下 hooks 可为空，确保编辑器画布不受影响。",
+        "dataModel": "export type FeedbackKind = 'answer' | 'hint' | 'retry' | 'complete' | 'explore' | 'select' | 'press' | 'timerEnd';\nexport type FeedbackTier = 'small' | 'medium' | 'large';\nexport interface FeedbackAnchor { x: number; y: number; }\nexport interface FeedbackEvent { kind: FeedbackKind; nodeId: string; nodeType: NodeType; correct?: boolean; attempt?: number; maxAttempts?: number; hintLevel?: number; points?: number; combo?: number; multiplier?: number; elapsedMs?: number; anchor: FeedbackAnchor; meta?: Record<string, string | number | boolean>; }\nexport interface FeedbackHooks { emitFeedback?: (event: FeedbackEvent) => void; }",
+        "configFields": [
+          "settings.feedback.enabled: boolean = true",
+          "settings.feedback.sound: boolean = true",
+          "settings.feedback.particles: boolean = true",
+          "settings.feedback.screenShake: boolean = true",
+          "settings.feedback.floatingText: boolean = true",
+          "settings.feedback.respectReducedMotion: boolean = true",
+          "settings.feedback.maxBurstParticles: number = 60",
+          "settings.feedback.burstCooldownMs: number = 60"
+        ],
+        "risks": "视图与播放器重复触发导致一次点击出两次反馈，需明确「判定结果只由视图 emit 一次」；FeedbackEvent 处理过程中改变量会再次触发 refreshVariableViews/读屏刷新，需防重入与批处理；编辑器模式无 hooks 时所有 emit 必须可选链安全；新增会话级状态需要在重置/重播（player.ts:1218-1222、1725-1742）与切页（player.ts:1427-1434）时清理。"
+      },
+      {
+        "name": "FeedbackDirector 反馈导演 + SfxSynth 合成音效",
+        "where": "新增 src/runtime/feedbackDirector.ts 与 src/runtime/sfxSynth.ts；接入 src/runtime/player.ts（tipLayer 旁新增 fxLayer，player.ts:268-269；handleTick 推进，player.ts:2126-2147；isRenderIdle 计入 director，player.ts:2081-2095；deactivateCurrent 清空，player.ts:1427-1434；toggleMute 同步 masterGain，player.ts:602-608）；预设表放 src/shared/feedback.ts 以便单测",
+        "description": "单一调度器把 FeedbackEvent 映射为预设表现：正确小档 = 弹性缩放 1.0→1.08→1（160ms）+ 10 粒子 + 飘字「+100」（700ms）+ 音效 correct；连击 3/6/9 档 = 粒子 24 + 音高阶梯 + 轻微震屏；错误 = 4px 水平抖动 200ms + 低音 wrong + 鼓励飘字；完成 = 40-60 彩纸 + 2-4° trauma 式屏震 + complete 号角 + 星级弹出；提示 = 柔光 + hint 音；计时到点 = timerEnd。粒子复用 ParticleBurstPool，音效由 SfxSynth 用 Web Audio 振荡器/噪声合成（12-24 条 cue 参数表），首次 pointerdown/keydown 解锁 AudioContext；reducedMotion 或静音时只保留静态颜色/文案与极少量粒子；页面切换、重置与销毁时强制停止并复位所有动效与声道，避免串页。",
+        "dataModel": "export type FeedbackPresetId = 'correct' | 'wrong' | 'combo' | 'complete' | 'hint' | 'select' | 'timerEnd';\nexport type SfxCue = 'tap' | 'select' | 'correct' | 'correctCombo' | 'wrong' | 'hint' | 'complete' | 'timerTick' | 'timerEnd' | 'flip' | 'step';\nexport interface FeedbackPresetDef { id: FeedbackPresetId; tier: FeedbackTier; pop?: { from: number; to: number; durationMs: number; easing: EasingName }; shake?: { amplitudePx: number; durationMs: number; hz: number }; particles?: { kind: EffectKind; count: number; speed: number; lifeMs: number; spread: number; colors: string[] }; floatText?: { risePx: number; durationMs: number; scale: number }; sfx?: { cue: SfxCue; gain: number; pitchSemitones: number[] }; hitstopMs?: number; cooldownMs: number; }\nexport interface AudioMixState { muted: boolean; unlocked: boolean; masterGain: number; activeVoices: number; }",
+        "configFields": [
+          "settings.feedback.masterVolume: number = 0.6",
+          "settings.feedback.hitstopMs: number = 40",
+          "settings.feedback.comboPitchLadder: boolean = true",
+          "settings.feedback.maxConcurrentVoices: number = 6",
+          "settings.feedback.reducedMotionScale: number = 0.35",
+          "settings.feedback.correctTier: 'small' | 'medium' | 'large' = 'small'",
+          "settings.feedback.completeTier: 'small' | 'medium' | 'large' = 'large'"
+        ],
+        "risks": "浏览器自动播放策略要求用户手势后才能创建/恢复 AudioContext，需在播放器首次点击或按键时解锁并对失败静默；WCAG 要求可静音且不能长时间自动播放，cue 保持 <1.5s；PixiJS 中粒子和飘字每帧更新必须纳入 isRenderIdle/isBusy，否则被空闲停表冻结；与 animator 对 root 的每帧写入（viewUtils.ts:49-60）冲突，反馈变换应使用新 fx 容器；无外部音频素材，导出体积增量需在 build 后实测（scripts/build-runtime.mjs 目前没有体积门槛）。"
+      },
+      {
+        "name": "RewardSession 游戏化会话状态（XP / 等级 / 连击 / 星级 / 正确率）",
+        "where": "新增 src/shared/reward.ts（纯逻辑，可被 npm test 覆盖）；接入 src/runtime/player.ts（新增字段、resetVariables player.ts:1218-1222、restart 1725-1734、getVariableValue 1238-1242、setVariableDirect 1224-1228）；默认配置进 src/shared/defaults.ts；规范化进 src/shared/validation.ts:1164-1169 normalizeSettings；开关在 src/components/ProjectSettingsDialog.vue",
+        "description": "每次 answer 事件（attempt 从 1 开始）计算：本次分值 = attemptScores[min(attempt-1, len-1)]（[100,70,40,0]）；连击（连续答对）达到 3/6/9 档时倍率 ×1.5/×2/×3；points += round(score × multiplier)；xp 同 points 累计，按 [0,80,200,380,660] 映射 1-5 级；星级按尝试次数（3★ 首次答对 / 2★ 第二次答对 / 1★ 第三次或最终完成）；正确率 = 一次答对题数 / 已答题数（另存 attempts 统计）；提示扣分 hintPenalty 默认 0。结果以 rw_ 前缀写入现有变量表（rw_points、rw_xp、rw_level、rw_combo、rw_max_combo、rw_multiplier、rw_attempts、rw_correct、rw_wrong、rw_stars、rw_accuracy、rw_hints、rw_answered、rw_total、rw_elapsed_ms），使现有条件/分支/文本插值 {{rw_points}} 立即可用；不触碰既有 quiz_score 等用户变量语义，默认不公开排名（ranking='off'）。",
+        "dataModel": "export type StarCount = 0 | 1 | 2 | 3;\nexport interface QuestionAttemptRecord { attempts: number; correct: boolean; elapsedMs: number; hintLevel: number; stars: StarCount; points: number; }\nexport interface RewardState { points: number; xp: number; level: number; combo: number; maxCombo: number; multiplier: number; attempts: number; correct: number; wrong: number; hintsUsed: number; questionStars: Record<string, StarCount>; records: Record<string, QuestionAttemptRecord>; elapsedMs: number; }\nexport interface RewardConfig { enabled: boolean; attemptScores: [number, number, number, number]; comboThresholds: [number, number, number]; comboMultipliers: [number, number, number]; xpThresholds: [number, number, number, number, number]; hintPenalty: number; resetOnPage: boolean; ranking: 'off' | 'top3' | 'top5'; timeBonus: boolean; }\nexport function applyAnswer(state: RewardState, config: RewardConfig, input: { questionId: string; correct: boolean; attempt: number; elapsedMs: number; hintLevel: number }): { state: RewardState; points: number; multiplier: number; stars: StarCount; levelUp: boolean };",
+        "configFields": [
+          "settings.reward.enabled: boolean = true",
+          "settings.reward.attemptScores: number[] = [100, 70, 40, 0]",
+          "settings.reward.comboThresholds: number[] = [3, 6, 9]",
+          "settings.reward.comboMultipliers: number[] = [1.5, 2, 3]",
+          "settings.reward.xpThresholds: number[] = [0, 80, 200, 380, 660]",
+          "settings.reward.hintPenalty: number = 0",
+          "settings.reward.resetOnPage: boolean = false",
+          "settings.reward.ranking: 'off' | 'top3' | 'top5' = 'off'",
+          "settings.reward.timeBonus: boolean = false"
+        ],
+        "risks": "与模板既有变量名冲突（已确认 photosynthesis/opticsLens/pythagoras/poemMountainAutumn 使用 quiz_score 且语义为 correct/wrong 或 1/0），必须坚持 rw_ 前缀并禁止复用；rw_* 未在 project.variables 声明时编辑器变量下拉选不到，需要把保留变量组注入变量选择器或在项目创建时预置；xpThresholds/attemptScores/combo* 数组规范化必须固定长度、单调与范围限制；累计是整课级（resetOnPage=false）时要在 restart 与重置变量时清零并在读屏/结算中可读；浮点倍率需 Math.round。"
+      },
+      {
+        "name": "QuestionSession 尝试 / 提示阶梯 / 最终揭示状态机（四类判题节点共享）",
+        "where": "新增 src/shared/questionSession.ts；接入 src/runtime/quizView.ts:112-353、src/runtime/fillBlankView.ts:290-456、src/runtime/sortableView.ts:269-642、src/runtime/matchingView.ts:270-464；节点字段进 src/shared/types.ts（QuestionFeedbackConfig）、defaults.ts、validation.ts；编辑器字段在 QuizFields.vue / FillBlankFields.vue / SortableFields.vue / MatchingFields.vue",
+        "description": "每个题目节点持有一个 QuestionSession：phase idle → answered（答错可继续）→ solved / exhausted；attempt 记录已提交次数，hintLevel 记录已展示提示条数。答错且 attempt < maxAttempts 时：保留可交互，发出 kind=answer, correct=false 事件（触发错误抖动 + 鼓励文案 + 剩余次数），显示「再试一次」；答对时：按 attempt 取分（100/70/40/0 或 partialCredit 比例分），发出 answer correct 事件（庆祝 + 飘字 + 音效），锁定并写 legacy 变量；attempt 达到 maxAttempts 且仍错：exhausted，showAnswerOnFail 时揭示答案（选择题高亮正确项、填空回填正确答案、排序吸附正确顺序、配对画出正确连线），发 complete(correct=false) 事件并计 0 分。提示按 hintPolicy（manual 手点 / afterWrong 答错后自动）逐级解锁，最多 3 条，点击提示发 kind=hint 事件；timeLimitSec>0 时复用计时状态，超时按 exhausted 处理。",
+        "dataModel": "export type QuestionPhase = 'idle' | 'collecting' | 'solved' | 'exhausted';\nexport interface QuestionFeedbackConfig { maxAttempts: number; attemptScores: number[]; hints: string[]; hintPolicy: 'manual' | 'afterWrong' | 'off'; hintButtonLabel: string; showAnswerOnFail: boolean; partialCredit: boolean; celebrate: boolean; countForScore: boolean; timeLimitSec: number; }\nexport interface QuestionSession { questionId: string; config: QuestionFeedbackConfig; phase: QuestionPhase; attempt: number; hintLevel: number; startedAtMs: number; }\nexport interface QuestionTransition { next: QuestionSession; correct: boolean; points: number; revealAnswer: boolean; exhausted: boolean; feedback: FeedbackEvent; }\nexport function createQuestionSession(questionId: string, config: QuestionFeedbackConfig, nowMs: number): QuestionSession;\nexport function submitQuestionAttempt(session: QuestionSession, input: { correct: boolean; partialRatio?: number; nowMs: number }): QuestionTransition;\nexport function revealNextHint(session: QuestionSession): { session: QuestionSession; text: string | null };",
+        "configFields": [
+          "maxAttempts: number = 3（范围 1..5；1 等价旧行为）",
+          "attemptScores: number[] = [100, 70, 40, 0]（长度 maxAttempts+1，0..100 递减）",
+          "hints: string[] = []（最多 3 条，每条 ≤200 字）",
+          "hintPolicy: 'manual' | 'afterWrong' | 'off' = 'manual'",
+          "hintButtonLabel: string = '提示'（≤12 字）",
+          "showAnswerOnFail: boolean = true",
+          "partialCredit: boolean = false",
+          "celebrate: boolean = true",
+          "countForScore: boolean = true",
+          "timeLimitSec: number = 0（0..3600）"
+        ],
+        "risks": "默认 maxAttempts=3 会把选择题从「一次判题锁定」改为可重试，可能影响依赖「第一次点击即终态」的模板（虽有 legacy 变量兼容）；fillBlank 的提示与揭示需操作 DOM 叠加层并同步定位（fillBlankView.ts:366-383）；sortable/matching 揭示答案的吸附/画线动画必须挂 tick/isBusy 并 call requestRender，否则被空闲停表；尝试/提示状态要在 onEnter/restart 重置（quizView.ts:376-383 等）；hint 文本进入读屏摘要与 search 索引会触及受限长度与测试。"
+      },
+      {
+        "name": "操作型节点事件化与完成度（热点/翻牌/标签页/步骤条/滑块/计时器/按钮）",
+        "where": "src/runtime/basicViews.ts:524-546（热点）、654-727（翻牌）、288-331（按钮）、src/runtime/tabsView.ts:205-260、src/runtime/stepperView.ts:273-321、src/runtime/sliderView.ts:204-284、src/runtime/timerView.ts:172-212；字段进 src/shared/types.ts、defaults.ts、validation.ts 与对应 Inspector 字段面板",
+        "description": "为操作型节点补可消费的事件与完成度：热点点击发 explore 事件并可记 discovered（只计一次，持久到会话或本页），可写变量/计入探索进度；翻牌首次翻开与每次翻转发事件、可选计数与变量；标签页切换发 select 事件、可选记录已访问标签并 completeWhenAll 时发 complete；步骤条到达最后一步发 complete（completeOnLast）并继续写索引变量；滑块新增目标区间 targetMin/targetMax 与 checkMode='manual'（「检查」按钮或松手后判定）并发出 answer 事件，拖动写变量改为节流；计时器新增 variableName（到点写剩余 0 或 elapsed）、warnAtSec 最后 N 秒滴答与颜色脉冲、finished 时发 timerEnd 并播放音效；按钮点击发 press 事件驱动涟漪/音效（sfx 字段），并支持在玩家中作为「开始/提交」参与奖励。",
+        "dataModel": "export interface ExploreProgressConfig { variableName: string; collect: boolean; oncePerSession: boolean; completeWhenAll: boolean; }\nexport interface NodeFeedbackState { discovered?: boolean; visitedIndexes?: number[]; flipCount?: number; completed?: boolean; }\n// 既有接口新增字段：\n// HotspotNode { collect: boolean; variableName: string; }\n// FlipCardNode { variableName: string; countFlips: boolean; }\n// TabsNode { variableName: string; completeWhenAll: boolean; }\n// StepperNode { completeOnLast: boolean; }\n// SliderNode { targetMin: number | null; targetMax: number | null; checkMode: 'none' | 'manual'; feedbackOnChange: boolean; }\n// TimerNode { variableName: string; warnAtSec: number; finishFeedback: boolean; }\n// ButtonNode { sfx: 'none' | 'tap' | 'success'; }",
+        "configFields": [
+          "hotspot.collect: boolean = false",
+          "hotspot.variableName: string = ''",
+          "flipCard.variableName: string = ''",
+          "flipCard.countFlips: boolean = true",
+          "tabs.variableName: string = ''",
+          "tabs.completeWhenAll: boolean = false",
+          "stepper.completeOnLast: boolean = true",
+          "slider.targetMin: number | null = null",
+          "slider.targetMax: number | null = null",
+          "slider.checkMode: 'none' | 'manual' = 'none'",
+          "slider.feedbackOnChange: boolean = false",
+          "timer.variableName: string = ''",
+          "timer.warnAtSec: number = 3",
+          "timer.finishFeedback: boolean = true",
+          "button.sfx: 'none' | 'tap' | 'success' = 'tap'"
+        ],
+        "risks": "timer/tabs/flipCard/hotspot/button 新增 variableName 后依赖 variableRefs 的 `'variableName' in node` 通用分支（variableRefs.ts:137、163）自动重命名/清理，需确认无类型收窄问题；timer 到点写变量只应写一次，restart/onEnter 需清掉已写值（timerView.ts:187-203）；hotspot discovered 会话状态在重置/重播/重新进入页面时要清；slider 判定要处理浮点边界（targetMin/targetMax 含端点）与 step 吸附；标签页/步骤条/翻牌新增可见完成度样式，需要更新 accessibleText 与模板（20 套模板均使用这些节点）。"
+      },
+      {
+        "name": "交互事件 / 动作 / 动画触发扩展（答题事件可编排）",
+        "where": "src/shared/types.ts:728-843（InteractionEvent/Action）与 :88（AnimationTrigger）；src/shared/validation.ts:110-124、300-445；src/runtime/player.ts:1746-1798（runNodeInteractions/runPageInteractions）与 1844-1975（runActionList）；src/components/editor/inspector/ActionListEditor.vue:79-87 与 InteractionEditor.vue；tests/templates.test.ts:244-256 白名单",
+        "description": "扩展事件与动作，让模板作者无需写代码即可把答题结果接到动画、音效、得分与关卡推进：节点事件新增 answerCorrect、answerWrong、attempt、hintUsed、complete、explore、timerEnd；页面事件新增 answerCorrect、answerWrong、combo、complete；动作新增 feedback（按预设播放一轮反馈，可指定 nodeId 或锚点）、playSfx（合成音效 cue + gain）、addScore（加分/倍率，可复用 RewardSession）；AnimationTrigger 新增 feedback，节点新增 feedbackClipIds（correct/wrong/complete 分别映射到既有动画片段，由播放器在反馈事件时调用 animator.playClip）。播放器在 dispatchFeedback 中按 FeedbackEvent 触发对应节点与页面交互，并遵守 wait/branch 的既有执行模型。",
+        "dataModel": "export type InteractionEvent = 'click' | 'doubleClick' | 'hoverEnter' | 'hoverLeave' | 'pressDown' | 'pressUp' | 'pageEnter' | 'pageLeave' | 'keyDown' | 'backgroundClick' | 'answerCorrect' | 'answerWrong' | 'attempt' | 'hintUsed' | 'complete' | 'combo' | 'explore' | 'timerEnd';\nexport interface FeedbackAction extends ActionBase { type: 'feedback'; preset: FeedbackPresetId; nodeId?: string; anchor?: 'node' | 'pointer' | 'center'; text?: string; }\nexport interface PlaySfxAction extends ActionBase { type: 'playSfx'; cue: SfxCue; gain: number; }\nexport interface AddScoreAction extends ActionBase { type: 'addScore'; points: number; useMultiplier: boolean; }\nexport type AnimationTrigger = 'enter' | 'click' | 'hover' | 'manual' | 'feedback';\n// AnimationClip 保持结构不变，仅 trigger 增加 'feedback'；节点类型可加 feedbackClipIds?: { correct?: string; wrong?: string; complete?: string }",
+        "configFields": [
+          "interaction.event（节点新增）: 'answerCorrect' | 'answerWrong' | 'attempt' | 'hintUsed' | 'complete' | 'explore' | 'timerEnd'",
+          "interaction.event（页面新增）: 'answerCorrect' | 'answerWrong' | 'combo' | 'complete'",
+          "action.type='feedback': preset: FeedbackPresetId = 'correct'; nodeId: string = ''（空=事件来源节点）; anchor: 'node' | 'pointer' | 'center' = 'node'; text: string = ''（≤100 字）",
+          "action.type='playSfx': cue: SfxCue = 'tap'; gain: number = 0.7（0..1）",
+          "action.type='addScore': points: number = 10（-1000..1000）; useMultiplier: boolean = true",
+          "animation.trigger: 'feedback' 新增枚举；node.feedbackClipIds?: { correct?: string; wrong?: string; complete?: string }"
+        ],
+        "risks": "schema 仍为 pixi-lowcode/v1，旧版本编辑器打开新项目会把未知事件按 isOneOf 回退为第一个允许事件（validation.ts:432）造成语义漂移，需在文档/版本中说明；必须同步 validation 的 NODE_EVENTS/PAGE_EVENTS（L123-124）与 tests/templates.test.ts:244-256 本地白名单；新增动作须接入 normalizeActionList 的 switch 与 MAX_ACTIONS_PER_LEVEL 限制；runActionList 的 wait 链依赖 pageGeneration，反馈触发的动作需沿用 isChainAlive；编辑器 ActionListEditor 的 actionTypeOptions 与分支编辑器需补选项与字段。"
+      },
+      {
+        "name": "SettlementOverlay 答题结算（四幕演出 + 星级 + XP 滚动）",
+        "where": "新增 src/runtime/settlement.ts（或 player 内方法）；接入 src/runtime/player.ts:317-410（buildDom 叠加层）、1336-1357（finishActivation）、1427-1434（切页关闭）、2422 附近（销毁）；DOM 样式在 src/runtime/styles.ts；配置进 src/shared/types.ts:929-931（ProjectSettings）、defaults.ts、validation.ts:1164-1169 与 ProjectSettingsDialog.vue",
+        "description": "当当前页所有 countForScore 的题目进入 solved/exhausted 终态（由 RewardSession 的 answered 记录聚合）时自动弹出结算层：第 1 幕遮罩渐暗 180ms；第 2 幕卡片 0.9→1 easeOutBack 240ms；第 3 幕按 3★ 质量（全部一次答对）→2★→1★ 依次弹出并配星级音效，同时显示正确率与连击峰值；第 4 幕 XP 按 0.35+0.22·log10(gain) 秒（封顶 1.8s）滚动，最后出现「继续 / 重做本页（可选）/ 查看解析」按钮。小节 2-3s、整课 4-8s 节奏；可点击/Esc/Enter 跳过（allowSkip）；reducedMotion 直接展示终态；有 autoCloseMs 时自动关闭并推进；整课结算可只显示一次（session scope）。无题目页面不触发；默认关闭公开排名。",
+        "dataModel": "export interface SettlementConfig { enabled: boolean; trigger: 'pageComplete' | 'manual' | 'lessonEnd'; scope: 'page' | 'session'; showStars: boolean; showAccuracy: boolean; showXp: boolean; showCombo: boolean; starMax: number; autoCloseMs: number; allowSkip: boolean; retryButton: boolean; }\nexport interface SettlementData { pageId: string; stars: 1 | 2 | 3; accuracy: number; xpGain: number; maxCombo: number; questionCount: number; elapsedMs: number; }\nexport interface SettlementBeat { phase: 'backdrop' | 'card' | 'stars' | 'stats' | 'actions'; startMs: number; durationMs: number; }\nexport function computePageSettlement(records: Record<string, QuestionAttemptRecord>, pageQuestionIds: string[]): SettlementData;",
+        "configFields": [
+          "settings.settlement.enabled: boolean = true",
+          "settings.settlement.trigger: 'pageComplete' | 'manual' | 'lessonEnd' = 'pageComplete'",
+          "settings.settlement.scope: 'page' | 'session' = 'page'",
+          "settings.settlement.showStars: boolean = true",
+          "settings.settlement.showAccuracy: boolean = true",
+          "settings.settlement.showXp: boolean = true",
+          "settings.settlement.showCombo: boolean = true",
+          "settings.settlement.starMax: number = 3",
+          "settings.settlement.autoCloseMs: number = 0",
+          "settings.settlement.allowSkip: boolean = true",
+          "settings.settlement.retryButton: boolean = false"
+        ],
+        "risks": "自动弹出会遮挡底栏按钮并可能干扰现有 e2e 翻页/标注交互（e2e/runtime.spec.ts:15-19、e2e/export.spec.ts:65-106），需确保 overlay 可跳过、z-index/pointer-events 正确，并在预览/导出模式行为一致；隐藏节点或分组内题目的计入规则要明确；键盘焦点需可进入并可 Esc 关闭；结算层是 DOM，需跟随 plc-root 主题并支持读屏（role=alertdialog）；XP 滚动使用 requestAnimationFrame 并避免页面隐藏时继续；结算结束必须释放定时器防止切页后残留。"
+      },
+      {
+        "name": "ParticleBurstPool 对象池与 EffectView burst 接口",
+        "where": "新增 src/runtime/particleBurst.ts；改造 src/runtime/effectView.ts:166-174（emit）、207-262（drawParticles）、266-310（tick/生命周期）；共享粒子纹理可放 src/runtime/textures.ts；由 FeedbackDirector 持有并挂到 player.ts 的 fxLayer（268-269）与 handleTick（2139）",
+        "description": "把 effectView 的粒子模拟抽成可复用爆发池：两种消费方（场景内 effectView 节点与播放器级 FeedbackDirector），共享预生成的小尺寸粒子纹理（圆点/星形/彩纸矩形，按颜色着色，避免每次爆发创建纹理），池化 Sprite（或 PixiJS 8 ParticleContainer）按需激活，最多 60 个同屏爆发粒子；支持从任意设计坐标锚点 burst（彩纸/星光/气泡等），带重力、扩散、生命与淡出；isBusy/activeCount 暴露给播放器 isRenderIdle；页面切换时 clear 而非销毁池；reducedMotion 时跳过或只保留少量粒子；effectView 保留原有 5 种氛围粒子行为，但改用同一池与共享纹理，restart 可触发一次按节点中心的 burst。",
+        "dataModel": "export interface BurstPreset { kind: EffectKind; count: number; colors: string[]; speed: number; size: number; lifeMs: number; spread: number; gravity: number; origin: 'point' | 'area'; }\nexport interface BurstHandle { id: number; active: boolean; }\nexport interface ParticleBurstPool { burst(preset: BurstPreset, anchor: { x: number; y: number }): BurstHandle; update(dtMs: number): void; clear(): void; readonly busy: boolean; readonly activeCount: number; dispose(): void; }\nexport function createParticleBurstPool(renderer: unknown, capacity?: number): ParticleBurstPool;",
+        "configFields": [
+          "settings.feedback.maxBurstParticles: number = 60",
+          "settings.feedback.particleQuality: 'low' | 'medium' | 'high' = 'medium'",
+          "settings.feedback.burstGravity: number = 0.6",
+          "effect.burstOnCorrect: boolean = false（可选：把场景内 effect 节点绑定为答对庆祝）",
+          "effect.burstOrigin: 'nodeCenter' | 'top' = 'nodeCenter'"
+        ],
+        "risks": "需确认 PixiJS 8.24 ParticleContainer 的 API 与当前 Pixi 版本行为（若不稳定则用池化 Sprite + 共享纹理）；池化对象在页面销毁时不能被 root.destroy 连带销毁（池归 player 所有，层级放 fxLayer）；共享纹理统一由池创建并在 dispose 时销毁，避免 TexturePool 清理后残留；容量与每帧绘制成本要实测（当前 effectView 单 Graphics 400 粒子可行，但多节点并发需封顶）；导出 HTML 体积与低端机降级需要验证。"
+      },
+      {
+        "name": "编辑器与规范化入口：作答与反馈字段 + 游戏化项目设置",
+        "where": "src/components/editor/inspector/fields/QuizFields.vue、FillBlankFields.vue、SortableFields.vue、MatchingFields.vue、SliderFields.vue、TimerFields.vue、TabsFields.vue、StepperFields.vue、HotspotFields.vue、FlipCardFields.vue、ButtonFields.vue、EffectFields.vue；src/components/ProjectSettingsDialog.vue；src/shared/defaults.ts、validation.ts、nodeOps.ts:117-201、search.ts:170-333、variableRefs.ts",
+        "description": "为四类判题节点增加「作答与反馈」分组：最大尝试次数、尝试分档、提示列表（最多 3 条，逐条输入）、提示策略、失败揭示答案、部分分、庆祝开关、是否计入总分、限时；为操作型节点增加对应完成度/变量/目标区间字段；项目设置增加「游戏化」分组：奖励（开关、连击阈值、倍率、XP 阈值、提示扣分、是否每页重置、排名 off/top3/top5）、反馈（音效/粒子/屏震/飘字/减少动效降级/音量）、结算（开关、触发时机、自动关闭、显示星级/正确率/XP/连击、重试按钮）。所有新增字段走共享 normalizeQuestionFeedback 与 normalizeSettings 的 clamp/枚举兜底；cloneNodeDeep 对 hints/attemptScores/feedback 对象做隔离；search 只索引 hints 与提示按钮文案；variableRefs 对新增 variableName 走既有通用分支。",
+        "dataModel": "// 复用 QuestionFeedbackConfig / RewardConfig / FeedbackSettings / SettlementConfig\nexport interface FeedbackSettings { enabled: boolean; sound: boolean; particles: boolean; screenShake: boolean; floatingText: boolean; respectReducedMotion: boolean; maxBurstParticles: number; burstCooldownMs: number; masterVolume: number; hitstopMs: number; comboPitchLadder: boolean; maxConcurrentVoices: number; reducedMotionScale: number; }\nexport interface ProjectSettings { defaultTransition: PageTransition; reward: RewardConfig; feedback: FeedbackSettings; settlement: SettlementConfig; }\nexport interface QuestionNodeFields { feedback: QuestionFeedbackConfig; }",
+        "configFields": [
+          "inspector 分组：作答与反馈 / 游戏化（中文标签，含 hint 列表增删按钮）",
+          "默认值：maxAttempts=3、attemptScores=[100,70,40,0]、hints=[]、hintPolicy='manual'、hintButtonLabel='提示'、showAnswerOnFail=true、partialCredit=false、celebrate=true、countForScore=true、timeLimitSec=0",
+          "校验上限：maxAttempts 1..5；attemptScores 长度 ≤6 且 0..100 递减；hints ≤3 条且每条 ≤200 字；hintButtonLabel ≤12 字；timeLimitSec 0..3600",
+          "校验上限：comboThresholds 长度 3 且递增 1..999；comboMultipliers 长度 3 且 1..10；xpThresholds 长度 5 且递增 0..100000；settlement.autoCloseMs 0..60000",
+          "search 字段：hints.0/1/2（标签 提示 1/2/3）、hintButtonLabel（提示按钮文字）"
+        ],
+        "risks": "新增字段面板要遵守项目 Vue 规范（<script setup lang='ts'>、ref、中文注释、CSS 不用 gap）；set() 的 coalesce 与数组增删需避免撤销栈爆炸；导入旧项目时新字段必须补默认值并保持 normalize 幂等；默认值变化会波及 tests/validation.test.ts 的 settings 精确 deepEqual（L106-108）与 modelExpansion 的 idempotent 断言；cloneNodeDeep 若漏掉嵌套字段隔离会导致复制节点共享 hints 数组（modelExpansion.test.ts:722 有同类检测思路）；search 字段新增可能影响 tests/search.test.ts 的期望列表（仅当测试数据含提示文本时）。"
+      }
+    ],
+    "reviewer": "资深 PixiJS / 前端架构评审（互动节点与运行时视图方向）",
+    "testImpact": "【一、现有测试会被影响的位置（必须同步修改或确认）】\n1) tests/validation.test.ts:105-108 对 `normalizeProject({settings:'bad'}).settings` 做严格 `assert.deepEqual({ defaultTransition })`；一旦 ProjectSettings 增加 reward/feedback/settlement（哪怕是默认对象），该断言失败，需把期望值扩展为完整默认设置；同文件 89-110、1553 的规范化幂等/继承断言需复跑确认 normalizeSettings 幂等。\n2) tests/modelExpansion.test.ts:116-210、212-262、263-325、327-445 按字段逐项断言六个扩展节点的默认值与回退边界，新增字段一般不会破坏；但 L44、L212 的 `assert.deepEqual(twice, once)` 与幂等检查要求新字段规范化后稳定；L447 数组上限测试与 L685-720 排序克隆、L722「复制新增节点不共享嵌套数组、对象与子项 ID」要求 nodeOps.cloneNodeDeep 对 hints/attemptScores/feedback 做隔离，需补断言。\n3) tests/search.test.ts:125-163 对选择题搜索结果做精确字段序列 deepEqual；若把 hints 等新字段加入 search.ts 索引，默认 hints 为空不会命中当前查询数据，但若测试数据设置提示文本则期望列表要更新；建议新增 hints 搜索用例。\n4) tests/templates.test.ts:244-256 在测试文件内维护 NODE_EVENTS/PAGE_EVENTS/ACTION_TYPES 白名单，559-613 校验模板中的所有交互事件与动作类型；若模板新增 answerCorrect/feedback/playSfx 等，必须同步白名单；680-713 校验 photosynthesis 含 quiz_score 与变量定义，若新增 rw_* 变量需确认模板变量定义合法；824-1143 的节点类型覆盖断言不受影响。\n5) tests/accessibleText.test.ts:67-105、120-160 依赖 shared/accessibleText.ts 的静态文本收集；只要「尝试次数/提示/星级」通过 view.accessibleText 覆盖与 player 的 srStatus 输出，不改共享摘要默认文案则现有断言可通过；新增摘要文案需要新增用例。\n6) tests/exportHtml.test.ts:222-264 断言 `toBootOptions` 返回的键集合精确等于 6 个键；若把声音开关塞进 ExportOptions/PlayerBootOptions 会直接破坏该测试，建议游戏化设置放在 ProjectSettings（随项目 JSON 内联）而不改 BootOptions；否则需更新测试。\n7) e2e/runtime.spec.ts:5-89（预览翻页、标注、空白屏）与 152-174（减少动效与读屏摘要）、e2e/export.spec.ts:65-106（下载独立 HTML 并离线运行）会在模板页面加载后与播放器交互；若结算层自动弹出且可拦截点击，可能影响 `.plc-next`/`.plc-prev`/`.plc-annotate` 的选择器可点击性，建议结算层可跳过且不阻断控制条，并在 e2e 中断言 skip；export.spec 需补充离线运行时的反馈/结算检查。\n\n【二、必须新增的测试（按实现层次）】\nA. 纯逻辑单测（放 src/shared/reward.ts、src/shared/questionSession.ts、src/shared/feedback.ts，禁止 import pixi.js 与 DOM，这样 `npm test`（package.json:19，node --import ./tests/register-alias.mjs --test tests/*.test.ts，Node 24 原生类型剥离）可直接测试；当前 tests 只 import @/shared/*，从未 import @/runtime）：\n- tests/reward.test.ts：attemptScores [100,70,40,0] 取档；连击 3/6/9 与倍率 1.5/2/3 及×3 上限；XP 5 级阈值 [0,80,200,380,660] 与升级边界；星级策略（首次 3★/二次 2★/最终 1★）；正确率与 hintPenalty；resetOnPage 与整课累计；不写 quiz_score（回归保护）。\n- tests/questionSession.test.ts：idle→answered→solved/exhausted；答错 attempt<max 保持可交互；第 max 次错误 revealAnswer 且 0 分；正确按 attempt 取分；提示逐级解锁最多 3 条与 hintPolicy=afterWrong/off；partialCredit 比例计分；超时按 exhausted；重复提交不重复计分（防连点）。\n- tests/feedback.test.ts：FeedbackEvent→预设档位映射（correct/wrong/combo/complete/hint/select/timerEnd）；reducedMotion 缩放；事件到新交互事件的映射表；冷却与并发声道上限的纯函数部分。\nB. 规范化/默认值/克隆/搜索单测：\n- tests/validation.test.ts 增补：maxAttempts 0/99 钳制、attemptScores 长度与递减、hints >3 截断与每条 200 字截断、hintPolicy 非法回退、timeLimitSec 范围、slider targetMin>targetMax 交换/钳制、timer warnAtSec、settlement autoCloseMs 上限、settings.reward/feedback/settlement 缺省补全与未知字段剔除、再次规范化幂等。\n- tests/modelExpansion.test.ts 或新 tests/gamificationModel.test.ts：createNode 默认值含全部新字段；cloneNodeDeep 复制后 hints/attemptScores 不共享引用且正确修改原属性不变；variableRefs 对 timer/tabs/flipCard/hotspot/button 新增 variableName 的重命名与删除清理。\n- tests/accessibleText.test.ts 增补：fillBlank/sortable/matching/stepper/timer/slider 的尝试/提示/已发现状态文本覆盖（nodeTexts）；结算层文案不超限。\nC. 端到端测试（新增 e2e/interactive.spec.ts，复用 e2e/helpers.ts 的 openTemplateEditor/openPreview）：\n- 打开含选择题的模板或组件奇境插入题目：点错选项 → 出现「第 1 次尝试/再想一想」、剩余次数与提示按钮；点提示 → 出现第 1 条提示；再点正确 → 出现连击/加分/星级反馈文案（可断言 srStatus 或新增 DOM 状态属性 data-feedback/data-hint-level）；耗尽尝试 → 揭示答案。\n- 填空题：DOM 输入框提交错误 → aria-invalid 与逐空边框；重试/提示/最终揭示答案；结算层出现并可 Esc/Enter 跳过。\n- 排序/配对：检查错误 → 错误项抖动后仍可调整；正确 → 结算出现。\n- 滑块目标区间与检查、计时器到点写变量并触发 timerEnd 反馈。\n- 静音按钮（.plc-mute）与 reducedMotion（page.emulateMedia({ reducedMotion: 'reduce' }) 参考 runtime.spec.ts:152）下不播放粒子/不抖屏但文案仍可读；反馈结束后等待若干帧确认渲染循环恢复空闲（可暴露 data-fx-busy 或监听 requestAnimationFrame 计数）。\n- 离线导出 HTML（e2e/export.spec.ts 同流程）运行一次答题闭环，确认无外部音频/纹理请求。\n\n【三、验收命令与基线】\n- `npm test`（package.json:19）：现有 331 项必须保持通过；新增纯逻辑测试天然纳入 tests/*.test.ts。\n- `NODE_OPTIONS=--max-old-space-size=4096 npm run build`（package.json:13，含 build-runtime + vue-tsc --noEmit + vite build）：新增设置/节点字段与 Vue 字段面板需通过类型检查；构建后记录 public/runtime 产物体积增量（scripts/build-runtime.mjs 目前无体积门槛，建议在测试或脚本中加软阈值告警）。\n- `node node_modules/@playwright/test/cli.js test`（package.json:20）：现有 20 项 e2e 需保持通过，新增 interactive.spec.ts。\n- 人工体验清单：正确/错误首反馈 ≤100ms；连击 3/6/9 音阶与粒子；教学投影下结算层可读；键盘 Esc 跳过；读屏摘要含尝试与提示；20 套模板回归。"
+  }
+]

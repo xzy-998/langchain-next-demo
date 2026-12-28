@@ -30,6 +30,7 @@ import {
   act, add, animate, btn, chart, effect, fillBlank, flip, group, hotspot, icon, img, interact,
   makeProject, matching, page, progress, quiz, richNotes, shape, slider, sortable, stepper, t, table,
   timer, vars, when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 /** 模板配色：深森林绿、叶绿、万寿菊黄、鼠尾草纸与墨色文字 */
@@ -2280,7 +2281,7 @@ export function createPhotosynthesisTemplate(): Project {
     chimeAsset({ id: 'photo-asset-click', name: '按钮点击音.wav', variant: 'click' }),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '光合作用：把阳光变成养分',
     description: '高中生物必修一互动课件（11 页）：反应式拆解、光反应与暗反应四维对比、影响因素探究室、农业生产应用、随堂测验与分层作业，含内嵌 SVG 图示、提示音、8 类互动题型与条件分支判断，适合高一课堂投影互动。',
     templateId: 'photosynthesis',
@@ -2301,4 +2302,49 @@ export function createPhotosynthesisTemplate(): Project {
       ['photo_sound', 'off'],
     ),
   });
+
+  // 游戏化后处理：叶绿体能量工厂玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-blueprint', '蓝图解读员', '连续 2 题首次作答正确', 'book', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-inspect', '双线巡检员', '答错后在本题重试答对', 'layers', { kind: 'retryRecovery', count: 1 }),
+      badge('badge-curve', '曲线读图师', '累计表现分达到 350', 'chartLine', { kind: 'scoreAtLeast', points: 350 }),
+      badge('badge-tuner', '调参大师', '经验等级达到 Lv.2', 'flask', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-greenhouse', '大棚顾问', '3 题以上首答正确率 80%', 'leaf', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-nohint', '零提示学者', '4 题无提示全对', 'star', { kind: 'noHintPerfect', minQuestions: 4 }),
+      badge('badge-cert', '光合认证', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-bio-1', '入职简报', 'bio-goals'),
+      pathNode('lp-bio-2', '能量总览', 'bio-overview'),
+      pathNode('lp-bio-3', '车间巡检', 'bio-light'),
+      pathNode('lp-bio-4', '调参实验', 'photo-lab'),
+      pathNode('lp-bio-5', '温室顾问', 'photo-agri'),
+      pathNode('lp-bio-6', '资格认证', 'bio-quiz'),
+      pathNode('lp-bio-7', '课堂小结', 'bio-summary'),
+    ],
+    chapters: {
+      'bio-goals': { index: '01', total: '04', title: '入职简报', subtitle: '明确任务与能量工厂总览' },
+      'bio-light': { index: '02', total: '04', title: '车间巡检', subtitle: '光反应与暗反应两条产线' },
+      'photo-lab': { index: '03', total: '04', title: '调参实验室', subtitle: '探究影响光合作用的因素' },
+      'bio-quiz': { index: '04', total: '04', title: '资格认证', subtitle: '随堂测验检验学习成果' },
+    },
+    transitions: {
+      'bio-overview': 'slideLeft',
+      'photo-compare': 'zoom',
+      'bio-factor': 'slideLeft',
+      'photo-agri': 'wipe',
+      'photo-teaching': 'cube',
+    },
+    goalCard: {
+      title: '目标：考取光合工程师认证',
+      points: ['完成 3 个农业应用任务', '在探究室试出最佳条件', '随堂测验一次答对'],
+      minutes: 35,
+      rewardPreview: '光合工程师认证徽章',
+    },
+    hook: { text: '只有阳光，植物怎样造出养分？', x: 940, y: 950, width: 780, height: 48 },
+  });
+  return project;
 }

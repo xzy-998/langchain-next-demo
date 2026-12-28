@@ -24,7 +24,7 @@ function readJsonScript(id: string): unknown {
 function showBootError(root: HTMLElement, message: string): void {
   root.innerHTML = '';
   const wrap = document.createElement('div');
-  wrap.className = 'plc-boot-fallback';
+  wrap.className = 'plc-boot-fallback plc-boot-error';
   const inner = document.createElement('div');
   inner.className = 'plc-boot-fallback-inner';
   const title = document.createElement('div');

@@ -3,20 +3,41 @@
  * 按默认值补齐缺失字段、剔除未知字段与非法值，确保编辑器与运行时稳定。
  */
 
-import { ANIMATION_PRESETS } from './animationPresets';
-import { NODE_TYPE_LABELS, createNode, createPage, createProject, DEFAULT_TRANSITION } from './defaults';
+import { flattenNodes } from './animation';
+import { ANIMATION_PRESET_IDS, FALLBACK_ANIMATION_KEYFRAMES } from './animationPresetIndex';
+import { compileBeatSchedule } from './choreography';
+import {
+  DEFAULT_GUIDE_CHARACTER,
+  DEFAULT_QUIZ_BEHAVIOR,
+  DEFAULT_TRANSITION,
+  NODE_TYPE_LABELS,
+  createDefaultGameSettings,
+  createNode,
+  createPage,
+  createProject,
+} from './defaults';
 import { createId } from './ids';
 import { ICONS } from './icons';
 import { DEFAULT_FONT, normalizeHex } from './palette';
+import { SFX_CUE_IDS } from './sfxPresets';
 import type {
   Action,
   AnimationClip,
   AnimationProps,
   Asset,
+  BadgeCriterion,
+  BadgeDefinition,
+  ChapterCard,
   CodeLanguage,
   Condition,
   EasingName,
   FillBlankItem,
+  GameHook,
+  GameSettings,
+  GuideCharacter,
+  GuideConfig,
+  GuideStep,
+  GuideTrigger,
   Interaction,
   InteractionEvent,
   Keyframe,
@@ -24,9 +45,13 @@ import type {
   NodeType,
   Page,
   PageBackground,
+  PageBeat,
   PageTransition,
+  PerfTier,
   Project,
   ProjectSettings,
+  QuizBehavior,
+  ResultsActId,
   SceneNode,
   SortableItem,
   StepperStep,
@@ -93,6 +118,7 @@ const TRANSITION_TYPES: TransitionType[] = [
   'circle',
   'blinds',
   'cube',
+  'chapter',
 ];
 
 const CODE_LANGUAGES: CodeLanguage[] = [
@@ -141,7 +167,7 @@ const ANIM_PROP_KEYS: (keyof AnimationProps)[] = [
   'wipe',
 ];
 
-const PRESET_IDS = new Set(ANIMATION_PRESETS.map((preset) => preset.id));
+const PRESET_IDS = new Set(ANIMATION_PRESET_IDS);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -265,8 +291,7 @@ export function normalizeAnimations(raw: unknown): AnimationClip[] {
   for (const item of raw) {
     if (!isPlainObject(item)) continue;
     const presetId = typeof item.presetId === 'string' && PRESET_IDS.has(item.presetId) ? item.presetId : undefined;
-    const fallbackPreset = ANIMATION_PRESETS[0];
-    const keyframes = normalizeKeyframes(item.keyframes, fallbackPreset.keyframes);
+    const keyframes = normalizeKeyframes(item.keyframes, FALLBACK_ANIMATION_KEYFRAMES);
     const repeatRaw = Math.floor(num(item.repeat, 0));
     clips.push({
       id: ensureId(item.id, seen, 'a'),
@@ -442,6 +467,669 @@ export function normalizeInteractions(raw: unknown, allowedEvents: InteractionEv
     });
   }
   return result;
+}
+
+// ---------------- 游戏化配置规范化（§6.2）：全部幂等，缺省时与旧项目零差异 ----------------
+
+/** 规范化判题行为：尝试次数 1..3、提示最多 3 条每条 ≤60 字、权重 0.25..2 等 */
+export function normalizeQuizBehavior(raw: unknown): QuizBehavior {
+  const src = isPlainObject(raw) ? raw : {};
+  const hints: string[] = [];
+  if (Array.isArray(src.hints)) {
+    for (const item of src.hints) {
+      if (hints.length >= 3) break;
+      if (typeof item !== 'string') continue;
+      const text = item.trim();
+      if (!text) continue;
+      hints.push(text.length > 60 ? text.slice(0, 60) : text);
+    }
+  }
+  const behavior: QuizBehavior = {
+    attempts: clamp(Math.round(num(src.attempts, DEFAULT_QUIZ_BEHAVIOR.attempts)), 1, 3),
+    hints,
+    autoHintAfterWrong: bool(src.autoHintAfterWrong, DEFAULT_QUIZ_BEHAVIOR.autoHintAfterWrong),
+    revealAnswer: bool(src.revealAnswer, DEFAULT_QUIZ_BEHAVIOR.revealAnswer),
+    scoreWeight: clamp(num(src.scoreWeight, DEFAULT_QUIZ_BEHAVIOR.scoreWeight), 0.25, 2),
+    scored: bool(src.scored, DEFAULT_QUIZ_BEHAVIOR.scored),
+    timeLimitSec: clamp(Math.round(num(src.timeLimitSec, DEFAULT_QUIZ_BEHAVIOR.timeLimitSec)), 0, 600),
+    required: bool(src.required, DEFAULT_QUIZ_BEHAVIOR.required),
+    allowRetry: bool(src.allowRetry, DEFAULT_QUIZ_BEHAVIOR.allowRetry),
+  };
+  if (typeof src.hintPenalty === 'number' && Number.isFinite(src.hintPenalty)) {
+    behavior.hintPenalty = clamp(src.hintPenalty, 0, 0.5);
+  }
+  if (typeof src.correctText === 'string' && src.correctText.trim()) {
+    behavior.correctText = limitStr(src.correctText.trim(), '', 300);
+  }
+  if (typeof src.wrongText === 'string' && src.wrongText.trim()) {
+    behavior.wrongText = limitStr(src.wrongText.trim(), '', 300);
+  }
+  if (typeof src.explanation === 'string' && src.explanation.trim()) {
+    behavior.explanation = limitStr(src.explanation.trim(), '', 2000);
+  }
+  return behavior;
+}
+
+/** 规范化页面多动画按拍编排配置；非对象时返回 undefined 表示不附加该字段 */
+export function normalizePageBeat(raw: unknown): PageBeat | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const beat: PageBeat = {
+    enabled: bool(raw.enabled, false),
+    staggerMs: clamp(Math.round(num(raw.staggerMs, 50)), 30, 80),
+    firstScreenBudgetMs: clamp(Math.round(num(raw.firstScreenBudgetMs, 800)), 300, 2000),
+    exitAcceleration: clamp(num(raw.exitAcceleration, 0.65), 0.6, 0.75),
+  };
+  if (raw.maxStaggerItems !== undefined) {
+    beat.maxStaggerItems = clamp(Math.round(num(raw.maxStaggerItems, 6)), 2, 12);
+  }
+  if (raw.segmentMinMs !== undefined) {
+    beat.segmentMinMs = clamp(Math.round(num(raw.segmentMinMs, 100)), 60, 200);
+  }
+  if (raw.segmentMaxMs !== undefined) {
+    beat.segmentMaxMs = clamp(Math.round(num(raw.segmentMaxMs, 450)), 250, 800);
+  }
+  if (Array.isArray(raw.heroNodeIds)) {
+    const ids = raw.heroNodeIds.filter((id): id is string => typeof id === 'string' && !!id).slice(0, 12);
+    if (ids.length > 0) beat.heroNodeIds = ids;
+  }
+  return beat;
+}
+
+/** 规范化章节过场卡：序号 ≤4 字符、标题 ≤12 字、副标题 ≤24 字、额外停留 0..2000ms */
+export function normalizeChapterCard(raw: unknown): ChapterCard | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  return {
+    enabled: bool(raw.enabled, true),
+    index: limitStr(str(raw.index, '').trim(), '', 4),
+    total: limitStr(str(raw.total, '').trim(), '', 4),
+    title: limitStr(str(raw.title, '').trim(), '', 12),
+    subtitle: limitStr(str(raw.subtitle, '').trim(), '', 24),
+    holdMs: clamp(Math.round(num(raw.holdMs, 600)), 0, 2000),
+  };
+}
+
+/** 规范化引导角色：名称 ≤8 字、称号 ≤12 字、尺寸 48..200 设计像素 */
+export function normalizeGuideCharacter(raw: unknown, fallback: GuideCharacter, idFallback = 'default'): GuideCharacter {
+  const src = isPlainObject(raw) ? raw : {};
+  const name = str(src.name, fallback.name).trim();
+  return {
+    id: typeof src.id === 'string' && src.id.trim() ? src.id.trim().slice(0, 40) : idFallback,
+    name: limitStr(name || fallback.name, fallback.name, 8),
+    title: limitStr(str(src.title, fallback.title).trim(), fallback.title, 12),
+    avatarKind: isOneOf(src.avatarKind, ['emoji', 'icon', 'image'] as const, fallback.avatarKind),
+    avatar: limitStr(str(src.avatar, fallback.avatar), fallback.avatar, 120),
+    accent: hex(src.accent, fallback.accent),
+    position: isOneOf(src.position, ['left', 'right', 'top', 'bottom'] as const, fallback.position),
+    size: clamp(Math.round(num(src.size, fallback.size)), 48, 200),
+    expression: isOneOf(src.expression, ['neutral', 'happy', 'thinking', 'cheer'] as const, fallback.expression),
+  };
+}
+
+/** 规范化引导步骤触发器：仅保留对应类型需要的字段 */
+function normalizeGuideTrigger(raw: unknown): GuideTrigger {
+  if (!isPlainObject(raw)) return { kind: 'pageEnter' };
+  const kind = isOneOf(raw.kind, ['pageEnter', 'click', 'afterMs', 'afterAnswer', 'manual'] as const, 'pageEnter');
+  switch (kind) {
+    case 'click': {
+      const trigger: GuideTrigger = { kind: 'click' };
+      if (typeof raw.nodeId === 'string' && raw.nodeId) trigger.nodeId = raw.nodeId;
+      if (typeof raw.key === 'string' && raw.key) trigger.key = raw.key;
+      return trigger;
+    }
+    case 'afterMs':
+      return { kind: 'afterMs', ms: clamp(Math.round(num(raw.ms, 1000)), 0, 60000) };
+    case 'afterAnswer':
+      return { kind: 'afterAnswer', correct: bool(raw.correct, true) };
+    case 'manual':
+      return { kind: 'manual' };
+    case 'pageEnter':
+    default:
+      return { kind: 'pageEnter' };
+  }
+}
+
+/** 规范化单条引导步骤：文本 ≤54 字、自动推进 0..8000ms；空文本步骤丢弃 */
+function normalizeGuideStep(raw: unknown, seen: Set<string>): GuideStep | null {
+  if (!isPlainObject(raw)) return null;
+  const text = limitStr(str(raw.text, '').trim(), '', 54);
+  if (!text) return null;
+  const step: GuideStep = {
+    id: ensureId(raw.id, seen, 'gs'),
+    trigger: normalizeGuideTrigger(raw.trigger),
+    text,
+    emotion: isOneOf(raw.emotion, ['neutral', 'happy', 'thinking', 'cheer'] as const, 'neutral'),
+    autoAdvanceMs: clamp(Math.round(num(raw.autoAdvanceMs, 0)), 0, 8000),
+    skippable: bool(raw.skippable, true),
+    once: bool(raw.once, false),
+  };
+  if (typeof raw.anchorNodeId === 'string' && raw.anchorNodeId) step.anchorNodeId = raw.anchorNodeId;
+  return step;
+}
+
+/** 规范化页面级引导配置：每页最多 8 步；非对象时返回 undefined 表示不附加该字段 */
+export function normalizeGuideConfig(raw: unknown): GuideConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const seen = new Set<string>();
+  const steps: GuideStep[] = [];
+  if (Array.isArray(raw.steps)) {
+    for (const item of raw.steps) {
+      if (steps.length >= 8) break;
+      const step = normalizeGuideStep(item, seen);
+      if (step) steps.push(step);
+    }
+  }
+  return {
+    enabled: bool(raw.enabled, true),
+    characterId: str(raw.characterId, 'default').trim() || 'default',
+    steps,
+    bubbleSide: isOneOf(raw.bubbleSide, ['auto', 'left', 'right', 'top', 'bottom'] as const, 'auto'),
+    yOffset: clamp(num(raw.yOffset, 0), -400, 400),
+  };
+}
+
+/** 规范化页面级游戏化钩子：复用动作与条件规范化，每条最多 30 个动作 */
+export function normalizeGameHooks(raw: unknown): GameHook[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const hooks: GameHook[] = [];
+  for (const item of raw) {
+    if (hooks.length >= 20) break;
+    if (!isPlainObject(item)) continue;
+    const actions = normalizeActions(item.actions);
+    if (actions.length === 0) continue;
+    hooks.push({
+      id: ensureId(item.id, seen, 'gh'),
+      event: isOneOf(item.event, ['correct', 'wrong', 'levelUp', 'sessionEnd', 'pathComplete'] as const, 'correct'),
+      enabled: bool(item.enabled, true),
+      condition: normalizeCondition(item.condition),
+      actions,
+    });
+  }
+  return hooks;
+}
+
+function tierValue(value: unknown, fallback: PerfTier): PerfTier {
+  return value === 0 || value === 1 || value === 2 || value === 3 ? value : fallback;
+}
+
+/** 规范化徽章条件；结构不完整时返回 null 由调用方丢弃该徽章 */
+function normalizeBadgeCriterion(raw: unknown): BadgeCriterion | null {
+  if (!isPlainObject(raw)) return null;
+  const kind = str(raw.kind, '');
+  switch (kind) {
+    case 'completeAll':
+      return { kind: 'completeAll' };
+    case 'firstTryAccuracy': {
+      const criterion: BadgeCriterion = { kind: 'firstTryAccuracy', min: clamp(num(raw.min, 0.8), 0, 1) };
+      if (raw.minQuestions !== undefined) {
+        criterion.minQuestions = clamp(Math.round(num(raw.minQuestions, 1)), 1, 999);
+      }
+      return criterion;
+    }
+    case 'firstTryStreak':
+      return { kind: 'firstTryStreak', count: clamp(Math.round(num(raw.count, 3)), 1, 999) };
+    case 'comboPeak':
+      return { kind: 'comboPeak', count: clamp(Math.round(num(raw.count, 3)), 2, 99) };
+    case 'noHintPerfect': {
+      const criterion: BadgeCriterion = { kind: 'noHintPerfect' };
+      if (raw.minQuestions !== undefined) {
+        criterion.minQuestions = clamp(Math.round(num(raw.minQuestions, 1)), 1, 999);
+      }
+      return criterion;
+    }
+    case 'retryRecovery':
+      return { kind: 'retryRecovery', count: clamp(Math.round(num(raw.count, 1)), 1, 99) };
+    case 'scoreAtLeast':
+      return { kind: 'scoreAtLeast', points: clamp(Math.round(num(raw.points, 100)), 0, 100000) };
+    case 'hintFreeChapter': {
+      const chapterId = str(raw.chapterId, '').trim();
+      return chapterId ? { kind: 'hintFreeChapter', chapterId } : null;
+    }
+    case 'levelAtLeast':
+      return { kind: 'levelAtLeast', level: clamp(Math.round(num(raw.level, 2)), 1, 20) };
+    default:
+      return null;
+  }
+}
+
+/** 规范化完整游戏化设置：缺省字段按 createDefaultGameSettings 补齐，全部数值钳制到约定范围 */
+export function normalizeGameSettings(raw: unknown): GameSettings {
+  const d = createDefaultGameSettings();
+  const src = isPlainObject(raw) ? raw : {};
+
+  // —— 计分 ——
+  const scoringSrc = isPlainObject(src.scoring) ? src.scoring : {};
+  let attemptScores: number[] = [];
+  if (Array.isArray(scoringSrc.attemptScores)) {
+    attemptScores = scoringSrc.attemptScores
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .slice(0, 4)
+      .map((v) => clamp(v, 0, 100));
+  }
+  if (attemptScores.length < 2) attemptScores = [...d.scoring.attemptScores];
+  attemptScores.sort((a, b) => b - a);
+  const scoring = {
+    basePoints: clamp(Math.round(num(scoringSrc.basePoints, d.scoring.basePoints) / 5) * 5, 10, 1000),
+    attemptScores,
+    hintPenalty: Math.round(clamp(num(scoringSrc.hintPenalty, d.scoring.hintPenalty), 0, 0.5) * 1000) / 1000,
+    maxAttempts: clamp(Math.round(num(scoringSrc.maxAttempts, d.scoring.maxAttempts)), 1, 3),
+    defaultWeight: clamp(num(scoringSrc.defaultWeight, d.scoring.defaultWeight), 0.25, 2),
+    defaultRequired: bool(scoringSrc.defaultRequired, d.scoring.defaultRequired),
+  };
+
+  // —— 连击 ——
+  const comboSrc = isPlainObject(src.combo) ? src.combo : {};
+  let tiers: { threshold: number; multiplier: number }[] = [];
+  if (Array.isArray(comboSrc.tiers)) {
+    const seenThresholds = new Set<number>();
+    for (const item of comboSrc.tiers) {
+      if (tiers.length >= 6) break;
+      if (!isPlainObject(item)) continue;
+      const threshold = clamp(Math.round(num(item.threshold, 3)), 2, 99);
+      if (seenThresholds.has(threshold)) continue;
+      seenThresholds.add(threshold);
+      tiers.push({ threshold, multiplier: clamp(num(item.multiplier, 1), 1, 5) });
+    }
+    tiers.sort((a, b) => a.threshold - b.threshold);
+  } else {
+    tiers = d.combo.tiers.map((item) => ({ ...item }));
+  }
+  let xpMilestones: { threshold: number; xp: number }[] = [];
+  if (Array.isArray(comboSrc.xpMilestones)) {
+    const seenMilestones = new Set<number>();
+    for (const item of comboSrc.xpMilestones) {
+      if (xpMilestones.length >= 6) break;
+      if (!isPlainObject(item)) continue;
+      const threshold = clamp(Math.round(num(item.threshold, 3)), 1, 99);
+      if (seenMilestones.has(threshold)) continue;
+      seenMilestones.add(threshold);
+      xpMilestones.push({ threshold, xp: clamp(Math.round(num(item.xp, 0)), 0, 200) });
+    }
+    xpMilestones.sort((a, b) => a.threshold - b.threshold);
+  } else {
+    xpMilestones = d.combo.xpMilestones.map((item) => ({ ...item }));
+  }
+  const combo = {
+    enabled: bool(comboSrc.enabled, d.combo.enabled),
+    tiers,
+    resetOnWrong: bool(comboSrc.resetOnWrong, d.combo.resetOnWrong),
+    carryAcrossPages: bool(comboSrc.carryAcrossPages, d.combo.carryAcrossPages),
+    xpMilestones,
+    xpCapRatio: clamp(num(comboSrc.xpCapRatio, d.combo.xpCapRatio), 0, 0.5),
+  };
+
+  // —— 经验 ——
+  const xpSrc = isPlainObject(src.xp) ? src.xp : {};
+  let thresholds: number[] = [];
+  if (Array.isArray(xpSrc.thresholds)) {
+    const sorted = xpSrc.thresholds
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .map((v) => Math.max(0, Math.round(v)))
+      .sort((a, b) => a - b)
+      .slice(0, 8);
+    thresholds = [0];
+    for (const value of sorted) {
+      if (value > thresholds[thresholds.length - 1]) thresholds.push(value);
+    }
+  }
+  if (thresholds.length < 2 || thresholds[thresholds.length - 1] <= 0) {
+    thresholds = [...d.xp.thresholds];
+  }
+  let attemptFactors: number[] = [];
+  if (Array.isArray(xpSrc.attemptFactors)) {
+    attemptFactors = xpSrc.attemptFactors
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .slice(0, 4)
+      .map((v) => clamp(v, 0, 1));
+  }
+  if (attemptFactors.length < 2) attemptFactors = [...d.xp.attemptFactors];
+  attemptFactors.sort((a, b) => b - a);
+  const xpMin = clamp(Math.round(num(xpSrc.perQuestionMin, d.xp.perQuestionMin)), 5, 100);
+  const xpMax = clamp(Math.round(num(xpSrc.perQuestionMax, d.xp.perQuestionMax)), 25, 500);
+  const rollSrc = isPlainObject(xpSrc.roll) ? xpSrc.roll : {};
+  const xp = {
+    thresholds,
+    targetRatio: clamp(num(xpSrc.targetRatio, d.xp.targetRatio), 1.1, 1.25),
+    attemptFactors,
+    perQuestionMin: xpMin,
+    perQuestionMax: Math.max(xpMin, xpMax),
+    completionBonus: clamp(Math.round(num(xpSrc.completionBonus, d.xp.completionBonus)), 0, 100),
+    zeroAfterCompleted: bool(xpSrc.zeroAfterCompleted, d.xp.zeroAfterCompleted),
+    roll: {
+      baseSec: clamp(num(rollSrc.baseSec, d.xp.roll.baseSec), 0, 3),
+      perDecadeSec: clamp(num(rollSrc.perDecadeSec, d.xp.roll.perDecadeSec), 0, 1),
+      capSec: clamp(num(rollSrc.capSec, d.xp.roll.capSec), 0.1, 5),
+    },
+  };
+
+  // —— 星级 ——
+  const starsSrc = isPlainObject(src.stars) ? src.stars : {};
+  const twoStar = clamp(num(starsSrc.twoStarAccuracy, d.stars.twoStarAccuracy), 0.5, 0.95);
+  const stars = {
+    enabled: bool(starsSrc.enabled, d.stars.enabled),
+    requireAllRequired: bool(starsSrc.requireAllRequired, d.stars.requireAllRequired),
+    twoStarAccuracy: twoStar,
+    threeStarAccuracy: Math.max(twoStar, clamp(num(starsSrc.threeStarAccuracy, d.stars.threeStarAccuracy), 0.7, 1)),
+    threeStarNoHint: bool(starsSrc.threeStarNoHint, d.stars.threeStarNoHint),
+  };
+
+  // —— 徽章 ——
+  const badgesSrc = isPlainObject(src.badges) ? src.badges : {};
+  const badgeSeen = new Set<string>();
+  const badgeItems: BadgeDefinition[] = [];
+  if (Array.isArray(badgesSrc.items)) {
+    for (const item of badgesSrc.items) {
+      if (badgeItems.length >= 10) break;
+      if (!isPlainObject(item)) continue;
+      const criterion = normalizeBadgeCriterion(item.criterion);
+      if (!criterion) continue;
+      const id = ensureId(item.id, badgeSeen, 'b');
+      const nameRaw = str(item.name, '').trim();
+      const iconName = str(item.icon, '');
+      const badge: BadgeDefinition = {
+        id,
+        name: limitStr(nameRaw || '徽章', '徽章', 8),
+        description: limitStr(str(item.description, '').trim(), '', 24),
+        icon: ICONS[iconName] ? iconName : 'sparkles',
+        criterion,
+      };
+      if (bool(item.hidden, false)) badge.hidden = true;
+      badgeItems.push(badge);
+    }
+  }
+  const badges = {
+    enabled: bool(badgesSrc.enabled, d.badges.enabled),
+    items: badgeItems,
+    toastMs: clamp(Math.round(num(badgesSrc.toastMs, d.badges.toastMs)), 1200, 4000),
+    maxPerSession: clamp(Math.round(num(badgesSrc.maxPerSession, d.badges.maxPerSession)), 1, 20),
+  };
+
+  // —— HUD ——
+  const hudSrc = isPlainObject(src.hud) ? src.hud : {};
+  const goalSrc = isPlainObject(hudSrc.goalCard) ? hudSrc.goalCard : {};
+  const goalPoints: string[] = [];
+  if (Array.isArray(goalSrc.points)) {
+    for (const item of goalSrc.points) {
+      if (goalPoints.length >= 3) break;
+      if (typeof item !== 'string') continue;
+      const text = limitStr(item.trim(), '', 30);
+      if (text) goalPoints.push(text);
+    }
+  }
+  const hud = {
+    enabled: bool(hudSrc.enabled, d.hud.enabled),
+    position: isOneOf(hudSrc.position, ['top-left', 'top-center', 'top-right'] as const, d.hud.position),
+    showXp: bool(hudSrc.showXp, d.hud.showXp),
+    showLevel: bool(hudSrc.showLevel, d.hud.showLevel),
+    showScore: bool(hudSrc.showScore, d.hud.showScore),
+    showCombo: bool(hudSrc.showCombo, d.hud.showCombo),
+    showProgress: bool(hudSrc.showProgress, d.hud.showProgress),
+    comboDisplay: isOneOf(hudSrc.comboDisplay, ['chip', 'flame'] as const, d.hud.comboDisplay),
+    scale: clamp(num(hudSrc.scale, d.hud.scale), 0.75, 1.5),
+    hideOnCover: bool(hudSrc.hideOnCover, d.hud.hideOnCover),
+    hidePages: stringArray(hudSrc.hidePages, []).filter((id) => id.length > 0),
+    goalCard: {
+      enabled: bool(goalSrc.enabled, d.hud.goalCard.enabled),
+      title: limitStr(str(goalSrc.title, '').trim(), '', 30),
+      points: goalPoints,
+      minutes: clamp(Math.round(num(goalSrc.minutes, 0)), 0, 600),
+      rewardPreview: limitStr(str(goalSrc.rewardPreview, '').trim(), '', 40),
+    },
+  };
+
+  // —— 学习路径 ——
+  const pathSrc = isPlainObject(src.learningPath) ? src.learningPath : {};
+  const pathSeen = new Set<string>();
+  const pathNodes: { id: string; label: string; pageId: string; required: boolean }[] = [];
+  if (Array.isArray(pathSrc.nodes)) {
+    for (const item of pathSrc.nodes) {
+      if (pathNodes.length >= 7) break;
+      if (!isPlainObject(item)) continue;
+      pathNodes.push({
+        id: ensureId(item.id, pathSeen, 'lp'),
+        label: limitStr(str(item.label, '').trim(), '', 6),
+        pageId: str(item.pageId, ''),
+        required: bool(item.required, true),
+      });
+    }
+  }
+  const learningPath = {
+    enabled: bool(pathSrc.enabled, d.learningPath.enabled),
+    nodes: pathNodes,
+    groupBy: isOneOf(pathSrc.groupBy, ['chapter', 'none'] as const, d.learningPath.groupBy),
+    showLabels: bool(pathSrc.showLabels, d.learningPath.showLabels),
+  };
+
+  // —— 结算 ——
+  const resultsSrc = isPlainObject(src.results) ? src.results : {};
+  const ACT_IDS: ResultsActId[] = ['report', 'stars', 'xp', 'cta'];
+  const rawActs = Array.isArray(resultsSrc.acts) ? resultsSrc.acts : [];
+  const acts = ACT_IDS.map((id) => {
+    const def = d.results.acts.find((item) => item.id === id)!;
+    const found = rawActs.find((item): item is Record<string, unknown> => isPlainObject(item) && item.id === id);
+    return {
+      id,
+      enabled: bool(found?.enabled, def.enabled),
+      durationMs: clamp(Math.round(num(found?.durationMs, def.durationMs)), 120, 4000),
+    };
+  });
+  const results: GameSettings['results'] = {
+    enabled: bool(resultsSrc.enabled, d.results.enabled),
+    trigger: isOneOf(resultsSrc.trigger, ['end', 'page', 'manual'] as const, d.results.trigger),
+    delayMs: clamp(Math.round(num(resultsSrc.delayMs, d.results.delayMs)), 0, 3000),
+    acts,
+    skippable: bool(resultsSrc.skippable, d.results.skippable),
+    fullscreenCelebration: bool(resultsSrc.fullscreenCelebration, d.results.fullscreenCelebration),
+    showScore: bool(resultsSrc.showScore, d.results.showScore),
+    showAccuracy: bool(resultsSrc.showAccuracy, d.results.showAccuracy),
+    showCombo: bool(resultsSrc.showCombo, d.results.showCombo),
+    showTime: bool(resultsSrc.showTime, d.results.showTime),
+    showWrongList: bool(resultsSrc.showWrongList, d.results.showWrongList),
+    showBadges: bool(resultsSrc.showBadges, d.results.showBadges),
+    autoOpenOnce: bool(resultsSrc.autoOpenOnce, d.results.autoOpenOnce),
+    ctaText: limitStr(str(resultsSrc.ctaText, d.results.ctaText).trim() || d.results.ctaText, d.results.ctaText, 12),
+    ctaAction: isOneOf(resultsSrc.ctaAction, ['restart', 'nextPage', 'none'] as const, d.results.ctaAction),
+    scrimAlpha: clamp(num(resultsSrc.scrimAlpha, d.results.scrimAlpha), 0.5, 0.95),
+    reopenShortcut: limitStr(str(resultsSrc.reopenShortcut, d.results.reopenShortcut).trim().toLowerCase() || d.results.reopenShortcut, d.results.reopenShortcut, 1),
+  };
+  if (typeof resultsSrc.pageId === 'string' && resultsSrc.pageId) results.pageId = resultsSrc.pageId;
+
+  // —— 引导 ——
+  const guideSrc = isPlainObject(src.guide) ? src.guide : {};
+  const guideChars: GuideCharacter[] = [];
+  const charSeen = new Set<string>();
+  if (Array.isArray(guideSrc.characters)) {
+    for (const item of guideSrc.characters) {
+      if (guideChars.length >= 4) break;
+      if (!isPlainObject(item)) continue;
+      const character = normalizeGuideCharacter(item, d.guide.defaultCharacter, 'guide');
+      if (charSeen.has(character.id)) continue;
+      charSeen.add(character.id);
+      guideChars.push(character);
+    }
+  }
+  const bubbleSrc = isPlainObject(guideSrc.bubble) ? guideSrc.bubble : {};
+  const guide = {
+    enabled: bool(guideSrc.enabled, d.guide.enabled),
+    defaultCharacter: normalizeGuideCharacter(guideSrc.defaultCharacter, DEFAULT_GUIDE_CHARACTER, 'default'),
+    characters: guideChars,
+    bubble: {
+      background: hex(bubbleSrc.background, d.guide.bubble.background),
+      color: hex(bubbleSrc.color, d.guide.bubble.color),
+      border: hex(bubbleSrc.border, d.guide.bubble.border),
+      radius: clamp(Math.round(num(bubbleSrc.radius, d.guide.bubble.radius)), 8, 32),
+      maxWidth: clamp(Math.round(num(bubbleSrc.maxWidth, d.guide.bubble.maxWidth)), 240, 720),
+      fontSize: clamp(Math.round(num(bubbleSrc.fontSize, d.guide.bubble.fontSize)), 14, 32),
+    },
+    typingSpeed: clamp(num(guideSrc.typingSpeed, d.guide.typingSpeed), 0, 60),
+    skippable: bool(guideSrc.skippable, d.guide.skippable),
+    hideOnPages: stringArray(guideSrc.hideOnPages, []).filter((id) => id.length > 0),
+  };
+
+  // —— 声音 ——
+  const soundSrc = isPlainObject(src.sound) ? src.sound : {};
+  const musicSrc = isPlainObject(soundSrc.music) ? soundSrc.music : {};
+  const cues: GameSettings['sound']['cues'] = {};
+  if (isPlainObject(soundSrc.cues)) {
+    for (const cue of SFX_CUE_IDS) {
+      const item = soundSrc.cues[cue];
+      if (!isPlainObject(item)) continue;
+      const override: { enabled?: boolean; gain?: number; pitchSemitones?: number } = {};
+      if (typeof item.enabled === 'boolean') override.enabled = item.enabled;
+      if (typeof item.gain === 'number' && Number.isFinite(item.gain)) override.gain = clamp(item.gain, 0, 2);
+      if (typeof item.pitchSemitones === 'number' && Number.isFinite(item.pitchSemitones)) {
+        override.pitchSemitones = clamp(item.pitchSemitones, -24, 24);
+      }
+      if (Object.keys(override).length > 0) cues[cue] = override;
+    }
+  }
+  const sound = {
+    enabled: bool(soundSrc.enabled, d.sound.enabled),
+    volume: clamp(num(soundSrc.volume, d.sound.volume), 0, 1),
+    mutedByDefault: bool(soundSrc.mutedByDefault, d.sound.mutedByDefault),
+    throttleMs: clamp(Math.round(num(soundSrc.throttleMs, d.sound.throttleMs)), 0, 120),
+    maxVoices: clamp(Math.round(num(soundSrc.maxVoices, d.sound.maxVoices)), 4, 16),
+    music: {
+      enabled: bool(musicSrc.enabled, d.sound.music.enabled),
+      volume: clamp(num(musicSrc.volume, d.sound.music.volume), 0, 0.5),
+    },
+    cues,
+    unlockOnFirstGesture: bool(soundSrc.unlockOnFirstGesture, d.sound.unlockOnFirstGesture),
+    persistPreference: bool(soundSrc.persistPreference, d.sound.persistPreference),
+  };
+
+  // —— 反馈 ——
+  const feedbackSrc = isPlainObject(src.feedback) ? src.feedback : {};
+  const particlesSrc = isPlainObject(feedbackSrc.particles) ? feedbackSrc.particles : {};
+  const floatSrc = isPlainObject(feedbackSrc.floatText) ? feedbackSrc.floatText : {};
+  const shakeSrc = isPlainObject(feedbackSrc.screenShake) ? feedbackSrc.screenShake : {};
+  const feedback = {
+    enabled: bool(feedbackSrc.enabled, d.feedback.enabled),
+    intensity: isOneOf(feedbackSrc.intensity, ['auto', 'light', 'heavy'] as const, d.feedback.intensity),
+    particles: {
+      enabled: bool(particlesSrc.enabled, d.feedback.particles.enabled),
+      maxActive: clamp(Math.round(num(particlesSrc.maxActive, d.feedback.particles.maxActive)), 0, 400),
+      scale: clamp(num(particlesSrc.scale, d.feedback.particles.scale), 0.25, 2),
+    },
+    floatText: {
+      enabled: bool(floatSrc.enabled, d.feedback.floatText.enabled),
+      maxActive: clamp(Math.round(num(floatSrc.maxActive, d.feedback.floatText.maxActive)), 0, 16),
+    },
+    elasticScale: bool(feedbackSrc.elasticScale, d.feedback.elasticScale),
+    screenShake: {
+      enabled: bool(shakeSrc.enabled, d.feedback.screenShake.enabled),
+      maxOffsetPx: clamp(Math.round(num(shakeSrc.maxOffsetPx, d.feedback.screenShake.maxOffsetPx)), 4, 18),
+      decayPerSec: clamp(num(shakeSrc.decayPerSec, d.feedback.screenShake.decayPerSec), 0.2, 5),
+    },
+    flash: bool(feedbackSrc.flash, d.feedback.flash),
+    firstFeedbackBudgetMs: clamp(Math.round(num(feedbackSrc.firstFeedbackBudgetMs, d.feedback.firstFeedbackBudgetMs)), 60, 200),
+    soundBudgetMs: clamp(Math.round(num(feedbackSrc.soundBudgetMs, d.feedback.soundBudgetMs)), 30, 120),
+    visualBudgetMs: clamp(Math.round(num(feedbackSrc.visualBudgetMs, d.feedback.visualBudgetMs)), 30, 120),
+    throttleMs: clamp(Math.round(num(feedbackSrc.throttleMs, d.feedback.throttleMs)), 50, 300),
+    showFloatingXp: bool(feedbackSrc.showFloatingXp, d.feedback.showFloatingXp),
+  };
+
+  // —— 动效档位 ——
+  const motionSrc = isPlainObject(src.motion) ? src.motion : {};
+  const motion = {
+    level: isOneOf(motionSrc.level, ['auto', 'full', 'calm', 'off'] as const, d.motion.level),
+    respectSystem: bool(motionSrc.respectSystem, d.motion.respectSystem),
+  };
+
+  // —— 课堂 ——
+  const classroomSrc = isPlainObject(src.classroom) ? src.classroom : {};
+  const teams: { id: string; name: string }[] = [];
+  const teamSeen = new Set<string>();
+  if (Array.isArray(classroomSrc.teams)) {
+    for (const item of classroomSrc.teams) {
+      if (teams.length >= 6) break;
+      if (!isPlainObject(item)) continue;
+      teams.push({
+        id: ensureId(item.id, teamSeen, 'team'),
+        name: limitStr(str(item.name, '').trim() || '小组', '小组', 8),
+      });
+    }
+  }
+  const timerSrc = isPlainObject(classroomSrc.timerByType) ? classroomSrc.timerByType : {};
+  const classroom = {
+    leaderboard: isOneOf(classroomSrc.leaderboard, ['off', 'top3', 'top5', 'selfOnly'] as const, d.classroom.leaderboard),
+    teamMode: bool(classroomSrc.teamMode, d.classroom.teamMode),
+    teams,
+    anonymousCode: bool(classroomSrc.anonymousCode, d.classroom.anonymousCode),
+    accuracyFirst: bool(classroomSrc.accuracyFirst, d.classroom.accuracyFirst),
+    timerByType: {
+      conceptSec: clamp(Math.round(num(timerSrc.conceptSec, d.classroom.timerByType.conceptSec)), 0, 600),
+      calcSec: clamp(Math.round(num(timerSrc.calcSec, d.classroom.timerByType.calcSec)), 0, 600),
+      advancedSec: clamp(Math.round(num(timerSrc.advancedSec, d.classroom.timerByType.advancedSec)), 0, 600),
+    },
+    hostControls: bool(classroomSrc.hostControls, d.classroom.hostControls),
+    projectionMode: bool(classroomSrc.projectionMode, d.classroom.projectionMode),
+  };
+
+  // —— 主题 ——
+  const themeSrc = isPlainObject(src.theme) ? src.theme : {};
+  const theme = {
+    preset: isOneOf(themeSrc.preset, ['classroom', 'playful', 'calm', 'contrast', 'tech', 'custom'] as const, d.theme.preset),
+    accent: hex(themeSrc.accent, d.theme.accent),
+    accent2: hex(themeSrc.accent2, d.theme.accent2),
+    surface: hex(themeSrc.surface, d.theme.surface),
+    text: hex(themeSrc.text, d.theme.text),
+    radius: clamp(Math.round(num(themeSrc.radius, d.theme.radius)), 0, 40),
+    hudStyle: isOneOf(themeSrc.hudStyle, ['pill', 'card', 'minimal'] as const, d.theme.hudStyle),
+    motionIntensity: clamp(num(themeSrc.motionIntensity, d.theme.motionIntensity), 0, 1.25),
+  };
+
+  // —— 性能 ——
+  const perfSrc = isPlainObject(src.perf) ? src.perf : {};
+  const ruleSrc = isPlainObject(perfSrc.initialTierRules) ? perfSrc.initialTierRules : {};
+  const perf = {
+    enabled: bool(perfSrc.enabled, d.perf.enabled),
+    windowFrames: clamp(Math.round(num(perfSrc.windowFrames, d.perf.windowFrames)), 10, 240),
+    sampleEveryFrames: clamp(Math.round(num(perfSrc.sampleEveryFrames, d.perf.sampleEveryFrames)), 5, 120),
+    degradeSustainMs: clamp(Math.round(num(perfSrc.degradeSustainMs, d.perf.degradeSustainMs)), 200, 20000),
+    recoverSustainMs: clamp(Math.round(num(perfSrc.recoverSustainMs, d.perf.recoverSustainMs)), 500, 30000),
+    tierChangeCooldownMs: clamp(Math.round(num(perfSrc.tierChangeCooldownMs, d.perf.tierChangeCooldownMs)), 0, 10000),
+    avgDegradeMs: clamp(num(perfSrc.avgDegradeMs, d.perf.avgDegradeMs), 4, 50),
+    p95DegradeMs: clamp(num(perfSrc.p95DegradeMs, d.perf.p95DegradeMs), 4, 60),
+    avgRecoverMs: clamp(num(perfSrc.avgRecoverMs, d.perf.avgRecoverMs), 2, 40),
+    initialTierRules: {
+      maxHardwareConcurrency: clamp(Math.round(num(ruleSrc.maxHardwareConcurrency, d.perf.initialTierRules.maxHardwareConcurrency)), 1, 64),
+      maxDeviceMemoryGb: clamp(num(ruleSrc.maxDeviceMemoryGb, d.perf.initialTierRules.maxDeviceMemoryGb), 0.5, 64),
+      lowEndTier: tierValue(ruleSrc.lowEndTier, d.perf.initialTierRules.lowEndTier),
+      perfLowTier: tierValue(ruleSrc.perfLowTier, d.perf.initialTierRules.perfLowTier),
+      perfHighTier: tierValue(ruleSrc.perfHighTier, d.perf.initialTierRules.perfHighTier),
+    },
+    tier1ResolutionScale: clamp(num(perfSrc.tier1ResolutionScale, d.perf.tier1ResolutionScale), 0.3, 1),
+    tier2ResolutionScale: clamp(num(perfSrc.tier2ResolutionScale, d.perf.tier2ResolutionScale), 0.3, 1),
+    tier3ResolutionScale: clamp(num(perfSrc.tier3ResolutionScale, d.perf.tier3ResolutionScale), 0.3, 1),
+    tier2ParticleFactor: clamp(num(perfSrc.tier2ParticleFactor, d.perf.tier2ParticleFactor), 0.05, 1),
+    tier3ParticleFactor: clamp(num(perfSrc.tier3ParticleFactor, d.perf.tier3ParticleFactor), 0.05, 1),
+    tier2FloatTextFactor: clamp(num(perfSrc.tier2FloatTextFactor, d.perf.tier2FloatTextFactor), 0.05, 1),
+    tier3FloatTextFactor: clamp(num(perfSrc.tier3FloatTextFactor, d.perf.tier3FloatTextFactor), 0.05, 1),
+    tier3MaxFps: clamp(Math.round(num(perfSrc.tier3MaxFps, d.perf.tier3MaxFps)), 1, 120),
+    filtersDisabledFromTier: tierValue(perfSrc.filtersDisabledFromTier, d.perf.filtersDisabledFromTier),
+    projectionParticleFactor: clamp(num(perfSrc.projectionParticleFactor, d.perf.projectionParticleFactor), 0.1, 1),
+  };
+
+  return {
+    enabled: bool(src.enabled, d.enabled),
+    version: 1,
+    scoring,
+    combo,
+    xp,
+    stars,
+    badges,
+    hud,
+    learningPath,
+    results,
+    guide,
+    sound,
+    feedback,
+    motion,
+    classroom,
+    theme,
+    perf,
+  };
 }
 
 function normalizeShadowAndFilters(clean: Record<string, unknown>, raw: Record<string, unknown>): void {
@@ -723,6 +1411,8 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
     case 'quizChoice': {
       clean.prefix = str(raw.prefix, '');
       clean.question = str(raw.question, '');
+      // 判题行为：旧项目缺省补齐默认值，显式配置按白名单与范围规范化
+      clean.behavior = normalizeQuizBehavior(raw.behavior);
       const rawOptions = Array.isArray(raw.options) ? raw.options : [];
       const optionSeen = new Set<string>();
       const options = rawOptions
@@ -912,6 +1602,8 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
     case 'fillBlank': {
       clean.prefix = limitStr(raw.prefix, '', 300);
       clean.question = limitStr(raw.question, '', 2000);
+      // 判题行为：旧项目缺省补齐默认值，显式配置按白名单与范围规范化
+      clean.behavior = normalizeQuizBehavior(raw.behavior);
       const blanksSource = Array.isArray(raw.blanks) ? raw.blanks : (defaults.blanks as unknown[]);
       const blanksSeen = new Set<string>();
       const blanks: FillBlankItem[] = [];
@@ -964,6 +1656,8 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
     }
     case 'sortable': {
       clean.prompt = limitStr(raw.prompt, '', 2000);
+      // 判题行为：旧项目缺省补齐默认值，显式配置按白名单与范围规范化
+      clean.behavior = normalizeQuizBehavior(raw.behavior);
       const itemsSource = Array.isArray(raw.items) ? raw.items : (defaults.items as unknown[]);
       const itemsSeen = new Set<string>();
       const items: SortableItem[] = [];
@@ -1018,6 +1712,8 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.prompt = limitStr(raw.prompt, '', 2000);
       clean.leftTitle = limitStr(raw.leftTitle, '概念', 300);
       clean.rightTitle = limitStr(raw.rightTitle, '说明', 300);
+      // 判题行为：旧项目缺省补齐默认值，显式配置按白名单与范围规范化
+      clean.behavior = normalizeQuizBehavior(raw.behavior);
       const pairsSource = Array.isArray(raw.pairs) ? raw.pairs : (defaults.pairs as unknown[]);
       const pairsSeen = new Set<string>();
       const pairs: MatchPair[] = [];
@@ -1083,11 +1779,16 @@ export function normalizeNodes(raw: unknown): SceneNode[] {
 
 function normalizeTransition(raw: unknown, fallback: PageTransition): PageTransition {
   if (!isPlainObject(raw)) return { ...fallback };
-  return {
+  const result: PageTransition = {
     type: isOneOf(raw.type, TRANSITION_TYPES, fallback.type),
     duration: clamp(num(raw.duration, fallback.duration), 0, 10000),
     easing: isOneOf(raw.easing, EASING_KEYS, fallback.easing),
   };
+  // 退出占比仅在原数据显式存在且为数字时写入，避免改变旧项目的序列化结果
+  if (typeof raw.exitRatio === 'number' && Number.isFinite(raw.exitRatio)) {
+    result.exitRatio = clamp(raw.exitRatio, 0.25, 0.4);
+  }
+  return result;
 }
 
 function normalizeBackground(raw: unknown): PageBackground {
@@ -1163,9 +1864,14 @@ function normalizeVariables(raw: unknown): Variable[] {
 
 function normalizeSettings(raw: unknown): ProjectSettings {
   if (!isPlainObject(raw)) return { defaultTransition: { ...DEFAULT_TRANSITION } };
-  return {
+  const settings: ProjectSettings = {
     defaultTransition: normalizeTransition(raw.defaultTransition, DEFAULT_TRANSITION),
   };
+  // 仅当原数据显式带 game 字段时才附加游戏化配置，旧项目保持原样
+  if (Object.prototype.hasOwnProperty.call(raw, 'game')) {
+    settings.game = normalizeGameSettings(raw.game);
+  }
+  return settings;
 }
 
 /** 规范化完整项目对象；要求输入至少包含页面数组，否则视为无效项目 */
@@ -1193,6 +1899,15 @@ export function normalizeProject(raw: unknown): Project {
       autoAdvanceSec: clamp(num(item.autoAdvanceSec, 0), 0, 3600),
       narration: null,
     };
+    // 页面级扩展字段：原数据显式存在时才附加并规范化
+    const beat = normalizePageBeat(item.beat);
+    if (beat) page.beat = beat;
+    const guideConfig = normalizeGuideConfig(item.guide);
+    if (guideConfig) page.guide = guideConfig;
+    const chapter = normalizeChapterCard(item.chapter);
+    if (chapter) page.chapter = chapter;
+    const gameHooks = normalizeGameHooks(item.gameHooks);
+    if (gameHooks.length > 0) page.gameHooks = gameHooks;
     if (page.background.imageAssetId && !imageIds.has(page.background.imageAssetId)) {
       page.background.imageAssetId = '';
       if (page.background.type === 'image') page.background.type = 'solid';
@@ -1241,4 +1956,154 @@ export function parseProjectFile(text: string): Project {
     throw new Error('项目文件不是有效的 JSON 内容');
   }
   return normalizeProject(raw);
+}
+
+/** 游戏化配置校验问题：field 为定位路径（供界面高亮/跳转），message 为中文提示 */
+export interface GameValidationIssue {
+  level: 'warn' | 'error';
+  field: string;
+  message: string;
+}
+
+/** 四类可计分判题节点类型集合 */
+const SCORABLE_QUESTION_TYPES: ReadonlySet<NodeType> = new Set<NodeType>(['quizChoice', 'fillBlank', 'sortable', 'matching']);
+
+/**
+ * 校验游戏化设置、页面节奏/转场、题型答题行为、徽章与学习路径配置：
+ * 纯函数，不修改项目；warn 表示可继续使用但影响体验或性能预算，error 表示引用或唯一性损坏。
+ */
+export function validateGameSettings(project: Project): GameValidationIssue[] {
+  const issues: GameValidationIssue[] = [];
+  const push = (level: GameValidationIssue['level'], field: string, message: string): void => {
+    issues.push({ level, field, message });
+  };
+  const pages = Array.isArray(project?.pages) ? project.pages : [];
+  const game = project?.settings?.game;
+  let scorableCount = 0;
+
+  pages.forEach((page, pageIndex) => {
+    const label = `第 ${pageIndex + 1} 页「${page.name}」`;
+    const pageField = `pages.${page.id}`;
+    // 转场：非 none / 非章节页的常规转场不应超过 600ms
+    const transition = page.transition;
+    if (transition && transition.type !== 'none' && transition.type !== 'chapter' && transition.duration > 600) {
+      push('warn', `${pageField}.transition.duration`, `${label}的转场时长 ${transition.duration}ms 超过 600ms，建议缩短以免拖慢节奏`);
+    }
+    // 节奏编排：首屏预算高于建议值，或实际首屏仍超出预算
+    const beat = page.beat;
+    if (beat && beat.enabled) {
+      if (beat.firstScreenBudgetMs > 800) {
+        push('warn', `${pageField}.beat.firstScreenBudgetMs`, `${label}的首屏预算 ${beat.firstScreenBudgetMs}ms 超过 800ms，低端设备首屏等待会偏长`);
+      }
+      const timeline = compileBeatSchedule(page.nodes, beat, { reducedMotion: false });
+      if (timeline.tracks.length > 0 && timeline.firstScreenMs > beat.firstScreenBudgetMs + 0.5) {
+        push(
+          'warn',
+          `${pageField}.beat.firstScreenBudgetMs`,
+          `${label}首屏实际需要 ${Math.round(timeline.firstScreenMs)}ms，超出预算 ${beat.firstScreenBudgetMs}ms`,
+        );
+      }
+    }
+    const nodes = flattenNodes(page.nodes ?? []);
+    // 每页无限循环动画不超过 3 个，避免 ticker 常亮耗电
+    const infiniteClips = nodes.reduce(
+      (sum, node) => sum + node.animations.filter((clip) => clip.enabled && clip.repeat === -1).length,
+      0,
+    );
+    if (infiniteClips > 3) {
+      push('warn', `${pageField}.nodes`, `${label}有 ${infiniteClips} 个无限循环动画，超过每页 3 个上限，建议改为有限次重复`);
+    }
+    // 题型答题行为：计分节点统计、提示数量/长度与范围告警
+    for (const node of nodes) {
+      if (!SCORABLE_QUESTION_TYPES.has(node.type)) continue;
+      const behavior = (node as { behavior?: QuizBehavior }).behavior;
+      if (!behavior) {
+        scorableCount += 1;
+        continue;
+      }
+      if (behavior.scored !== false) scorableCount += 1;
+      const nodeField = `${pageField}.nodes.${node.id}.behavior`;
+      const hints = Array.isArray(behavior.hints) ? behavior.hints : [];
+      if (hints.length > 3) {
+        push('warn', `${nodeField}.hints`, `${label}的「${node.name}」提示有 ${hints.length} 条，超过 3 条上限`);
+      }
+      hints.forEach((hint, index) => {
+        if (hint.length > 60) {
+          push('warn', `${nodeField}.hints`, `${label}的「${node.name}」第 ${index + 1} 条提示 ${hint.length} 字，超过 60 字上限`);
+        }
+      });
+      if (!Number.isFinite(behavior.attempts) || behavior.attempts < 1 || behavior.attempts > 3) {
+        push('warn', `${nodeField}.attempts`, `${label}的「${node.name}」尝试次数需在 1–3 之间`);
+      }
+      if (!Number.isFinite(behavior.scoreWeight) || behavior.scoreWeight < 0.25 || behavior.scoreWeight > 2) {
+        push('warn', `${nodeField}.scoreWeight`, `${label}的「${node.name}」分值权重需在 0.25–2 之间`);
+      }
+      if (!Number.isFinite(behavior.timeLimitSec) || behavior.timeLimitSec < 0 || behavior.timeLimitSec > 600) {
+        push('warn', `${nodeField}.timeLimitSec`, `${label}的「${node.name}」限时需在 0–600 秒之间`);
+      }
+    }
+  });
+
+  if (!game) return issues;
+  // 已启用游戏化却没有任何可计分题，HUD 的分数与进度不会增长
+  if (game.enabled && scorableCount === 0) {
+    push('warn', 'game.enabled', '已启用游戏化，但项目里没有可计分的答题节点（选择题、填空题、排序题或连线题）');
+  }
+  // 徽章：建议 5–10 枚，ID 唯一、名称/描述/图标合法
+  if (game.badges.enabled) {
+    const items = game.badges.items ?? [];
+    if (items.length < 5 || items.length > 10) {
+      push('warn', 'game.badges.items', `徽章数量为 ${items.length} 枚，建议 5–10 枚以保持收集节奏`);
+    }
+    const seen = new Set<string>();
+    items.forEach((badge, index) => {
+      if (seen.has(badge.id)) {
+        push('error', `game.badges.items.${index}.id`, `第 ${index + 1} 枚徽章「${badge.name || badge.id}」的 ID 与其他徽章重复`);
+      }
+      seen.add(badge.id);
+      if (!badge.name || badge.name.length > 8) {
+        push('warn', `game.badges.items.${index}.name`, `第 ${index + 1} 枚徽章名称需为 1–8 个字`);
+      }
+      if (badge.description.length > 24) {
+        push('warn', `game.badges.items.${index}.description`, `徽章「${badge.name}」的描述 ${badge.description.length} 字，建议不超过 24 字`);
+      }
+      if (!Object.prototype.hasOwnProperty.call(ICONS, badge.icon)) {
+        push('warn', `game.badges.items.${index}.icon`, `徽章「${badge.name}」的图标「${badge.icon}」不在内置图标中`);
+      }
+    });
+  }
+  // 学习路径：建议 5–7 个节点，标签 ≤6 字，关联页面必须存在
+  if (game.learningPath.enabled) {
+    const nodes = game.learningPath.nodes ?? [];
+    if (nodes.length < 5 || nodes.length > 7) {
+      push('warn', 'game.learningPath.nodes', `学习路径节点数量为 ${nodes.length} 个，建议 5–7 个`);
+    }
+    const pageIds = new Set(pages.map((page) => page.id));
+    const seen = new Set<string>();
+    nodes.forEach((node, index) => {
+      if (seen.has(node.id)) {
+        push('error', `game.learningPath.nodes.${index}.id`, `第 ${index + 1} 个路径节点的 ID 与其他节点重复`);
+      }
+      seen.add(node.id);
+      if (!node.label || node.label.length > 6) {
+        push('warn', `game.learningPath.nodes.${index}.label`, `第 ${index + 1} 个路径节点的标签需为 1–6 个字`);
+      }
+      if (!pageIds.has(node.pageId)) {
+        push('error', `game.learningPath.nodes.${index}.pageId`, `路径节点「${node.label || index + 1}」关联的页面不存在`);
+      }
+    });
+  }
+  // 反馈上限：粒子 ≤200、飘字 ≤12
+  if (game.feedback.particles.maxActive > 200) {
+    push('warn', 'game.feedback.particles.maxActive', `活跃粒子上限 ${game.feedback.particles.maxActive} 超过 200，运行时会被钳制到 200`);
+  }
+  if (game.feedback.floatText.maxActive > 12) {
+    push('warn', 'game.feedback.floatText.maxActive', `飘字上限 ${game.feedback.floatText.maxActive} 超过 12，运行时会被钳制到 12`);
+  }
+  // 开场目标卡：要点不超过 3 条
+  const goalCard = game.hud.goalCard;
+  if (goalCard.enabled && (goalCard.points?.length ?? 0) > 3) {
+    push('warn', 'game.hud.goalCard.points', `开场目标卡要点有 ${goalCard.points.length} 条，超过 3 条，建议精简到 3 条以内`);
+  }
+  return issues;
 }

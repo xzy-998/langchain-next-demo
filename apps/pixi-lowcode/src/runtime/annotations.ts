@@ -3,6 +3,7 @@
  * 画布按设备像素比缩放，笔迹与激光坐标保存为设计坐标，窗口缩放或全屏时换算到最新舞台位置保持贴合。
  */
 
+import { qs } from './dom';
 import { playerIcon } from './styles';
 
 export type AnnotationTool = 'pen' | 'laser';
@@ -51,12 +52,11 @@ export class AnnotationController {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private toolbar: HTMLDivElement;
-  private penBtn: HTMLButtonElement | null = null;
-  private laserBtn: HTMLButtonElement | null = null;
+  private penBtn!: HTMLButtonElement;
+  private laserBtn!: HTMLButtonElement;
   private colorButtons: HTMLButtonElement[] = [];
-  private undoBtn: HTMLButtonElement | null = null;
-  private clearBtn: HTMLButtonElement | null = null;
-  private closeBtn: HTMLButtonElement | null = null;
+  private undoBtn!: HTMLButtonElement;
+  private clearBtn!: HTMLButtonElement;
 
   private opened = false;
   private tool: AnnotationTool = 'pen';
@@ -130,7 +130,21 @@ export class AnnotationController {
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', '标注工具');
     toolbar.setAttribute('aria-orientation', 'horizontal');
-
+    const iconBtn = (cls: string, label: string, icon: string): string =>
+      `<button type="button" class="plc-annot-btn ${cls}" title="${label}" aria-label="${label}" aria-pressed="false">${playerIcon(icon, 16)}</button>`;
+    const divider = '<span class="plc-annot-divider" aria-hidden="true"></span>';
+    toolbar.innerHTML =
+      iconBtn('plc-annot-pen', '画笔', 'pen') +
+      iconBtn('plc-annot-laser', '激光笔', 'laser') +
+      divider +
+      COLOR_PRESETS.map(
+        (preset) =>
+          `<button type="button" class="plc-annot-color" data-color="${preset.value}" style="background-color:${preset.value}" title="画笔颜色：${preset.name}" aria-label="画笔颜色：${preset.name}" aria-pressed="false"></button>`,
+      ).join('') +
+      divider +
+      iconBtn('plc-annot-undo', '撤销最后一笔', 'undo') +
+      iconBtn('plc-annot-clear', '清除全部笔迹', 'trash') +
+      iconBtn('plc-annot-close', '关闭标注工具', 'close');
     // 阻止工具条交互冒泡到舞台，避免触发翻页或画布节点交互
     const stop = (event: Event): void => {
       event.stopPropagation();
@@ -138,99 +152,37 @@ export class AnnotationController {
     toolbar.addEventListener('pointerdown', stop);
     toolbar.addEventListener('pointerup', stop);
     toolbar.addEventListener('click', stop);
-
-    const penBtn = this.createIconButton('plc-annot-pen', '画笔', 'pen');
-    const laserBtn = this.createIconButton('plc-annot-laser', '激光笔', 'laser');
-    this.penBtn = penBtn;
-    this.laserBtn = laserBtn;
-    penBtn.addEventListener('click', () => {
-      this.setTool('pen');
-    });
-    laserBtn.addEventListener('click', () => {
-      this.setTool('laser');
-    });
-    toolbar.appendChild(penBtn);
-    toolbar.appendChild(laserBtn);
-    toolbar.appendChild(this.createDivider());
-
-    for (const preset of COLOR_PRESETS) {
-      const btn = this.doc.createElement('button');
-      btn.type = 'button';
-      btn.className = 'plc-annot-color';
-      btn.dataset.color = preset.value;
-      btn.style.backgroundColor = preset.value;
-      btn.title = `画笔颜色：${preset.name}`;
-      btn.setAttribute('aria-label', `画笔颜色：${preset.name}`);
-      btn.setAttribute('aria-pressed', 'false');
-      btn.addEventListener('click', () => {
-        this.setColor(preset.value);
-      });
-      this.colorButtons.push(btn);
-      toolbar.appendChild(btn);
+    this.penBtn = qs(toolbar, '.plc-annot-pen');
+    this.laserBtn = qs(toolbar, '.plc-annot-laser');
+    this.undoBtn = qs(toolbar, '.plc-annot-undo');
+    this.clearBtn = qs(toolbar, '.plc-annot-clear');
+    this.colorButtons = Array.from(toolbar.querySelectorAll<HTMLButtonElement>('.plc-annot-color'));
+    this.penBtn.addEventListener('click', () => this.setTool('pen'));
+    this.laserBtn.addEventListener('click', () => this.setTool('laser'));
+    for (const btn of this.colorButtons) {
+      btn.addEventListener('click', () => this.setColor(btn.dataset.color ?? this.color));
     }
-    toolbar.appendChild(this.createDivider());
-
-    const undoBtn = this.createIconButton('plc-annot-undo', '撤销最后一笔', 'undo');
-    const clearBtn = this.createIconButton('plc-annot-clear', '清除全部笔迹', 'trash');
-    const closeBtn = this.createIconButton('plc-annot-close', '关闭标注工具', 'close');
-    this.undoBtn = undoBtn;
-    this.clearBtn = clearBtn;
-    this.closeBtn = closeBtn;
-    undoBtn.addEventListener('click', () => {
-      this.undo();
-    });
-    clearBtn.addEventListener('click', () => {
-      this.clear();
-    });
-    closeBtn.addEventListener('click', () => {
-      this.close();
-    });
-    toolbar.appendChild(undoBtn);
-    toolbar.appendChild(clearBtn);
-    toolbar.appendChild(closeBtn);
+    this.undoBtn.addEventListener('click', () => this.undo());
+    this.clearBtn.addEventListener('click', () => this.clear());
+    qs<HTMLButtonElement>(toolbar, '.plc-annot-close').addEventListener('click', () => this.close());
     return toolbar;
-  }
-
-  /** 创建工具条图标按钮 */
-  private createIconButton(className: string, label: string, icon: string): HTMLButtonElement {
-    const btn = this.doc.createElement('button');
-    btn.type = 'button';
-    btn.className = `plc-annot-btn ${className}`;
-    btn.title = label;
-    btn.setAttribute('aria-label', label);
-    btn.setAttribute('aria-pressed', 'false');
-    btn.innerHTML = playerIcon(icon, 16);
-    return btn;
-  }
-
-  /** 创建工具条分隔线（仅装饰） */
-  private createDivider(): HTMLSpanElement {
-    const divider = this.doc.createElement('span');
-    divider.className = 'plc-annot-divider';
-    divider.setAttribute('aria-hidden', 'true');
-    return divider;
   }
 
   /** 刷新工具条按钮的选中态与可用状态 */
   private updateToolbarUi(): void {
-    if (this.penBtn) {
-      const active = this.tool === 'pen';
-      this.penBtn.classList.toggle('is-active', active);
-      this.penBtn.setAttribute('aria-pressed', String(active));
-    }
-    if (this.laserBtn) {
-      const active = this.tool === 'laser';
-      this.laserBtn.classList.toggle('is-active', active);
-      this.laserBtn.setAttribute('aria-pressed', String(active));
-    }
+    const penActive = this.tool === 'pen';
+    this.penBtn.classList.toggle('is-active', penActive);
+    this.penBtn.setAttribute('aria-pressed', String(penActive));
+    this.laserBtn.classList.toggle('is-active', !penActive);
+    this.laserBtn.setAttribute('aria-pressed', String(!penActive));
     for (const button of this.colorButtons) {
       const active = button.dataset.color === this.color;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     }
     const empty = this.strokes.length === 0;
-    if (this.undoBtn) this.undoBtn.disabled = empty;
-    if (this.clearBtn) this.clearBtn.disabled = empty;
+    this.undoBtn.disabled = empty;
+    this.clearBtn.disabled = empty;
   }
 
   /** 应用当前工具对应的画布交互方式与激光笔监听 */

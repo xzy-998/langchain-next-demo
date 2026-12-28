@@ -67,6 +67,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -4013,7 +4014,7 @@ export function createComponentGalleryTemplate(): Project {
     buildChallengePage(),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: '组件奇境：21 类节点与交互动效体验馆',
     description: '平台功能示例模板：深紫黑展馆风格，11 页覆盖全部 21 类节点、8 种图表、6 种节点事件、4 种页面事件与 15 种交互动作；含原创 SVG 图示与内嵌 WAV 提示音、动态文本、条件分支与多种转场，是一份可玩的组件活体说明书。',
     templateId: 'component-gallery',
@@ -4054,4 +4055,50 @@ export function createComponentGalleryTemplate(): Project {
       chimeAsset({ id: 'gal-audio-alert', name: '提醒提示音.wav', variant: 'alert' }),
     ],
   });
+
+  // 游戏化后处理：组件奇境·九馆集章玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'playful',
+    badges: [
+      badge('badge-gal-guide', '场馆见习生', '连续 2 题首次作答正确', 'grid', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-gal-text', '文本展印章', '3 题以上首答正确率 80%', 'edit', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-gal-chart', '图表展印章', '2 题无提示全对', 'chartPie', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-gal-interactive', '题型展印章', '累计表现分达到 500', 'check', { kind: 'scoreAtLeast', points: 500 }),
+      badge('badge-gal-combo', '动效展达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-gal-sheet', '速查达人', '经验等级达到 Lv.3', 'book', { kind: 'levelAtLeast', level: 3 }),
+      badge('badge-gal-retry', '越挫越勇', '答错后在本题重试答对', 'refresh', { kind: 'retryRecovery', count: 1 }),
+      badge('badge-gal-curator', '首席策展人', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-gal-1', '展区导览', 'gal-guide'),
+      pathNode('lp-gal-2', '文本形状', 'gal-text-shape'),
+      pathNode('lp-gal-3', '图表家族', 'gal-charts'),
+      pathNode('lp-gal-4', '互动题型', 'gal-interactive'),
+      pathNode('lp-gal-5', '交互动效', 'gal-motion'),
+      pathNode('lp-gal-6', '创作挑战', 'gal-challenge'),
+    ],
+    chapters: {
+      'gal-guide': { index: '01', total: '04', title: '入馆·路线', subtitle: '选一条展区路线' },
+      'gal-text-shape': { index: '02', total: '04', title: '基础三馆', subtitle: '文本形状、图表与题型' },
+      'gal-media': { index: '03', total: '04', title: '媒体与布局', subtitle: '媒体素材与布局容器' },
+      'gal-motion': { index: '04', total: '04', title: '动效与速查', subtitle: '动画、动效与组件速查' },
+    },
+    transitions: {
+      'gal-charts': 'slideLeft',
+      'gal-interactive': 'slideUp',
+      'gal-layout': 'blinds',
+      'gal-animation': 'wipe',
+      'gal-cheatsheet': 'slideDown',
+      'gal-challenge': 'push',
+    },
+    practice: ['gal-cl-vote'],
+    goalCard: {
+      title: '目标：集齐展馆印章拿证书',
+      points: ['逛完九大展区并完成任务', '完成创作挑战', '答对速查小测'],
+      minutes: 35,
+      rewardPreview: '首席策展人证书',
+    },
+    hook: { text: '21 类节点里，哪一个最适合你的课件？', x: 1180, y: 920, width: 620, height: 56 },
+  });
+  return project;
 }

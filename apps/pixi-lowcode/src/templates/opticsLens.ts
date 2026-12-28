@@ -59,6 +59,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -2706,6 +2707,49 @@ export function createOpticsLensTemplate(): Project {
       chimeAsset({ id: 'opt-asset-success', name: '答对反馈音.wav', variant: 'success' }),
       chimeAsset({ id: 'opt-asset-alert', name: '安全提醒音.wav', variant: 'alert' }),
     ],
+  });
+
+  // 游戏化后处理：暗室光学实验室玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'tech',
+    badges: [
+      badge('badge-opt-rookie', '光路新手', '连续 2 题首次作答正确', 'lightbulb', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-opt-steps', '步骤达人', '3 题以上首答正确率 80%', 'list', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-opt-data', '数据记录员', '2 题无提示全对', 'edit', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-opt-inquiry', '探究能手', '累计表现分达到 400', 'search', { kind: 'scoreAtLeast', points: 400 }),
+      badge('badge-opt-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-opt-tools', '仪器通', '经验等级达到 Lv.2', 'settings', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-opt-engineer', '光学工程师', '完成全部必答题', 'graduationCap', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-opt-1', '器材准备', 'opt-apparatus'),
+      pathNode('lp-opt-2', '实验步骤', 'opt-steps'),
+      pathNode('lp-opt-3', '概念图', 'opt-concepts'),
+      pathNode('lp-opt-4', '核心探究', 'opt-inquiry'),
+      pathNode('lp-opt-5', '生活应用', 'opt-apps'),
+      pathNode('lp-opt-6', '结业考核', 'opt-quiz'),
+      pathNode('lp-opt-7', '课堂小结', 'opt-summary'),
+    ],
+    chapters: {
+      'opt-steps': { index: '01', total: '04', title: '实验准备', subtitle: '器材、步骤与安全规范' },
+      'opt-inquiry': { index: '02', total: '04', title: '核心探究', subtitle: '四区间成像与数据规律' },
+      'opt-error': { index: '03', total: '04', title: '误差诊所', subtitle: '分析误差、规范记录' },
+      'opt-quiz': { index: '04', total: '04', title: '结业考核', subtitle: '易错辨析与检测' },
+    },
+    transitions: {
+      'opt-apparatus': 'slideLeft',
+      'opt-concepts': 'zoom',
+      'opt-data': 'blinds',
+      'opt-apps': 'slideUp',
+      'opt-eye': 'flip',
+    },
+    goalCard: {
+      title: '目标：通过光学工程师认证',
+      points: ['排好实验操作步骤', '找到凸透镜成像规律', '辨析易错点'],
+      minutes: 33,
+      rewardPreview: '光学工程师证书',
+    },
+    hook: { text: '蜡烛靠近透镜，屏幕上的像会怎么变？', x: 1020, y: 876, width: 720, height: 68 },
   });
 
   return project;

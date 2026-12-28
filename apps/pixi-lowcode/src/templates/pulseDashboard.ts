@@ -52,6 +52,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -5339,7 +5340,7 @@ export function createPulseDashboardTemplate(): Project {
     chimeAsset({ id: 'pulse-sfx-sparkle', name: '提示音-星光闪烁.wav', variant: 'sparkle' }),
   ];
 
-  return makeProject({
+  const project = makeProject({
     name: 'Pulse 3.0 产品更新与运营数据大屏',
     description:
       '深空指挥中心风格的产品发布与运营数据汇报模板：11 页覆盖版本更新、核心 KPI、增长分析、用户结构、灰度发布、用户之声、增长模拟与用户声音、下阶段路线图、现场问答与数据口径及行动号召，包含雷达图、散点图、柱状图对比、步骤条、代码块、翻转卡片、标签页、滑块、指标填空、连线配对、投票选择题、拖拽排序、限时问答与三张 Q&A 翻转卡等交互组件；内嵌原创深空指挥中心与增长飞轮 SVG 插画及 WAV 提示音，支持快捷键、全屏、重置与页面级交互。所有产品与数据均为虚构示例。',
@@ -5359,4 +5360,47 @@ export function createPulseDashboardTemplate(): Project {
     ),
     assets,
   });
+
+  // 游戏化后处理：Pulse 3.0 发布指挥舱玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'tech',
+    badges: [
+      badge('badge-pd-commander', '值班指挥官', '连续 2 题首次作答正确', 'monitor', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-pd-inspect', '数据巡检', '3 题以上首答正确率 80%', 'chartBar', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-pd-stable', '稳定发布', '2 题无提示全对', 'shield', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-pd-sim', '推演专家', '累计表现分达到 400', 'chartLine', { kind: 'scoreAtLeast', points: 400 }),
+      badge('badge-pd-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-pd-qa', '问答达人', '经验等级达到 Lv.2', 'message', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-pd-release', '发布指挥', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-pd-1', '版本速览', 'pd-whats-new'),
+      pathNode('lp-pd-2', '核心KPI', 'pd-kpi'),
+      pathNode('lp-pd-3', '增长分析', 'pd-growth'),
+      pathNode('lp-pd-4', '版本发布', 'pd-release'),
+      pathNode('lp-pd-5', '增长推演', 'pd-growth-sim'),
+      pathNode('lp-pd-6', '现场问答', 'pd-qa'),
+    ],
+    chapters: {
+      'pd-whats-new': { index: '01', total: '05', title: '版本舱', subtitle: '核心升级与发布亮点' },
+      'pd-kpi': { index: '02', total: '05', title: '数据舱', subtitle: '核心 KPI、增长与结构' },
+      'pd-release': { index: '03', total: '05', title: '发布舱', subtitle: '版本稳定性与用户之声' },
+      'pd-growth-sim': { index: '04', total: '05', title: '推演舱', subtitle: '增长模拟与路线图' },
+      'pd-qa': { index: '05', total: '05', title: '问答舱', subtitle: '现场问答与总结' },
+    },
+    transitions: {
+      'pd-growth': 'slideUp',
+      'pd-structure': 'slideRight',
+      'pd-voice': 'slideLeft',
+      'pd-roadmap': 'blinds',
+    },
+    goalCard: {
+      title: '目标：完成 Pulse 3.0 发布巡检',
+      points: ['说出 3 个核心数据', '连对发布与增长要点', '完成现场问答任务'],
+      minutes: 30,
+      rewardPreview: '值班指挥官徽章',
+    },
+    hook: { text: '11 张图表里，哪个数字最值得先看？', x: 1230, y: 240, width: 560, height: 64 },
+  });
+  return project;
 }

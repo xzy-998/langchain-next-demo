@@ -13,6 +13,20 @@ export interface PageAccessibilityOptions {
   isVisible?: (node: SceneNode) => boolean;
   /** 按节点 ID 覆盖文本列表，用于题目判题反馈、标签页切换等视图内部状态 */
   nodeTexts?: Map<string, string[]>;
+  /** 游戏状态摘要（≤60 字，如「Lv.3，320 经验，连击 3，已完成 4/6」），追加到摘要与详情末尾 */
+  extraSummary?: string;
+}
+
+/** 游戏状态摘要最大长度（超出截断并补省略号） */
+export const ACCESSIBLE_EXTRA_SUMMARY_LIMIT = 60;
+
+/** 规范化游戏状态摘要：压缩空白并截断到 60 字以内 */
+function normalizeExtraSummary(value: string | undefined): string {
+  if (!value) return '';
+  const text = String(value).replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  if (text.length <= ACCESSIBLE_EXTRA_SUMMARY_LIMIT) return text;
+  return truncateText(text, ACCESSIBLE_EXTRA_SUMMARY_LIMIT);
 }
 
 export interface PageAccessibilitySummary {
@@ -172,10 +186,14 @@ export function buildPageAccessibilitySummary(
   for (const node of page?.nodes ?? []) collectNodeText(node, vars, items, seen, options);
 
   const content = items.join('；');
-  const summaryRaw = content ? `${pageName}：${content}` : `${pageName}：本页暂无可读文字内容`;
-  const detailsRaw = content
+  const extra = normalizeExtraSummary(options?.extraSummary);
+  const baseSummary = content ? `${pageName}：${content}` : `${pageName}：本页暂无可读文字内容`;
+  // 游戏状态摘要以分号追加在原摘要末尾，占用原 400 字预算；未传时输出与旧结果逐字相同
+  const summaryRaw = extra ? `${baseSummary}；${extra}` : baseSummary;
+  const baseDetails = content
     ? `页面：${pageName}\n内容：${items.join('\n')}`
     : `页面：${pageName}\n本页暂无可读文字内容。`;
+  const detailsRaw = extra ? `${baseDetails}\n游戏状态：${extra}` : baseDetails;
   return {
     summary: truncateText(summaryRaw, ACCESSIBLE_SUMMARY_LIMIT),
     details: truncateText(detailsRaw, ACCESSIBLE_DETAILS_LIMIT),

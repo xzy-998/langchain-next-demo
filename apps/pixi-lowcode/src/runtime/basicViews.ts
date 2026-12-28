@@ -328,6 +328,10 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
       pressed = false;
       refreshVisual();
     });
+    // 按钮按下派发 buttonPress 游戏事件，由反馈层播放轻量点击音效与弹性反馈
+    view.root.on('pointertap', () => {
+      ctx.hooks?.dispatchEvent?.({ type: 'buttonPress', nodeId: node.id, pageId: ctx.page.id });
+    });
   }
 
   return view;
@@ -527,6 +531,8 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
     view.root.hitArea = hitAreaFor(node);
     view.root.on('pointertap', () => {
       ctx.hooks?.showHotspotTip(node, view);
+      // 热点点击属于揭晓类动作，派发 reveal 事件触发粒子与音效反馈
+      ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
     });
     if (node.pulse) {
       view.tick = (dtMs: number) => {
@@ -664,6 +670,8 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
         flipping = false;
         flipper.scale.x = 1;
         syncFaces();
+        // 翻开到背面视为揭晓，派发 reveal 事件触发反馈
+        if (flipped) ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
         // 页面静止时渲染循环已暂停，主动请求重绘让正反面切换立即呈现
         ctx.requestRender();
         return;
@@ -672,6 +680,8 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
       swapped = false;
       flipTime = 0;
       targetFlipped = !flipped;
+      // 翻开到背面视为揭晓，派发 reveal 事件触发粒子与音效反馈
+      if (targetFlipped) ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
       // 唤醒渲染循环并立即重绘首帧，避免闲置后首次点击无响应
       ctx.requestRender();
     });

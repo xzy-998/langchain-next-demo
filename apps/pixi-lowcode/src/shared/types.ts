@@ -430,6 +430,8 @@ export interface QuizChoiceNode extends BaseNode {
   wrongText: string;
   variableName: string;
   style: QuizChoiceStyle;
+  /** 判题行为配置（尝试次数、提示、计分等）；缺省按默认行为处理 */
+  behavior?: QuizBehavior;
 }
 
 export interface TabItem {
@@ -625,6 +627,8 @@ export interface FillBlankNode extends BaseNode {
   wrongText: string;
   variableName: string;
   style: FillBlankStyle;
+  /** 判题行为配置（尝试次数、提示、计分等）；缺省按默认行为处理 */
+  behavior?: QuizBehavior;
 }
 
 export interface SortableItem {
@@ -660,6 +664,8 @@ export interface SortableNode extends BaseNode {
   correctText: string;
   wrongText: string;
   style: SortableStyle;
+  /** 判题行为配置（尝试次数、提示、计分等）；缺省按默认行为处理 */
+  behavior?: QuizBehavior;
 }
 
 export interface MatchPair {
@@ -695,6 +701,8 @@ export interface MatchingNode extends BaseNode {
   correctText: string;
   wrongText: string;
   style: MatchingStyle;
+  /** 判题行为配置（尝试次数、提示、计分等）；缺省按默认行为处理 */
+  behavior?: QuizBehavior;
 }
 
 export interface GroupNode extends BaseNode {
@@ -871,12 +879,442 @@ export type TransitionType =
   | 'wipe'
   | 'circle'
   | 'blinds'
-  | 'cube';
+  | 'cube'
+  | 'chapter';
 
 export interface PageTransition {
   type: TransitionType;
   duration: number;
   easing: EasingName;
+  /** 旧页退出阶段占总时长的比例；缺省时取转场语义默认（TRANSITION_SPECS） */
+  exitRatio?: number;
+}
+
+/** 判题节点的尝试 / 提示 / 揭示 / 计分行为（选择题、填空题、拖拽排序、连线配对共用） */
+export interface QuizBehavior {
+  /** 允许尝试次数 1..3；用尽后按 revealAnswer 揭示答案 */
+  attempts: number;
+  /** 三级提示阶梯文案（0..3 条，逐次揭示；每条 ≤60 字） */
+  hints: string[];
+  /** 答错后自动展示下一级提示；false 时由「提示」按钮触发 */
+  autoHintAfterWrong: boolean;
+  /** 提示扣分比例；缺省时用 game.scoring.hintPenalty */
+  hintPenalty?: number;
+  /** 用尽次数后揭示正确答案与解析 */
+  revealAnswer: boolean;
+  /** 本题积分权重（叠加到 basePoints 与连击倍率之外） */
+  scoreWeight: number;
+  /** 是否计分；false = 练习/投票题，只反馈不计分不计进度 */
+  scored: boolean;
+  /** 限时秒数，0 = 不限时 */
+  timeLimitSec: number;
+  /** 是否必答（1★ 完成度与正确率分母依据；false 为选做） */
+  required: boolean;
+  /** 答对后允许“再做一次”，再答不覆盖首答记录 */
+  allowRetry: boolean;
+  /** 覆盖节点文案（空串 = 沿用节点自身 correctText / wrongText / explanation） */
+  correctText?: string;
+  wrongText?: string;
+  explanation?: string;
+}
+
+/** 页面级多动画按拍编排配置（缺省 = 沿用现有线性入场排布） */
+export interface PageBeat {
+  enabled: boolean;
+  /** 同拍内相邻条目的错峰步长（毫秒） */
+  staggerMs: number;
+  /** 首屏（首拍）完成预算（毫秒）；超出时自动压缩步长与单段时长 */
+  firstScreenBudgetMs: number;
+  /** 退场单段时长相对入场的倍率 */
+  exitAcceleration: number;
+  /** 同拍最多错峰条目数，超出者共享最后一个起点 */
+  maxStaggerItems?: number;
+  /** 单段入场时长钳制范围（仅影响编排计算，不改写 clip.duration 存储值） */
+  segmentMinMs?: number;
+  segmentMaxMs?: number;
+  /** 焦点节点（hero）：默认取本页首个有入场片段的节点 */
+  heroNodeIds?: Id[];
+}
+
+/** 章节过场卡内容；transition.type === 'chapter' 时读取 */
+export interface ChapterCard {
+  enabled: boolean;
+  index: string;
+  total: string;
+  title: string;
+  subtitle: string;
+  /** 转场本体之外章节卡额外停留的时间（毫秒） */
+  holdMs: number;
+}
+
+export type GuidePosition = 'left' | 'right' | 'top' | 'bottom';
+export interface GuideCharacter {
+  id: Id;
+  name: string;
+  title: string;
+  avatarKind: 'emoji' | 'icon' | 'image';
+  /** emoji 字符、内置图标名，或图片资源 ID */
+  avatar: string;
+  accent: string;
+  position: GuidePosition;
+  /** 角色尺寸（设计像素） */
+  size: number;
+  expression: 'neutral' | 'happy' | 'thinking' | 'cheer';
+}
+
+export type GuideTrigger =
+  | { kind: 'pageEnter' }
+  | { kind: 'click'; nodeId?: Id; key?: string }
+  | { kind: 'afterMs'; ms: number }
+  | { kind: 'afterAnswer'; correct: boolean }
+  | { kind: 'manual' };
+
+export interface GuideStep {
+  id: Id;
+  trigger: GuideTrigger;
+  text: string;
+  emotion: 'neutral' | 'happy' | 'thinking' | 'cheer';
+  /** 0 = 手动推进；>0 时实际停留 = 1000 + 220 × 字数 毫秒 */
+  autoAdvanceMs: number;
+  skippable: boolean;
+  once: boolean;
+  anchorNodeId?: Id;
+}
+
+/** 页面级引导配置：存在时覆盖 game.guide 的项目默认 */
+export interface GuideConfig {
+  enabled: boolean;
+  characterId: string;
+  steps: GuideStep[];
+  bubbleSide: 'auto' | 'left' | 'right' | 'top' | 'bottom';
+  yOffset: number;
+}
+
+export interface GuideSettings {
+  enabled: boolean;
+  defaultCharacter: GuideCharacter;
+  characters: GuideCharacter[];
+  bubble: {
+    background: string;
+    color: string;
+    border: string;
+    radius: number;
+    maxWidth: number;
+    fontSize: number;
+  };
+  /** 打字机速度（字/秒）；0 = 关闭逐字 */
+  typingSpeed: number;
+  skippable: boolean;
+  hideOnPages: Id[];
+}
+
+export type SfxCueId =
+  | 'correct'
+  | 'wrong'
+  | 'combo3'
+  | 'combo6'
+  | 'combo9'
+  | 'levelUp'
+  | 'star'
+  | 'badge'
+  | 'reveal'
+  | 'hint'
+  | 'click'
+  | 'transition'
+  | 'chapter'
+  | 'timerTick'
+  | 'timerEnd'
+  | 'guide'
+  | 'resultsOpen'
+  | 'countdown'
+  | 'skip'
+  | 'complete'
+  | 'unlock';
+
+export interface SoundSettings {
+  enabled: boolean;
+  volume: number;
+  mutedByDefault: boolean;
+  /** 同 cue 节流（毫秒） */
+  throttleMs: number;
+  /** 复音上限；满员偷最低优先级中最旧的一个 */
+  maxVoices: number;
+  /** BGM 默认关闭 */
+  music: { enabled: boolean; volume: number };
+  /** 单条 cue 覆盖：仅存覆盖项 */
+  cues: Partial<Record<SfxCueId, { enabled?: boolean; gain?: number; pitchSemitones?: number }>>;
+  unlockOnFirstGesture: boolean;
+  persistPreference: boolean;
+}
+
+export type FeedbackIntensity = 'light' | 'medium' | 'heavy';
+export interface FeedbackSettings {
+  enabled: boolean;
+  intensity: 'auto' | 'light' | 'heavy';
+  particles: { enabled: boolean; maxActive: number; scale: number };
+  floatText: { enabled: boolean; maxActive: number };
+  elasticScale: boolean;
+  /** 屏震默认关；开启后 shake = trauma² × 0.7 */
+  screenShake: { enabled: boolean; maxOffsetPx: number; decayPerSec: number };
+  flash: boolean;
+  firstFeedbackBudgetMs: number;
+  soundBudgetMs: number;
+  visualBudgetMs: number;
+  throttleMs: number;
+  showFloatingXp: boolean;
+}
+
+export type MotionLevel = 'full' | 'calm' | 'off';
+export interface MotionSettings {
+  level: 'auto' | MotionLevel;
+  respectSystem: boolean;
+}
+
+export type LeaderboardMode = 'off' | 'top3' | 'top5' | 'selfOnly';
+export interface ClassroomSettings {
+  leaderboard: LeaderboardMode;
+  teamMode: boolean;
+  teams: { id: Id; name: string }[];
+  anonymousCode: boolean;
+  accuracyFirst: boolean;
+  timerByType: { conceptSec: number; calcSec: number; advancedSec: number };
+  hostControls: boolean;
+  projectionMode: boolean;
+}
+
+export type ThemePresetId = 'classroom' | 'playful' | 'calm' | 'contrast' | 'tech' | 'custom';
+export interface ThemeSettings {
+  preset: ThemePresetId;
+  accent: string;
+  accent2: string;
+  surface: string;
+  text: string;
+  radius: number;
+  hudStyle: 'pill' | 'card' | 'minimal';
+  /** 动效强度 0..1.25；0 等同 off，>1 仅放大弹性与粒子（仍受上限约束） */
+  motionIntensity: number;
+}
+
+/** 主题令牌：前 5 个内置预设由 themePresets.ts 给出，custom 由 ThemeSettings 显式覆盖生成 */
+export interface ThemeTokens {
+  accent: string;
+  accent2: string;
+  surface: string;
+  text: string;
+  radius: number;
+  hudStyle: 'pill' | 'card' | 'minimal';
+  contrast?: { textOnSurface: number; accentOnSurface: number };
+}
+
+export type PerfTier = 0 | 1 | 2 | 3;
+export interface PerfInitialTierRules {
+  maxHardwareConcurrency: number;
+  maxDeviceMemoryGb: number;
+  lowEndTier: PerfTier;
+  perfLowTier: PerfTier;
+  perfHighTier: PerfTier;
+}
+export interface PerfSettings {
+  enabled: boolean;
+  windowFrames: number;
+  sampleEveryFrames: number;
+  degradeSustainMs: number;
+  recoverSustainMs: number;
+  tierChangeCooldownMs: number;
+  avgDegradeMs: number;
+  p95DegradeMs: number;
+  avgRecoverMs: number;
+  initialTierRules: PerfInitialTierRules;
+  tier1ResolutionScale: number;
+  tier2ResolutionScale: number;
+  tier3ResolutionScale: number;
+  tier2ParticleFactor: number;
+  tier3ParticleFactor: number;
+  tier2FloatTextFactor: number;
+  tier3FloatTextFactor: number;
+  tier3MaxFps: number;
+  filtersDisabledFromTier: PerfTier;
+  projectionParticleFactor: number;
+}
+
+export interface ScoringSettings {
+  basePoints: number;
+  attemptScores: number[];
+  hintPenalty: number;
+  maxAttempts: number;
+  defaultWeight: number;
+  defaultRequired: boolean;
+}
+
+export interface ComboTier {
+  threshold: number;
+  multiplier: number;
+}
+
+export interface ComboSettings {
+  enabled: boolean;
+  tiers: ComboTier[];
+  resetOnWrong: boolean;
+  carryAcrossPages: boolean;
+  xpMilestones: { threshold: number; xp: number }[];
+  xpCapRatio: number;
+}
+
+export interface XpSettings {
+  thresholds: number[];
+  targetRatio: number;
+  attemptFactors: number[];
+  perQuestionMin: number;
+  perQuestionMax: number;
+  completionBonus: number;
+  zeroAfterCompleted: boolean;
+  roll: { baseSec: number; perDecadeSec: number; capSec: number };
+}
+
+export interface StarsSettings {
+  enabled: boolean;
+  requireAllRequired: boolean;
+  twoStarAccuracy: number;
+  threeStarAccuracy: number;
+  threeStarNoHint: boolean;
+}
+
+export type BadgeCriterion =
+  | { kind: 'completeAll' }
+  | { kind: 'firstTryAccuracy'; min: number; minQuestions?: number }
+  | { kind: 'firstTryStreak'; count: number }
+  | { kind: 'comboPeak'; count: number }
+  | { kind: 'noHintPerfect'; minQuestions?: number }
+  | { kind: 'retryRecovery'; count: number }
+  | { kind: 'scoreAtLeast'; points: number }
+  | { kind: 'hintFreeChapter'; chapterId: Id }
+  | { kind: 'levelAtLeast'; level: number };
+
+export interface BadgeDefinition {
+  id: Id;
+  name: string;
+  description: string;
+  /** 内置图标名（src/shared/icons.ts 的 ICONS 键） */
+  icon: string;
+  criterion: BadgeCriterion;
+  hidden?: boolean;
+}
+
+export interface BadgeSettings {
+  enabled: boolean;
+  items: BadgeDefinition[];
+  toastMs: number;
+  maxPerSession: number;
+}
+
+export interface LearningPathNode {
+  id: Id;
+  label: string;
+  pageId: Id;
+  required?: boolean;
+}
+
+export interface LearningPathSettings {
+  enabled: boolean;
+  nodes: LearningPathNode[];
+  groupBy: 'chapter' | 'none';
+  showLabels: boolean;
+}
+
+export interface HudGoalCard {
+  enabled: boolean;
+  title: string;
+  points: string[];
+  minutes: number;
+  rewardPreview: string;
+}
+
+export interface HudSettings {
+  enabled: boolean;
+  position: 'top-left' | 'top-center' | 'top-right';
+  showXp: boolean;
+  showLevel: boolean;
+  showScore: boolean;
+  showCombo: boolean;
+  showProgress: boolean;
+  comboDisplay: 'chip' | 'flame';
+  scale: number;
+  hideOnCover: boolean;
+  hidePages: Id[];
+  goalCard: HudGoalCard;
+}
+
+export type ResultsActId = 'report' | 'stars' | 'xp' | 'cta';
+export interface ResultsActSettings {
+  id: ResultsActId;
+  enabled: boolean;
+  durationMs: number;
+}
+
+export interface ResultsSettings {
+  enabled: boolean;
+  trigger: 'end' | 'page' | 'manual';
+  pageId?: Id;
+  delayMs: number;
+  acts: ResultsActSettings[];
+  skippable: boolean;
+  fullscreenCelebration: boolean;
+  showScore: boolean;
+  showAccuracy: boolean;
+  showCombo: boolean;
+  showTime: boolean;
+  showWrongList: boolean;
+  showBadges: boolean;
+  autoOpenOnce: boolean;
+  ctaText: string;
+  ctaAction: 'restart' | 'nextPage' | 'none';
+  scrimAlpha: number;
+  reopenShortcut: string;
+}
+
+export interface GameSettings {
+  enabled: boolean;
+  version: 1;
+  scoring: ScoringSettings;
+  combo: ComboSettings;
+  xp: XpSettings;
+  stars: StarsSettings;
+  badges: BadgeSettings;
+  hud: HudSettings;
+  learningPath: LearningPathSettings;
+  results: ResultsSettings;
+  guide: GuideSettings;
+  sound: SoundSettings;
+  feedback: FeedbackSettings;
+  motion: MotionSettings;
+  classroom: ClassroomSettings;
+  theme: ThemeSettings;
+  perf: PerfSettings;
+}
+
+export type QuestionNodeType = 'quizChoice' | 'fillBlank' | 'sortable' | 'matching';
+
+/** 视图向游戏会话上报的一次判题结果 */
+export interface OutcomeReport {
+  nodeId: Id;
+  pageId?: Id;
+  nodeType?: QuestionNodeType;
+  correct: boolean;
+  attempt: number;
+  firstTry: boolean;
+  hintsUsed: number;
+  revealed: boolean;
+  scoreWeight?: number;
+  scored?: boolean;
+}
+
+/** 页面级游戏化钩子：在对应 GameEvent 之后执行 */
+export interface GameHook {
+  id: Id;
+  event: 'correct' | 'wrong' | 'levelUp' | 'sessionEnd' | 'pathComplete';
+  enabled: boolean;
+  condition: Condition | null;
+  actions: Action[];
 }
 
 export interface PageBackground {
@@ -907,6 +1345,14 @@ export interface Page {
   /** 自动翻页秒数，0 表示关闭 */
   autoAdvanceSec: number;
   narration: NarrationConfig | null;
+  /** 多动画按拍编排配置；缺省 = 走现有线性入场排布 */
+  beat?: PageBeat;
+  /** 本页引导；存在时覆盖 game.guide 的默认角色与气泡设置 */
+  guide?: GuideConfig;
+  /** 章节过场卡内容；transition.type === 'chapter' 时读取 */
+  chapter?: ChapterCard;
+  /** 页面级游戏化钩子：在对应 GameEvent 之后执行 */
+  gameHooks?: GameHook[];
 }
 
 export interface Asset {
@@ -928,6 +1374,8 @@ export interface Variable {
 
 export interface ProjectSettings {
   defaultTransition: PageTransition;
+  /** 游戏化总开关；缺省 = 未启用。旧项目与现有测试夹具无需补字段 */
+  game?: GameSettings;
 }
 
 export interface Project {

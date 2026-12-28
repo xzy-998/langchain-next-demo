@@ -114,7 +114,7 @@ const shadowOpacity = computed(() => Math.round(props.node.shadow.opacity * 100)
     <div class="insp-section-body">
       <div class="order-row">
         <button type="button" class="btn btn-sm order-btn" title="置于顶层（Shift+]）" @click="store.reorderNode(props.node.id, 'front')">
-          <UiIcon name="chevronDown" :size="13" />
+          <UiIcon name="chevronDown" :size="13" class="flip-icon" />
           <span>置顶</span>
         </button>
         <button type="button" class="btn btn-sm order-btn" title="上移一层（]）" @click="store.reorderNode(props.node.id, 'forward')">

@@ -66,6 +66,12 @@ const enterTracks = computed<EnterTrack[]>(() => {
   return Array.from(map.values());
 });
 
+/** 当前选中的节点 id 集合：用于在时间线轨道行高亮画布 / 图层面板里选中的元素 */
+const selectedNodeSet = computed(() => new Set(store.selectedIds));
+
+/** 入场片段总数：顶栏上下文统计用 */
+const clipCount = computed(() => enterTracks.value.reduce((sum, track) => sum + track.items.length, 0));
+
 /** 时间线总时长（至少 1000ms 便于拖拽定位） */
 const timelineTotal = computed(() => Math.max(0, store.timelineDuration));
 const scaleTotal = computed(() => Math.max(1000, timelineTotal.value));
@@ -91,9 +97,19 @@ function clipInfinite(clip: AnimationClip): boolean {
   return clip.repeat < 0;
 }
 
-/** 关键帧数量提示 */
-function clipKeyText(clip: AnimationClip): string {
-  return `${clip.keyframes.length} 帧 · ${Math.round(clip.duration)}ms`;
+/** 关键帧数量提示：durationMs 缺省取片段存储时长 */
+function clipKeyText(clip: AnimationClip, durationMs = clip.duration): string {
+  return `${clip.keyframes.length} 帧 · ${Math.round(durationMs)}ms`;
+}
+
+/** 读取片段在项目里的存储时长：beat 编排下 item.clip 是钳制后的浅拷贝，展示与微调以原片段为准 */
+function storedDuration(item: ScheduledClip): number {
+  return findStoredClip(item.nodeId, item.clip.id)?.duration ?? item.clip.duration;
+}
+
+/** 读取片段在项目里的存储延迟：beat 编排下浅拷贝的 delay 恒为 0，展示与微调以原片段为准 */
+function storedDelay(item: ScheduledClip): number {
+  return findStoredClip(item.nodeId, item.clip.id)?.delay ?? item.clip.delay;
 }
 
 /**
@@ -125,7 +141,7 @@ function clipStyle(item: ScheduledClip): Record<string, string> {
   return { left: `${left}%`, width: `${Math.min(100 - left, width)}%` };
 }
 
-/** 按总时长生成刻度线 */
+/** 按总时长生成刻度线：整秒为主刻度，末刻度标记 last 便于右对齐避免被裁切 */
 const rulerTicks = computed(() => {
   const total = activeScaleTotal.value;
   const targetCount = 8;
@@ -133,10 +149,15 @@ const rulerTicks = computed(() => {
   const magnitude = Math.pow(10, Math.floor(Math.log10(Math.max(1, rawStep))));
   const candidates = [1, 2, 2.5, 5, 10].map((n) => n * magnitude);
   const step = candidates.find((value) => value >= rawStep) ?? candidates[candidates.length - 1];
-  const ticks: { ms: number; left: string }[] = [];
-  for (let ms = 0; ms <= total + 1; ms += step) {
-    ticks.push({ ms: Math.round(ms), left: `${(ms / total) * 100}%` });
+  const ticks: { ms: number; left: string; label: string; major: boolean; last: boolean }[] = [];
+  for (let ms = 0; ms <= total + 0.5; ms += step) {
+    const rounded = Math.round(ms);
+    const seconds = rounded / 1000;
+    const decimals = rounded % 1000 === 0 ? 0 : rounded % 100 === 0 ? 1 : 2;
+    const fixed = seconds.toFixed(decimals).replace(/\.?0+$/, '') || '0';
+    ticks.push({ ms: rounded, left: `${(ms / total) * 100}%`, label: `${fixed}s`, major: rounded % 1000 === 0, last: false });
   }
+  if (ticks.length > 0) ticks[ticks.length - 1].last = true;
   return ticks;
 });
 
@@ -146,7 +167,6 @@ type ClipDragKind = 'move' | 'resize';
 
 interface ClipDragSession {
   kind: ClipDragKind;
-  clip: AnimationClip;
   nodeId: string;
   clipId: string;
   chipEl: HTMLElement;
@@ -171,8 +191,8 @@ function showClipTip(event: MouseEvent, clip: AnimationClip, item: ScheduledClip
   if (!rect) return;
   hoverClip.value = {
     title: clip.name,
-    sub: `${formatMs(item.start)} 开始 · ${clipInfinite(clip) ? `循环播放 · 周期 ${Math.round(clip.duration)}ms` : `持续 ${Math.round(clip.duration * Math.max(1, Math.floor(clip.repeat) + 1))}ms`}`,
-    left: Math.min(rect.width - 160, Math.max(8, event.clientX - rect.left)),
+    sub: `${formatMs(item.start)} 开始 · ${clipInfinite(clip) ? `循环播放 · 周期 ${Math.round(storedDuration(item))}ms` : `持续 ${Math.round(storedDuration(item) * Math.max(1, Math.floor(clip.repeat) + 1))}ms`}`,
+    left: Math.max(8, Math.min(Math.max(8, rect.width - 248), event.clientX - rect.left)),
   };
 }
 
@@ -193,10 +213,11 @@ function seekByClientX(clientX: number): void {
   store.seekTimeline(ratio * scaleTotal.value);
 }
 
-/** 在时间轨上按下并拖动定位 */
+/** 在时间轨上按下并拖动定位：仅响应标尺与泳道，忽略名称列、滚动条与片段本体 */
 function onTrackPointerDown(event: PointerEvent): void {
   const target = event.target as HTMLElement;
   if (target.closest('.clip-chip')) return;
+  if (!target.closest('.tl-ruler') && !target.closest('.tl-lane')) return;
   if (timelineTotal.value <= 0) return;
   event.preventDefault();
   scrubbing.value = true;
@@ -204,13 +225,17 @@ function onTrackPointerDown(event: PointerEvent): void {
   const move = (e: PointerEvent): void => {
     if (scrubbing.value) seekByClientX(e.clientX);
   };
-  const up = (): void => {
+  const finish = (): void => {
     scrubbing.value = false;
     window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', finish);
+    window.removeEventListener('blur', finish);
   };
   window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', up);
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  window.addEventListener('blur', finish);
 }
 
 /** 阻止拖动片段时选中页面文字 */
@@ -230,6 +255,13 @@ function clearClipDrag(): void {
   dragLoopScale.value = null;
 }
 
+/** 查找当前页上片段对应的存储对象：beat 编排下 scheduleItems 中的 clip 是浅拷贝，编辑必须写回原片段 */
+function findStoredClip(nodeId: string, clipId: string): AnimationClip | null {
+  const node = store.findNodeInPage(nodeId);
+  if (!node) return null;
+  return node.animations.find((clip) => clip.id === clipId) ?? null;
+}
+
 /** 片段主体或右侧手柄按下：记录起点，准备拖动延迟或时长 */
 function onClipPointerDown(event: PointerEvent, item: ScheduledClip, kind: ClipDragKind): void {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -242,16 +274,17 @@ function onClipPointerDown(event: PointerEvent, item: ScheduledClip, kind: ClipD
   event.preventDefault();
   suppressClickUntil = 0;
   hoverClip.value = null;
+  // 以存储片段为拖动基准（beat 编排下浅拷贝的 delay 恒为 0、duration 为钳制值）
+  const stored = findStoredClip(item.nodeId, item.clip.id) ?? item.clip;
   activeDrag = {
     kind,
-    clip: item.clip,
     nodeId: item.nodeId,
     clipId: item.clip.id,
     chipEl: (target.closest('.clip-chip') as HTMLElement | null) ?? target,
     start: item.start,
     startClientX: event.clientX,
-    startDelay: item.clip.delay,
-    startDuration: item.clip.duration,
+    startDelay: stored.delay,
+    startDuration: stored.duration,
     // 循环片段的片段条按周期标尺换算，拖动比例与之匹配，指针位移与片段条宽度变化一一对应
     msPerPx: (item.infinite ? loopScale.value : scaleTotal.value) / laneWidth,
     started: false,
@@ -277,11 +310,14 @@ function onClipDragMove(event: PointerEvent): void {
     hoverClip.value = null;
     store.beginGesture(drag.kind === 'move' ? '拖动调整入场延迟' : '拖动调整片段时长');
   }
+  // 写回存储片段：手势快照由 beginGesture / endGesture 记录，拖动过程中的直接修改会被合并成一步撤销
+  const target = findStoredClip(drag.nodeId, drag.clipId);
+  if (!target) return;
   const deltaMs = dx * drag.msPerPx;
   if (drag.kind === 'move') {
-    drag.clip.delay = Math.max(0, Math.min(60000, Math.round(drag.startDelay + deltaMs)));
+    target.delay = Math.max(0, Math.min(60000, Math.round(drag.startDelay + deltaMs)));
   } else {
-    drag.clip.duration = Math.max(40, Math.min(120000, Math.round(drag.startDuration + deltaMs)));
+    target.duration = Math.max(40, Math.min(120000, Math.round(drag.startDuration + deltaMs)));
   }
 }
 
@@ -303,6 +339,8 @@ function onClipDragEnd(event: PointerEvent): void {
 function onClipKeydown(event: KeyboardEvent, item: ScheduledClip, kind: ClipDragKind): void {
   const clip = item.clip;
   if (clip.trigger !== 'enter') return;
+  // 方向键微调同样以存储片段当前值为基准，避免 beat 编排下从钳制/归零后的副本值起算
+  const stored = findStoredClip(item.nodeId, clip.id) ?? clip;
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault();
     if (kind === 'move') onClipClick(item);
@@ -315,14 +353,14 @@ function onClipKeydown(event: KeyboardEvent, item: ScheduledClip, kind: ClipDrag
   // 与延迟/时长输入框的 50ms 步长保持一致，Shift 时步长放大 10 倍
   const step = event.shiftKey ? 500 : 50;
   if (kind === 'resize') {
-    const next = Math.max(40, Math.min(120000, Math.round(clip.duration + dir * step)));
-    if (next === clip.duration) return;
+    const next = Math.max(40, Math.min(120000, Math.round(stored.duration + dir * step)));
+    if (next === stored.duration) return;
     store.updateClip(item.nodeId, clip.id, '调整片段时长', (target) => {
       target.duration = next;
     }, { coalesce: true });
   } else {
-    const next = Math.max(0, Math.min(60000, Math.round(clip.delay + dir * step)));
-    if (next === clip.delay) return;
+    const next = Math.max(0, Math.min(60000, Math.round(stored.delay + dir * step)));
+    if (next === stored.delay) return;
     store.updateClip(item.nodeId, clip.id, '调整入场延迟', (target) => {
       target.delay = next;
     }, { coalesce: true });
@@ -402,7 +440,7 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
 </script>
 
 <template>
-  <section class="timeline-panel" aria-label="动画时间线">
+  <section class="timeline-panel" :class="{ 'is-scrubbing': scrubbing }" aria-label="动画时间线">
     <div class="tl-bar">
       <div class="tl-bar-left">
         <span class="tl-title">
@@ -432,6 +470,12 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
             <UiIcon name="stop" :size="14" />
           </button>
         </div>
+        <!-- 当前页上下文与片段统计 -->
+        <span class="tl-scope" title="当前页与片段统计">
+          <UiIcon name="pages" :size="12" />
+          <span>第 {{ store.pageIndex + 1 }} / {{ store.pages.length }} 页</span>
+          <em>{{ enterTracks.length }} 轨 · {{ clipCount }} 片段</em>
+        </span>
         <span class="tl-time mono">{{ formatMs(store.timelineTime) }} / {{ formatMs(timelineTotal) }}</span>
         <span class="tl-mode" :class="`mode-${store.timelineMode}`">
           {{ store.timelineMode === 'play' ? '播放中' : store.timelineMode === 'seek' ? '定位预览' : timelineTotal > 0 ? '就绪' : '无入场动画' }}
@@ -450,8 +494,11 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
     </div>
 
     <div v-if="timelineTotal <= 0 && store.nonEnterClips.length === 0" class="tl-empty">
-      <UiIcon name="sparkles" :size="16" />
-      <span>当前页面还没有动画片段。选中元素后，在右侧「动画」面板添加预设即可在时间线上看到排布；添加后可左右拖动片段调整延迟，拖动片段右侧手柄调整时长。</span>
+      <UiIcon name="sparkles" :size="18" />
+      <div class="tl-empty-text">
+        <strong>还没有动画片段</strong>
+        <span>当前页面还没有动画片段。选中元素后，在右侧「动画」面板添加预设即可在时间线上看到排布；添加后可左右拖动片段调整延迟，拖动片段右侧手柄调整时长。</span>
+      </div>
     </div>
 
     <div v-else ref="trackAreaEl" class="tl-content">
@@ -463,8 +510,8 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
             <span class="tl-drag-hint" title="左右拖动片段可调整延迟，拖动片段右侧手柄可调整时长">可拖动延迟/时长</span>
           </div>
           <div class="tl-track-col tl-ruler" @pointerdown="onTrackPointerDown">
-            <div v-for="tick in rulerTicks" :key="tick.ms" class="tl-tick" :style="{ left: tick.left }">
-              <span class="tl-tick-label">{{ (tick.ms / 1000).toFixed(tick.ms % 1000 === 0 ? 0 : 1) }}s</span>
+            <div v-for="tick in rulerTicks" :key="tick.ms" class="tl-tick" :class="{ 'is-major': tick.major, 'is-last': tick.last }" :style="{ left: tick.left }">
+              <span class="tl-tick-label">{{ tick.label }}</span>
             </div>
             <div
               v-if="store.timelineMode !== 'idle' || store.timelineTime > 0"
@@ -474,29 +521,33 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
           </div>
         </div>
         <div class="tl-tracks-body" @pointerdown="onTrackPointerDown">
-          <div v-for="track in enterTracks" :key="track.nodeId" class="tl-track-row" :style="{ height: `${track.height}px` }">
-            <div class="tl-label-col" :title="track.nodeName">
+          <div v-for="track in enterTracks" :key="track.nodeId" class="tl-track-row" :class="{ 'is-selected': selectedNodeSet.has(track.nodeId) }" :style="{ height: `${track.height}px` }">
+            <div class="tl-label-col" :title="track.nodeName" @click.stop="store.select([track.nodeId])">
               <UiIcon :name="NODE_TYPE_ICONS[track.nodeType]" :size="13" />
               <span class="ellipsis">{{ track.nodeName }}</span>
+              <em v-if="track.items.length > 1" class="tl-track-count">{{ track.items.length }}</em>
             </div>
             <div class="tl-track-col tl-lane">
+              <!-- 泳道纵向刻度线：与标尺刻度对齐，便于跨轨对时 -->
+              <span v-for="tick in rulerTicks" :key="`grid-${tick.ms}`" class="tl-lane-tick" :class="{ 'is-major': tick.major }" :style="{ left: tick.left }" aria-hidden="true"></span>
               <div class="tl-lane-bg"></div>
               <div
                 v-for="item in track.items"
                 :key="item.clip.id"
-                class="clip-chip chip-enter"
+                class="clip-chip clip-enter"
                 tabindex="0"
                 role="button"
-                :aria-label="`${item.clip.name}，开始 ${formatMs(item.start)}，延迟 ${Math.round(item.clip.delay)} 毫秒，持续 ${Math.round(item.clip.duration)} 毫秒；左右方向键调整延迟，Shift 步长加大；聚焦右侧手柄可调整时长`"
-                :class="{ 'is-infinite': item.infinite, 'is-dragging': draggingClipKey === `${item.nodeId}:${item.clip.id}` }"
+                :aria-label="`${item.clip.name}，开始 ${formatMs(item.start)}，延迟 ${Math.round(storedDelay(item))} 毫秒，持续 ${Math.round(storedDuration(item))} 毫秒；左右方向键调整延迟，Shift 步长加大；聚焦右侧手柄可调整时长`"
+                :class="{ 'is-infinite': item.infinite, 'is-dragging': draggingClipKey === `${item.nodeId}:${item.clip.id}`, 'is-current': store.timelineMode !== 'idle' && item.start <= store.timelineTime && store.timelineTime <= item.end }"
                 :style="{ ...clipStyle(item), top: `${7 + item.lane * 24}px` }"
-                :title="`${item.clip.name} · ${clipKeyText(item.clip)} · 拖动调整延迟，右侧手柄调整时长，聚焦后方向键微调`"
+                :title="`${item.clip.name} · ${clipKeyText(item.clip, storedDuration(item))} · 拖动调整延迟，右侧手柄调整时长，聚焦后方向键微调`"
                 @click.stop="onClipClick(item)"
                 @pointerdown="onClipPointerDown($event, item, 'move')"
                 @keydown="onClipKeydown($event, item, 'move')"
                 @mousemove="showClipTip($event, item.clip, item)"
                 @mouseleave="hideClipTip"
               >
+                <UiIcon v-if="item.infinite" name="refresh" :size="10" class="clip-loop" />
                 <span class="clip-label ellipsis">{{ item.clip.name }}</span>
                 <span
                   class="clip-resize"
@@ -505,8 +556,8 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
                   aria-orientation="horizontal"
                   :aria-valuemin="40"
                   :aria-valuemax="120000"
-                  :aria-valuenow="Math.round(item.clip.duration)"
-                  :aria-valuetext="`${Math.round(item.clip.duration)} 毫秒`"
+                  :aria-valuenow="Math.round(storedDuration(item))"
+                  :aria-valuetext="`${Math.round(storedDuration(item))} 毫秒`"
                   :aria-label="`调整「${item.clip.name}」时长`"
                   title="拖动调整片段时长（方向键步进 50ms，Shift 步进 500ms）"
                   @pointerdown.stop.prevent="onClipPointerDown($event, item, 'resize')"
@@ -542,6 +593,7 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
             <span class="trigger-tag">{{ TRIGGER_LABELS[item.clip.trigger] ?? item.clip.trigger }}</span>
             <span class="trigger-node ellipsis">{{ triggerNodeName(item) }}</span>
             <span class="trigger-clip ellipsis">{{ item.clip.name }}</span>
+            <span class="trigger-dur mono">{{ Math.round(item.clip.duration) }}ms</span>
             <UiIcon :name="isPreviewing(item.nodeId, item.clip.id) ? 'stop' : 'play'" :size="11" />
           </button>
         </div>
@@ -1033,5 +1085,282 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
 .trigger-chip .ui-icon {
   flex: none;
   color: #9ee9df;
+}
+/* 视觉增强与缺陷修复：入场片段金色渐变、刻度层级、选中轨道、刻线网格与深色滚动条 */
+.timeline-panel {
+  height: clamp(200px, 32vh, 280px);
+  background: linear-gradient(180deg, #102a27, #0f2624);
+}
+.timeline-panel::-webkit-scrollbar,
+.timeline-panel *::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.timeline-panel ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+.timeline-panel ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.tl-bar {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.tl-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(244, 183, 64, 0.35), transparent);
+  pointer-events: none;
+}
+.tl-bar {
+  position: relative;
+}
+.tl-scope {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  margin-right: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #cfe3de;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.tl-scope .ui-icon {
+  margin-right: 4px;
+  color: var(--mint);
+}
+.tl-scope em {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #9db5af;
+}
+.tl-time {
+  font-variant-numeric: tabular-nums;
+}
+.tl-mode.mode-play::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: tl-pulse 1s ease-in-out infinite;
+}
+@keyframes tl-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+.tl-empty-text {
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+}
+.tl-empty-text strong {
+  margin-bottom: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #dfece9;
+}
+.tl-empty-text span {
+  font-size: 12px;
+  line-height: 1.65;
+  color: #8faaa4;
+}
+.tl-ruler {
+  background: transparent;
+}
+.tl-tick.is-major {
+  background: rgba(255, 255, 255, 0.24);
+}
+.tl-tick.is-last .tl-tick-label {
+  left: auto;
+  right: 4px;
+}
+.tl-lane-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.045);
+  pointer-events: none;
+  z-index: 0;
+}
+.tl-lane-tick.is-major {
+  background: rgba(255, 255, 255, 0.07);
+}
+.tl-lane-bg {
+  z-index: 0;
+}
+.tl-track-row {
+  transition: background-color 0.12s ease;
+}
+.tl-track-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.tl-track-row .tl-label-col {
+  cursor: pointer;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
+}
+.tl-track-row.is-selected .tl-label-col {
+  background: rgba(95, 211, 196, 0.1);
+  box-shadow: inset 2px 0 0 var(--mint);
+  color: #eef6f4;
+}
+.tl-track-row.is-selected .tl-label-col .ui-icon {
+  color: var(--mint);
+}
+.tl-track-row.is-selected .tl-lane {
+  background: rgba(95, 211, 196, 0.045);
+}
+.tl-track-count {
+  flex: none;
+  margin-left: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cfe3de;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+.clip-chip {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: filter 0.12s ease, box-shadow 0.12s ease;
+}
+.clip-loop {
+  flex: none;
+  margin-right: 3px;
+  opacity: 0.72;
+}
+.clip-enter {
+  background: linear-gradient(180deg, #ffd06a, #f4b740);
+  color: #2a1c00;
+  font-weight: 600;
+}
+.clip-enter:hover {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 10px rgba(244, 183, 64, 0.45);
+}
+.clip-enter.is-infinite {
+  background: repeating-linear-gradient(110deg, #d9a02a 0 8px, #f4b740 8px 16px);
+}
+.clip-chip.is-current {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 12px rgba(244, 183, 64, 0.55);
+}
+.clip-chip.is-dragging {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+.clip-resize {
+  width: 10px;
+  background: linear-gradient(
+    to right,
+    transparent 0,
+    transparent 2px,
+    rgba(42, 28, 0, 0.55) 2px,
+    rgba(42, 28, 0, 0.55) 3.5px,
+    transparent 3.5px,
+    transparent 5.5px,
+    rgba(42, 28, 0, 0.55) 5.5px,
+    rgba(42, 28, 0, 0.55) 7px,
+    transparent 7px
+  );
+}
+.clip-resize:hover {
+  background-color: rgba(42, 28, 0, 0.18);
+}
+.tl-playhead-line {
+  transition: width 0.12s ease, box-shadow 0.12s ease;
+}
+.is-scrubbing .tl-playhead-line {
+  width: 3px;
+  margin-left: -1.5px;
+  box-shadow: 0 0 12px rgba(255, 122, 89, 0.85);
+}
+.tl-playhead-cap {
+  transition: left 0.05s linear;
+}
+.tl-tracks-body {
+  cursor: default;
+}
+.tl-ruler,
+.tl-lane {
+  cursor: col-resize;
+}
+.tl-ruler:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.tl-clip-tip {
+  border: 1px solid rgba(15, 46, 43, 0.12);
+  animation: tl-tip-in 0.12s ease-out;
+}
+@keyframes tl-tip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.clip-chip {
+  cursor: grab;
+}
+.tl-triggers {
+  padding-top: 5px;
+  padding-bottom: 6px;
+}
+.tl-triggers-title {
+  color: #9db5af;
+}
+.trigger-dur {
+  flex: none;
+  margin-right: 6px;
+  font-size: 10px;
+  color: #8faaa4;
+}
+.trigger-chip.is-disabled {
+  opacity: 0.75;
+  border-style: dashed;
+  color: #9db5af;
+}
+.tl-drag-hint {
+  color: #9db5af;
+}
+@media (max-width: 760px) {
+  .timeline-panel {
+    --tl-label-w: 128px;
+  }
+  .tl-scope {
+    display: none;
+  }
+  .tl-drag-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-mode.mode-play::before,
+  .tl-clip-tip {
+    animation: none;
+  }
+  .clip-chip,
+  .tl-playhead-cap,
+  .tl-playhead-line,
+  .tl-track-row,
+  .tl-track-row .tl-label-col {
+    transition: none;
+  }
 }
 </style>

@@ -15,6 +15,10 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
   const { width: W, height: H, style } = node;
+  const hooks = ctx.hooks ?? null;
+  // 倒计时最后 10 秒每秒派发一次 timerTick，到点派发一次 timerEnd
+  let lastTickSecond: number | null = null;
+  let endReported = false;
 
   const shadow = createBlockShadow(node, { radius: style.radius });
   if (shadow) content.addChild(shadow);
@@ -72,6 +76,11 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
       }
       clock.style.fontSize = style.fontSize;
     }
+    // 倒计时最后 10 秒把数字切换为强调色，作为心跳提示
+    const remainingNow = node.mode === 'countdown' ? Math.max(0, node.duration * 1000 - elapsedMs) : 0;
+    const urgent = node.mode === 'countdown' && status === 'running' && remainingNow > 0 && remainingNow <= 10_000;
+    const nextFill = urgent ? style.accent : style.color;
+    if (clock.style.fill !== nextFill) clock.style.fill = nextFill;
     if (force || textValue !== lastDisplay) {
       lastDisplay = textValue;
       clock.text = textValue;
@@ -84,6 +93,8 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
     if (node.mode === 'countdown' && status === 'finished') {
       elapsedMs = 0;
       status = 'running';
+      lastTickSecond = null;
+      endReported = false;
     } else if (status === 'running') {
       status = 'paused';
     } else {
@@ -99,6 +110,8 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
   const resetTimer = (): void => {
     elapsedMs = 0;
     status = 'idle';
+    lastTickSecond = null;
+    endReported = false;
     drawBackground();
     updateDisplay(true);
     rebuildControls();
@@ -172,21 +185,58 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
     view.tick = (dtMs: number) => {
       if (status !== 'running') return;
       elapsedMs += dtMs;
-      if (node.mode === 'countdown' && elapsedMs >= node.duration * 1000) {
-        elapsedMs = node.duration * 1000;
-        status = 'finished';
-        drawBackground();
-        updateDisplay(true);
-        rebuildControls();
-        return;
+      if (node.mode === 'countdown') {
+        const remainingMs = Math.max(0, node.duration * 1000 - elapsedMs);
+        // 最后 10 秒每秒派发一次 timerTick（同一秒内只发一次）
+        if (remainingMs > 0 && remainingMs <= 10_000) {
+          const sec = Math.ceil(remainingMs / 1000);
+          if (sec !== lastTickSecond) {
+            lastTickSecond = sec;
+            hooks?.dispatchEvent?.({ type: 'timerTick', nodeId: node.id, remainingMs: Math.round(remainingMs) });
+          }
+        }
+        if (elapsedMs >= node.duration * 1000) {
+          elapsedMs = node.duration * 1000;
+          status = 'finished';
+          drawBackground();
+          updateDisplay(true);
+          rebuildControls();
+          if (!endReported) {
+            endReported = true;
+            hooks?.dispatchEvent?.({ type: 'timerEnd', nodeId: node.id });
+          }
+          ctx.requestRender();
+          return;
+        }
       }
       updateDisplay();
     };
     /** 计时运行期间需要逐帧更新 */
     view.isBusy = () => status === 'running';
+    /** 生成当前计时状态的读屏文本 */
+    view.accessibleText = (): string[] => {
+      const texts: string[] = [];
+      if (status === 'finished') {
+        texts.push(node.finishedText || '时间到');
+      } else if (status === 'running' || status === 'paused') {
+        const stateText = status === 'running' ? '进行中' : '已暂停';
+        if (node.mode === 'countdown') {
+          const remain = Math.max(0, Math.ceil((node.duration * 1000 - elapsedMs) / 1000));
+          texts.push(`倒计时${stateText}，剩余 ${formatClock(remain)}`);
+        } else {
+          texts.push(`秒表${stateText}，已用 ${formatClock(Math.floor(elapsedMs / 1000))}`);
+        }
+      } else {
+        texts.push(node.mode === 'countdown' ? `倒计时 ${formatClock(node.duration)}，未开始` : '秒表，未开始');
+      }
+      if (node.showControls) texts.push('可点击开始、暂停、继续或重置按钮');
+      return texts;
+    };
     view.onEnter = () => {
       elapsedMs = 0;
       status = node.autoStart ? 'running' : 'idle';
+      lastTickSecond = null;
+      endReported = false;
       drawBackground();
       updateDisplay(true);
       rebuildControls();
@@ -197,6 +247,8 @@ export function createTimerView(node: TimerNode, ctx: SceneBuildContext): NodeVi
     view.restart = () => {
       elapsedMs = 0;
       status = node.autoStart ? 'running' : 'idle';
+      lastTickSecond = null;
+      endReported = false;
       drawBackground();
       updateDisplay(true);
       rebuildControls();

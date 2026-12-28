@@ -83,184 +83,7 @@ export function isPresenterCommand(value: unknown): value is PresenterCommand {
   return typeof value === 'string' && PRESENTER_COMMANDS.includes(value as PresenterCommand);
 }
 
-const PRESENTER_STYLES = `
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; min-height: 100%; background: #0b1415; color: #eaf2ef; }
-body {
-  min-height: 100vh;
-  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-.presenter-root {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: 16px 20px 16px;
-}
-.presenter-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-}
-.presenter-head-main { margin-right: 16px; margin-bottom: 6px; }
-.presenter-project { margin-bottom: 4px; font-size: 16px; font-weight: 700; color: #f4b740; }
-.presenter-progress { font-size: 13px; color: #9fb8b3; font-variant-numeric: tabular-nums; }
-.presenter-timer-wrap { display: flex; align-items: center; flex-wrap: wrap; }
-.presenter-timer-label { margin-right: 8px; font-size: 12px; color: #8fa8a3; }
-.presenter-timer {
-  min-width: 76px;
-  margin-right: 12px;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: #f1f7f5;
-  font-variant-numeric: tabular-nums;
-}
-.presenter-btn {
-  height: 32px;
-  margin-left: 6px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
-  color: #eaf2ef;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.presenter-btn:hover { background: rgba(255, 255, 255, 0.14); }
-.presenter-btn:disabled { opacity: 0.35; cursor: default; }
-.presenter-btn:focus-visible { outline: 2px solid #f4b740; outline-offset: 2px; }
-.presenter-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  align-items: stretch;
-}
-.presenter-panel {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 14px 16px 16px;
-  border-radius: 16px;
-  background: #122223;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-.presenter-panel + .presenter-panel { margin-left: 16px; }
-.presenter-panel-head { display: flex; align-items: center; margin-bottom: 10px; }
-.presenter-badge {
-  flex: none;
-  height: 22px;
-  line-height: 22px;
-  margin-right: 9px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: rgba(244, 183, 64, 0.16);
-  color: #f4b740;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-.presenter-next .presenter-badge { background: rgba(55, 211, 198, 0.14); color: #37d3c6; }
-.presenter-panel-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: #f1f7f5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.presenter-preview {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  margin-bottom: 12px;
-  border-radius: 10px;
-  background: #0b1415;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-}
-.presenter-preview img {
-  display: none;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: #0b1415;
-}
-.presenter-preview.has-image img { display: block; }
-.presenter-preview.has-image .presenter-preview-empty { display: none; }
-.presenter-preview-empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  color: #7f9893;
-  font-size: 13px;
-  text-align: center;
-}
-.presenter-notes {
-  flex: 1;
-  min-height: 110px;
-  max-height: 34vh;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-.presenter-notes-title {
-  margin-bottom: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #f4b740;
-}
-.presenter-notes-body {
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: #d6e4e0;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.presenter-notes-body.is-empty { color: #7f9893; }
-.presenter-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-}
-.presenter-foot .presenter-btn { margin-left: 0; margin-right: 8px; height: 36px; padding: 0 16px; font-size: 13px; }
-.presenter-foot-space { flex: 1 1 auto; }
-.presenter-end {
-  background: rgba(255, 107, 87, 0.16);
-  border-color: rgba(255, 107, 87, 0.45);
-  color: #ff9c8c;
-}
-.presenter-end:hover { background: rgba(255, 107, 87, 0.28); }
-@media (max-width: 820px) {
-  .presenter-root { padding: 12px; }
-  .presenter-grid { grid-template-columns: minmax(0, 1fr); }
-  .presenter-panel + .presenter-panel { margin-left: 0; margin-top: 12px; }
-  .presenter-timer { font-size: 22px; }
-  .presenter-notes { max-height: 26vh; }
-}
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
-}
-`;
+const PRESENTER_STYLES = `*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:#0b1415;color:#eaf2ef}body{min-height:100vh;font-family:Microsoft YaHei,PingFang SC,Noto Sans SC,Segoe UI,sans-serif;-webkit-font-smoothing:antialiased}.presenter-root{min-height:100vh;display:flex;flex-direction:column;padding:16px 20px}.presenter-head{flex:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,.09)}.presenter-head-main{margin-right:16px;margin-bottom:6px}.presenter-project{margin-bottom:4px;font-size:16px;font-weight:700;color:#f4b740}.presenter-progress{font-size:13px;color:#9fb8b3;font-variant-numeric:tabular-nums}.presenter-timer-wrap{display:flex;align-items:center;flex-wrap:wrap}.presenter-timer-label{margin-right:8px;font-size:12px;color:#8fa8a3}.presenter-timer{min-width:76px;margin-right:12px;font-size:26px;font-weight:700;letter-spacing:.03em;color:#f1f7f5;font-variant-numeric:tabular-nums}.presenter-btn{height:32px;margin-left:6px;padding:0 12px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:#ffffff12;color:#eaf2ef;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer}.presenter-btn:hover{background:#ffffff24}.presenter-btn:disabled{opacity:.35;cursor:default}.presenter-btn:focus-visible{outline:2px solid #f4b740;outline-offset:2px}.presenter-grid{flex:1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:stretch}.presenter-panel{display:flex;flex-direction:column;min-width:0;padding:14px 16px 16px;border-radius:16px;background:#122223;border:1px solid rgba(255,255,255,.1)}.presenter-panel+.presenter-panel{margin-left:16px}.presenter-panel-head{display:flex;align-items:center;margin-bottom:10px}.presenter-badge{flex:none;height:22px;line-height:22px;margin-right:9px;padding:0 9px;border-radius:999px;background:#f4b74029;color:#f4b740;font-size:11.5px;font-weight:700;letter-spacing:.04em}.presenter-next .presenter-badge{background:#37d3c624;color:#37d3c6}.presenter-panel-title{flex:1;min-width:0;font-size:16px;font-weight:700;color:#f1f7f5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.presenter-preview{position:relative;width:100%;aspect-ratio:16 / 9;margin-bottom:12px;border-radius:10px;background:#0b1415;border:1px solid rgba(255,255,255,.08);overflow:hidden}.presenter-preview img{display:none;width:100%;height:100%;object-fit:contain;background:#0b1415}.presenter-preview.has-image img{display:block}.presenter-preview.has-image .presenter-preview-empty{display:none}.presenter-preview-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;color:#7f9893;font-size:13px;text-align:center}.presenter-notes{flex:1;min-height:110px;max-height:34vh;overflow:auto;padding:10px 12px;border-radius:10px;background:#ffffff0a;border:1px solid rgba(255,255,255,.07)}.presenter-notes-title{margin-bottom:6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;color:#f4b740}.presenter-notes-body{font-size:13.5px;line-height:1.75;color:#d6e4e0;white-space:pre-wrap;word-break:break-word}.presenter-notes-body.is-empty{color:#7f9893}.presenter-foot{flex:none;display:flex;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.09)}.presenter-foot .presenter-btn{margin-left:0;margin-right:8px;height:36px;padding:0 16px;font-size:13px}.presenter-foot-space{flex:1 1 auto}.presenter-end{background:#ff6b5729;border-color:#ff6b5773;color:#ff9c8c}.presenter-end:hover{background:#ff6b5747}@media(max-width:820px){.presenter-root{padding:12px}.presenter-grid{grid-template-columns:minmax(0,1fr)}.presenter-panel+.presenter-panel{margin-left:0;margin-top:12px}.presenter-timer{font-size:22px}.presenter-notes{max-height:26vh}}@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}`;
 
 interface PresenterRefs {
   projectName: HTMLDivElement;
@@ -284,150 +107,75 @@ interface PresenterRefs {
   endBtn: HTMLButtonElement;
 }
 
-/** 创建带类名与文本的元素 */
-function createElement<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = doc.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
-/** 创建带无障碍标签的按钮 */
-function createButton(doc: Document, className: string, text: string, label?: string): HTMLButtonElement {
-  const button = doc.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.textContent = text;
-  const accessible = label ?? text;
-  button.title = accessible;
-  button.setAttribute('aria-label', accessible);
-  return button;
-}
-
-/** 构建演讲者窗口的完整 DOM（程序创建元素 + 内嵌样式，不依赖外部资源） */
+/** 构建演讲者窗口的完整 DOM（静态模板 + 内嵌样式，不依赖外部资源） */
 function buildPresenterDocument(win: Window, projectName: string): PresenterRefs {
   const doc = win.document;
   doc.open();
-  doc.write('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>演讲者视图</title></head><body></body></html>');
+  doc.write(
+    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>演讲者视图</title><style>' +
+      PRESENTER_STYLES +
+      '</style></head><body>' +
+      '<div class="presenter-root">' +
+      '<header class="presenter-head">' +
+      '<div class="presenter-head-main"><div class="presenter-project"></div><div class="presenter-progress">第 1 / 1 页</div></div>' +
+      '<div class="presenter-timer-wrap" role="group" aria-label="演讲计时">' +
+      '<div class="presenter-timer-label">演讲计时</div>' +
+      '<div class="presenter-timer" role="timer" aria-live="off">00:00</div>' +
+      '<button type="button" class="presenter-btn presenter-timer-toggle" title="开始计时" aria-label="开始计时">开始计时</button>' +
+      '<button type="button" class="presenter-btn presenter-timer-reset" title="重置计时" aria-label="重置计时">重置计时</button>' +
+      '</div></header>' +
+      '<main class="presenter-grid">' +
+      '<section class="presenter-panel presenter-current" aria-label="当前页">' +
+      '<div class="presenter-panel-head"><span class="presenter-badge">当前页</span><div class="presenter-panel-title">正在同步…</div></div>' +
+      '<div class="presenter-preview"><img alt="当前页缩略预览"><div class="presenter-preview-empty">预览生成中…</div></div>' +
+      '<div class="presenter-notes"><div class="presenter-notes-title">本页备注</div><div class="presenter-notes-body">等待主播放器同步…</div></div>' +
+      '</section>' +
+      '<section class="presenter-panel presenter-next" aria-label="下一页">' +
+      '<div class="presenter-panel-head"><span class="presenter-badge">下一页</span><div class="presenter-panel-title">—</div></div>' +
+      '<div class="presenter-preview"><img alt="下一页缩略预览"><div class="presenter-preview-empty">预览生成中…</div></div>' +
+      '<div class="presenter-notes"><div class="presenter-notes-title">下一页备注</div><div class="presenter-notes-body">等待主播放器同步…</div></div>' +
+      '</section>' +
+      '</main>' +
+      '<footer class="presenter-foot">' +
+      '<button type="button" class="presenter-btn presenter-prev" title="上一页" aria-label="上一页">上一页</button>' +
+      '<button type="button" class="presenter-btn presenter-restart" title="重新开始演示" aria-label="重新开始演示">重新开始</button>' +
+      '<button type="button" class="presenter-btn presenter-next-btn" title="下一页" aria-label="下一页">下一页</button>' +
+      '<div class="presenter-foot-space"></div>' +
+      '<button type="button" class="presenter-btn presenter-end" title="结束演示" aria-label="结束演示">结束演示</button>' +
+      '</footer></div></body></html>',
+  );
   doc.close();
-  doc.title = `演讲者视图 · ${projectName || '交互演示'}`;
-
-  const style = doc.createElement('style');
-  style.textContent = PRESENTER_STYLES;
-  doc.head.appendChild(style);
-
-  const root = createElement(doc, 'div', 'presenter-root');
-  const head = createElement(doc, 'header', 'presenter-head');
-  const headMain = createElement(doc, 'div', 'presenter-head-main');
-  const projectNameEl = createElement(doc, 'div', 'presenter-project', projectName || '交互演示');
-  const progress = createElement(doc, 'div', 'presenter-progress', '第 1 / 1 页');
-  headMain.appendChild(projectNameEl);
-  headMain.appendChild(progress);
-
-  const timerWrap = createElement(doc, 'div', 'presenter-timer-wrap');
-  timerWrap.setAttribute('role', 'group');
-  timerWrap.setAttribute('aria-label', '演讲计时');
-  const timerLabel = createElement(doc, 'div', 'presenter-timer-label', '演讲计时');
-  const timerText = createElement(doc, 'div', 'presenter-timer', '00:00');
-  timerText.setAttribute('role', 'timer');
-  timerText.setAttribute('aria-live', 'off');
-  const timerToggle = createButton(doc, 'presenter-btn presenter-timer-toggle', '开始计时');
-  const timerReset = createButton(doc, 'presenter-btn presenter-timer-reset', '重置计时');
-  timerWrap.appendChild(timerLabel);
-  timerWrap.appendChild(timerText);
-  timerWrap.appendChild(timerToggle);
-  timerWrap.appendChild(timerReset);
-  head.appendChild(headMain);
-  head.appendChild(timerWrap);
-
-  // 当前页与下一页面板：预览图、备注、标题
-  const grid = createElement(doc, 'main', 'presenter-grid');
-
-  const currentPanel = createElement(doc, 'section', 'presenter-panel presenter-current');
-  currentPanel.setAttribute('aria-label', '当前页');
-  const currentHead = createElement(doc, 'div', 'presenter-panel-head');
-  currentHead.appendChild(createElement(doc, 'span', 'presenter-badge', '当前页'));
-  const currentName = createElement(doc, 'div', 'presenter-panel-title', '正在同步…');
-  currentHead.appendChild(currentName);
-  const currentPreviewBox = createElement(doc, 'div', 'presenter-preview');
-  const currentImg = createElement(doc, 'img');
-  currentImg.alt = '当前页缩略预览';
-  const currentEmpty = createElement(doc, 'div', 'presenter-preview-empty', '预览生成中…');
-  currentPreviewBox.appendChild(currentImg);
-  currentPreviewBox.appendChild(currentEmpty);
-  const currentNotesBox = createElement(doc, 'div', 'presenter-notes');
-  currentNotesBox.appendChild(createElement(doc, 'div', 'presenter-notes-title', '本页备注'));
-  const currentNotes = createElement(doc, 'div', 'presenter-notes-body', '等待主播放器同步…');
-  currentNotesBox.appendChild(currentNotes);
-  currentPanel.appendChild(currentHead);
-  currentPanel.appendChild(currentPreviewBox);
-  currentPanel.appendChild(currentNotesBox);
-
-  const nextPanel = createElement(doc, 'section', 'presenter-panel presenter-next');
-  nextPanel.setAttribute('aria-label', '下一页');
-  const nextHead = createElement(doc, 'div', 'presenter-panel-head');
-  nextHead.appendChild(createElement(doc, 'span', 'presenter-badge', '下一页'));
-  const nextName = createElement(doc, 'div', 'presenter-panel-title', '—');
-  nextHead.appendChild(nextName);
-  const nextPreviewBox = createElement(doc, 'div', 'presenter-preview');
-  const nextImg = createElement(doc, 'img');
-  nextImg.alt = '下一页缩略预览';
-  const nextEmpty = createElement(doc, 'div', 'presenter-preview-empty', '预览生成中…');
-  nextPreviewBox.appendChild(nextImg);
-  nextPreviewBox.appendChild(nextEmpty);
-  const nextNotesBox = createElement(doc, 'div', 'presenter-notes');
-  nextNotesBox.appendChild(createElement(doc, 'div', 'presenter-notes-title', '下一页备注'));
-  const nextNotes = createElement(doc, 'div', 'presenter-notes-body', '等待主播放器同步…');
-  nextNotesBox.appendChild(nextNotes);
-  nextPanel.appendChild(nextHead);
-  nextPanel.appendChild(nextPreviewBox);
-  nextPanel.appendChild(nextNotesBox);
-
-  grid.appendChild(currentPanel);
-  grid.appendChild(nextPanel);
-
-  const foot = createElement(doc, 'footer', 'presenter-foot');
-  const prevBtn = createButton(doc, 'presenter-btn presenter-prev', '上一页', '上一页');
-  const restartBtn = createButton(doc, 'presenter-btn presenter-restart', '重新开始', '重新开始演示');
-  const nextBtn = createButton(doc, 'presenter-btn presenter-next-btn', '下一页', '下一页');
-  const spacer = createElement(doc, 'div', 'presenter-foot-space');
-  const endBtn = createButton(doc, 'presenter-btn presenter-end', '结束演示', '结束演示');
-  foot.appendChild(prevBtn);
-  foot.appendChild(restartBtn);
-  foot.appendChild(nextBtn);
-  foot.appendChild(spacer);
-  foot.appendChild(endBtn);
-
-  root.appendChild(head);
-  root.appendChild(grid);
-  root.appendChild(foot);
-  doc.body.appendChild(root);
-
+  const name = projectName || '交互演示';
+  doc.title = `演讲者视图 · ${name}`;
+  const q = <T extends Element>(selector: string): T => {
+    const node = doc.querySelector(selector);
+    if (!node) throw new Error(`演讲者窗口元素缺失：${selector}`);
+    return node as T;
+  };
+  const projectNameEl = q<HTMLDivElement>('.presenter-project');
+  projectNameEl.textContent = name;
+  const current = '.presenter-current ';
+  const next = '.presenter-next ';
   return {
     projectName: projectNameEl,
-    progress,
-    timerText,
-    timerToggle,
-    timerReset,
-    currentName,
-    currentPreviewBox,
-    currentImg,
-    currentEmpty,
-    currentNotes,
-    nextName,
-    nextPreviewBox,
-    nextImg,
-    nextEmpty,
-    nextNotes,
-    prevBtn,
-    nextBtn,
-    restartBtn,
-    endBtn,
+    progress: q<HTMLDivElement>('.presenter-progress'),
+    timerText: q<HTMLDivElement>('.presenter-timer'),
+    timerToggle: q<HTMLButtonElement>('.presenter-timer-toggle'),
+    timerReset: q<HTMLButtonElement>('.presenter-timer-reset'),
+    currentName: q<HTMLDivElement>(`${current}.presenter-panel-title`),
+    currentPreviewBox: q<HTMLDivElement>(`${current}.presenter-preview`),
+    currentImg: q<HTMLImageElement>(`${current}.presenter-preview img`),
+    currentEmpty: q<HTMLDivElement>(`${current}.presenter-preview-empty`),
+    currentNotes: q<HTMLDivElement>(`${current}.presenter-notes-body`),
+    nextName: q<HTMLDivElement>(`${next}.presenter-panel-title`),
+    nextPreviewBox: q<HTMLDivElement>(`${next}.presenter-preview`),
+    nextImg: q<HTMLImageElement>(`${next}.presenter-preview img`),
+    nextEmpty: q<HTMLDivElement>(`${next}.presenter-preview-empty`),
+    nextNotes: q<HTMLDivElement>(`${next}.presenter-notes-body`),
+    prevBtn: q<HTMLButtonElement>('.presenter-prev'),
+    nextBtn: q<HTMLButtonElement>('.presenter-next-btn'),
+    restartBtn: q<HTMLButtonElement>('.presenter-restart'),
+    endBtn: q<HTMLButtonElement>('.presenter-end'),
   };
 }
 

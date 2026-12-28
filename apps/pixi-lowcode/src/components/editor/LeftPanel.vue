@@ -1238,4 +1238,29 @@ onBeforeUnmount(() => {
   margin-top: auto;
   margin-bottom: 12px;
 }
+/* 视觉增强：激活页签图标、页面卡悬停、素材卡悬停与徽标 */
+.panel-tab.is-active .ui-icon {
+  color: var(--gold-deep);
+}
+.page-card:hover {
+  border-color: #b9cdc5;
+  box-shadow: 0 4px 14px rgba(14, 27, 28, 0.1);
+}
+.page-card:hover .page-thumb-box {
+  transform: scale(1.02);
+}
+.page-card:focus-within {
+  border-color: var(--pine-3);
+  box-shadow: 0 0 0 2px rgba(29, 92, 84, 0.12);
+}
+.asset-item:hover {
+  border-color: #b9cdc5;
+  box-shadow: 0 3px 10px rgba(14, 27, 28, 0.08);
+}
+.panel-body::-webkit-scrollbar-thumb {
+  background: rgba(29, 92, 84, 0.22);
+}
+.panel-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(29, 92, 84, 0.36);
+}
 </style>

@@ -5,7 +5,8 @@
 
 import type { Container } from 'pixi.js';
 import type { ComposedNodeState } from '@/shared/animation';
-import type { HotspotNode, Page, Project, SceneNode } from '@/shared/types';
+import type { GameEvent } from './gameState';
+import type { HotspotNode, OutcomeReport, Page, Project, SceneNode, ScoringSettings } from '@/shared/types';
 import type { TextureStore } from './textures';
 
 export interface RuntimeHooks {
@@ -23,6 +24,14 @@ export interface RuntimeHooks {
   getStageTransform?: () => { scale: number; offsetX: number; offsetY: number };
   /** 请求播放器按当前视图状态刷新读屏摘要（答题反馈、标签页切换等） */
   requestAccessibleRefresh?: () => void;
+  /** 判题节点向游戏会话上报一次结果（未启用游戏化时播放器忽略） */
+  reportOutcome?: (report: OutcomeReport) => void;
+  /** 判题节点提示已揭示：累计提示次数并派发 questionHint 事件（未启用游戏化时播放器忽略） */
+  hintUsed?: (nodeId: string) => void;
+  /** 读取全局计分配置（game.scoring），未启用游戏化或缺失时返回 null */
+  getGameScoring?: () => ScoringSettings | null;
+  /** 视图产生的交互事件（buttonPress / reveal / timerTick / timerEnd）派发到游戏会话 */
+  dispatchEvent?: (event: GameEvent) => void;
 }
 
 export interface SceneBuildContext {
@@ -65,8 +74,12 @@ export interface NodeView {
   setVisible?: (visible: boolean) => void;
   /** 返回当前视图状态下需播报的文本（答题反馈、标签页当前内容等），供读屏摘要覆盖静态配置 */
   accessibleText?: () => string[];
+  /** 键盘作答：返回 true 表示该按键已被视图消费（选择题数字键选择、回车提交等） */
+  handleKey?: (key: string) => boolean;
   /** 滤镜与遮罩的内部缓存状态 */
   visuals?: NodeViewVisualState;
+  /** 游戏化弹性缩放系数（由 JuiceFx 写入；applyNodeState 与 root.scale 相乘，缺省 1） */
+  fxScale?: number;
   /** 释放该视图持有的额外资源 */
   dispose?: () => void;
 }

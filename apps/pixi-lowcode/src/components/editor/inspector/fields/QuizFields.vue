@@ -3,6 +3,7 @@
  * 选择题节点专属属性：题干、选项与正确答案、单选/多选、判题模式、反馈文案、结果变量与外观样式。
  */
 import { computed } from 'vue';
+import UiIcon from '@/components/UiIcon.vue';
 import ColorInput from '@/components/ui/ColorInput.vue';
 import NumberInput from '@/components/ui/NumberInput.vue';
 import SegInput from '@/components/ui/SegInput.vue';
@@ -136,7 +137,7 @@ function setStyleNumber(key: 'fontSize' | 'questionSize' | 'radius', value: numb
           @click="toggleCorrect(index)"
         >
           <span class="opt-letter">{{ String.fromCharCode(65 + index) }}</span>
-          <span class="opt-mark">{{ option.correct ? '✓' : '' }}</span>
+          <span class="opt-mark"><UiIcon v-if="option.correct" name="check" :size="12" :stroke-width="3" /></span>
         </button>
         <div class="opt-text">
           <TextInput :model-value="option.text" placeholder="选项内容" :maxlength="40" @update:model-value="(v) => setOptionText(index, v)" />
@@ -242,9 +243,10 @@ function setStyleNumber(key: 'fontSize' | 'questionSize' | 'radius', value: numb
   border-color: #9fc9a8;
 }
 .opt-correct.is-correct {
-  background: #1e9e72;
-  border-color: #1e9e72;
+  background: linear-gradient(180deg, #22695f, #1d5c54);
+  border-color: #174c45;
   color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 6px rgba(29, 92, 84, 0.24);
 }
 .opt-letter {
   margin-right: 3px;

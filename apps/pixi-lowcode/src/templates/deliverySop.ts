@@ -54,6 +54,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -5041,7 +5042,7 @@ function buildDeliveryAssets() {
 
 /** 创建「项目交付 SOP：从签约到验收的 7 步」内置模板项目 */
 export function createDeliverySopTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: '项目交付 SOP：从签约到验收的 7 步',
     description:
       '面向企业新员工培训与流程规范演示的工程蓝图风模板：覆盖七步交付流程、三阶段角色分工与 RACI 协作机制、启动前六项检查、执行要点、验收标准、交付数据看板、异常升级决策树、演练小结与通关考核，含 chart、image、slider、fillBlank、stepper、sortable、matching、codeBlock、tabs、flipCard、table、progress、hotspot、timer、quizChoice、effect、内嵌 SVG 图示与 WAV 提示音及动态文本等交互功能。流程与数据均为教学示例。',
@@ -5082,4 +5083,47 @@ export function createDeliverySopTemplate(): Project {
     ),
     assets: buildDeliveryAssets(),
   });
+
+  // 游戏化后处理：项目交付训练营玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-sop-trainee', '见习交付员', '连续 2 题首次作答正确', 'briefcase', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-sop-prepare', '筹备达人', '3 题以上首答正确率 80%', 'list', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-sop-accept', '验收专家', '2 题无提示全对', 'check', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-sop-data', '数据交付控', '累计表现分达到 400', 'chartBar', { kind: 'scoreAtLeast', points: 400 }),
+      badge('badge-sop-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-sop-risk', '异常处理员', '经验等级达到 Lv.2', 'shield', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-sop-officer', '交付官', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-sop-1', '流程全景', 'sop-overview'),
+      pathNode('lp-sop-2', '角色分工', 'sop-roles'),
+      pathNode('lp-sop-3', '启动检查', 'sop-checklist'),
+      pathNode('lp-sop-4', '执行要点', 'sop-execution'),
+      pathNode('lp-sop-5', '验收标准', 'sop-acceptance'),
+      pathNode('lp-sop-6', '通关演练', 'sop-final'),
+    ],
+    chapters: {
+      'sop-overview': { index: '01', total: '04', title: '准备阶段', subtitle: '流程全景、角色与检查清单' },
+      'sop-execution': { index: '02', total: '04', title: '执行阶段', subtitle: '执行要点、验收与数据看板' },
+      'sop-exceptions': { index: '03', total: '04', title: '异常处理', subtitle: '异常应对与复盘演练' },
+      'sop-final': { index: '04', total: '04', title: '通关演练', subtitle: '常见问题与四关终考' },
+    },
+    transitions: {
+      'sop-roles': 'zoom',
+      'sop-checklist': 'blinds',
+      'sop-acceptance': 'slideLeft',
+      'sop-dashboard': 'slideUp',
+      'sop-summary': 'circle',
+    },
+    goalCard: {
+      title: '目标：拿下交付官称号',
+      points: ['说清 7 步交付流程', '完成验收与数据任务', '通关演练四关'],
+      minutes: 30,
+      rewardPreview: '交付官称号徽章',
+    },
+    hook: { text: '7 步交付里，最容易踩的坑是哪一步？', x: 930, y: 830, width: 640, height: 58 },
+  });
+  return project;
 }

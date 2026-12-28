@@ -199,6 +199,10 @@ export function cloneNodeDeep(node: SceneNode, idMap: Map<string, string>, offse
     copy.pairs = copy.pairs.map((pair) => ({ ...pair, id: createId('pair') }));
     copy.style = { ...copy.style };
   }
+  // 判题行为里的提示数组单独复制，避免复制节点与原节点共享同一数组
+  if (copy.type === 'quizChoice' || copy.type === 'fillBlank' || copy.type === 'sortable' || copy.type === 'matching') {
+    if (copy.behavior) copy.behavior = { ...copy.behavior, hints: [...(copy.behavior.hints ?? [])] };
+  }
   remapClonedReferences([copy], idMap);
   return copy;
 }
@@ -225,6 +229,33 @@ export function clonePage(page: Page, name?: string): Page {
     nodes,
     interactions: cloneInteractions(page.interactions, idMap),
     narration: page.narration ? { ...page.narration } : null,
+    // 页面级扩展字段逐层复制，复制出的页面与原页面互不影响
+    ...(page.beat
+      ? {
+          beat: {
+            ...page.beat,
+            ...(page.beat.heroNodeIds ? { heroNodeIds: [...page.beat.heroNodeIds] } : {}),
+          },
+        }
+      : {}),
+    ...(page.guide
+      ? {
+          guide: {
+            ...page.guide,
+            steps: page.guide.steps.map((step) => ({ ...step, trigger: { ...step.trigger } })),
+          },
+        }
+      : {}),
+    ...(page.chapter ? { chapter: { ...page.chapter } } : {}),
+    ...(page.gameHooks
+      ? {
+          gameHooks: page.gameHooks.map((hook) => ({
+            ...hook,
+            condition: hook.condition ? { ...hook.condition } : null,
+            actions: cloneActions(hook.actions, idMap),
+          })),
+        }
+      : {}),
   };
 }
 

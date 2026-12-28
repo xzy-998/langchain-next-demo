@@ -7,6 +7,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PROJECT_TEMPLATES } from '@/templates/index';
 import {
   escapeHtml,
   safeJsonForScript,
@@ -456,5 +460,62 @@ test('utf8ByteLength 与 Buffer.byteLength 对多种字符串一致', () => {
   ];
   for (const sample of samples) {
     assert.equal(utf8ByteLength(sample), Buffer.byteLength(sample, 'utf8'), `字节数不一致: ${JSON.stringify(sample)}`);
+  }
+});
+
+test('buildExportHtml 声明浅色配色方案，避免系统深色模式反色 HUD 文本', () => {
+  const html = buildExportHtml(makeInput());
+  assert.ok(html.includes('<meta name="color-scheme" content="light">'));
+  assert.ok(html.includes(':root { color-scheme: light; }'));
+  // 元信息与壳样式位于 head 内、运行时代码之前
+  const headEnd = html.indexOf('</head>');
+  assert.ok(html.indexOf('<meta name="color-scheme"') < headEnd);
+  assert.ok(html.indexOf(':root { color-scheme: light; }') < headEnd);
+  assert.ok(html.indexOf('<meta name="color-scheme"') < html.indexOf('<script id="plc-project"'));
+  // 壳样式仅新增 color-scheme，不引入外部资源
+  const shell = html.slice(0, html.indexOf('<script id="plc-project"'));
+  assert.doesNotMatch(shell, /url\s*\(/i);
+  assert.doesNotMatch(shell, /@import/i);
+  assert.doesNotMatch(shell, /https?:\/\//i);
+});
+
+test('buildExportHtml 内联播放样式到 head 的 style 标签并转义闭合标签', () => {
+  const html = buildExportHtml(makeInput({ runtimeCss: '.plc-root{color:#fff}.plc-x{background:red}</style><script>bad()</script>' }));
+  const headEnd = html.indexOf('</head>');
+  const styleStart = html.indexOf('<style id="plc-player-styles">');
+  assert.ok(styleStart > 0 && styleStart < headEnd, '播放样式应位于 head 内');
+  assert.ok(html.includes('.plc-root{color:#fff}'));
+  assert.equal(countMatches(html, /<\/style>/gi), 2, '应只有壳样式与播放样式两个 style 结束标签');
+  assert.ok(html.indexOf('</script><script>bad()') < 0 || html.indexOf('<script id="plc-project"') < styleStart, '样式中的脚本标签不得逃逸出 style');
+  assert.ok(html.includes('<\\/style><script>bad()</script>'));
+  const plain = buildExportHtml(makeInput());
+  assert.ok(!plain.includes('plc-player-styles'), '未提供样式时不生成额外 style 标签');
+});
+
+test('20 套内置模板导出的独立 HTML 均不超过 2.0MB 且无外部资源引用', (t) => {
+  const runtimePath = resolve(dirname(fileURLToPath(import.meta.url)), '../public/runtime/pixi-lowcode-runtime.js');
+  if (!existsSync(runtimePath)) {
+    t.skip('未找到已构建的播放运行时，跳过导出体积检查');
+    return;
+  }
+  const runtimeCode = readFileSync(runtimePath, 'utf8');
+  const cssPath = resolve(dirname(fileURLToPath(import.meta.url)), '../public/runtime/pixi-lowcode-runtime.css');
+  const runtimeCss = existsSync(cssPath) ? readFileSync(cssPath, 'utf8') : '';
+  const limit = 2 * 1024 * 1024;
+  assert.equal(PROJECT_TEMPLATES.length, 20);
+  for (const template of PROJECT_TEMPLATES) {
+    const project = template.create();
+    const options: ExportOptions = { ...BASE_OPTIONS, title: template.title };
+    const html = buildExportHtml({ project, runtimeCode, runtimeCss, options });
+    const bytes = utf8ByteLength(html);
+    assert.ok(bytes <= limit, `模板 ${template.id} 导出 ${(bytes / 1024).toFixed(1)}KB 超过 2.0MB 上限`);
+    // 项目数据与运行时代码之外不得有外链脚本、样式或 @import，也不得出现网络资源 url()
+    assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i, `${template.id} 含外链脚本`);
+    assert.doesNotMatch(html, /<link\b[^>]*\bhref\s*=/i, `${template.id} 含外链样式`);
+    assert.doesNotMatch(html, /@import/i, `${template.id} 含 @import`);
+    assert.doesNotMatch(html, /url\(\s*['"]?(?:https?:|\/\/)/i, `${template.id} 含网络资源 url()`);
+    // 内嵌项目 JSON 保留游戏化设置
+    const projectJson = extractScriptById(html, 'plc-project');
+    assert.ok(projectJson.includes('"game"'), `${template.id} 导出数据缺少 game 配置`);
   }
 });

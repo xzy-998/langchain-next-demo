@@ -52,6 +52,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色
@@ -5293,7 +5294,7 @@ const PAGE_BUILDERS: (() => Page)[] = [
 
 /** 创建「星火计划：A 轮融资路演」模板项目（11 页，1920×1080，虚构项目与示例数据） */
 export function createSeedPitchTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: '星火计划：A 轮融资路演',
     description:
       '面向 A 轮投资人的 11 页创业路演汇报：从机会与痛点、解决方案、产品演示、商业模式、市场与竞争，到增长数据与增速情景模拟、客户案例、团队里程碑、融资计划与总结问答，覆盖 20 类互动节点、15 种交互动作与 300 个以上交互点；内嵌 3 张原创 SVG 图示与 4 段 WAV 提示音。星火智能为虚构项目，全部经营数据、客户案例与人物均为示例。',
@@ -5319,4 +5320,49 @@ export function createSeedPitchTemplate(): Project {
       ['seed_watch', 'false'],
     ),
   });
+
+  // 游戏化后处理：星火计划投决会通关玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'tech',
+    badges: [
+      badge('badge-seed-seat', '观察席', '连续 2 题首次作答正确', 'eye', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-seed-star', '尽调新星', '3 题以上首答正确率 80%', 'check', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-seed-unit', '单位经济', '2 题无提示全对', 'chartBar', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-seed-growth', '增长证据', '累计表现分达到 400', 'chartLine', { kind: 'scoreAtLeast', points: 400 }),
+      badge('badge-seed-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-seed-deal', '交易顾问', '经验等级达到 Lv.2', 'briefcase', { kind: 'levelAtLeast', level: 2 }),
+      badge('badge-seed-pass', '投决通关', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-seed-1', '机会痛点', 'seed-opportunity'),
+      pathNode('lp-seed-2', '解决方案', 'seed-solution'),
+      pathNode('lp-seed-3', '商业模式', 'seed-business'),
+      pathNode('lp-seed-4', '增长数据', 'seed-growth'),
+      pathNode('lp-seed-5', '客户案例', 'seed-cases'),
+      pathNode('lp-seed-6', '融资计划', 'seed-funding'),
+      pathNode('lp-seed-7', '总结问答', 'seed-close'),
+    ],
+    chapters: {
+      'seed-opportunity': { index: '01', total: '04', title: '火种·机会', subtitle: '为什么是现在' },
+      'seed-solution': { index: '02', total: '04', title: '引擎·方案', subtitle: '解决方案与产品演示' },
+      'seed-business': { index: '03', total: '04', title: '账本·模式', subtitle: '商业模式、市场与增长' },
+      'seed-funding': { index: '04', total: '04', title: '点火·交易', subtitle: '融资计划与资金用途' },
+    },
+    transitions: {
+      'seed-product': 'zoom',
+      'seed-competition': 'blinds',
+      'seed-growth': 'slideLeft',
+      'seed-cases': 'circle',
+      'seed-team': 'slideUp',
+    },
+    practice: ['seed-close-quiz'],
+    goalCard: {
+      title: '目标：完成星火计划尽调',
+      points: ['说出痛点与解决方案', '核对单位经济模型', '给出投决结论'],
+      minutes: 22,
+      rewardPreview: '尽调观察员徽章',
+    },
+    hook: { text: '投资人最关心的三个数字是什么？', x: 1200, y: 892, width: 580, height: 64 },
+  });
+  return project;
 }

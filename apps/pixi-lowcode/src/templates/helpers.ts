@@ -6,35 +6,47 @@
  */
 
 import { createClipFromPreset } from '@/shared/animationPresets';
+import { flattenNodes } from '@/shared/animation';
 import { suggestTextName } from '@/shared/nodeLabel';
-import { createNode, createPage, createProject } from '@/shared/defaults';
+import { createDefaultGameSettings, createNode, createPage, createProject } from '@/shared/defaults';
 import type { OverrideOf } from '@/shared/defaults';
 import { createId } from '@/shared/ids';
+import { THEME_PRESETS } from '@/shared/themePresets';
+import { TRANSITION_SPECS } from '@/shared/transitionOptions';
 import type {
   Action,
   AnimationClip,
   Asset,
+  BadgeCriterion,
+  BadgeDefinition,
   ButtonNode,
+  ChapterCard,
   ChartNode,
   CodeBlockNode,
   Condition,
   EffectNode,
   FillBlankNode,
   FlipCardNode,
+  GameSettings,
   GroupNode,
   HotspotNode,
+  HudGoalCard,
   IconNode,
   ImageNode,
   Interaction,
   InteractionEvent,
   InteractionEvent as EventName,
+  LearningPathNode,
   MatchingNode,
   Page,
   PageBackground,
+  PageBeat,
   PageTransition,
   ProgressNode,
   Project,
+  QuizBehavior,
   QuizChoiceNode,
+  ResultsSettings,
   SceneNode,
   ShapeKind,
   ShapeNode,
@@ -44,7 +56,10 @@ import type {
   TableNode,
   TabsNode,
   TextNode,
+  ThemePresetId,
+  ThemeSettings,
   TimerNode,
+  TransitionType,
   Variable,
 } from '@/shared/types';
 
@@ -356,6 +371,8 @@ export interface TemplateProjectInput {
   variables?: Variable[];
   /** 模板内嵌素材：图片与音频均为 data URL，导出离线 HTML 时随项目一起内嵌 */
   assets?: Asset[];
+  /** 可选游戏化设置：传入时以默认游戏设置打底合并并写入 settings.game；不传保持原样 */
+  game?: Partial<GameSettings>;
   width?: number;
   height?: number;
 }
@@ -372,6 +389,369 @@ export function makeProject(input: TemplateProjectInput): Project {
   project.pages = input.pages;
   project.variables = input.variables ?? [];
   project.assets = input.assets ? [...input.assets] : [];
+  if (input.game) withGame(project, input.game);
+  return project;
+}
+
+// ———————————————————— 游戏化批量助手 ————————————————————
+
+/** 按主题预设名解析完整主题令牌：内置预设套用预设表的配色与圆角，custom 保留默认字段，motionIntensity 沿用默认值 */
+function themeForPreset(kind: ThemePresetId): ThemeSettings {
+  const base = createDefaultGameSettings().theme;
+  if (kind === 'custom') return { ...base, preset: 'custom' };
+  const tokens = THEME_PRESETS[kind];
+  return {
+    ...base,
+    preset: kind,
+    accent: tokens.accent,
+    accent2: tokens.accent2,
+    surface: tokens.surface,
+    text: tokens.text,
+    radius: tokens.radius,
+    hudStyle: tokens.hudStyle,
+  };
+}
+
+/** 按主题预设生成游戏化基础设置（启用游戏化并套用指定主题令牌） */
+export function gamePreset(kind: ThemePresetId): Partial<GameSettings> {
+  return { enabled: true, theme: themeForPreset(kind) };
+}
+
+/** 为项目开启游戏化：以默认游戏设置打底合并部分覆盖字段（嵌套对象逐项合并），返回项目自身便于链式调用 */
+export function withGame(project: Project, partial: Partial<GameSettings> = {}): Project {
+  const base = createDefaultGameSettings();
+  const prev = project.settings.game ?? base;
+  const merged: GameSettings = {
+    ...base,
+    ...prev,
+    ...partial,
+    enabled: partial.enabled ?? true,
+    theme: { ...base.theme, ...prev.theme, ...(partial.theme ?? {}) },
+    scoring: { ...base.scoring, ...prev.scoring, ...(partial.scoring ?? {}) },
+    combo: { ...base.combo, ...prev.combo, ...(partial.combo ?? {}) },
+    xp: { ...base.xp, ...prev.xp, ...(partial.xp ?? {}) },
+    stars: { ...base.stars, ...prev.stars, ...(partial.stars ?? {}) },
+    badges: { ...base.badges, ...prev.badges, ...(partial.badges ?? {}) },
+    hud: {
+      ...base.hud,
+      ...prev.hud,
+      ...(partial.hud ?? {}),
+      goalCard: { ...base.hud.goalCard, ...prev.hud.goalCard, ...(partial.hud?.goalCard ?? {}) },
+    },
+    learningPath: { ...base.learningPath, ...prev.learningPath, ...(partial.learningPath ?? {}) },
+    results: { ...base.results, ...prev.results, ...(partial.results ?? {}) },
+    guide: { ...base.guide, ...prev.guide, ...(partial.guide ?? {}) },
+    sound: { ...base.sound, ...prev.sound, ...(partial.sound ?? {}) },
+    feedback: { ...base.feedback, ...prev.feedback, ...(partial.feedback ?? {}) },
+    motion: { ...base.motion, ...prev.motion, ...(partial.motion ?? {}) },
+    classroom: { ...base.classroom, ...prev.classroom, ...(partial.classroom ?? {}) },
+    perf: { ...base.perf, ...prev.perf, ...(partial.perf ?? {}) },
+  };
+  project.settings = { ...project.settings, game: merged };
+  return project;
+}
+
+/** 生成页面按拍配置：默认首屏 800ms、同拍错峰 50ms、退场加速 0.65，可覆盖任意字段 */
+export function beat(enabled = true, overrides: Partial<PageBeat> = {}): PageBeat {
+  return { enabled, staggerMs: 50, firstScreenBudgetMs: 800, exitAcceleration: 0.65, ...overrides };
+}
+
+/** 生成判题行为配置：默认 3 次尝试、三级提示（每条自动截断到 60 字）、答错自动提示、揭示答案、必答可重做 */
+export function quizBehavior(hints: string[], overrides: Partial<QuizBehavior> = {}): QuizBehavior {
+  const normalize = (list: string[]): string[] =>
+    list
+      .filter((text) => typeof text === 'string' && text.trim().length > 0)
+      .slice(0, 3)
+      .map((text) => (text.length > 60 ? `${text.slice(0, 59)}…` : text));
+  const finalHints = normalize(overrides.hints ?? hints);
+  const { hints: _ignoredHints, ...restOverrides } = overrides;
+  void _ignoredHints;
+  return {
+    attempts: 3,
+    autoHintAfterWrong: true,
+    revealAnswer: true,
+    scoreWeight: 1,
+    scored: true,
+    timeLimitSec: 0,
+    required: true,
+    allowRetry: true,
+    ...restOverrides,
+    hints: finalHints,
+  };
+}
+
+/** 生成一枚质量型徽章定义；图标取内置图标名，描述 ≤24 字 */
+export function badge(
+  id: string,
+  name: string,
+  description: string,
+  icon: string,
+  criterion: BadgeCriterion,
+  hidden = false,
+): BadgeDefinition {
+  const def: BadgeDefinition = { id, name: name.slice(0, 8), description: description.slice(0, 24), icon, criterion };
+  if (hidden) def.hidden = true;
+  return def;
+}
+
+/** 生成学习路径节点：标签自动截断到 6 字（校验上限） */
+export function pathNode(id: string, label: string, pageId: string, required = true): LearningPathNode {
+  return { id, label: label.slice(0, 6), pageId, required };
+}
+
+/** 按题型自动生成三级提示（定位 → 方法 → 关键线索，均不直接给出完整答案文本） */
+export function autoQuizHints(node: QuizChoiceNode | FillBlankNode | SortableNode | MatchingNode): string[] {
+  const clip = (text: string, max = 58): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+  switch (node.type) {
+    case 'quizChoice': {
+      const correct = node.options
+        .map((option, index) => ({ option, letter: String.fromCharCode(65 + index) }))
+        .filter((item) => item.option.correct);
+      const letters = correct.map((item) => item.letter).join('、');
+      if (correct.length === 0) {
+        return ['再读一遍题干，圈出关键词与限定条件。', '逐项排除与题意不符的选项，再比较剩下的选项。', '回到课本对应知识点，核对每个选项的表述。'];
+      }
+      if (correct.length > 1 || node.multi) {
+        return ['再读一遍题干，圈出关键词与限定条件。', '逐项排除与题意不符的选项，再比较剩下的选项。', clip(`提示：本题为多选，正确选项是 ${letters}。`)];
+      }
+      const answerText = correct[0].option.text.replace(/\s+/g, ' ').trim();
+      const head = answerText.length > 5 ? `${answerText.slice(0, 5)}…` : answerText;
+      return ['再读一遍题干，圈出关键词与限定条件。', '逐项排除与题意不符的选项，再比较剩下的选项。', clip(`提示：正确选项以「${head}」开头。`)];
+    }
+    case 'fillBlank': {
+      const count = node.blanks.length;
+      const firstAnswer = (node.blanks[0]?.answers[0] ?? '').trim();
+      const firstChar = firstAnswer ? firstAnswer.slice(0, 1) : '';
+      if (!firstChar) return ['先读题干，找出空格前后的关键词。', `本题共有 ${count} 个空，每空填一个关键词。`, '回到课本核对相关概念与书写规范。'];
+      const hintList = [
+        '先读题干，找出空格前后的关键词，回忆课本里的对应概念。',
+        clip(`本题共有 ${count} 个空，每空填一个关键词，注意书写规范。`),
+        clip(`提示：第 1 空的首字是「${firstChar}」，答案共 ${firstAnswer.length} 个字符。`),
+      ];
+      return hintList;
+    }
+    case 'sortable': {
+      const order = node.correctOrder.length > 0 ? node.correctOrder : node.items.map((item) => item.id);
+      const firstId = order[0];
+      const firstItem = node.items.find((item) => item.id === firstId) ?? node.items[0];
+      const firstText = (firstItem?.text ?? '').replace(/\s+/g, ' ').trim();
+      const head = firstText.length > 18 ? `${firstText.slice(0, 18)}…` : firstText;
+      return [
+        '先找出第一步应该做什么，再按时间或逻辑顺序排列。',
+        '注意相邻两步之间的因果与先后衔接，排好后通读一遍。',
+        head ? clip(`提示：排在最前面的应该是「${head}」。`) : '按课本给出的步骤顺序逐项核对。',
+      ];
+    }
+    case 'matching':
+    default: {
+      const pair = node.pairs[0];
+      if (!pair) return ['先找最有把握的一对，再逐个排除。', '想一想每个概念的核心特征或关键词。', '按左右两侧的关键词逐一配对。'];
+      const clipText = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+      return [
+        '先找最有把握的一对，再逐个排除。',
+        '想一想每个概念的核心特征或关键词，再与另一侧匹配。',
+        clip(`提示：「${clipText(pair.left, 14)}」应对应「${clipText(pair.right, 22)}」。`),
+      ];
+    }
+  }
+}
+
+type QuestionSceneNode = QuizChoiceNode | FillBlankNode | SortableNode | MatchingNode;
+
+/** 判断节点是否为四类判题节点之一 */
+function isQuestionSceneNode(node: SceneNode): node is QuestionSceneNode {
+  return node.type === 'quizChoice' || node.type === 'fillBlank' || node.type === 'sortable' || node.type === 'matching';
+}
+
+/** 封面钩子配置：在封面安全区域追加暖色胶囊文案，点数第一个可操作入口 */
+export interface TemplateHookSpec {
+  /** 钩子文案（建议 ≤24 字） */
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  /** 底板颜色，默认暖黄 */
+  fill?: string;
+  /** 文字颜色，默认深墨色 */
+  color?: string;
+}
+
+/** 章节过场卡配置（章节页会写入 Page.chapter 并采用 chapter 语义转场） */
+export interface TemplateChapterSpec {
+  index: string;
+  total: string;
+  title: string;
+  subtitle: string;
+}
+
+/** 模板游戏化后处理配置 */
+export interface TemplateGameOptions {
+  /** 主题预设 */
+  theme: ThemePresetId;
+  /** 徽章 6–8 枚（结构化 BadgeCriterion） */
+  badges: BadgeDefinition[];
+  /** 学习路径 5–7 节点 */
+  path: LearningPathNode[];
+  /** 章节页：pageId → 章节卡内容 */
+  chapters: Record<string, TemplateChapterSpec>;
+  /** 语义转场覆盖：pageId → 转场类型（时长与缓动取 TRANSITION_SPECS 语义默认） */
+  transitions?: Record<string, TransitionType>;
+  /** 非章节、非封面/末页的默认转场类型（缺省 slideLeft） */
+  defaultTransition?: TransitionType;
+  /** 目标卡（HUD 目标） */
+  goalCard?: Partial<HudGoalCard>;
+  /** 封面钩子 */
+  hook?: TemplateHookSpec;
+  /** 自定义提示：节点 id → 三级提示 */
+  hints?: Record<string, string[]>;
+  /** 练习/投票题（不计分、不必答） */
+  practice?: string[];
+  /** 选做计分题（计分但不要求必答，如数据汇报中的读数任务） */
+  optional?: string[];
+  /** 按拍覆盖：pageId → 部分字段 */
+  beats?: Record<string, Partial<PageBeat>>;
+  /** 结算设置覆盖 */
+  results?: Partial<ResultsSettings>;
+  /** 其它游戏化覆盖字段（如 hud / xp / motion / sound） */
+  game?: Partial<GameSettings>;
+}
+
+/** 生成章节卡：index/total ≤4 字、title ≤12 字、subtitle ≤24 字，停留 600ms */
+function makeChapterCard(spec: TemplateChapterSpec): ChapterCard {
+  return {
+    enabled: true,
+    index: spec.index.slice(0, 4),
+    total: spec.total.slice(0, 4),
+    title: spec.title.slice(0, 12),
+    subtitle: spec.subtitle.slice(0, 24),
+    holdMs: 600,
+  };
+}
+
+/** 按转场类型生成语义转场（时长与缓动来自 TRANSITION_SPECS，不写死毫秒） */
+function semanticTransition(type: TransitionType): PageTransition {
+  const spec = TRANSITION_SPECS[type] ?? TRANSITION_SPECS.fade;
+  return { type, duration: spec.defaultDurationMs, easing: spec.enterEasing };
+}
+
+/** 在封面追加胶囊钩子文案（底板 + 文本两个节点），返回追加的节点以便调试 */
+function appendCoverHook(pageRef: Page, spec: TemplateHookSpec): void {
+  const height = spec.height ?? 60;
+  const bg = shape('roundRect', {
+    id: `${pageRef.id}-hook-bg`,
+    name: '开局钩子底板',
+    x: spec.x,
+    y: spec.y,
+    width: spec.width,
+    height,
+    radius: Math.round(height / 2),
+    fill: { type: 'solid', color: spec.fill ?? '#F4B740' },
+    shadow: { enabled: true, color: '#000000', blur: 18, offsetX: 0, offsetY: 6, opacity: 0.22 },
+  });
+  const text = t({
+    id: `${pageRef.id}-hook-text`,
+    name: '开局钩子',
+    x: spec.x + 18,
+    y: spec.y,
+    width: spec.width - 36,
+    height,
+    text: spec.text,
+    style: {
+      fontSize: 24,
+      fontWeight: 700,
+      color: spec.color ?? '#1B1B1B',
+      align: 'center',
+      valign: 'middle',
+      wrap: false,
+    },
+  });
+  pageRef.nodes.push(bg, text);
+}
+
+/**
+ * 模板游戏化统一后处理（就地修改并返回同一项目）：
+ * 开启 settings.game 并写入主题/徽章/学习路径/目标卡/结算；
+ * 每页写入 Page.beat、按语义设置转场、章节页写 Page.chapter；
+ * 四类判题节点补 behavior（尝试 3 次、三级提示、答错自动提示、揭示答案、必答可重做）；
+ * 每页循环片段超过 3 个时，多出的循环降为有限重复；封面追加钩子文案。
+ */
+export function applyTemplateGameFeel(project: Project, options: TemplateGameOptions): Project {
+  const base = createDefaultGameSettings();
+  // 先按主题预设铺满令牌，再叠加调用方显式覆盖的 theme 字段
+  const theme: ThemeSettings = { ...themeForPreset(options.theme), ...(options.game?.theme ?? {}) };
+  const badgesItems = options.badges.slice(0, 10);
+  const pathNodes = options.path.slice(0, 7);
+  const goalCard: HudGoalCard = {
+    ...base.hud.goalCard,
+    enabled: !!options.goalCard,
+    ...(options.goalCard ?? {}),
+  };
+  const results: ResultsSettings = { ...base.results, trigger: 'end', enabled: true, ...(options.results ?? {}) };
+
+  withGame(project, {
+    ...gamePreset(options.theme),
+    ...(options.game ?? {}),
+    enabled: true,
+    theme,
+    badges: { ...base.badges, ...(options.game?.badges ?? {}), enabled: badgesItems.length > 0, items: badgesItems },
+    learningPath: {
+      ...base.learningPath,
+      ...(options.game?.learningPath ?? {}),
+      enabled: pathNodes.length > 0,
+      nodes: pathNodes,
+      groupBy: 'chapter',
+      showLabels: false,
+    },
+    hud: { ...base.hud, ...(options.game?.hud ?? {}), goalCard },
+    results,
+  });
+
+  const practiceSet = new Set(options.practice ?? []);
+  const optionalSet = new Set(options.optional ?? []);
+  const lastIndex = project.pages.length - 1;
+
+  project.pages.forEach((pg, index) => {
+    // 1) 按拍入场：所有页面统一启用 Page.beat，单页可按 pageId 覆盖
+    pg.beat = beat(true, options.beats?.[pg.id] ?? {});
+
+    // 2) 语义转场：章节页 chapter 480、封面与末页 fade 260、其余按 transition 覆盖或默认 slideLeft 300
+    const chapterSpec = options.chapters[pg.id];
+    let transitionType: TransitionType;
+    if (chapterSpec) {
+      transitionType = 'chapter';
+      pg.chapter = makeChapterCard(chapterSpec);
+    } else if (index === 0 || index === lastIndex) {
+      transitionType = 'fade';
+    } else {
+      transitionType = options.transitions?.[pg.id] ?? options.defaultTransition ?? 'slideLeft';
+    }
+    pg.transition = semanticTransition(transitionType);
+
+    // 3) 判题节点行为与每页循环片段上限（≤3 个）
+    let loopCount = 0;
+    for (const node of flattenNodes(pg.nodes)) {
+      for (const clip of node.animations) {
+        if (clip.repeat === -1) {
+          loopCount += 1;
+          // 超出上限的循环片段降为最多再重复 2 次，避免 ticker 常亮
+          if (loopCount > 3) clip.repeat = 2;
+        }
+      }
+      if (!isQuestionSceneNode(node)) continue;
+      if (practiceSet.has(node.id)) {
+        node.behavior = quizBehavior([], { attempts: 1, scored: false, required: false, revealAnswer: false });
+      } else {
+        const custom = options.hints?.[node.id];
+        node.behavior = quizBehavior(custom && custom.length > 0 ? custom : autoQuizHints(node), optionalSet.has(node.id) ? { required: false } : {});
+      }
+    }
+  });
+
+  // 4) 封面钩子：追加一句情境提问文案（首个可操作入口由封面既有「开始」按钮提供）
+  const cover = project.pages[0];
+  if (cover && options.hook) appendCoverHook(cover, options.hook);
+
   return project;
 }
 

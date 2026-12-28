@@ -179,3 +179,32 @@ test('空白页面给出可读占位说明', () => {
   assert.ok(details.includes('页面：空白页'));
   assert.ok(details.includes('暂无可读文字内容'));
 });
+
+test('extraSummary 以分号追加到摘要末尾并写入详情，未传时输出与旧结果逐字相同', () => {
+  const page = pageWith([createNode('text', { text: '第一页内容' })], '游戏页');
+  const plain = buildPageAccessibilitySummary(page, {});
+  assert.deepEqual(plain, { summary: '游戏页：第一页内容', details: '页面：游戏页\n内容：第一页内容' });
+  const withExtra = buildPageAccessibilitySummary(page, {}, { extraSummary: 'Lv.2，80 经验，连击 1，已完成 1/2' });
+  assert.equal(withExtra.summary, '游戏页：第一页内容；Lv.2，80 经验，连击 1，已完成 1/2');
+  assert.equal(withExtra.details, '页面：游戏页\n内容：第一页内容\n游戏状态：Lv.2，80 经验，连击 1，已完成 1/2');
+  // 空白摘要被忽略，不影响输出
+  const blank = buildPageAccessibilitySummary(page, {}, { extraSummary: '   ' });
+  assert.deepEqual(blank, plain);
+});
+
+test('extraSummary 超长时截断到 60 字以内，整体摘要与详情仍受 400 / 1200 字上限约束', () => {
+  const nodes: SceneNode[] = [];
+  for (let i = 0; i < 80; i += 1) {
+    nodes.push(createNode('text', { text: `第${i}条较长的演示文字内容用于测试截断边界` }));
+  }
+  const longExtra = `Lv.6，${'经'.repeat(90)}`;
+  const longSummary = buildPageAccessibilitySummary(pageWith(nodes, '长页'), {}, { extraSummary: longExtra });
+  assert.ok(longSummary.summary.length <= ACCESSIBLE_SUMMARY_LIMIT);
+  assert.ok(longSummary.details.length <= ACCESSIBLE_DETAILS_LIMIT);
+  // 短内容页可以完整看到被截断到 ≤60 字的游戏摘要
+  const clamped = buildPageAccessibilitySummary(pageWith([], '空页'), {}, { extraSummary: longExtra });
+  const extraPart = clamped.summary.split('；')[1] ?? '';
+  assert.ok(extraPart.length > 0 && extraPart.length <= 60);
+  assert.ok(clamped.summary.length <= ACCESSIBLE_SUMMARY_LIMIT);
+  assert.ok(clamped.details.includes('游戏状态：'));
+});

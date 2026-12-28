@@ -6,8 +6,10 @@
 import { Container, Graphics, Rectangle } from 'pixi.js';
 import type { FederatedPointerEvent } from 'pixi.js';
 import { mixHex } from '@/shared/palette';
+import type { QuestionOutput } from '@/shared/questionSession';
 import type { MatchPair, MatchingNode } from '@/shared/types';
 import { clearContainer, createText, roundRectPath } from './draw';
+import { createQuestionController } from './questionUi';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -61,6 +63,28 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   const pairs: MatchPair[] = node.pairs;
   const pad = Math.max(18, Math.min(30, Math.round(Math.min(W, H) * 0.055)));
   const innerW = Math.max(40, W - pad * 2);
+
+  const question = createQuestionController({
+    nodeId: node.id,
+    pageId: ctx.page.id,
+    nodeType: 'matching',
+    behavior: node.behavior,
+    hooks: ctx.hooks,
+    correctText: node.correctText,
+    wrongText: node.wrongText,
+    explanation: node.explanation,
+    defaultCorrectText: '配对全部正确！',
+    defaultWrongText: '有配对不正确，再检查一下。',
+    onChange: (output) => handleStateChange(output),
+  });
+  const explanationMessage = question.explanationMessage();
+  const hasExplanation = explanationMessage.trim().length > 0;
+  const hasHints = question.hintTotal > 0;
+  // 解析或提示至少有一项时预留第二行反馈区（提示与解析复用同一文本区域）
+  const hasSecondary = hasExplanation || hasHints;
+  // 以最长的候选文本预量高度，保证任意提示或解析展示时都能落在预留区域内
+  const secondaryPreview =
+    [explanationMessage, ...question.behavior.hints].reduce((longest, text) => (text.length > longest.length ? text : longest), ' ') || ' ';
 
   // ---------- 卡片背景 ----------
   const shadow = createBlockShadow(node, { radius: style.radius });
@@ -128,7 +152,6 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   const columnsTop = top + (hasTitles ? titleH + 6 : 0);
 
   // ---------- 底部反馈与按钮几何 ----------
-  const hasExplanation = node.explanation.trim().length > 0;
   const buttonH = Math.max(32, Math.min(44, Math.round(style.fontSize * 2.0)));
   const buttonFont = Math.max(13, Math.min(18, Math.round(style.fontSize * 0.85)));
   const feedbackFont = Math.max(13, Math.round(style.fontSize * 0.95));
@@ -137,7 +160,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   const explLineH = Math.round(explFont * 1.4);
   const maxExplH = Math.max(0, Math.min(explLineH * 2, Math.round(H * 0.15)));
 
-  const explanationText = createText(node.explanation || ' ', {
+  const explanationText = createText(secondaryPreview, {
     color: style.textColor,
     fontSize: explFont,
     fontWeight: 400,
@@ -146,7 +169,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     lineHeight: explLineH,
     resolution: 2,
   });
-  if (hasExplanation && maxExplH > 0) {
+  if (hasSecondary && maxExplH > 0) {
     let explSize = explFont;
     while (explanationText.height > maxExplH && explSize > 10) {
       explSize -= 1;
@@ -154,11 +177,11 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
       explanationText.style.lineHeight = Math.round(explSize * 1.4);
     }
   }
-  const explBlockH = hasExplanation ? Math.min(explanationText.height, maxExplH || explanationText.height) : 0;
+  const explBlockH = hasSecondary ? Math.min(explanationText.height, maxExplH || explanationText.height) : 0;
 
   const buttonsY = H - pad - buttonH;
-  const explY = hasExplanation ? buttonsY - 10 - explBlockH : buttonsY - 10;
-  const feedbackY = explY - (hasExplanation ? 6 : 0) - feedbackH;
+  const explY = hasSecondary ? buttonsY - 10 - explBlockH : buttonsY - 10;
+  const feedbackY = explY - (hasSecondary ? 6 : 0) - feedbackH;
   const footerTop = Math.max(columnsTop + 20, feedbackY);
 
   // ---------- 卡片行几何 ----------
@@ -202,7 +225,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   feedbackText.visible = false;
   content.addChild(feedbackText);
 
-  if (hasExplanation) {
+  if (hasSecondary) {
     explanationText.position.set(pad, explY);
     explanationText.alpha = 0.88;
     explanationText.visible = false;
@@ -239,11 +262,17 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   let links: Link[] = [];
   let selected: { side: 'left' | 'right'; index: number } | null = null;
   let checked = false;
-  let checkedAll = false;
 
   const writeVariable = (value: '0' | '1'): void => {
     if (ctx.editorMode) return;
     if (node.variableName && hooks?.setVariable) hooks.setVariable(node.variableName, value);
+  };
+
+  /** 按当前判定阶段写入项目变量：答对写 1，答错或揭示写 0，进行中不改写 */
+  const writeOutcomeVariable = (): void => {
+    const phase = question.state().phase;
+    if (phase === 'correct') writeVariable('1');
+    else if (phase === 'wrong' || phase === 'revealed') writeVariable('0');
   };
 
   const isLinkCorrect = (link: Link): boolean => rightOrder[link.right] === link.left;
@@ -251,27 +280,56 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   const findLinkByLeft = (left: number): Link | undefined => links.find((link) => link.left === left);
   const findLinkByRight = (right: number): Link | undefined => links.find((link) => link.right === right);
 
-  const renderFeedback = (): void => {
-    if (ctx.editorMode || !checked) {
-      feedbackText.visible = false;
-      explanationText.visible = false;
+  /** 按判定状态刷新反馈主行与第二行（答错/作答中显示提示，答对/揭示后显示解析） */
+  function renderFeedback(): void {
+    feedbackText.visible = false;
+    explanationText.visible = false;
+    if (ctx.editorMode) return;
+    const phase = question.state().phase;
+    if (phase === 'correct') {
+      feedbackText.text = question.correctMessage();
+      feedbackText.style.fill = style.correctColor;
+      feedbackText.visible = true;
+      if (hasExplanation) {
+        explanationText.text = explanationMessage;
+        explanationText.style.fill = style.textColor;
+        explanationText.style.fontWeight = '400';
+        explanationText.visible = true;
+      }
       return;
     }
-    feedbackText.text = checkedAll
-      ? node.correctText.trim() || '配对全部正确！'
-      : node.wrongText.trim() || '有配对不正确，再检查一下。';
-    feedbackText.style.fill = checkedAll ? style.correctColor : style.wrongColor;
-    feedbackText.visible = true;
-    if (hasExplanation) explanationText.visible = true;
-  };
+    if (phase === 'revealed') {
+      feedbackText.text = question.revealMessage();
+      feedbackText.style.fill = style.accent;
+      feedbackText.visible = true;
+      if (hasExplanation) {
+        explanationText.text = explanationMessage;
+        explanationText.style.fill = style.textColor;
+        explanationText.style.fontWeight = '400';
+        explanationText.visible = true;
+      }
+      return;
+    }
+    if (phase === 'wrong' && checked) {
+      feedbackText.text = `${question.wrongMessage()}${question.remainingClause()}`;
+      feedbackText.style.fill = style.wrongColor;
+      feedbackText.visible = true;
+    }
+    const hintMessage = question.hintMessage();
+    if (!question.isLocked() && hintMessage) {
+      explanationText.text = `提示：${hintMessage}`;
+      explanationText.style.fill = style.accent;
+      explanationText.style.fontWeight = '600';
+      explanationText.visible = true;
+    }
+  }
 
   const rowTopOf = (index: number): number => columnsTop + index * (cardHeight + rowGap);
 
   const handleCardTap = (side: 'left' | 'right', index: number): void => {
-    if (!editable) return;
+    if (!editable || question.isLocked()) return;
     if (checked) {
       checked = false;
-      checkedAll = false;
       renderFeedback();
     }
     if (selected) {
@@ -312,7 +370,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     const cardNode = new Container();
     cardNode.position.set(x, rowTop);
     cardNode.eventMode = editable ? 'static' : 'passive';
-    cardNode.cursor = editable ? 'pointer' : 'default';
+    cardNode.cursor = editable && !question.isLocked() ? 'pointer' : 'default';
     cardNode.hitArea = new Rectangle(0, 0, colW, visibleH);
     if (editable) {
       cardNode.on('pointertap', (event: FederatedPointerEvent) => {
@@ -439,95 +497,176 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
 
   // ---------- 检查与重做 ----------
   const runCheck = (): void => {
-    if (ctx.editorMode) return;
+    if (ctx.editorMode || question.isLocked()) return;
     checked = true;
     const allMatched = count === 0 ? true : links.length === count;
     const allCorrectLinks = links.every((link) => isLinkCorrect(link));
-    checkedAll = allMatched && allCorrectLinks;
     selected = null;
-    writeVariable(checkedAll ? '1' : '0');
-    renderFeedback();
-    rebuild();
-    ctx.requestRender();
+    question.submit(allMatched && allCorrectLinks);
   };
 
+  /** 请求下一级提示 */
+  const requestHint = (): void => {
+    if (ctx.editorMode || !question.canHint()) return;
+    question.requestHint();
+  };
+
+  /** 重做 / 再做一次：清空连线并恢复变量，不计分重试（保留已用次数） */
   const resetMatching = (): void => {
+    if (ctx.editorMode || !question.canRetry()) return;
     links = [];
     selected = null;
     checked = false;
-    checkedAll = false;
     rightOrder = buildInitialRightOrder();
     writeVariable('0');
-    renderFeedback();
-    rebuild();
-    ctx.requestRender();
+    question.retry();
   };
 
+  /** 状态机变化后的统一刷新：揭示时补齐正确连线、写变量、刷新反馈与按钮、重建卡片并刷新读屏 */
+  function handleStateChange(output: QuestionOutput | null): void {
+    if (ctx.editorMode) return;
+    const phase = question.state().phase;
+    if (output !== null) writeOutcomeVariable();
+    if (phase === 'revealed') {
+      // 揭示答案：补齐全部正确连线并标绿，反馈区显示提示与解析
+      links = pairs
+        .map((_, left) => ({ left, right: rightOrder.indexOf(left) }))
+        .filter((link) => link.right >= 0);
+      selected = null;
+      checked = true;
+    } else if (phase === 'correct') {
+      checked = true;
+    } else if (phase === 'wrong') {
+      // 答错保留本次检查状态；请求提示时维持当前清除状态
+      if (output !== null && output.kind === 'wrong') checked = true;
+    } else {
+      checked = false;
+    }
+    renderFeedback();
+    rebuildButtons();
+    rebuild();
+    ctx.hooks?.requestAccessibleRefresh?.();
+    ctx.requestRender();
+  }
+
   // ---------- 底部按钮 ----------
-  const buttonSpecs: { label: string; primary: boolean; action: () => void }[] = [
-    { label: '检查', primary: true, action: runCheck },
-    { label: '重做', primary: false, action: resetMatching },
-  ];
   const buttonPadX = Math.max(16, Math.round(style.fontSize * 0.9));
   const buttonGap = 12;
   const buttonRadius = Math.max(6, Math.min(style.radius, buttonH / 2, 12));
-  const buttonMetrics = buttonSpecs.map((spec) => {
-    const measure = createText(spec.label, {
-      color: '#FFFFFF',
-      fontSize: buttonFont,
-      fontWeight: spec.primary ? 700 : 600,
-      resolution: 2,
-    });
-    const width = Math.max(spec.primary ? 88 : 76, Math.ceil(measure.width) + buttonPadX * 2);
-    measure.destroy();
-    return width;
-  });
-  const totalButtonW = buttonMetrics.reduce((sum, width) => sum + width, 0) + buttonGap * (buttonSpecs.length - 1);
-  let buttonX = pad;
-  if (totalButtonW > innerW) {
-    const factor = innerW / totalButtonW;
-    for (let i = 0; i < buttonMetrics.length; i += 1) buttonMetrics[i] = Math.max(48, Math.floor(buttonMetrics[i] * factor));
-  }
-  buttonSpecs.forEach((spec, index) => {
-    const btnW = buttonMetrics[index];
-    const button = new Container();
-    button.position.set(buttonX, buttonsY);
-    buttonX += btnW + buttonGap;
-    if (editable) {
-      button.eventMode = 'static';
-      button.cursor = 'pointer';
-      button.hitArea = new Rectangle(0, 0, btnW, buttonH);
-      button.on('pointertap', (event: FederatedPointerEvent) => {
-        event.stopPropagation();
-        spec.action();
+
+  /** 按当前状态重建底部按钮（检查 / 提示 / 重做或再做一次） */
+  const rebuildButtons = (): void => {
+    clearContainer(buttonLayer);
+    const locked = question.isLocked();
+    const specs: { label: string; primary: boolean; enabled: boolean; action: () => void }[] = [
+      { label: '检查', primary: true, enabled: !locked, action: runCheck },
+    ];
+    if (hasHints) {
+      specs.push({
+        label: question.hintButtonLabel() || '提示',
+        primary: false,
+        enabled: !locked && question.canHint(),
+        action: requestHint,
       });
     }
-    const pill = new Graphics();
-    roundRectPath(pill, 0, 0, btnW, buttonH, buttonRadius);
-    if (spec.primary) {
-      pill.fill({ color: style.accent });
-    } else {
-      pill.fill({ color: style.accent, alpha: 0.12 });
-      pill.stroke({ color: style.accent, width: 1.5, alignment: 0.5 });
-    }
-    button.addChild(pill);
-    const label = createText(spec.label, {
-      color: spec.primary ? '#FFFFFF' : style.accent,
-      fontSize: buttonFont,
-      fontWeight: spec.primary ? 700 : 600,
-      resolution: 2,
+    specs.push({ label: locked ? '再做一次' : '重做', primary: false, enabled: !locked || question.canRetry(), action: resetMatching });
+    const metrics = specs.map((spec) => {
+      const measure = createText(spec.label, {
+        color: '#FFFFFF',
+        fontSize: buttonFont,
+        fontWeight: spec.primary ? 700 : 600,
+        resolution: 2,
+      });
+      const width = Math.max(spec.primary ? 88 : 76, Math.ceil(measure.width) + buttonPadX * 2);
+      measure.destroy();
+      return width;
     });
-    label.anchor.set(0.5);
-    label.position.set(btnW / 2, buttonH / 2);
-    button.addChild(label);
-    buttonLayer.addChild(button);
-  });
+    const totalWidth = metrics.reduce((sum, width) => sum + width, 0) + buttonGap * (specs.length - 1);
+    if (totalWidth > innerW) {
+      const factor = Math.max(0.4, innerW / totalWidth);
+      for (let i = 0; i < metrics.length; i += 1) metrics[i] = Math.max(46, Math.floor(metrics[i] * factor));
+    }
+    let buttonX = pad;
+    specs.forEach((spec, index) => {
+      const btnW = metrics[index];
+      const button = new Container();
+      button.position.set(buttonX, buttonsY);
+      buttonX += btnW + buttonGap;
+      if (editable) {
+        button.eventMode = 'static';
+        button.cursor = spec.enabled ? 'pointer' : 'default';
+        button.hitArea = new Rectangle(0, 0, btnW, buttonH);
+        button.on('pointertap', (event: FederatedPointerEvent) => {
+          event.stopPropagation();
+          if (!spec.enabled) return;
+          spec.action();
+        });
+      }
+      const pill = new Graphics();
+      roundRectPath(pill, 0, 0, btnW, buttonH, buttonRadius);
+      if (spec.primary) {
+        pill.fill({ color: style.accent, alpha: spec.enabled ? 1 : 0.42 });
+      } else {
+        pill.fill({ color: style.accent, alpha: spec.enabled ? 0.12 : 0.06 });
+        pill.stroke({ color: style.accent, width: 1.5, alignment: 0.5 });
+      }
+      button.addChild(pill);
+      const label = createText(spec.label, {
+        color: spec.primary ? '#FFFFFF' : style.accent,
+        fontSize: buttonFont,
+        fontWeight: spec.primary ? 700 : 600,
+        resolution: 2,
+      });
+      label.anchor.set(0.5);
+      label.position.set(btnW / 2, buttonH / 2);
+      label.alpha = spec.enabled ? 1 : 0.55;
+      button.addChild(label);
+      buttonLayer.addChild(button);
+    });
+  };
 
+  /** 重置为未作答状态：进入页面或重新开始时调用，清空连线与变量 */
+  const resetFull = (): void => {
+    links = [];
+    selected = null;
+    checked = false;
+    rightOrder = buildInitialRightOrder();
+    question.reset(true);
+    writeVariable('0');
+    renderFeedback();
+    rebuildButtons();
+    rebuild();
+    ctx.hooks?.requestAccessibleRefresh?.();
+    ctx.requestRender();
+  };
+
+  rebuildButtons();
   rebuild();
 
   if (editable) {
+    /** 生成当前配对状态下的读屏文本，包含操作说明、连线情况、判题反馈、剩余次数、提示与解析 */
+    view.accessibleText = (): string[] => {
+      const texts: string[] = [];
+      if (node.prompt.trim()) texts.push(node.prompt);
+      if (!question.isLocked()) texts.push('依次点击左侧与右侧卡片建立连线，完成后点击检查');
+      pairs.forEach((pair, leftIndex) => {
+        const link = findLinkByLeft(leftIndex);
+        const connected = link ? pairs[rightOrder[link.right]]?.right ?? '' : '';
+        texts.push(`${pair.left}：${connected ? `已连接 ${connected}` : '未连接'}`);
+      });
+      const rightTexts = rightOrder.map((pairIndex) => pairs[pairIndex]?.right ?? '').filter(Boolean);
+      if (rightTexts.length > 0) texts.push(`右侧卡片：${rightTexts.join('、')}`);
+      texts.push(...question.feedbackLines());
+      return texts;
+    };
+    /** 推进限时倒计时（配置了 timeLimitSec 时生效） */
+    view.tick = (dtMs: number): void => {
+      if (question.behavior.timeLimitSec > 0) question.tick(dtMs);
+    };
+    /** 限时计时中需要逐帧推进倒计时 */
+    view.isBusy = () => question.behavior.timeLimitSec > 0 && question.isTiming();
     view.onEnter = () => {
-      resetMatching();
+      resetFull();
     };
     view.onLeave = () => {
       if (selected === null) return;

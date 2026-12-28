@@ -5,9 +5,10 @@
 
 import { Application, BlurFilter, Container, Graphics, Point, Rectangle, TexturePool } from 'pixi.js';
 import { releaseSharedPixiPools } from './pixiPools';
-import { ease } from '@/shared/animation';
 import { clearContainer, createText, roundRectPath } from './draw';
 import { PageAnimator } from './animator';
+import { TransitionDirector } from './transitions';
+import { resolveEnterSchedule } from '@/shared/choreography';
 import { buildPageScene, createSceneContext } from './scene';
 import { injectPlayerStyles, playerIcon } from './styles';
 import { TextureStore } from './textures';
@@ -18,6 +19,16 @@ import { detectWebGLSupport, describeRendererInitError } from '@/shared/webglSup
 import { buildPageAnnouncement, prefersReducedMotion, watchReducedMotion } from './accessibility';
 import { AnnotationController } from './annotations';
 import { renderProjectPage } from './pageRaster';
+import { AudioEngine } from './audioEngine';
+import { FeedbackDirector, type FeedbackContext } from './feedback';
+import { GAME_READONLY_KEYS, GameSession, describeQuestion, type GameEvent, type GameSnapshot } from './gameState';
+import { ProgressHUD } from './hud';
+import { JuiceFx } from './juiceFx';
+import { PerformanceGovernor, type PerfSnapshot } from './perf';
+import { ResultsOverlay } from './results';
+import { GuideDirector } from './guide';
+import { formatHudSummary, resolveMotionLevel } from '@/shared/gameRules';
+import { sfxThemeForPreset } from '@/shared/themePresets';
 import {
   PRESENTER_POPUP_BLOCKED_HINT,
   PresenterController,
@@ -28,14 +39,23 @@ import {
 import type {
   Action,
   Condition,
+  GameSettings,
   HotspotNode,
+  HudSettings,
   Interaction,
   InteractionEvent,
+  MotionLevel,
+  OutcomeReport,
+  Page,
   PageTransition,
+  PerfTier,
   PlayerBootOptions,
   Project,
+  QuestionNodeType,
   SceneNode,
   ShowEffect,
+  SoundSettings,
+  ThemeSettings,
 } from '@/shared/types';
 
 export interface PlayerMountOptions {
@@ -54,16 +74,11 @@ interface ActivePage {
   root: Container;
 }
 
+/** 转场门控状态：具体遮罩、曲线与章节卡由 TransitionDirector 持有 */
 interface TransitionState {
   old: ActivePage | null;
   next: ActivePage;
   config: PageTransition;
-  elapsed: number;
-  total: number;
-  centered: boolean;
-  wipeMask: Graphics | null;
-  circleMask: Graphics | null;
-  blindsMask: Graphics | null;
 }
 
 interface PlayerUi {
@@ -101,8 +116,6 @@ interface PlayerUi {
 const NO_TRANSITION: PageTransition = { type: 'none', duration: 0, easing: 'linear' };
 /** 单条交互动作链最多执行的动作数，防止异常配置导致无限循环 */
 const MAX_ACTION_CHAIN_LENGTH = 200;
-/** 百叶窗转场的水平条带数量 */
-const BLINDS_BAND_COUNT = 8;
 
 function isTextInputTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -122,6 +135,15 @@ function isTruthyVariable(value: string): boolean {
   const normalized = String(value ?? '').trim().toLowerCase();
   return normalized !== '' && normalized !== '0' && normalized !== 'false' && normalized !== 'off' && normalized !== 'no';
 }
+
+/** GameEvent 到 Page.gameHooks 短事件名的对应关系 */
+const HOOK_EVENT_BY_GAME_EVENT: Partial<Record<GameEvent['type'], 'correct' | 'wrong' | 'levelUp' | 'sessionEnd' | 'pathComplete'>> = {
+  questionCorrect: 'correct',
+  questionWrong: 'wrong',
+  levelUp: 'levelUp',
+  sessionEnd: 'sessionEnd',
+  pathNodeComplete: 'pathComplete',
+};
 
 export class PresentationPlayer {
   private project: Project;
@@ -173,6 +195,8 @@ export class PresentationPlayer {
   private startPage: number;
   private swipeStart: { x: number; y: number; time: number; pointerType: string } | null = null;
   private transitionLocked = false;
+  /** 转场调度器：所有项目通用（不含游戏化配置的旧项目也会用到） */
+  private transitions: TransitionDirector | null = null;
 
   private annotations: AnnotationController | null = null;
   private presenter: PresenterController | null = null;
@@ -192,12 +216,42 @@ export class PresentationPlayer {
 
   private reducedMotion = false;
   private unwatchReducedMotion: (() => void) | null = null;
+  private debugPerf = false;
   private contextLost = false;
   private blankMode: 'black' | 'white' | null = null;
   /** 当前页通过显示/隐藏动作覆盖的节点显隐状态（切页时清空），用于读屏摘要 */
   private visibilityOverrides = new Map<string, boolean>();
 
   private hooks: RuntimeHooks;
+
+  /** 游戏化配置（缺省 null：旧项目不创建任何游戏化运行时对象） */
+  private gameSettings: GameSettings | null = null;
+  private game: GameSession | null = null;
+  private feedback: FeedbackDirector | null = null;
+  private juiceFx: JuiceFx | null = null;
+  private audioEngine: AudioEngine | null = null;
+  private hud: ProgressHUD | null = null;
+  private results: ResultsOverlay | null = null;
+  private guide: GuideDirector | null = null;
+  private perf: PerformanceGovernor | null = null;
+  private fxLayer: Container | null = null;
+  private perfApi: { snapshot: () => PerfSnapshot; forceTier: (tier: PerfTier) => void; reset: () => void } | null = null;
+  private gameApi: Record<string, unknown> | null = null;
+  private baseResolution = 1;
+  private motionOverride: MotionLevel | null = null;
+  /** 地址栏 ?sfx=off 临时关闭游戏音效（不写回项目设置） */
+  private sfxOff = false;
+  /** 地址栏 ?hud=off 临时隐藏游戏化 HUD（不写回项目设置） */
+  private hudOff = false;
+  /** .plc-sr-hud 里程碑播报节流：上次写入时刻、待写入的最新文本与延迟写入定时器 */
+  private srHudLastAt = -1e9;
+  private srHudPending: string | null = null;
+  private srHudTimer: number | null = null;
+  private autoResultsTimer: number | null = null;
+  private autoResultsOpened = false;
+  private celebrateUsed = false;
+  private audioUnlockCleanup: (() => void) | null = null;
+  private unsubscribeGame: (() => void)[] = [];
 
   constructor(options: PlayerMountOptions) {
     this.project = options.project;
@@ -206,6 +260,7 @@ export class PresentationPlayer {
     this.onExit = options.onExit;
     this.onPageChange = options.onPageChange;
     this.startPage = options.startPage ?? 0;
+    this.gameSettings = this.project.settings?.game ?? null;
     this.textures = new TextureStore(this.project.assets);
     this.hooks = {
       showHotspotTip: (node, view) => this.showHotspotTip(node, view),
@@ -214,12 +269,28 @@ export class PresentationPlayer {
       getVariables: () => {
         const result: Record<string, string> = {};
         for (const [name, value] of this.variables) result[name] = value;
+        // 追加 game.* 只读变量，供文本插值与条件判断直接读取
+        if (this.game) {
+          for (const key of GAME_READONLY_KEYS) {
+            const value = this.game.readonlyValue(key);
+            if (value !== undefined) result[key] = value;
+          }
+        }
         return result;
       },
       getOverlayHost: () => this.ui?.inputLayer ?? null,
       getStageTransform: () => ({ ...this.stageTransform }),
       requestAccessibleRefresh: () => this.updateAccessiblePageSummary(),
+      reportOutcome: (report) => this.handleOutcomeReport(report),
+      hintUsed: (nodeId) => this.handleHintUsed(nodeId),
+      getGameScoring: () => (this.game && this.gameSettings ? this.gameSettings.scoring : null),
+      dispatchEvent: (event) => this.handleViewGameEvent(event),
     };
+  }
+
+  /** 当前是否启用了游戏化（game.enabled === true） */
+  private gameEnabled(): boolean {
+    return !!this.game && this.gameSettings?.enabled === true;
   }
 
   get currentPageIndex(): number {
@@ -235,6 +306,23 @@ export class PresentationPlayer {
     this.buildDom();
     this.reducedMotion = prefersReducedMotion();
     this.unwatchReducedMotion = watchReducedMotion((reduced) => this.handleReducedMotionChange(reduced));
+    // 解析地址栏运行参数：?motion=full|calm|off 覆盖动效档位，?debug=perf 打开性能面板，
+    // ?sfx=off / ?hud=off 为课堂临时静音与隐藏 HUD（均不写回项目）
+    try {
+      const search = typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search) : null;
+      const motionParam = search?.get('motion');
+      this.motionOverride = motionParam === 'full' || motionParam === 'calm' || motionParam === 'off' ? motionParam : null;
+      this.debugPerf = search?.get('debug') === 'perf';
+      this.sfxOff = search?.get('sfx') === 'off';
+      this.hudOff = search?.get('hud') === 'off';
+    } catch {
+      this.motionOverride = null;
+      this.debugPerf = false;
+      this.sfxOff = false;
+      this.hudOff = false;
+    }
+    // ?sfx=off：隐藏控制条静音按钮，避免显示与静音状态不一致
+    if (this.sfxOff && this.ui?.muteBtn) this.ui.muteBtn.classList.add('plc-hidden');
     this.setupAnnotations();
     this.setupPresenter();
 
@@ -249,12 +337,14 @@ export class PresentationPlayer {
 
       const app = new Application();
       this.app = app;
+      const baseResolution = Math.min(2, window.devicePixelRatio || 1);
+      this.baseResolution = baseResolution;
       await app.init({
         width: initWidth,
         height: initHeight,
         background: '#0b1415',
         antialias: true,
-        resolution: Math.min(2, window.devicePixelRatio || 1),
+        resolution: baseResolution,
         autoDensity: true,
         preference: 'webgl',
         autoStart: true,
@@ -265,8 +355,28 @@ export class PresentationPlayer {
       app.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
 
       this.world = new Container();
+      this.fxLayer = new Container();
       this.tipLayer = new Container();
-      app.stage.addChild(this.world, this.tipLayer);
+      // 反馈层位于 world 与热点提示层之间，使用设计坐标且不随屏震位移
+      app.stage.addChild(this.world, this.fxLayer, this.tipLayer);
+      // 游戏化已启用（game.enabled === true）时创建游戏会话、反馈、HUD、结算、音效与性能治理器；旧项目或未启用时不创建任何对象
+      if (this.gameSettings && this.gameSettings.enabled) this.setupGameRuntime(app);
+      // 转场调度器：接管页面切换遮罩、两段式曲线、章节过场卡与跳过（旧项目同样生效）
+      this.transitions = new TransitionDirector({
+        world: this.world,
+        root: this.ui.root,
+        chapterHost: this.ui.root,
+        getStageTransform: () => ({ ...this.stageTransform }),
+        canvas: this.project.canvas,
+        onWake: () => this.wakeTicker(),
+        onActivated: (next) => this.completeTransitionTo(next),
+        onCleared: () => undefined,
+        announce: (text) => {
+          if (this.hud) this.announceHud(text);
+          else this.announceSr(text);
+        },
+        audio: this.audioEngine,
+      });
 
       this.audioEl = new Audio();
       this.audioEl.preload = 'auto';
@@ -293,14 +403,21 @@ export class PresentationPlayer {
       this.current = active;
       active.animator.start();
       active.animator.notifyEnter();
-      this.finishActivation(active);
-      this.handleResize();
       try {
-        // 仅在顶层文档自动聚焦播放器；嵌入 iframe 中无用户激活时自动聚焦会触发浏览器权限策略提示
+        // 仅在顶层文档自动聚焦播放器；嵌入 iframe 中无用户激活时自动聚焦会触发浏览器权限策略提示。
+        // 需在 finishActivation 之前聚焦，避免覆盖进入页面时自动弹出的引导气泡焦点。
         if (window.self === window.top) this.ui.root.focus({ preventScroll: true });
       } catch {
         // 忽略聚焦失败
       }
+      this.finishActivation(active);
+      // 首屏就绪标记：供端到端测试与性能验收用 performance.getEntriesByName('plc-ready') 读取
+      try {
+        if (typeof performance !== 'undefined' && typeof performance.mark === 'function') performance.mark('plc-ready');
+      } catch {
+        // 忽略标记异常
+      }
+      this.handleResize();
     } catch (error) {
       // 初始化中途失败时清理已创建的画布、DOM 与事件监听，避免资源泄漏
       try {
@@ -318,7 +435,8 @@ export class PresentationPlayer {
     const options = this.bootOptions;
     const hasProgress = options.showProgress;
     const hasControls = options.showControls;
-    const hasAudio = this.project.assets.some((asset) => asset.kind === 'audio');
+    const gameSound = this.project.settings?.game?.enabled === true && this.project.settings.game.sound.enabled;
+    const hasAudio = this.project.assets.some((asset) => asset.kind === 'audio') || gameSound;
     const projectName = this.project.name?.trim() || '交互演示';
     const root = document.createElement('div');
     root.className = `plc-root${options.previewMode ? ' plc-keep-ui' : ''}`;
@@ -593,20 +711,39 @@ export class PresentationPlayer {
     this.handleResize();
   };
 
-  /** 标签页切到后台时暂停自动翻页，回到前台后按剩余时间继续 */
+  /** 标签页切到后台时暂停自动翻页，回到前台后按剩余时间继续；同时挂起音频与性能采样 */
   private handleVisibilityChange = (): void => {
     if (this.destroyed) return;
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    this.perf?.onVisibility(hidden);
+    if (hidden) {
+      this.audioEngine?.suspend();
+      // 隐藏时暂停逐帧渲染（记录为 tickerPaused），回到前台后仅在需要时恢复
+      if (this.app && !this.tickerPaused) {
+        this.tickerPaused = true;
+        try {
+          this.app.ticker.stop();
+        } catch {
+          this.tickerPaused = false;
+        }
+      }
+    } else {
+      this.audioEngine?.resume();
+      if (this.tickerPaused && !this.isRenderIdle()) this.wakeTicker();
+    }
     this.syncAutoAdvance();
   };
 
   private toggleMute(): void {
-    this.muted = !this.muted;
+    if (this.audioEngine) {
+      this.audioEngine.setMuted(!this.audioEngine.isMuted());
+      this.muted = this.audioEngine.isMuted();
+    } else {
+      this.muted = !this.muted;
+    }
     if (this.audioEl) this.audioEl.muted = this.muted;
     if (this.effectAudioEl) this.effectAudioEl.muted = this.muted;
-    if (this.ui.muteBtn) {
-      this.ui.muteBtn.innerHTML = playerIcon(this.muted ? 'mute' : 'volume', 17);
-      this.ui.muteBtn.classList.toggle('plc-btn-active', this.muted);
-    }
+    this.syncMuteButtonUi();
   }
 
   // ---------------- 演讲者视图 ----------------
@@ -1020,21 +1157,29 @@ export class PresentationPlayer {
     this.syncPresenterForPage();
   };
 
-  /** 响应系统“减少动效”偏好变化：立即完成转场、入场与手动/显隐动画 */
+  /** 响应系统“减少动效”偏好变化：立即完成转场、入场与手动/显隐动画，并同步游戏化动效档位 */
   private handleReducedMotionChange(reduced: boolean): void {
     this.reducedMotion = reduced;
     if (this.destroyed) return;
-    if (!reduced) {
+    if (this.game) {
+      this.updateMotionAttribute();
+      this.syncJuiceMotionLevel();
+    }
+    if (!reduced && this.motionLevel() === 'full') {
       // 关闭减少动效后热点脉冲等持续动画恢复运行，需要唤醒渲染循环
       this.wakeTicker();
       return;
     }
-    if (this.pending) {
-      this.completeTransition(true);
-      return;
+    if (this.motionLevel() !== 'full') {
+      if (this.pending) {
+        // 切换为 calm/off：立即落转场终态，调度器完成回调会继续激活新页
+        if (this.transitions) this.transitions.finish();
+        else if (this.pending) this.completeTransitionTo(this.pending.next);
+        return;
+      }
+      this.current?.animator.finishAnimationsImmediately();
+      if (this.app && !this.contextLost && !this.pending) this.app.render();
     }
-    this.current?.animator.finishAnimationsImmediately();
-    if (this.app && !this.contextLost && !this.pending) this.app.render();
   }
 
   // ---------------- 无障碍读屏文本 ----------------
@@ -1062,9 +1207,19 @@ export class PresentationPlayer {
         if (texts.length > 0) nodeTexts.set(id, texts);
       }
     }
+    // 启用游戏化时把当前等级 / 经验 / 连击 / 完成度摘要追加到读屏摘要末尾（≤60 字）
+    let extraSummary: string | undefined;
+    if (this.game && this.gameSettings) {
+      try {
+        extraSummary = formatHudSummary(this.game.snapshot());
+      } catch {
+        extraSummary = undefined;
+      }
+    }
     const announcement = buildPageAnnouncement(page, index, total, this.snapshotVariables(), {
       isVisible: (node) => this.visibilityOverrides.get(node.id) ?? node.visible !== false,
       nodeTexts,
+      extraSummary,
     });
     statusEl.textContent = announcement.status;
     contentEl.textContent = announcement.content;
@@ -1223,6 +1378,8 @@ export class PresentationPlayer {
 
   private setVariableDirect(name: string, value: string): void {
     if (!name) return;
+    // game.* 为只读状态变量，任何写入直接忽略
+    if (name.startsWith('game.')) return;
     this.variables.set(name, value);
     this.refreshVariableViews();
   }
@@ -1238,7 +1395,10 @@ export class PresentationPlayer {
   private getVariableValue(name: string): string {
     if (this.variables.has(name)) return this.variables.get(name) ?? '';
     const defined = this.project.variables.find((variable) => variable.name === name);
-    return defined ? defined.initial ?? '' : '';
+    if (defined) return defined.initial ?? '';
+    // game.* 只读变量由游戏会话实时提供，未启用游戏化或未知键返回空串
+    if (name.startsWith('game.')) return this.game?.readonlyValue(name) ?? '';
+    return '';
   }
 
   private buildActive(index: number): ActivePage {
@@ -1257,7 +1417,12 @@ export class PresentationPlayer {
         () => this.reducedMotion,
       ),
     );
-    const animator = new PageAnimator(scene.views, page.nodes, () => this.reducedMotion);
+    // 拍编排：页面启用 beat 时按拍编译入场排布，否则回退传统线性排布；calm/off 直接落终态
+    const enterTimeline = resolveEnterSchedule(page.nodes, page.beat, {
+      reducedMotion: this.reducedMotion,
+      motionLevel: this.motionLevel(),
+    });
+    const animator = new PageAnimator(scene.views, page.nodes, () => this.reducedMotion, enterTimeline.schedule);
     const backdrop = new Container();
     backdrop.eventMode = 'static';
     backdrop.hitArea = new Rectangle(0, 0, this.project.canvas.width, this.project.canvas.height);
@@ -1297,6 +1462,7 @@ export class PresentationPlayer {
           const isDouble = now - lastTapTime < 480;
           lastTapTime = now;
           this.runNodeInteractions(node, 'click');
+          this.guide?.notify('click', { nodeId: node.id });
           active.animator.handleClick(node.id);
           if (isDouble) this.runNodeInteractions(node, 'doubleClick');
         });
@@ -1354,9 +1520,19 @@ export class PresentationPlayer {
     this.onPageChange?.(active.index);
     this.syncPresenterForPage();
     this.showUi();
+    // 游戏化：进入页面后通知会话、刷新 HUD 与隐显、安排结算自动触发
+    if (this.game && this.gameSettings) {
+      const page = this.project.pages[active.index];
+      this.hud?.setPage(active.index, page);
+      this.game.onPageEnter(active.index, page);
+      if (page) {
+        this.guide?.enterPage(page, { pageIndex: active.index, game: this.gameSettings });
+        this.scheduleResultsOnEnter(active.index, page);
+      }
+    }
   }
 
-  /** 判断自动翻页当前是否需要暂停（目录、备注、标注、空白屏、后台标签页或转场中） */
+  /** 判断自动翻页当前是否需要暂停（目录、备注、标注、结算、空白屏、后台标签页或转场中） */
   private autoAdvanceBlocked(): boolean {
     return (
       this.destroyed ||
@@ -1365,6 +1541,7 @@ export class PresentationPlayer {
       this.directoryOpen ||
       this.notesVisible ||
       !!this.annotations?.isOpen ||
+      !!this.results?.isOpen() ||
       this.contextLost ||
       (typeof document !== 'undefined' && document.hidden)
     );
@@ -1431,6 +1608,16 @@ export class PresentationPlayer {
     this.stopAllAudio();
     this.hideHotspotTip();
     this.closeDirectory();
+    // 离开页面：清理瞬时反馈与引导气泡、隐藏 HUD 本页内容并通知游戏会话（未启用游戏化时为空操作）
+    this.guide?.clear();
+    this.feedback?.clear('transient');
+    if (this.game && this.gameSettings) {
+      const old = this.current;
+      const oldPage = this.project.pages[old.index];
+      this.clearAutoResultsTimer();
+      this.hud?.setPage(-1, undefined);
+      if (oldPage) this.game.onPageLeave(old.index, oldPage);
+    }
   }
 
   /** 跳转到指定页面；可指定过渡效果或强制重建当前页以重置状态 */
@@ -1438,7 +1625,7 @@ export class PresentationPlayer {
     if (this.destroyed) return;
     const pages = this.project.pages;
     if (index < 0 || index >= pages.length) return;
-    if (this.pending) this.completeTransition(false);
+    if (this.pending) this.interruptTransition();
     this.wakeTicker();
 
     this.hideInputLayer();
@@ -1449,8 +1636,8 @@ export class PresentationPlayer {
     const old = this.current;
     const targetPage = pages[index];
     const config = options.transition === undefined ? targetPage.transition : options.transition;
-    // 减少动效偏好下不播放页面转场，直接切换到目标页
-    const useTransition = !!old && !fresh && !this.reducedMotion && !!config && config.type !== 'none' && config.duration > 0;
+    // 是否进入转场由 TransitionDirector.begin 判定：none / 时长不足 / 动效档位 off 时返回 false 并直接切页
+    const canTransition = !!old && !fresh && !!config && !!this.transitions;
 
     this.deactivateCurrent(fresh);
     // pageLeave 交互中的同步动作可立即执行，但其中挂起的等待不应延续到新页面
@@ -1461,26 +1648,27 @@ export class PresentationPlayer {
 
     const next = this.buildActive(index);
 
-    if (useTransition && old && config) {
-      this.transitionLocked = true;
-      this.world!.interactiveChildren = false;
-      const pending: TransitionState = {
+    if (canTransition && old && config && this.transitions) {
+      const started = this.transitions.begin({
         old,
         next,
         config,
-        elapsed: 0,
-        total: Math.max(1, config.duration),
-        centered: false,
-        wipeMask: null,
-        circleMask: null,
-        blindsMask: null,
-      };
-      this.pending = pending;
-      next.animator.start();
-      next.animator.notifyEnter();
-      this.prepareTransition(pending);
-      this.applyTransitionVisual(pending, 0);
-      return;
+        page: targetPage,
+        pageIndex: index,
+        motionLevel: this.motionLevel(),
+        reducedMotion: this.reducedMotion,
+      });
+      if (started) {
+        this.transitionLocked = true;
+        this.world!.interactiveChildren = false;
+        this.pending = { old, next, config };
+        next.animator.start();
+        next.animator.notifyEnter();
+        if (this.game) {
+          this.game.dispatch({ type: 'transitionStart', from: old.index, to: index, transitionType: config.type });
+        }
+        return;
+      }
     }
 
     if (old) {
@@ -1498,217 +1686,41 @@ export class PresentationPlayer {
     this.finishActivation(next);
   }
 
-  private centerRoot(root: Container): void {
-    const { width, height } = this.project.canvas;
-    root.pivot.set(width / 2, height / 2);
-    root.position.set(width / 2, height / 2);
-  }
-
-  private resetRootTransform(root: Container): void {
-    root.pivot.set(0, 0);
-    root.position.set(0, 0);
-    root.scale.set(1, 1);
-    root.alpha = 1;
-    root.visible = true;
-    root.mask = null;
-  }
-
-  private prepareTransition(pending: TransitionState): void {
-    const { next, old, config } = pending;
-    const { height } = this.project.canvas;
-    // 先重置旧变换（同时清除残留遮罩），再为居中与擦除转场挂载新的变换和遮罩
-    this.resetRootTransform(next.root);
-    if (old) this.resetRootTransform(old.root);
-    if (config.type === 'zoom' || config.type === 'flip' || config.type === 'cube') {
-      pending.centered = true;
-      this.centerRoot(next.root);
-      if (old) this.centerRoot(old.root);
-    }
-    if (config.type === 'wipe') {
-      const mask = new Graphics();
-      mask.rect(0, 0, 1, height);
-      mask.fill({ color: '#ffffff' });
-      next.root.addChild(mask);
-      next.root.mask = mask;
-      pending.wipeMask = mask;
-    }
-    if (config.type === 'circle' || config.type === 'blinds') {
-      const mask = new Graphics();
-      next.root.addChild(mask);
-      next.root.mask = mask;
-      if (config.type === 'circle') pending.circleMask = mask;
-      else pending.blindsMask = mask;
-    }
-  }
-
-  private applyTransitionVisual(pending: TransitionState, t: number): void {
-    const { next, old, config } = pending;
-    const { width, height } = this.project.canvas;
-    const progress = Math.max(0, Math.min(1, t));
-    switch (config.type) {
-      case 'fade':
-        next.root.alpha = progress;
-        next.root.position.set(0, 0);
-        break;
-      case 'slideLeft':
-        next.root.position.set(width * (1 - progress), 0);
-        break;
-      case 'slideRight':
-        next.root.position.set(-width * (1 - progress), 0);
-        break;
-      case 'slideUp':
-        next.root.position.set(0, height * (1 - progress));
-        break;
-      case 'slideDown':
-        next.root.position.set(0, -height * (1 - progress));
-        break;
-      case 'push':
-        next.root.position.set(width * (1 - progress), 0);
-        if (old) old.root.position.set(-width * progress, 0);
-        break;
-      case 'zoom': {
-        const nextScale = 0.9 + 0.1 * progress;
-        next.root.scale.set(nextScale, nextScale);
-        next.root.alpha = progress;
-        if (old) {
-          const oldScale = 1 + 0.05 * progress;
-          old.root.scale.set(oldScale, oldScale);
-          old.root.alpha = 1 - 0.6 * progress;
-        }
-        break;
-      }
-      case 'flip': {
-        if (progress < 0.5) {
-          old && (old.root.visible = true);
-          next.root.visible = false;
-          if (old) old.root.scale.x = Math.max(0.02, 1 - progress * 2);
-        } else {
-          if (old) {
-            old.root.visible = false;
-            old.root.scale.x = 0.02;
-          }
-          next.root.visible = true;
-          next.root.alpha = 1;
-          next.root.scale.x = Math.max(0.02, (progress - 0.5) * 2);
-        }
-        break;
-      }
-      case 'wipe': {
-        if (pending.wipeMask) {
-          const mask = pending.wipeMask;
-          mask.clear();
-          mask.rect(0, 0, Math.max(1, width * progress), height);
-          mask.fill({ color: '#ffffff' });
-        }
-        break;
-      }
-      case 'circle': {
-        if (pending.circleMask) {
-          const mask = pending.circleMask;
-          const radius = Math.max(0.5, (progress * Math.hypot(width, height)) / 2);
-          mask.clear();
-          mask.circle(width / 2, height / 2, radius);
-          mask.fill({ color: '#ffffff' });
-        }
-        next.root.visible = true;
-        next.root.alpha = 1;
-        break;
-      }
-      case 'blinds': {
-        if (pending.blindsMask) {
-          const mask = pending.blindsMask;
-          const bandHeight = height / BLINDS_BAND_COUNT;
-          const bandWidth = Math.max(0.01, width * progress);
-          mask.clear();
-          for (let i = 0; i < BLINDS_BAND_COUNT; i += 1) {
-            mask.rect(0, i * bandHeight, bandWidth, bandHeight);
-          }
-          mask.fill({ color: '#ffffff' });
-        }
-        next.root.visible = true;
-        next.root.alpha = 1;
-        break;
-      }
-      case 'cube': {
-        // 半段翻折旧页，半段展开新页，配合轻微水平位移营造立体翻转
-        if (progress < 0.5) {
-          const phase = progress * 2;
-          if (old) {
-            old.root.visible = true;
-            old.root.alpha = 1;
-            old.root.scale.x = Math.max(0.02, Math.cos((phase * Math.PI) / 2));
-            old.root.scale.y = 1;
-            old.root.position.x = width / 2 - width * 0.08 * phase;
-          }
-          next.root.visible = false;
-          next.root.scale.x = 0.02;
-          next.root.scale.y = 1;
-        } else {
-          const phase = (progress - 0.5) * 2;
-          if (old) {
-            old.root.visible = false;
-            old.root.scale.x = 0.02;
-          }
-          next.root.visible = true;
-          next.root.alpha = 1;
-          next.root.scale.x = Math.max(0.02, Math.sin((phase * Math.PI) / 2));
-          next.root.scale.y = 1;
-          next.root.position.set(width / 2 + width * 0.08 * (1 - phase), height / 2);
-        }
-        break;
-      }
-      default:
-        next.root.alpha = 1;
-        break;
-    }
-  }
-
-  /** 清理转场使用的全部遮罩图元，并从新页面根容器移除 */
-  private clearTransitionMasks(pending: TransitionState): void {
-    const root = pending.next.root;
-    const masks = [pending.wipeMask, pending.circleMask, pending.blindsMask];
-    pending.wipeMask = null;
-    pending.circleMask = null;
-    pending.blindsMask = null;
-    for (const mask of masks) {
-      if (!mask) continue;
-      try {
-        if (root.mask === mask) root.mask = null;
-        if (mask.parent) mask.parent.removeChild(mask);
-        mask.destroy();
-      } catch {
-        // 遮罩可能已随页面销毁
-      }
-    }
-  }
-
-  private completeTransition(activate: boolean): void {
+  /** 转场被新的翻页打断：立即结束且不激活，释放旧页与遮罩后由调用方继续切页 */
+  private interruptTransition(): void {
     const pending = this.pending;
     if (!pending) return;
     this.pending = null;
     this.transitionLocked = false;
     this.pageGeneration += 1;
-    this.clearTransitionMasks(pending);
-    this.resetRootTransform(pending.next.root);
-    if (pending.old) {
-      try {
-        this.world?.removeChild(pending.old.root);
-      } catch {
-        // 旧页面可能已移除
-      }
-      pending.old.scene.destroy();
-    }
+    this.transitions?.interrupt();
     if (this.world) this.world.interactiveChildren = true;
     this.current = pending.next;
-    if (activate) {
-      this.finishActivation(pending.next);
+  }
+
+  /** 转场完成或被跳过：调度器已释放旧页，此处复位门控并激活新页 */
+  private completeTransitionTo(next: ActivePage): void {
+    const pending = this.pending;
+    this.pending = null;
+    this.transitionLocked = false;
+    if (this.world) this.world.interactiveChildren = true;
+    if (pending) {
+      this.pageGeneration += 1;
+      // 记录本次转场时长（自然完成取生效时长预算，跳过取已播放的动画时长），不受单帧渲染卡顿影响
+      const info = this.transitions?.lastCompletion();
+      if (info) this.perf?.recordTransition(info.skipped ? info.elapsedMs : info.plannedMs);
     }
+    this.current = next;
+    if (!pending) return;
+    // 转场完成事件先于页面进入事件派发，供页面钩子与转场音效使用
+    if (this.game) this.game.dispatch({ type: 'transitionEnd', to: next.index });
+    this.finishActivation(next);
   }
 
   /** 上一页 / 下一页，尊重循环播放设置 */
   private step(direction: 1 | -1): void {
     if (this.destroyed) return;
-    if (this.pending) this.completeTransition(false);
+    if (this.pending) this.interruptTransition();
     const total = this.project.pages.length;
     if (total <= 1) return;
     if (direction > 0) {
@@ -1730,6 +1742,18 @@ export class PresentationPlayer {
     this.pageGeneration += 1;
     this.hideInputLayer();
     this.resetVariables();
+    // 游戏化：重开会话清空全部状态、关闭结算、清理反馈并复位 HUD 与庆祝标记
+    if (this.game && this.gameSettings) {
+      this.clearAutoResultsTimer();
+      this.results?.close();
+      this.game.reset('all');
+      this.hud?.reset();
+      this.feedback?.clear('all');
+      this.guide?.resetSession();
+      this.audioEngine?.stopMusic();
+      this.autoResultsOpened = false;
+      this.celebrateUsed = false;
+    }
     this.gotoPage(0, { fresh: true, transition: NO_TRANSITION });
   }
 
@@ -1738,7 +1762,587 @@ export class PresentationPlayer {
     if (this.destroyed) return;
     this.pageGeneration += 1;
     this.hideInputLayer();
+    // 游戏化：重播当前页只清该页题目记录，不清 XP 与总分
+    if (this.game && this.gameSettings) {
+      const page = this.current ? this.project.pages[this.current.index] : undefined;
+      this.feedback?.clear('all');
+      if (page) {
+        this.game.reset({ pageId: page.id });
+        this.hud?.update(this.game.snapshot(), 'reset');
+      }
+    }
     this.gotoPage(this.pageIndex, { fresh: true, transition: NO_TRANSITION });
+  }
+
+  // ---------------- 游戏化运行时（§6.4） ----------------
+
+  /** 初始化游戏化运行时：仅在项目设置带 game 时调用一次；旧项目不创建任何游戏化对象 */
+  private setupGameRuntime(app: Application): void {
+    const settings = this.gameSettings;
+    const world = this.world;
+    const fxLayer = this.fxLayer;
+    if (!settings || !world || !fxLayer) return;
+
+    const perf = new PerformanceGovernor({
+      app,
+      settings: settings.perf,
+      debug: this.debugPerf,
+      onTierChange: () => this.handlePerfTierChange(),
+      onWake: () => this.wakeTicker(),
+      host: this.ui.root,
+    });
+    this.perf = perf;
+    perf.setProjectionMode(settings.classroom.projectionMode);
+
+    const audio = new AudioEngine({
+      settings: this.effectiveSoundSettings(settings.sound),
+      projectId: this.project.id,
+      reducedMotion: () => this.reducedMotion,
+      projectionMode: () => this.gameSettings?.classroom.projectionMode === true,
+      theme: () => sfxThemeForPreset(this.gameSettings?.theme.preset ?? 'classroom'),
+    });
+    this.audioEngine = audio;
+    this.muted = audio.isMuted();
+    this.syncMuteButtonUi();
+
+    const juice = new JuiceFx({
+      app,
+      world,
+      fx: fxLayer,
+      getStageTransform: () => ({ ...this.stageTransform }),
+      canvas: this.project.canvas,
+      textures: this.textures,
+      governor: perf,
+      isCalm: () => this.motionLevel() !== 'full',
+    });
+    this.juiceFx = juice;
+
+    const game = new GameSession(this.project, settings);
+    this.game = game;
+
+    const hud = new ProgressHUD({
+      host: this.ui.root,
+      settings: this.effectiveHudSettings(settings.hud),
+      game: settings,
+      theme: settings.theme,
+      onOpenResults: () => this.openResults('manual'),
+      onToggleMute: () => this.toggleMute(),
+      isMuted: () => this.audioEngine?.isMuted() ?? false,
+      gameEnabled: true,
+      getVolume: () => this.audioEngine?.getVolume() ?? 1,
+      onVolumeChange: (volume: number) => this.setGameVolume(volume),
+    });
+    this.hud = hud;
+
+    const feedback = new FeedbackDirector({
+      juice,
+      audio,
+      hud,
+      announce: (text) => this.announceSr(text),
+      announceStatus: (text) => this.announceHud(text),
+      settings: { feedback: settings.feedback, sound: this.effectiveSoundSettings(settings.sound), classroom: settings.classroom },
+      isReducedMotion: () => this.reducedMotion,
+      motionLevel: () => this.motionLevel(),
+      onWake: () => this.wakeTicker(),
+      viewResolver: (nodeId) => this.current?.scene.views.get(nodeId) ?? null,
+      toDesignCoords: (clientX, clientY) => this.toDesignCoords(clientX, clientY),
+      designCenterOf: (view) => {
+        try {
+          const global = view.root.toGlobal(new Point(view.node.width / 2, view.node.height / 2));
+          const local = world.toLocal(global);
+          return { x: local.x, y: local.y };
+        } catch {
+          return null;
+        }
+      },
+      canvas: this.project.canvas,
+    });
+    this.feedback = feedback;
+
+    const results = new ResultsOverlay({
+      host: this.ui.root,
+      callbacks: {
+        onRestart: () => this.restart(),
+        onNextPage: () => this.nextAfterResults(),
+        onClose: () => {
+          this.wakeTicker();
+          this.syncAutoAdvance();
+          this.updateAccessiblePageSummary();
+        },
+        announce: (text) => this.announceHud(text),
+      },
+      audio,
+      mood: () => this.motionLevel(),
+      celebrateOnce: () => this.consumeCelebrate(),
+      xpSettings: settings.xp,
+      describeWrong: (nodeId) => this.describeWrongNode(nodeId),
+      describeBadge: (badgeId) => {
+        const badge = this.gameSettings?.badges.items.find((item) => item.id === badgeId);
+        return badge ? { name: badge.name, description: badge.description } : null;
+      },
+    });
+    this.results = results;
+
+    // 引导角色：DOM 气泡调度，按页面引导配置与全局引导设置呈现（全局未启用时保持空闲）
+    const guide = new GuideDirector({
+      host: this.ui.root,
+      assets: this.project.assets,
+      announce: (text) => this.announceHud(text),
+      playCue: (cue) => audio.play(cue),
+      isCalm: () => this.motionLevel() !== 'full',
+      isOff: () => this.motionLevel() === 'off',
+      onWake: () => this.wakeTicker(),
+    });
+    this.guide = guide;
+
+    // 固定订阅顺序：HUD → 反馈 → 外部（页面钩子、变量刷新与调试）
+    this.unsubscribeGame.push(game.subscribe((event, snap) => this.handleHudEvent(event, snap)));
+    this.unsubscribeGame.push(game.subscribe((event, snap) => this.handleFeedbackEvent(event, snap)));
+    this.unsubscribeGame.push(game.subscribe((event, snap) => this.handleExternalGameEvent(event, snap)));
+
+    // 性能快照的实时统计来源
+    perf.setLiveProvider(() => {
+      const stats = this.feedback?.stats();
+      return {
+        activeParticles: stats?.particles ?? 0,
+        activeFloatTexts: stats?.floatTexts ?? 0,
+        activeVoices: this.audioEngine?.activeVoices() ?? 0,
+        lastFeedback: stats ? { visualMs: stats.lastVisualMs, soundMs: stats.lastSoundMs } : null,
+      };
+    });
+
+    // 始终挂载 window.__plcPerf 与 window.__plcGame（e2e 与验收脚本读取，不影响常规 UI）
+    this.perfApi = {
+      snapshot: () => perf.snapshot(),
+      forceTier: (tier: PerfTier) => perf.forceTier(tier),
+      reset: () => perf.reset(),
+    };
+    this.gameApi = {
+      snapshot: () => game.snapshot(),
+      summary: () => game.summary(),
+      submitOutcome: (input: OutcomeReport) => game.submitOutcome(input),
+      hintUsed: (nodeId: string) => game.hintUsed(nodeId),
+      openResults: (reason?: 'manual' | 'end' | 'page') => this.openResults(reason ?? 'manual'),
+      closeResults: () => this.results?.close(),
+      reset: () => this.restart(),
+      forceTier: (tier: PerfTier) => perf.forceTier(tier),
+      guideState: () => guide.snapshot(),
+      guideNext: () => guide.next(),
+      guideDismiss: () => guide.dismiss(),
+    };
+    try {
+      const scope = window as unknown as Record<string, unknown>;
+      scope.__plcPerf = this.perfApi;
+      scope.__plcGame = this.gameApi;
+    } catch {
+      // 忽略只读 window 场景
+    }
+
+    this.bindAudioUnlock();
+    this.updateMotionAttribute();
+    this.updateProjectionAttribute();
+    this.syncJuiceMotionLevel();
+  }
+
+  /** 解析当前实际动效档位：地址栏覆盖 > 设置 > 系统减少动效偏好 */
+  private motionLevel(): MotionLevel {
+    const motion = this.gameSettings?.motion ?? { level: 'auto' as const, respectSystem: true };
+    return resolveMotionLevel(motion, this.reducedMotion, this.motionOverride);
+  }
+
+  /** 合并地址栏 ?sfx=off：临时关闭音效通道但不改写项目设置 */
+  private effectiveSoundSettings(sound: SoundSettings): SoundSettings {
+    return this.sfxOff ? { ...sound, enabled: false } : sound;
+  }
+
+  /** 合并地址栏 ?hud=off：临时隐藏 HUD 但不改写项目设置 */
+  private effectiveHudSettings(hud: HudSettings): HudSettings {
+    return this.hudOff ? { ...hud, enabled: false } : hud;
+  }
+
+  /** 调整游戏音效音量（HUD 音量滑块调用），由音频引擎持久化偏好 */
+  private setGameVolume(volume: number): void {
+    this.audioEngine?.setVolume(volume);
+  }
+
+  /** 游戏音效当前是否可用（启用游戏化、项目开启声音且未被 ?sfx=off 临时关闭） */
+  private gameSoundOn(): boolean {
+    return this.gameEnabled() && this.gameSettings?.sound.enabled === true && !this.sfxOff && !!this.audioEngine;
+  }
+
+  /** 写入投影模式标记，供 CSS 放大 HUD / 结算字号（正文 ×1.15） */
+  private updateProjectionAttribute(): void {
+    if (!this.game || !this.ui?.root) return;
+    if (this.gameSettings?.classroom.projectionMode) this.ui.root.setAttribute('data-projection', 'true');
+    else this.ui.root.removeAttribute('data-projection');
+  }
+
+  /** 把动效档位写入根元素 data-motion，供 CSS 在 calm / off 下关闭过渡与动画 */
+  private updateMotionAttribute(): void {
+    if (!this.game || !this.ui?.root) return;
+    this.ui.root.setAttribute('data-motion', this.motionLevel());
+  }
+
+  /** 同步动效档位与设置到反馈层、特效层 */
+  private syncJuiceMotionLevel(): void {
+    const level = this.motionLevel();
+    const settings = this.gameSettings;
+    if (!settings) return;
+    this.feedback?.setSettings(
+      { feedback: settings.feedback, sound: this.effectiveSoundSettings(settings.sound), classroom: settings.classroom },
+      level,
+    );
+    this.juiceFx?.setDisabled(level === 'off');
+    this.guide?.setCalm(level !== 'full');
+  }
+
+  /** 绑定首次手势解锁音频：pointerdown / keydown / touchend 任一成功即解绑，失败保留重试 */
+  private bindAudioUnlock(): void {
+    const audio = this.audioEngine;
+    if (!audio || this.sfxOff || !this.gameSettings?.sound.enabled || !this.gameSettings.sound.unlockOnFirstGesture) return;
+    const handler = (): void => {
+      void audio.unlock().then((ok) => {
+        if (ok) this.audioUnlockCleanup?.();
+      });
+    };
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'touchend'];
+    for (const name of events) window.addEventListener(name, handler, { capture: true, passive: true });
+    this.audioUnlockCleanup = () => {
+      for (const name of events) window.removeEventListener(name, handler, true);
+      this.audioUnlockCleanup = null;
+    };
+  }
+
+  /** 视图上报判题结果：转交 GameSession，并唤醒渲染循环 */
+  private handleOutcomeReport(report: OutcomeReport): void {
+    if (!this.game) return;
+    const pageId = report.pageId ?? this.currentPageId();
+    const nodeType = report.nodeType ?? this.nodeTypeOf(report.nodeId);
+    this.game.submitOutcome({ ...report, pageId, nodeType });
+    this.wakeTicker();
+  }
+
+  /** 视图上报提示已揭示：累计提示次数并派发 questionHint，唤醒渲染循环 */
+  private handleHintUsed(nodeId: string): void {
+    if (!this.game) return;
+    this.game.hintUsed(nodeId);
+    this.wakeTicker();
+  }
+
+  /** 视图派发交互事件（buttonPress / reveal / timerTick / timerEnd）到游戏会话事件队列 */
+  private handleViewGameEvent(event: GameEvent): void {
+    if (!this.game) return;
+    this.game.dispatch(event);
+    this.wakeTicker();
+  }
+
+  /** 当前页 ID（无当前页时为空串） */
+  private currentPageId(): string {
+    const index = this.current?.index ?? this.pageIndex;
+    return this.project.pages[index]?.id ?? '';
+  }
+
+  /** 在整棵项目节点树中按 ID 查找节点（分组展开） */
+  private findSceneNode(nodeId: string): SceneNode | null {
+    const search = (nodes: SceneNode[]): SceneNode | null => {
+      for (const node of nodes) {
+        if (node.id === nodeId) return node;
+        if (node.type === 'group') {
+          const found = search(node.children);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    for (const page of this.project.pages) {
+      const found = search(page.nodes ?? []);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** 由节点类型推断判题节点类型（非判题节点返回 undefined） */
+  private nodeTypeOf(nodeId: string): QuestionNodeType | undefined {
+    const node = this.findSceneNode(nodeId);
+    if (node && (node.type === 'quizChoice' || node.type === 'fillBlank' || node.type === 'sortable' || node.type === 'matching')) {
+      return node.type;
+    }
+    return undefined;
+  }
+
+  /** 错题回顾：由节点配置生成题目标题与正确答案 */
+  private describeWrongNode(nodeId: string): { title: string; answer: string } | null {
+    const node = this.findSceneNode(nodeId);
+    if (!node) return null;
+    const info = describeQuestion(node);
+    return { title: info.title, answer: info.answer };
+  }
+
+  /** HUD 订阅：按事件刷新数值、进度、连击与 Toast */
+  private handleHudEvent(event: GameEvent, snapshot: GameSnapshot): void {
+    const hud = this.hud;
+    if (!hud) return;
+    switch (event.type) {
+      case 'questionCorrect':
+      case 'questionWrong':
+      case 'questionReveal':
+        hud.update(snapshot, 'answer');
+        break;
+      case 'comboMilestone':
+        hud.update(snapshot, 'combo');
+        hud.toast('combo', `${event.combo} 连击 ×${event.multiplier}`);
+        break;
+      case 'levelUp':
+        hud.update(snapshot, 'levelUp');
+        hud.toast('levelUp', `升级到 Lv.${event.to}`);
+        break;
+      case 'badgeEarned':
+        hud.update(snapshot, 'answer');
+        hud.toast('badge', `获得徽章：${event.name}`);
+        break;
+      case 'pathNodeComplete':
+        hud.update(snapshot, 'page');
+        hud.toast('path', `完成节点 ${event.index + 1} / ${event.total}`);
+        break;
+      case 'pageEnter':
+        hud.update(snapshot, 'page');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** 反馈订阅：把事件与触发节点交给 FeedbackDirector */
+  private handleFeedbackEvent(event: GameEvent, snapshot: GameSnapshot): void {
+    void snapshot;
+    const feedback = this.feedback;
+    if (!feedback) return;
+    const ctx: FeedbackContext = {};
+    if ('nodeId' in event && typeof event.nodeId === 'string') ctx.nodeId = event.nodeId;
+    switch (event.type) {
+      case 'pageEnter':
+        ctx.source = 'page';
+        break;
+      case 'questionCorrect':
+      case 'questionWrong':
+      case 'questionHint':
+      case 'questionReveal':
+      case 'buttonPress':
+        ctx.source = 'node';
+        break;
+      default:
+        ctx.source = 'system';
+        break;
+    }
+    feedback.dispatch(event, ctx);
+  }
+
+  /** 外部订阅：执行页面级 gameHooks、刷新 {{game.*}} 变量视图、播放转场音效 */
+  private handleExternalGameEvent(event: GameEvent, snapshot: GameSnapshot): void {
+    void snapshot;
+    if (event.type === 'transitionEnd') this.audioEngine?.play('transition');
+    // 答题后触发的引导步骤：把对错结果通知引导调度器
+    if (event.type === 'questionCorrect') this.guide?.notify('answer', { correct: true, nodeId: event.nodeId });
+    else if (event.type === 'questionWrong') this.guide?.notify('answer', { correct: false, nodeId: event.nodeId });
+    const hookEvent = HOOK_EVENT_BY_GAME_EVENT[event.type];
+    if (hookEvent) {
+      const page = this.current ? this.project.pages[this.current.index] : null;
+      const hooks = page?.gameHooks ?? [];
+      for (const hook of hooks) {
+        if (!hook.enabled || hook.event !== hookEvent) continue;
+        if (!this.evaluateCondition(hook.condition)) continue;
+        this.runActions(hook.actions);
+      }
+    }
+    if (
+      event.type !== 'pageEnter' &&
+      event.type !== 'pageLeave' &&
+      event.type !== 'transitionStart' &&
+      event.type !== 'transitionEnd'
+    ) {
+      this.refreshVariableViews();
+    }
+    this.wakeTicker();
+  }
+
+  /** 性能档位变化：应用分辨率系数、帧率上限并刷新反馈层上限 */
+  private handlePerfTierChange(): void {
+    this.applyRendererResolution();
+    const maxFps = this.perf?.getMaxFps() ?? 0;
+    if (this.app) {
+      try {
+        (this.app.ticker as unknown as { maxFPS: number }).maxFPS = maxFps;
+      } catch {
+        // 忽略帧率上限设置异常
+      }
+    }
+    this.feedback?.refreshPolicy();
+    this.wakeTicker();
+    if (this.app && !this.contextLost && !this.pending) this.app.render();
+  }
+
+  /** 按性能档位分辨率系数重设渲染器尺寸（不改变 CSS 显示尺寸与舞台变换） */
+  private applyRendererResolution(): void {
+    const app = this.app;
+    if (!app || this.destroyed) return;
+    const width = Math.max(1, Math.round(this.ui.stageHost.clientWidth || this.ui.root.clientWidth || 1280));
+    const height = Math.max(1, Math.round(this.ui.stageHost.clientHeight || this.ui.root.clientHeight || 720));
+    const scaleFactor = this.perf?.getResolutionScale() ?? 1;
+    const resolution = Math.max(0.3, Math.min(2, this.baseResolution * scaleFactor));
+    try {
+      (app.renderer as unknown as { resize: (w: number, h: number, res?: number) => void }).resize(width, height, resolution);
+    } catch {
+      try {
+        app.renderer.resize(width, height);
+      } catch {
+        // 忽略尺寸设置异常
+      }
+    }
+  }
+
+  /** 屏幕坐标换算为舞台设计坐标 */
+  private toDesignCoords(clientX: number, clientY: number): { x: number; y: number } {
+    try {
+      const rect = this.ui.stageHost.getBoundingClientRect();
+      const { scale, offsetX, offsetY } = this.stageTransform;
+      return {
+        x: (clientX - rect.left - offsetX) / Math.max(0.01, scale),
+        y: (clientY - rect.top - offsetY) / Math.max(0.01, scale),
+      };
+    } catch {
+      return { x: clientX, y: clientY };
+    }
+  }
+
+  /** 写入读屏实时状态区（.plc-sr-status） */
+  private announceSr(text: string): void {
+    const el = this.ui?.srStatus;
+    if (el) el.textContent = text;
+  }
+
+  /**
+   * 写入 HUD 里程碑读屏状态区（.plc-sr-hud）：全入口统一节流 ≥400ms，
+   * 间隔内的新文本只保留最新一条（latest-wins），到点后补写，避免读屏被连续播报刷屏。
+   */
+  private announceHud(text: string): void {
+    if (!text) return;
+    const message = text.length > 80 ? `${text.slice(0, 79)}…` : text;
+    const now = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+    const gap = 400;
+    if (now - this.srHudLastAt >= gap && this.srHudPending === null) {
+      this.writeSrHud(message);
+      this.srHudLastAt = now;
+      return;
+    }
+    this.srHudPending = message;
+    if (this.srHudTimer === null && typeof window !== 'undefined') {
+      // 在 400ms 基础上预留 120ms 调度余量，保证即使主线程繁忙导致定时器与观察回调延迟，两次写入间隔仍 ≥400ms
+      const wait = Math.max(0, gap + 120 - Math.max(0, now - this.srHudLastAt));
+      this.srHudTimer = window.setTimeout(() => {
+        this.srHudTimer = null;
+        const pending = this.srHudPending;
+        this.srHudPending = null;
+        if (!pending || this.destroyed) return;
+        this.writeSrHud(pending);
+        const at = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+        this.srHudLastAt = at;
+      }, wait);
+    }
+  }
+
+  /** 把文本写入 .plc-sr-hud（优先经 HUD 实例，未创建 HUD 时直接写 DOM） */
+  private writeSrHud(text: string): void {
+    if (this.hud) {
+      this.hud.announce(text);
+      return;
+    }
+    const el = this.ui?.root?.querySelector('.plc-sr-hud');
+    if (el) el.textContent = text;
+  }
+
+  /** 清除 .plc-sr-hud 的延迟写入定时器与待写文本 */
+  private clearSrHudTimer(): void {
+    if (this.srHudTimer !== null) {
+      window.clearTimeout(this.srHudTimer);
+      this.srHudTimer = null;
+    }
+    this.srHudPending = null;
+  }
+
+  /** 清除自动打开结算的定时器 */
+  private clearAutoResultsTimer(): void {
+    if (this.autoResultsTimer !== null) {
+      window.clearTimeout(this.autoResultsTimer);
+      this.autoResultsTimer = null;
+    }
+  }
+
+  /** 进入页面后按 results.trigger 安排自动打开结算（末页 delayMs 后 / 指定页） */
+  private scheduleResultsOnEnter(pageIndex: number, page: Page | undefined): void {
+    this.clearAutoResultsTimer();
+    const settings = this.gameSettings;
+    const results = this.results;
+    const game = this.game;
+    if (!settings || !results || !game || !settings.results.enabled || !page) return;
+    const resultSettings = settings.results;
+    const trigger = resultSettings.trigger;
+    if (trigger === 'end') {
+      if (pageIndex !== this.project.pages.length - 1) return;
+    } else if (trigger === 'page') {
+      const targetIndex = resultSettings.pageId ? this.project.pages.findIndex((item) => item.id === resultSettings.pageId) : -1;
+      if (targetIndex < 0 || targetIndex !== pageIndex) return;
+    } else {
+      return;
+    }
+    this.autoResultsTimer = window.setTimeout(() => {
+      this.autoResultsTimer = null;
+      if (this.destroyed || !this.results || this.results.isOpen()) return;
+      if (resultSettings.autoOpenOnce && this.autoResultsOpened) return;
+      if (this.game && this.game.snapshot().requiredCompleted < 1) return;
+      this.openResults(trigger);
+    }, Math.max(0, resultSettings.delayMs));
+  }
+
+  /** 打开结算覆盖层（自动触发 / 手动 R 键 / HUD 按钮 / 页面钩子） */
+  private openResults(reason: 'auto' | 'manual' | 'page' | 'end'): void {
+    const settings = this.gameSettings;
+    const results = this.results;
+    const game = this.game;
+    if (!settings || !results || !game || !settings.results.enabled) return;
+    if (results.isOpen()) return;
+    this.clearAutoAdvance();
+    this.clearAutoResultsTimer();
+    this.guide?.dismiss();
+    this.autoResultsOpened = true;
+    const summary = game.summary();
+    results.open(summary, settings.results, { reason });
+    game.dispatch({ type: 'sessionEnd', summary });
+    game.dispatch({ type: 'resultsOpen', summary });
+    this.wakeTicker();
+  }
+
+  /** 结算主按钮选择「下一页」时跳到下一页 */
+  private nextAfterResults(): void {
+    if (this.destroyed) return;
+    const index = this.current?.index ?? this.pageIndex;
+    if (index < this.project.pages.length - 1) this.gotoPage(index + 1);
+  }
+
+  /** 全屏庆祝每课最多一次：首次调用返回 true 并标记已用 */
+  private consumeCelebrate(): boolean {
+    if (this.celebrateUsed) return false;
+    this.celebrateUsed = true;
+    return true;
+  }
+
+  /** 同步静音按钮的图标、按下状态与提示（供控制条与 HUD 共用） */
+  private syncMuteButtonUi(): void {
+    if (this.ui?.muteBtn) {
+      this.ui.muteBtn.innerHTML = playerIcon(this.muted ? 'mute' : 'volume', 17);
+      this.ui.muteBtn.classList.toggle('plc-btn-active', this.muted);
+      this.ui.muteBtn.setAttribute('aria-pressed', this.muted ? 'true' : 'false');
+    }
+    this.hud?.refreshMute();
   }
 
   // ---------------- 交互与动作 ----------------
@@ -1929,6 +2533,8 @@ export class PresentationPlayer {
           this.executeShowAction(action.type, action.nodeId, action.effect);
           break;
         case 'setVariable': {
+          // game.* 为只读状态变量，写入动作直接跳过
+          if (action.name.startsWith('game.')) break;
           const current = this.getVariableValue(action.name);
           if (action.op === 'set') this.variables.set(action.name, action.value);
           else if (action.op === 'add') {
@@ -2081,6 +2687,11 @@ export class PresentationPlayer {
   private isRenderIdle(): boolean {
     if (!this.app || this.destroyed) return true;
     if (this.pending || this.transitionLocked || this.tipAnim) return false;
+    // 游戏化：反馈队列/粒子/飘字/弹性/屏震、HUD 数字滚动或 Toast、结算覆盖层打开时都需要持续逐帧推进
+    if (this.feedback?.isBusy()) return false;
+    if (this.hud?.isBusy()) return false;
+    if (this.results?.isOpen()) return false;
+    if (this.guide?.isBusy()) return false;
     const active = this.current;
     if (!active) return true;
     if (active.animator.isBusy) return false;
@@ -2125,17 +2736,20 @@ export class PresentationPlayer {
 
   private handleTick = (): void => {
     if (this.destroyed || this.contextLost || !this.app) return;
-    const dt = Math.min(100, Math.max(0, this.app.ticker.deltaMS || 16.67));
+    const rawDelta = Math.min(100, Math.max(0, this.app.ticker.deltaMS || 16.67));
+    // 性能档位切换时可进一步压缩帧间隔上限（降至 30fps 等），并更新性能快照
+    const dt = this.perf ? this.perf.sample(rawDelta, rawDelta) : rawDelta;
     if (this.pending) {
-      const pending = this.pending;
-      pending.elapsed += dt;
-      pending.next.animator.advance(dt);
-      const raw = Math.max(0, Math.min(1, pending.elapsed / pending.total));
-      this.applyTransitionVisual(pending, ease(pending.config.easing || 'easeInOutCubic', raw));
-      if (raw >= 1) this.completeTransition(true);
+      // 转场中：新页入场动画与转场调度共用帧循环推进，转场结束由调度器回调激活新页
+      this.pending.next.animator.advance(dt);
+      this.transitions?.advance(dt);
     } else if (this.current) {
       this.current.animator.advance(dt);
     }
+    // 游戏化反馈、HUD 数字滚动与结算动画共用帧循环推进
+    this.feedback?.advance(dt);
+    this.hud?.advance(dt);
+    this.results?.advance(dt);
     this.updateTipAnim(dt);
     // 画面连续静止两帧后暂停循环，避免静止页面持续 60fps 渲染
     if (this.isRenderIdle()) {
@@ -2150,7 +2764,8 @@ export class PresentationPlayer {
     if (!this.app || this.destroyed) return;
     const width = Math.max(1, Math.round(this.ui.stageHost.clientWidth || this.ui.root.clientWidth || 1280));
     const height = Math.max(1, Math.round(this.ui.stageHost.clientHeight || this.ui.root.clientHeight || 720));
-    this.app.renderer.resize(width, height);
+    // 统一走按基础像素比与性能档位系数计算分辨率的尺寸设置
+    this.applyRendererResolution();
     if (this.world) {
       const { width: canvasW, height: canvasH } = this.project.canvas;
       const scale = Math.min(width / canvasW, height / canvasH);
@@ -2158,11 +2773,18 @@ export class PresentationPlayer {
       const offsetY = (height - canvasH * scale) / 2;
       this.world.scale.set(scale, scale);
       this.world.position.set(offsetX, offsetY);
+      // 特效层与舞台世界保持同一缩放与偏移；震屏只移动 world，不移动特效层
+      if (this.fxLayer) {
+        this.fxLayer.scale.set(scale, scale);
+        this.fxLayer.position.set(offsetX, offsetY);
+      }
       if (this.tipLayer) {
         this.tipLayer.scale.set(scale, scale);
         this.tipLayer.position.set(offsetX, offsetY);
       }
       this.stageTransform = { scale, offsetX, offsetY };
+      // HUD 可按舞台缩放做有限幅度的视觉缩放
+      this.hud?.setScale(scale);
       // 通知需要按设计坐标重定位的 DOM 叠加视图（如填空题输入层）同步最新缩放
       try {
         window.dispatchEvent(
@@ -2200,6 +2822,42 @@ export class PresentationPlayer {
     // 焦点位于按钮 / 链接上时，空格与回车交还原生激活行为；其余快捷键仍正常生效
     if (isNativeActivationTarget(event.target) && (event.key === ' ' || event.key === 'Enter')) return;
 
+    // 结算覆盖层打开时接管键盘：Esc / 空格 / 回车用于跳过当前幕或确认末幕按钮，其余按键不触发翻页
+    if (this.results?.isOpen()) {
+      if (event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        this.results.handleKey(event.key);
+      }
+      return;
+    }
+
+    // 引导气泡打开时接管键盘：回车 / 空格推进（逐字中先补全整句），可跳过时 Esc / S 关闭本页引导
+    if (this.guide?.isOpen()) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        this.guide.next();
+        return;
+      }
+      if ((event.key === 'Escape' || event.key === 's' || event.key === 'S') && this.guide.canSkip()) {
+        event.preventDefault();
+        this.guide.dismiss();
+        return;
+      }
+    }
+
+    // 转场进行中（≥300ms，calm 立即且任意键可跳）：Esc / 空格 / 回车 / S 跳过并立即落终态、恢复输入
+    // 标注工具打开时 Esc 优先关闭工具条，不在此处吞掉
+    if (this.pending && this.transitions?.canSkip()) {
+      const isModifierOnly = event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta';
+      const annotOpen = !!this.annotations?.isOpen;
+      const isSkipKey = (event.key === 'Escape' && !annotOpen) || event.key === ' ' || event.key === 'Enter' || event.key === 's' || event.key === 'S';
+      if (!isModifierOnly && (isSkipKey || this.transitions.isCalmActive())) {
+        event.preventDefault();
+        this.transitions.skip();
+        return;
+      }
+    }
+
     const hasPrimaryModifier = event.ctrlKey || event.metaKey;
     // 标注工具打开且存在笔迹时，Ctrl/Cmd+Z 撤销最后一笔
     if (hasPrimaryModifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'z') {
@@ -2212,12 +2870,18 @@ export class PresentationPlayer {
     if (hasPrimaryModifier || event.altKey) return;
 
     if (event.key === 'Escape') {
-      // 依次关闭标注工具条、目录、备注，最后才退出预览
+      // 标注工具条处于最上层：打开时 Esc 优先关闭工具条，其次关闭目标卡
       if (this.annotations?.isOpen) {
         this.annotations.close();
         event.preventDefault();
         return;
       }
+      if (this.hud?.isShowingGoal()) {
+        this.hud.dismissGoal();
+        event.preventDefault();
+        return;
+      }
+      // 依次关闭目录、备注，最后才退出预览
       if (this.directoryOpen) {
         this.closeDirectory();
         event.preventDefault();
@@ -2262,6 +2926,33 @@ export class PresentationPlayer {
       }
     }
 
+    // 判题视图键盘作答（数字键选择、回车提交）：按视图顺序交给 handleKey，消费后不再触发默认翻页
+    const currentViews = this.current?.scene.views.values();
+    if (currentViews) {
+      for (const view of currentViews) {
+        if (!view.handleKey) continue;
+        let consumed = false;
+        try {
+          consumed = view.handleKey(event.key);
+        } catch {
+          consumed = false;
+        }
+        if (consumed) {
+          event.preventDefault();
+          this.wakeTicker();
+          return;
+        }
+      }
+    }
+
+    // 游戏化：配置了非 R 的单字符重开结算快捷键时，优先在快捷键分派前匹配
+    const reopenShortcut = this.gameEnabled() && this.gameSettings?.results.enabled ? this.gameSettings.results.reopenShortcut : '';
+    if (reopenShortcut && reopenShortcut !== 'r' && event.key.length === 1 && event.key.toLowerCase() === reopenShortcut) {
+      event.preventDefault();
+      this.openResults('manual');
+      return;
+    }
+
     switch (event.key) {
       case 'ArrowRight':
       case 'ArrowDown':
@@ -2283,6 +2974,22 @@ export class PresentationPlayer {
       case 'End':
         event.preventDefault();
         this.gotoPage(this.project.pages.length - 1);
+        break;
+      case 'm':
+      case 'M':
+        // 游戏化音效：M 键切换静音（仅在启用游戏音效且未被 ?sfx=off 关闭时生效）
+        if (this.gameSoundOn()) {
+          event.preventDefault();
+          this.toggleMute();
+        }
+        break;
+      case 'r':
+      case 'R':
+        // 游戏化：R 键重新打开结算（仅在启用游戏化与结算面板时生效）
+        if (this.gameEnabled() && this.gameSettings?.results.enabled) {
+          event.preventDefault();
+          this.openResults('manual');
+        }
         break;
       case 'f':
       case 'F':
@@ -2394,11 +3101,13 @@ export class PresentationPlayer {
     }
     this.audioEl = null;
     this.effectAudioEl = null;
+    // 转场调度器清理：移除章节卡与跳过按钮、释放遮罩，并释放转场中的旧页场景
+    this.transitions?.dispose();
+    this.transitions = null;
     if (this.pending) {
       const pending = this.pending;
       this.pending = null;
       this.transitionLocked = false;
-      this.clearTransitionMasks(pending);
       try {
         pending.old?.scene.destroy();
       } catch {
@@ -2424,6 +3133,45 @@ export class PresentationPlayer {
     } catch {
       // 忽略图层销毁异常
     }
+    // 游戏化运行时清理：定时器、订阅、音频解锁监听、DOM 覆盖层、音效引擎与性能监视器
+    this.clearAutoResultsTimer();
+    this.clearSrHudTimer();
+    for (const unsubscribe of this.unsubscribeGame) {
+      try {
+        unsubscribe();
+      } catch {
+        // 忽略取消订阅异常
+      }
+    }
+    this.unsubscribeGame = [];
+    this.audioUnlockCleanup?.();
+    this.audioUnlockCleanup = null;
+    this.guide?.dispose();
+    this.guide = null;
+    this.results?.dispose();
+    this.results = null;
+    this.hud?.dispose();
+    this.hud = null;
+    this.feedback?.dispose();
+    this.feedback = null;
+    this.juiceFx?.dispose();
+    this.juiceFx = null;
+    this.audioEngine?.dispose();
+    this.audioEngine = null;
+    this.perf?.dispose();
+    this.perf = null;
+    this.game?.dispose();
+    this.game = null;
+    try {
+      const scope = window as unknown as Record<string, unknown>;
+      if (this.perfApi && scope.__plcPerf === this.perfApi) delete scope.__plcPerf;
+      if (this.gameApi && scope.__plcGame === this.gameApi) delete scope.__plcGame;
+    } catch {
+      // 忽略只读 window 场景
+    }
+    this.perfApi = null;
+    this.gameApi = null;
+    this.fxLayer = null;
     this.textures.dispose();
     const app = this.app;
     this.app = null;

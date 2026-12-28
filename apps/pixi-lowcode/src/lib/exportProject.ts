@@ -7,6 +7,7 @@ import { safeFileName } from '@/shared/format';
 import type { ExportOptions, Project } from '@/shared/types';
 
 let runtimeCache: string | null = null;
+let runtimeCssCache: string | null = null;
 
 /** 从站点静态目录读取播放运行时脚本源码（同一会话内缓存） */
 export async function loadRuntimeCode(): Promise<string> {
@@ -25,6 +26,20 @@ export async function loadRuntimeCode(): Promise<string> {
   return text;
 }
 
+/** 从站点静态目录读取播放样式表源码（同一会话内缓存） */
+export async function loadRuntimeCss(): Promise<string> {
+  if (runtimeCssCache !== null) return runtimeCssCache;
+  const base = import.meta.env.BASE_URL || './';
+  const url = `${base.endsWith('/') ? base : `${base}/`}runtime/pixi-lowcode-runtime.css`;
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error('未找到播放运行时样式文件，请先执行 npm run build:runtime 重新构建');
+  }
+  const text = await response.text();
+  runtimeCssCache = text;
+  return text;
+}
+
 export interface ExportResult {
   html: string;
   bytes: number;
@@ -32,8 +47,8 @@ export interface ExportResult {
 
 /** 生成独立 HTML 文本并统计字节数 */
 export async function exportProjectHtml(project: Project, options: ExportOptions): Promise<ExportResult> {
-  const runtimeCode = await loadRuntimeCode();
-  const html = buildExportHtml({ project, runtimeCode, options });
+  const [runtimeCode, runtimeCss] = await Promise.all([loadRuntimeCode(), loadRuntimeCss()]);
+  const html = buildExportHtml({ project, runtimeCode, runtimeCss, options });
   return { html, bytes: utf8ByteLength(html) };
 }
 

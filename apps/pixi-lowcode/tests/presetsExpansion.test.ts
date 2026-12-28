@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ANIMATION_PRESETS, createClipFromPreset, getPreset } from '@/shared/animationPresets';
+import { ANIMATION_PRESET_IDS, FALLBACK_ANIMATION_KEYFRAMES } from '@/shared/animationPresetIndex';
 import type { PresetGroup } from '@/shared/animationPresets';
 import { evaluateClip } from '@/shared/animation';
 import type { AnimationProps, AnimationTrigger } from '@/shared/types';
@@ -304,4 +305,9 @@ test('createClipFromPreset：新增预设的触发、接续与循环字段与同
       assert.equal(clip.delay, 0);
     }
   }
+});
+
+test('轻量预设索引与完整预设表一致', () => {
+  assert.deepEqual(ANIMATION_PRESET_IDS, ANIMATION_PRESETS.map((preset) => preset.id));
+  assert.deepEqual(FALLBACK_ANIMATION_KEYFRAMES, ANIMATION_PRESETS[0].keyframes);
 });

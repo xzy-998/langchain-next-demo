@@ -54,6 +54,7 @@ import {
   timer,
   vars,
   when,
+  applyTemplateGameFeel, badge, pathNode,
 } from './helpers';
 
 // ---------------------------------------------------------------- 配色与通用样式
@@ -5176,7 +5177,7 @@ function buildSummaryPage(): Page {
 
 /** 创建「FlowPilot 快速上手：30 分钟落地第一个项目」内置模板项目 */
 export function createFlowpilotQuickstartTemplate(): Project {
-  return makeProject({
+  const project = makeProject({
     name: 'FlowPilot 快速上手：30 分钟落地第一个项目',
     description:
       '面向 FlowPilot 新用户的产品上手与培训演示模板：深色控制台底配电光薄荷与纸白卡片，按“创建项目 → 拆解任务 → 搭建自动化 → 查看数据看板 → 发布与复盘”五步路径展开，共 10 页，覆盖全部 21 类节点、四种节点事件与页面事件、15 种交互动作、动态文本、条件分支与内嵌 SVG / WAV 素材；全部数据与规则均为教学示例。',
@@ -5219,4 +5220,49 @@ export function createFlowpilotQuickstartTemplate(): Project {
     ),
     assets: buildFlowpilotAssets(),
   });
+
+  // 游戏化后处理：FlowPilot 30 分钟上线训练营玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
+  applyTemplateGameFeel(project, {
+    theme: 'classroom',
+    badges: [
+      badge('badge-fpq-intern', '实习工程师', '连续 2 题首次作答正确', 'cpu', { kind: 'firstTryStreak', count: 2 }),
+      badge('badge-fpq-project', '建项目', '3 题以上首答正确率 80%', 'folder', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),
+      badge('badge-fpq-split', '拆任务', '2 题无提示全对', 'list', { kind: 'noHintPerfect', minQuestions: 2 }),
+      badge('badge-fpq-rule', '规则引擎', '累计表现分达到 500', 'settings', { kind: 'scoreAtLeast', points: 500 }),
+      badge('badge-fpq-combo', '连击达人', '达成 3 连击', 'fire', { kind: 'comboPeak', count: 3 }),
+      badge('badge-fpq-board', '看板取证', '经验等级达到 Lv.3', 'chartBar', { kind: 'levelAtLeast', level: 3 }),
+      badge('badge-fpq-launch', '上线徽章', '完成全部必答题', 'trophy', { kind: 'completeAll' }),
+    ],
+    path: [
+      pathNode('lp-fpq-1', '快速认识', 'fpq-page-overview'),
+      pathNode('lp-fpq-2', '界面导览', 'fpq-page-tour'),
+      pathNode('lp-fpq-3', '创建项目', 'fpq-page-step1'),
+      pathNode('lp-fpq-4', '拆解任务', 'fpq-page-step2'),
+      pathNode('lp-fpq-5', '规则引擎', 'fpq-page-step3'),
+      pathNode('lp-fpq-6', '数据看板', 'fpq-page-step4'),
+      pathNode('lp-fpq-7', '发布复盘', 'fpq-page-step5'),
+    ],
+    chapters: {
+      'fpq-page-overview': { index: '01', total: '05', title: '简报导览', subtitle: '5 分钟认识 FlowPilot' },
+      'fpq-page-step1': { index: '02', total: '05', title: '任务舱 01', subtitle: '创建项目与导入任务' },
+      'fpq-page-step2': { index: '03', total: '05', title: '任务舱 02', subtitle: '拆解任务与分配角色' },
+      'fpq-page-step3': { index: '04', total: '05', title: '任务舱 03', subtitle: '搭建自动化规则' },
+      'fpq-page-summary': { index: '05', total: '05', title: '终局挑战', subtitle: '30 分钟挑战与总结' },
+    },
+    transitions: {
+      'fpq-page-tour': 'slideLeft',
+      'fpq-page-step4': 'zoom',
+      'fpq-page-step5': 'flip',
+      'fpq-page-eco': 'blinds',
+    },
+    practice: ['fpq-eco-quiz'],
+    goalCard: {
+      title: '目标：30 分钟上线首个项目',
+      points: ['走完五步上手路径', '搭出一条自动化规则', '通过 30 分钟挑战'],
+      minutes: 30,
+      rewardPreview: '首个项目上线徽章',
+    },
+    hook: { text: '30 分钟上线第一个项目，从哪一步开始？', x: 1180, y: 606, width: 620, height: 64 },
+  });
+  return project;
 }
