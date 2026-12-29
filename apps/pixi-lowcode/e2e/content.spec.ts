@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { openTemplateEditor, trackPageErrors } from './helpers';
+import { expandControls, openTemplateEditor, trackPageErrors } from './helpers';
 
 test.describe('模板库、帮助中心与新版内容', () => {
   test('首页模板筛选、关键词搜索与模板详情预览', async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto('/');
     await expect(page.locator('.tpl-card').first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('.tpl-card')).toHaveCount(20);
+    await expect(page.locator('.tpl-card')).toHaveCount(33);
 
-    // 分类筛选：教学课件 11 套
+    // 分类筛选：教学课件 21 套
     await page.getByRole('group', { name: '按分类筛选模板' }).getByRole('button', { name: '教学课件' }).click();
-    await expect(page.locator('.tpl-card')).toHaveCount(11);
-    await expect(page.locator('.filter-result-row')).toContainText('筛选结果：11 套模板');
+    await expect(page.locator('.tpl-card')).toHaveCount(21);
+    await expect(page.locator('.filter-result-row')).toContainText('筛选结果：21 套模板');
 
     // 学段筛选：小学只有分数模板
     await page.getByRole('group', { name: '按学段筛选模板' }).getByRole('button', { name: '小学' }).click();
@@ -20,7 +20,7 @@ test.describe('模板库、帮助中心与新版内容', () => {
 
     // 清空筛选后用关键词搜索
     await page.locator('.filter-result-row').getByRole('button', { name: '清空筛选' }).click();
-    await expect(page.locator('.tpl-card')).toHaveCount(20);
+    await expect(page.locator('.tpl-card')).toHaveCount(33);
     await page.locator('.template-search input').fill('Python');
     await expect(page.locator('.tpl-card')).toHaveCount(1);
     await expect(page.locator('.tpl-card')).toContainText('Python 入门：条件与循环');
@@ -29,22 +29,66 @@ test.describe('模板库、帮助中心与新版内容', () => {
     await page.locator('.template-search input').fill('不存在的模板关键词');
     await expect(page.locator('.template-empty')).toBeVisible();
     await page.locator('.template-empty').getByRole('button', { name: '清空筛选' }).click();
-    await expect(page.locator('.tpl-card')).toHaveCount(20);
+    await expect(page.locator('.tpl-card')).toHaveCount(33);
 
     // 打开模板详情：逐页缩略图与统计
     const card = page.locator('.tpl-card', { hasText: '光合作用：把阳光变成养分' }).first();
     await card.locator('.tpl-detail-btn').click();
     const modal = page.locator('.tpl-detail-modal');
     await expect(modal).toBeVisible();
-    await expect(modal.locator('.tpl-thumb-btn')).toHaveCount(11, { timeout: 20_000 });
+    await expect(modal.locator('.tpl-thumb-btn')).toHaveCount(30, { timeout: 30_000 });
     await expect(modal.locator('.tpl-stat')).toHaveCount(6);
     await expect(modal.locator('.tpl-type-chips .tpl-type-chip').first()).toBeVisible();
     const firstName = (await modal.locator('.tpl-detail-page-name strong').textContent())?.trim();
     await modal.locator('.tpl-thumb-btn').nth(2).click();
     await expect(modal.locator('.tpl-detail-page-name strong')).not.toHaveText(firstName ?? '');
-    await expect(modal.locator('.tpl-detail-page-name em')).toContainText('第 3 / 11 页');
+    await expect(modal.locator('.tpl-detail-page-name em')).toContainText('第 3 / 30 页');
     await modal.getByRole('button', { name: '关闭模板详情' }).click();
     await expect(modal).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('模板试看：点击封面直接播放真实运行时，详情弹窗可试看并可直达编辑器', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto('/');
+    await expect(page.locator('.tpl-card').first()).toBeVisible({ timeout: 20_000 });
+    const card = page.locator('.tpl-card', { hasText: '光合作用：把阳光变成养分' }).first();
+    const preview = page.locator('.preview-modal');
+
+    // 点击模板封面直接装载与导出 HTML 一致的播放运行时，无需先创建项目
+    await card.locator('.tpl-cover').click();
+    await expect(preview).toBeVisible({ timeout: 20_000 });
+    await expect(preview.locator('.preview-chrome-left strong')).toContainText('模板试看 · 光合作用');
+    await expect(preview.locator('.preview-host .plc-root')).toBeVisible({ timeout: 30_000 });
+    await expect(preview.locator('.preview-state')).toHaveCount(0, { timeout: 30_000 });
+    await expect(preview.locator('.preview-host .plc-stage > canvas:not(.plc-annot-canvas)')).toBeVisible({ timeout: 30_000 });
+    await expect(preview.locator('.preview-page')).toContainText('1 / 30');
+    await page.waitForTimeout(500);
+    // 真实翻页：展开控制条并点击下一页
+    await expandControls(page, '.preview-host');
+    await preview.locator('.plc-next').click();
+    await expect(preview.locator('.plc-page-btn')).toHaveText(/2 \/ 30/, { timeout: 8000 });
+    await expect(preview.locator('.preview-page')).toContainText('2 / 30');
+    await expect(preview.locator('.preview-action')).toHaveText(/使用此模板/);
+    await preview.locator('.preview-close').click();
+    await expect(preview).toHaveCount(0);
+
+    // 模板详情弹窗内点击「运行试看」：关闭详情并打开运行时试看
+    await card.locator('.tpl-detail-btn').click();
+    const modal = page.locator('.tpl-detail-modal');
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('.tpl-thumb-btn')).toHaveCount(30, { timeout: 30_000 });
+    await modal.getByRole('button', { name: '运行试看' }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(preview).toBeVisible({ timeout: 20_000 });
+    await expect(preview.locator('.preview-host .plc-root')).toBeVisible({ timeout: 30_000 });
+    await expect(preview.locator('.preview-state')).toHaveCount(0, { timeout: 30_000 });
+    // 顶栏「使用此模板」可从试看直达编辑器
+    await preview.locator('.preview-action').click();
+    await page.waitForURL(/#\/editor\//, { timeout: 20_000 });
+    await expect(page.locator('.editor-main')).toBeVisible({ timeout: 30_000 });
+    await expect(preview).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });

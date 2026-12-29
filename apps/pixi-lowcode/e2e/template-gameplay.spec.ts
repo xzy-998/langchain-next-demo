@@ -13,6 +13,9 @@ const ALL_TEMPLATE_IDS = [
   'water-cycle', 'chemistry-neutralization', 'fraction-intro', 'fire-safety', 'python-basics',
   'flowpilot', 'annual-review', 'pulse-3-dashboard', 'tea-consumer-insight', 'seed-pitch', 'delivery-sop',
   'flowpilot-quickstart', 'editor-onboarding', 'component-gallery',
+  'quarterly-review', 'ev-charging-research', 'investment-promotion', 'javascript-dom', 'sql-queries',
+  'sorting-algorithms', 'live-commerce', 'ecommerce-service', 'first-aid-cpr', 'financial-statements',
+  'contract-review', 'lean-manufacturing', 'tour-guide',
 ] as const;
 
 /** 收集页面运行时错误（忽略浏览器资源提示），测试结束统一断言为 0 */
@@ -69,6 +72,9 @@ async function mountTemplate(page: PlaywrightPage, project: Project): Promise<vo
   await page.waitForSelector('#tpl-host .plc-stage > canvas:not(.plc-annot-canvas)', { timeout: 30_000 });
   await page.evaluate(() => (window as unknown as { __plcPerf: { forceTier: (tier: number) => void } }).__plcPerf.forceTier(0));
   await page.waitForTimeout(450);
+  // 底部控制条默认收起，点击角落小图标展开后再执行翻页操作
+  await page.locator('#tpl-host .plc-controls-toggle').click();
+  await expect(page.locator('#tpl-host .plc-controls')).not.toHaveClass(/is-collapsed/);
 }
 
 /** 读取页面标签文本 */
@@ -102,14 +108,14 @@ test.describe('教学模板游戏化流程', () => {
     await mountTemplate(page, project);
 
     // 封面：钩子文案进入读屏内容区，首个可操作入口（下一页按钮）可用，HUD 在封面隐藏
-    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('1 / 11');
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('1 / 30');
     await expect(page.locator('#tpl-host .plc-sr-content')).toContainText('只有阳光，植物怎样造出养分？');
     await expect(page.locator('#tpl-host .plc-hud')).toHaveClass(/plc-hidden/);
 
     // 第 2 页：章节卡「入职简报」→ 跳过 → HUD 出现并弹出开场目标卡
     await page.locator('#tpl-host .plc-next').click();
     await expectChapterAndSkip(page, { index: '01', title: '入职简报', subtitle: '明确任务与能量工厂总览' });
-    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('2 / 11');
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('2 / 30');
     await expect(page.locator('#tpl-host .plc-hud')).not.toHaveClass(/plc-hidden/);
     await expect(page.locator('#tpl-host .plc-hud-goal')).not.toHaveClass(/plc-hidden/);
     await expect(page.locator('#tpl-host .plc-hud-goal-title')).toContainText('目标：考取光合工程师认证');
@@ -118,15 +124,15 @@ test.describe('教学模板游戏化流程', () => {
     await expect(page.locator('#tpl-host .plc-hud-goal')).toHaveClass(/plc-hidden/);
 
     // 依次翻页：第 4 页「车间巡检」、第 7 页「调参实验室」为章节页
-    await nextPage(page, '3 / 11');
+    await nextPage(page, '3 / 30');
     await page.locator('#tpl-host .plc-next').click();
     await expectChapterAndSkip(page, { index: '02', title: '车间巡检', subtitle: '光反应与暗反应两条产线' });
-    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('4 / 11');
-    await nextPage(page, '5 / 11');
-    await nextPage(page, '6 / 11');
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('4 / 30');
+    await nextPage(page, '5 / 30');
+    await nextPage(page, '6 / 30');
     await page.locator('#tpl-host .plc-next').click();
     await expectChapterAndSkip(page, { index: '03', title: '调参实验室', subtitle: '探究影响光合作用的因素' });
-    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('7 / 11');
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('7 / 30');
     await page.waitForTimeout(500);
 
     // 第 7 页探究室选择题 photo-lab-quiz：正确答案为 B，按数字键 2 即时判题并计分
@@ -148,13 +154,27 @@ test.describe('教学模板游戏化流程', () => {
     expect(afterQuiz.combo).toBe(1);
     await expect(page.locator('#tpl-host .plc-hud-xp-num')).not.toHaveText(/^0/);
 
-    // 第 8 → 9 页（「资格认证」章节）→ 10 → 11 末页
-    await nextPage(page, '8 / 11');
+    // 第 8 → 9 页（「资格认证」章节）→ 10 → 逐页经过新增的拓展与互动页 → 30 末页
+    await nextPage(page, '8 / 30');
     await page.locator('#tpl-host .plc-next').click();
     await expectChapterAndSkip(page, { index: '04', title: '资格认证', subtitle: '随堂测验检验学习成果' });
-    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('9 / 11');
-    await nextPage(page, '10 / 11');
-    await nextPage(page, '11 / 11');
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('9 / 30');
+    await nextPage(page, '10 / 30');
+    // 新增页面中可能含有新的章节过场页：出现章节卡时等待其可跳过再点击，直到翻到末页
+    let guard = 0;
+    while ((await page.locator('#tpl-host .plc-page-btn').textContent())?.trim() !== '30 / 30' && guard < 40) {
+      guard += 1;
+      await page.locator('#tpl-host .plc-next').click();
+      await page.waitForTimeout(260);
+      const chapterCard = page.locator('#tpl-host .plc-chapter');
+      if (await chapterCard.isVisible().catch(() => false)) {
+        await page.waitForTimeout(380);
+        await chapterCard.click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(320);
+      }
+      await page.waitForTimeout(420);
+    }
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('30 / 30');
 
     // 末页自动打开四幕结算：报告 → 星级 → 经验 → 行动，CTA 位于最后一幕
     await expect(page.locator('#tpl-host .plc-results')).not.toHaveClass(/plc-hidden/, { timeout: 5000 });
@@ -169,12 +189,13 @@ test.describe('教学模板游戏化流程', () => {
     await page.locator('#tpl-host .plc-results-cta').click();
 
     // CTA 重开：回到封面、结算关闭
-    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('1 / 11', { timeout: 5000 });
+    await expect(page.locator('#tpl-host .plc-page-btn')).toHaveText('1 / 30', { timeout: 5000 });
     await expect(page.locator('#tpl-host .plc-results')).toHaveClass(/plc-hidden/);
     expect(errors).toEqual([]);
   });
 
-  test('全部 20 套内置模板均可挂载，封面显示钩子并可翻到带章节卡的第 2 页', async ({ page }) => {
+  test('全部 33 套内置模板均可挂载，封面显示钩子并可翻到带章节卡的第 2 页', async ({ page }) => {
+    test.setTimeout(300_000);
     const errors = trackErrors(page);
     const projects = new Map(PROJECT_TEMPLATES.map((meta) => [meta.id, meta.create()]));
     for (const id of ALL_TEMPLATE_IDS) {

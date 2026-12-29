@@ -1,9 +1,9 @@
 /**
  * 内置模板：火场逃生：校园消防安全情景课
  * 校园安全教育主题班会（教学课件 / 安全教育 · 主题班会），深炭黑烟灰底色搭配警示红、
- * 安全橙与逃生绿指示色，危机感与秩序感并存；11 页覆盖 20 类节点、全部交互事件与动作。
+ * 安全橙与逃生绿指示色，危机感与秩序感并存；30 页覆盖 21 类节点、全部交互事件与动作。
  *
- * 页面结构（11 页，1920×1080）：
+ * 页面结构（30 页，1920×1080）：
  * 01 封面          消防疏散插画、主标题、开始逃生演练 / 全屏 / 警报提示音 / 停止提示音按钮、快捷键编排
  * 02 火灾有多可怕   示例数据柱状图、60 秒计时器、烟雾与高温翻转卡、三大致命因素热点与动态文本
  * 03 火源隐患大搜查 教室 / 宿舍隐患场景 SVG + 5 个热点、隐患处置连线配对、随堂判断、隐患清点进度
@@ -14,13 +14,32 @@
  * 08 家庭消防计划   家庭平面图 SVG + 热点、家庭消防检查表、家庭计划填空、器材与用途配对
  * 09 常见误区辨析   四张误区翻转卡、随堂判断、误区警示牌热点与动态文本
  * 10 情景闯关演练   两道随堂判断、填空、排序、配对、完成标记与条件分支、通关彩带特效
- * 11 课堂小结与安全承诺 四张小结卡、安全承诺按钮与动态承诺状态、课堂投票判断、通关按钮与空白重置
+ * 11 章节页 06 识器  章节任务导览、三大目标卡与热点
+ * 12 消防设施巡礼   五类校园消防设施热点、三张使用禁忌翻转卡
+ * 13 消防标识翻牌   六张标识翻牌计分、进度动态文本、通关横幅与彩带
+ * 14 设施连线配对   设施与作用连线配对、常闭防火门随堂判断、隐患举报热线热点
+ * 15 章节页 07 生活  章节任务导览、三大目标卡与热点
+ * 16 厨房火患找茬   厨房场景热点找茬、60 秒倒计时、4 处隐患计数与通关清单
+ * 17 电动车充电安全  诱因柱状图、充电三不要标签页、充电时长滑块与动态判定、热失控翻转卡
+ * 18 119 报警接力赛  按正确顺序连点 4 步报警要素，动态话术提示、错误计数与通关彩带
+ * 19 火场逃生抉择   三段分支剧情抉择、错误反馈动态文本、通关结局与彩带
+ * 20 油锅起火处置   四步处置拖拽排序、油锅“三不”填空、能不能用水浇翻转卡
+ * 21 火场决策伪代码 火场决策代码块预测、伪代码输出选择题、高层逃生要点热点
+ * 22 章节页 08 实战  章节任务导览、三大目标卡与热点
+ * 23 消防算术打地鼠 2 × 4 算式与 9 只地鼠、敲击进度动态文本、通关横幅与彩带
+ * 24 火场情景快问快答 三道情景选择题、90 秒倒计时、快答小贴士
+ * 25 消防器材误区   四张器材使用误区翻转卡、误区提醒热点
+ * 26 疏散用时计算    各楼层疏散用时柱状图、疏散计算填空、疏散提速三招热点
+ * 27 烟气蔓延数据    烟气层高度折线图、起火时长滑块与动态判定、读数选择题、烟气下压翻转卡
+ * 28 安全承诺投票    四选一投票计票、得票动态文本与领先项判定、重新投票
+ * 29 综合复盘闯关    四关键词标签页、综合选择题、复盘三问热点与回到情景闯关按钮
+ * 30 课堂小结与安全承诺 四张小结卡、安全承诺按钮与动态承诺状态、课堂投票判断、通关按钮与空白重置
  *
  * 内嵌素材：5 张原创 SVG 图示（校园消防疏散插画、教室 / 宿舍隐患场景、校园疏散路线、家庭消防平面图、
  * 干粉灭火器构造）+ 5 段 WAV 提示音（警报、通关、点击、课堂铃、集合锣）。
  */
 
-import type { Asset, ButtonNode, Page, Project, SceneNode, TextNode } from '@/shared/types';
+import type { Action, Asset, ButtonNode, Page, Project, SceneNode, ShapeNode, TextNode } from '@/shared/types';
 import { chimeAsset, svgAsset } from './assets';
 import {
   act,
@@ -28,6 +47,7 @@ import {
   animate,
   btn,
   chart,
+  codeBlock,
   effect,
   fillBlank,
   flip,
@@ -727,7 +747,7 @@ function buildAssets(): Asset[] {
 function buildCoverPage(): Page {
   const p = page(
     'fire-page-cover',
-    '封面',
+    '警报拉响开场',
     { type: 'gradient', color: C.night, color2: '#2A2F38', angle: 140 },
     { type: 'fade', duration: 560, easing: 'easeOutCubic' },
   );
@@ -824,7 +844,7 @@ function buildCoverPage(): Page {
     y: 570,
     width: 780,
     height: 134,
-    text: '火灾中的每一秒都关乎生命。\n学会识别隐患、正确报警、科学逃生，把安全握在自己手里。\n11 页 5 大模块：识隐患、会报警、能灭火、会逃生、不盲从。',
+    text: '火灾中的每一秒都关乎生命。\n学会识别隐患、正确报警、科学逃生，把安全握在自己手里。\n30 页 8 大章节：识隐患、会报警、能灭火、会逃生、懂生活、练实战。',
     style: { fontSize: 24, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.8, wrap: true },
   });
 
@@ -945,7 +965,7 @@ function buildCoverPage(): Page {
     y: 806,
     width: 880,
     height: 34,
-    text: '本课共 11 页，大约 40 分钟 · 按 F 全屏，按 1 进入第 2 页，按 2 直达第 3 页',
+    text: '本课共 30 页，大约 78 分钟 · 按 F 全屏，按 1 进入第 2 页，按 2 直达第 3 页',
     style: { fontSize: 19, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', wrap: false, lineHeight: 1.3 },
   });
   const route = t({
@@ -955,7 +975,7 @@ function buildCoverPage(): Page {
     y: 884,
     width: 1600,
     height: 76,
-    text: '课程路线：认识火灾危害 → 火源隐患大搜查 → 正确报警 119 → 灭火器五字诀 → 逃生姿势与路线 → 校园疏散演练 → 家庭消防计划 → 常见误区辨析 → 情景闯关演练 → 课堂小结与安全承诺',
+    text: '课程路线：认识火灾危害 → 火源隐患大搜查 → 正确报警 119 → 灭火器五字诀 → 逃生姿势与路线 → 校园疏散演练 → 家庭消防计划 → 常见误区辨析 → 情景闯关演练 → 消防设施与标识 → 厨房与电动车安全 → 应急实战闯关 → 课堂小结与安全承诺',
     style: { fontSize: 19, fontWeight: 500, color: C.onDarkMuted, lineHeight: 1.7, wrap: true },
   });
 
@@ -1058,7 +1078,7 @@ function buildCoverPage(): Page {
     { id: 'fire-cv-tip', name: '封面操作提示卡', x: 1080, y: 808, width: 740, height: 64, visible: false },
   );
 
-  const num = pageNum('fire-cv-num', '01 / 11', C.onDarkMuted);
+  const num = pageNum('fire-cv-num', '01 / 30', C.onDarkMuted);
 
   add(p, embers, glowRed, glowOrange, floor, kicker, rule, title, sub, desc, startBtn, fullBtn, chimeBtn, muteBtn, hint, route, hero, tipCard, num);
 
@@ -1092,10 +1112,10 @@ function buildCoverPage(): Page {
     minutes: 1.5,
     opening: true,
     script:
-      '同学们好！今天我们上一节与每个人都息息相关的安全课——《火场逃生：校园消防安全情景课》。先看右侧插画：深色夜幕下的教学楼、绿色的安全出口指示牌、地上的疏散箭头、灭火器，还有醒目的 119 火警电话。火灾离我们并不遥远，但正确的知识和动作，能在关键时刻把危险挡在门外。本课共 11 页，大约 40 分钟。这节课我们会认识火灾的危害、排查身边的隐患、学会正确报警 119、掌握灭火器“提、拔、握、压、扫”五字诀，再练一练逃生姿势、疏散路线和家庭消防计划，最后完成情景闯关和课堂承诺。准备好了吗？请点击「开始逃生演练」进入第 2 页；也可以按 F 键全屏，或按数字键 1 直接开始、按 2 跳到隐患搜查页。',
-    goal: '用消防疏散插画营造火场情境，明确本课主题与 11 页学习路线，知道火场逃生要先报警、再科学撤离。',
+      '同学们好！今天我们上一节与每个人都息息相关的安全课——《火场逃生：校园消防安全情景课》。先看右侧插画：深色夜幕下的教学楼、绿色的安全出口指示牌、地上的疏散箭头、灭火器，还有醒目的 119 火警电话。火灾离我们并不遥远，但正确的知识和动作，能在关键时刻把危险挡在门外。本课共 30 页，大约 78 分钟。这节课我们会认识火灾的危害、排查身边的隐患、学会正确报警 119、掌握灭火器“提、拔、握、压、扫”五字诀，再练一练逃生姿势、疏散路线和家庭消防计划，最后完成情景闯关、设施与标识识记、厨房与电动车安全游戏，并以课堂承诺收尾。准备好了吗？请点击「开始逃生演练」进入第 2 页；也可以按 F 键全屏，或按数字键 1 直接开始、按 2 跳到隐患搜查页。',
+    goal: '用消防疏散插画营造火场情境，明确本课主题与 30 页学习路线，知道火场逃生要先报警、再科学撤离。',
     points: [
-      '本课是校园安全教育主题班会，共 11 页、大约 40 分钟，围绕“识隐患、会报警、能逃生、不盲从”展开。',
+      '本课是校园安全教育主题班会，共 30 页、大约 78 分钟，围绕“识隐患、会报警、能逃生、不盲从”展开。',
       '绿色安全出口指示牌与疏散箭头，是火场中最重要的“生命导航”，平时要保持常亮、通道畅通。',
       '119 是火警电话；遇到火情要先报警、再迅速撤离，生命永远排在第一位。',
       '操作入口：点击「开始逃生演练」进入下一页；点「全屏演示」或按 F 键全屏；点「警报提示音」听音效，双击播放集合锣声，点「停止提示音」可随时静音。',
@@ -1121,7 +1141,7 @@ function buildDangerPage(): Page {
   const kicker = pageKicker('fire-dg-kicker', '01 / 认识火灾 · FIRE DANGER');
   const title = pageTitle('fire-dg-title', '火灾有多可怕？先看清火场里的“三大杀手”与黄金逃生时间');
   const sub = pageSub('fire-dg-sub', '火灾蔓延迅速，烟气与高温比明火更致命。以下为教学示例数据，用于课堂讨论与判断；想一想：火场里最致命的到底是什么？');
-  const num = pageNum('fire-dg-num', '02 / 11');
+  const num = pageNum('fire-dg-num', '02 / 30');
 
   // 左：示例数据柱状图
   const barChart = chart({
@@ -1574,7 +1594,7 @@ function buildHazardsPage(): Page {
   const kicker = pageKicker('fire-hz-kicker', '02 / 火源隐患大搜查 · HAZARD HUNT');
   const title = pageTitle('fire-hz-title', '火源隐患大搜查：教室与宿舍里的 5 处危险，你能全找出来吗？');
   const sub = pageSub('fire-hz-sub', '点击左侧场景图中的 5 个热点找出 5 处隐患，再完成连线配对与随堂判断，说说哪些小习惯最容易惹火。');
-  const num = pageNum('fire-hz-num', '03 / 11');
+  const num = pageNum('fire-hz-num', '03 / 30');
 
   // 左上：教室 / 宿舍隐患场景 SVG
   const art = img({
@@ -2014,7 +2034,7 @@ function buildReportPage(): Page {
   const kicker = pageKicker('fire-rp-kicker', '03 / 正确报警 119 · CALL 119');
   const title = pageTitle('fire-rp-title', '正确报警 119：说清四个要素，消防员才能又快又准赶到');
   const sub = pageSub('fire-rp-sub', '火警电话是 119。报警时不要慌张，把地点、火情、人员与联系方式一次说清，并记住报警后不要先挂电话。');
-  const num = pageNum('fire-rp-num', '04 / 11');
+  const num = pageNum('fire-rp-num', '04 / 30');
 
   // 左上：报警要点填空
   const fillNode = fillBlank({
@@ -2033,7 +2053,7 @@ function buildReportPage(): Page {
       { id: 'fire-rp-blank-4', label: '④ 留下姓名与 ______', placeholder: '如：电话', answers: ['电话', '电话号码', '联系电话', '手机号', '联系方式'], width: 180 },
     ],
     explanation: '报警时不要先挂电话：说清火警电话 119、起火地点、火情与被困情况，并留下姓名和联系电话，派人到路口引导消防车。',
-    correctText: '报警要点填对了！说清地点、火情、人员与联系方式，消防员才能更快到达。',
+    correctText: '报警四要素填齐！说清地点、火情、人员与联系方式，消防员才能更快到达。',
     wrongText: '还有空没填对：火警电话是 119；地点要具体；说明有无人员被困；留下联系电话。',
     variableName: 'fire_report_fill',
     style: {
@@ -2241,7 +2261,7 @@ function buildExtinguisherPage(): Page {
   const kicker = pageKicker('fire-ex-kicker', '04 / 灭火器使用 · USE EXTINGUISHER');
   const title = pageTitle('fire-ex-title', '灭火器使用：认识部件，记住“提、拔、握、压、扫”五字诀');
   const sub = pageSub('fire-ex-sub', '认识手提式干粉灭火器的五个主要部件，记住“提、拔、握、压、扫”五字口诀，再用 30 秒挑战和拖拽排序检验自己。');
-  const num = pageNum('fire-ex-num', '05 / 11');
+  const num = pageNum('fire-ex-num', '05 / 30');
 
   // 顶部：五步步骤条
   const stepNode = stepper({
@@ -2683,7 +2703,7 @@ function buildEscapePage(): Page {
   const kicker = pageKicker('fire-es-kicker', '05 / 逃生姿势与路线 · ESCAPE SMART', C.greenDeep);
   const title = pageTitle('fire-es-title', '逃生姿势与路线：先判断门温与浓烟，再决定怎么逃');
   const sub = pageSub('fire-es-sub', '火场逃生的第一步不是跑，而是判断：门把手烫不烫？楼道有没有浓烟？先判断、再行动，才能把危险挡在门外。');
-  const num = pageNum('fire-es-num', '06 / 11');
+  const num = pageNum('fire-es-num', '06 / 30');
 
   // 左上：校园疏散路线 SVG 与三个路线热点
   const art = img({
@@ -3406,7 +3426,7 @@ function buildDrillPage(): Page {
   const kicker = pageKicker('fire-dr-kicker', '06 / 校园疏散演练 · EVACUATION DRILL', C.greenDeep);
   const title = pageTitle('fire-dr-title', '校园疏散演练：90 秒倒计时，安全有序撤离到集合点');
   const sub = pageSub('fire-dr-sub', '演练不是表演，而是把正确的动作练成习惯：听警报、按路线、护住头、快集合；90 秒倒计时，看看哪个小组又快又有序。');
-  const num = pageNum('fire-dr-num', '07 / 11');
+  const num = pageNum('fire-dr-num', '07 / 30');
 
   // 左上：90 秒计时卡
   const countdown = timer({
@@ -3888,7 +3908,7 @@ function buildHomePage(): Page {
   const kicker = pageKicker('fire-hm-kicker', '07 / 家庭消防计划 · HOME FIRE PLAN', C.orangeDeep);
   const title = pageTitle('fire-hm-title', '家庭消防计划：查隐患、认器材、约集合，把安全带回家');
   const sub = pageSub('fire-hm-sub', '和爸爸妈妈一起，查一查家里的隐患，认一认消防器材，填一填家庭逃生计划，画一画家庭逃生路线，并约定一个集合地点。');
-  const num = pageNum('fire-hm-num', '08 / 11');
+  const num = pageNum('fire-hm-num', '08 / 30');
 
   // 左上：家庭消防平面图 SVG
   const art = img({
@@ -4188,7 +4208,7 @@ function buildMythsPage(): Page {
   const kicker = pageKicker('fire-my-kicker', '08 / 常见误区辨析 · MYTH BUSTERS');
   const title = pageTitle('fire-my-title', '常见误区辨析：火场里这些“想当然”的错误，可能更危险');
   const sub = pageSub('fire-my-sub', '火场中，错误的判断比火更致命。翻一翻四张误区卡、判一判选择题、点一点警示牌热点，把“想当然”一个个纠正过来。');
-  const num = pageNum('fire-my-num', '09 / 11');
+  const num = pageNum('fire-my-num', '09 / 30');
 
   // 左侧四张误区翻转卡（2×2）
   const flipSpecs = [
@@ -4532,7 +4552,7 @@ function buildChallengePage(): Page {
   const kicker = pageKicker('fire-ch-kicker', '09 / 情景闯关演练 · FINAL CHALLENGE', C.orange);
   const title = pageTitle('fire-ch-title', '情景闯关演练：火场中的关键抉择与逃生顺序', C.onDark, 1060, 44);
   const sub = pageSub('fire-ch-sub', '四道关卡连闯：判断、填空、排序、配对；全部完成后点「标记四关完成」并提交闯关，看看能否通关。', C.onDarkSoft, 1040);
-  const num = pageNum('fire-ch-num', '10 / 11', C.onDarkMuted);
+  const num = pageNum('fire-ch-num', '10 / 30', C.onDarkMuted);
 
   // 顶部：完成标记按钮、提交闯关按钮与提示条
   const toggleBtn = btn({
@@ -4982,7 +5002,7 @@ function buildSummaryPage(): Page {
   const kicker = pageKicker('fire-sm-kicker', '10 / 课堂小结与安全承诺 · SUMMARY & PLEDGE', C.orange);
   const title = pageTitle('fire-sm-title', '课堂小结：把安全记在心里，把本领落在行动里', C.onDark, 1300, 44);
   const sub = pageSub('fire-sm-sub', '回顾四个关键词：识隐患、会报警、能逃生、不盲从；做出你的安全承诺，把今天学到的本领带回家。', C.onDarkSoft, 1200);
-  const num = pageNum('fire-sm-num', '11 / 11', C.onDarkMuted);
+  const num = pageNum('fire-sm-num', '30 / 30', C.onDarkMuted);
 
   // 左侧：四张课堂小结卡（2×2）
   const summarySpecs = [
@@ -5515,8 +5535,2915 @@ function buildSummaryPage(): Page {
   return p;
 }
 
+// ---------------------------------------------------------------- 扩充章节（第 11–29 页）：通用构建助手
+
+/** 扩充页统一卡片底板 */
+function extCard(
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fill: string = C.card,
+  stroke: string = C.rule,
+  radius = 24,
+  shadow: typeof cardShadow = cardShadow,
+): ShapeNode {
+  return shape('roundRect', {
+    id,
+    name: `${id} 卡片底板`,
+    x,
+    y,
+    width,
+    height,
+    radius,
+    fill: { type: 'solid', color: fill },
+    stroke: { color: stroke, width: 2 },
+    shadow,
+  });
+}
+
+/** 扩充页胶囊标签 */
+function extChip(id: string, text: string, x: number, y: number, width: number, height: number, bg: string, color: string, fontSize = 20): TextNode {
+  return t({
+    id,
+    name: `胶囊标签 · ${text.slice(0, 12)}`,
+    x,
+    y,
+    width,
+    height,
+    text,
+    style: { fontSize, fontWeight: 700, color, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+    background: { type: 'solid', color: bg },
+    padding: 8,
+    radius: height / 2,
+  });
+}
+
+/** 扩充页小标题 */
+function extLabel(id: string, text: string, x: number, y: number, width: number, color: string, fontSize = 20, height = 32): TextNode {
+  return t({
+    id,
+    name: `小标题 · ${text.slice(0, 12)}`,
+    x,
+    y,
+    width,
+    height,
+    text,
+    style: { fontSize, fontWeight: 700, color, letterSpacing: 2, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+}
+
+/** 扩充页页头（眉标 / 页码 / 主标题 / 导语 / 页脚），沿用原模板版式 */
+function extHeader(
+  prefix: string,
+  numText: string,
+  kicker: string,
+  title: string,
+  sub: string,
+  options: { dark?: boolean; titleWidth?: number; subWidth?: number; titleSize?: number } = {},
+): { kicker: TextNode; title: TextNode; sub: TextNode; num: TextNode; footer: TextNode } {
+  const dark = options.dark === true;
+  return {
+    kicker: pageKicker(`${prefix}-kicker`, kicker, dark ? C.orange : C.redDeep),
+    title: pageTitle(`${prefix}-title`, title, dark ? C.onDark : C.ink, options.titleWidth ?? 1420, options.titleSize ?? 44),
+    sub: pageSub(`${prefix}-sub`, sub, dark ? C.onDarkSoft : C.body, options.subWidth ?? 1480),
+    num: pageNum(`${prefix}-num`, numText, dark ? C.onDarkMuted : C.muted),
+    footer: footerBrand(`${prefix}-footer`, dark ? C.onDarkMuted : C.muted),
+  };
+}
+
+/** 扩充页页头入场：眉标 → 标题 → 导语同属首拍 */
+function extEnterHeader(header: { kicker: TextNode; title: TextNode; sub: TextNode }): void {
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 480 });
+  animate(header.title, 'riseIn', { duration: 600 });
+  animate(header.sub, 'fadeIn', { duration: 440 });
+}
+
+/** 扩充页底部翻页按钮：沿用统一位置，可选深色或强调色主题 */
+function extNav(prefix: string, options: { dark?: boolean; nextAccent?: string; nextHover?: string; nextText?: string } = {}): { prev: ButtonNode; next: ButtonNode } {
+  const { prev, next } = navButtons(prefix);
+  wireNavButtons(prev, next);
+  if (options.dark) {
+    prev.style.background = C.night3;
+    prev.style.hoverBackground = '#333A44';
+    prev.style.textColor = C.onDark;
+    prev.style.borderColor = C.nightLine;
+  }
+  if (options.nextAccent) {
+    next.style.background = options.nextAccent;
+    next.style.hoverBackground = options.nextHover ?? options.nextAccent;
+    next.style.textColor = options.nextText ?? '#231400';
+    next.style.borderColor = options.nextAccent;
+  }
+  return { prev, next };
+}
+
+/** 扩充页「重新开始」按钮：先把变量复位，再用 resetPage 恢复本页全部节点 */
+function extResetBtn(
+  prefix: string,
+  resets: [string, string][],
+  options: { dark?: boolean; x?: number; y?: number; width?: number; label?: string; icon?: string } = {},
+): ButtonNode {
+  const node = btn({
+    id: `${prefix}-reset`,
+    name: `${options.label ?? '重新开始'}按钮`,
+    x: options.x ?? 470,
+    y: options.y ?? 916,
+    width: options.width ?? 190,
+    height: 60,
+    label: options.label ?? '重新开始',
+    icon: options.icon ?? 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: {
+      background: options.dark ? C.night3 : '#FFFFFF',
+      hoverBackground: options.dark ? '#333A44' : C.orangePale,
+      textColor: options.dark ? C.orange : C.ink,
+      fontSize: 20,
+      fontWeight: 700,
+      radius: 30,
+      borderColor: options.dark ? C.orange : C.rule,
+      borderWidth: 2,
+      paddingX: 18,
+    },
+  });
+  interact(node, 'click', [...resets.map(([name, value]) => act.setVar(name, value)), act.resetPage()]);
+  bindPress(node, pressClip(node));
+  return node;
+}
+
+/** 扩充页跳转按钮：绑定 gotoPage 并带按压反馈 */
+function extGoBtn(
+  id: string,
+  label: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  pageId: string,
+  bg: string = C.orange,
+  hover: string = '#FFA84A',
+  textColor = '#231400',
+): ButtonNode {
+  const node = btn({
+    id,
+    name: `${label}按钮`,
+    x,
+    y,
+    width,
+    height,
+    label,
+    icon: 'arrowRight',
+    iconPosition: 'right',
+    hoverEffect: 'lift',
+    style: {
+      background: bg,
+      hoverBackground: hover,
+      textColor,
+      fontSize: 22,
+      fontWeight: 800,
+      radius: Math.round(height / 2),
+      borderColor: bg,
+      borderWidth: 0,
+      paddingX: 22,
+    },
+  });
+  interact(node, 'click', [act.goto(pageId)]);
+  bindPress(node, pressClip(node));
+  return node;
+}
+
+// ---------------------------------------------------------------- 11 章节页 06 · 识器
+
+function buildExtChapter06(): Page {
+  const p = page(
+    'fire-ext-ch06',
+    '识器：消防设施与标识',
+    { type: 'gradient', color: '#131820', color2: '#2A241C', angle: 145 },
+    { type: 'chapter', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx11', '11 / 30', 'CHAPTER 06 · 识器 · EQUIPMENT & SIGNS', '识器：认识身边的消防设施与安全标识', '关键时刻能救命的，往往是我们天天路过、却没认真看过的设施和标志。', { dark: true, titleWidth: 1300 });
+
+  const spark = effect({
+    id: 'fx11-spark', name: '章节星光粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'sparkles', colors: [C.orange, C.yellow, C.red, C.onDark], count: 32, speed: 0.85, size: 0.9, loop: false, autoPlay: true,
+  });
+  const halo = shape('ellipse', { id: 'fx11-halo', name: '章节装饰圆环', x: 1420, y: 60, width: 400, height: 400, fill: { type: 'none' }, stroke: { color: C.orange, width: 2, opacity: 0.28 } });
+  const bigNum = t({
+    id: 'fx11-big', name: '章节大数字 06', x: 116, y: 244, width: 560, height: 256, text: '06',
+    style: { fontSize: 210, fontWeight: 800, color: C.orange, letterSpacing: 4, valign: 'middle', lineHeight: 1.1, wrap: false },
+  });
+  const chapterTitle = t({
+    id: 'fx11-chapter-title', name: '章节中文标题', x: 120, y: 510, width: 600, height: 88, text: '识器',
+    style: { fontSize: 70, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+  const chapterSub = t({
+    id: 'fx11-chapter-sub', name: '章节副标题', x: 122, y: 606, width: 600, height: 44, text: '认清设施 · 看懂标识 · 会用器材',
+    style: { fontSize: 27, fontWeight: 600, color: C.orange, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const desc = t({
+    id: 'fx11-desc', name: '章节导语', x: 122, y: 664, width: 540, height: 150,
+    text: '平时多看一眼，关键时刻少慌一秒：手动报警按钮按下去会发生什么？绿色奔跑的人形标志往哪走？这一章带你认一认、翻一翻、连一连。',
+    style: { fontSize: 21, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.7, wrap: true },
+  });
+  const hot = hotspot({
+    id: 'fx11-hot', name: '章节任务热点', x: 636, y: 286, width: 56, height: 56, label: '本章任务',
+    tip: '本章三件事：① 认识 5 类校园消防设施；② 看懂 6 种安全标识；③ 把设施和用途连对线。点击右侧目标卡片下方按钮可直接进入本章第一页。',
+    color: C.yellow, labelColor: C.onDark, labelPosition: 'right', pulse: true, tipWidth: 360,
+  });
+
+  const goalSpecs = [
+    { id: 'fx11-goal-1', title: '认设施', desc: '手动报警按钮、室内消火栓、烟感探测器、应急照明、常闭防火门。', icon: 'search', tint: '#3B2A14', iconColor: C.yellow },
+    { id: 'fx11-goal-2', title: '识标识', desc: '六张标识翻牌：看描述猜标志，记住它的含义与正确做法。', icon: 'flag', tint: '#3B1A18', iconColor: C.red },
+    { id: 'fx11-goal-3', title: '会连线', desc: '把设施和用途一一配对，再用两道小题检验记忆。', icon: 'link', tint: '#16382A', iconColor: C.greenBright },
+  ];
+  const goalCards = goalSpecs.map((spec, index) => group([
+    extCard(`${spec.id}-bg`, 0, 0, 520, 150, '#1A1F27', C.nightLine, 22, darkShadow),
+    icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 24, y: 30, width: 64, height: 64, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 18 }),
+    t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 108, y: 20, width: 380, height: 40, text: spec.title, style: { fontSize: 28, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+    t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 108, y: 64, width: 386, height: 66, text: spec.desc, style: { fontSize: 17, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.5, wrap: true } }),
+  ], { id: spec.id, name: `章节目标卡 ${index + 1}`, x: 700, y: 210 + index * 172, width: 520, height: 150 }));
+
+  const enterBtn = extGoBtn('fx11-enter', '进入本章：消防设施巡礼', 700, 742, 360, 66, 'fire-ext-facilities');
+  const { prev, next } = extNav('fx11', { dark: true, nextAccent: C.orange, nextHover: '#FFA84A', nextText: '#231400' });
+
+  add(p, halo, header.kicker, header.num, header.title, header.sub, bigNum, chapterTitle, chapterSub, desc, ...goalCards, hot, enterBtn, prev, next, header.footer, spark);
+
+  extEnterHeader(header);
+  animate(bigNum, 'zoomIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterTitle, 'riseIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterSub, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  animate(desc, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  goalCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+    hoverLift(card);
+  });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 250, duration: 360 });
+  animate(enterBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  clickPop(hot);
+  interact(hot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，前面五章我们把“怎么防、怎么报、怎么逃”练了一遍。接下来进入第六章节——识器：认识身边的消防设施与安全标识。先看左边的大号 06 和章节副标题“认清设施 · 看懂标识 · 会用器材”，再请一位同学点击黄色热点“本章任务”，看看这一章要完成的三件事。右侧三张卡片就是本章的三站：第一站认设施，认识手动报警按钮、室内消火栓、烟感探测器、应急照明灯和常闭式防火门；第二站识标识，用翻牌游戏记住 6 个救命标志；第三站会连线，把设施和用途一一配对。点「进入本章：消防设施巡礼」或右下角「下一页」开始学习；想回到情景闯关可点「上一页」。',
+    goal: '明确第六章节“识器”的三项学习任务，带着问题进入消防设施与安全标识的识别与运用。',
+    points: [
+      '本章三站：认设施 → 识标识 → 会连线，层层递进。',
+      '消防设施平时就在身边：走廊里的消火栓、天花板上的烟感探测器、楼梯间的常闭防火门。',
+      '看懂标识比记住名称更重要：绿色是“生路”，红色是“禁令与器材”。',
+    ],
+    question: '回想一下，你在校园里见过哪些消防设施或安全标识？它们装在哪里？',
+    answer: '开放回答。例如：走廊里的红色消火栓箱、楼梯口“安全出口”绿色标志、教室天花板上的烟感探测器、墙上的手动报警按钮等。',
+    operation: '点击「本章任务」热点查看任务说明；点击「进入本章：消防设施巡礼」或「下一页」进入第 12 页；点击「上一页」返回第 10 页。',
+    transition: '让我们先走进校园，认一认那五类关键时刻能救命的消防设施。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 12 消防设施巡礼
+
+function buildExtFacilities(): Page {
+  const p = page(
+    'fire-ext-facilities',
+    '消防设施巡礼',
+    { type: 'gradient', color: '#F8F5EF', color2: '#EFE7DA', angle: 158 },
+    { type: 'zoom', duration: 420, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx12', '12 / 30', '06 识器 · 消防设施巡礼 · FACILITIES', '消防设施巡礼：校园里那些“关键时刻能救命”的装置', '认一认身边的消防设施：它们平时不起眼，关键时刻却能救命。点击热点查看用途，翻一翻右侧卡片记住使用禁忌。');
+
+  const facilitySpecs = [
+    { key: 'alarm', label: '手动报警按钮', topic: '手动报警按钮', x: 56, color: C.red, desc: '发现火情立即按下\n即向控制室报警', tip: '手动火灾报警按钮：发现火情时按下按钮，报警信号会立即传到消防控制室。平时不要乱按，按下后要等待老师或消防员处置。' },
+    { key: 'hydrant', label: '室内消火栓', topic: '室内消火栓', x: 256, color: C.orange, desc: '接上水带与水枪\n扑救室内初起火灾', tip: '室内消火栓：箱内有水带、水枪和阀门。发生初起火灾时连接水带、打开阀门即可出水灭火；消火栓箱前不能堆物遮挡。' },
+    { key: 'detector', label: '烟感探测器', topic: '烟感探测器', x: 456, color: C.yellow, desc: '探到烟雾自动报警\n不能遮挡、不能乱拆', tip: '烟感探测器：安装在教室、走廊等处的天花板上，探测到烟雾会自动发出报警信号。它只负责“探测报警”，不会喷水。' },
+    { key: 'light', label: '应急照明灯', topic: '应急照明灯', x: 656, color: C.greenBright, desc: '断电时自动亮起\n照亮疏散通道', tip: '应急照明灯与疏散指示标志：正常供电时充电，一旦断电会自动亮起，为黑暗中的人员指引疏散方向。' },
+    { key: 'door', label: '常闭防火门', topic: '常闭式防火门', x: 856, color: '#8FB8FF', desc: '阻隔烟火与高温\n平时保持关闭', tip: '常闭式防火门：平时保持关闭，火灾时能阻挡烟火和高温蔓延。通行后要随手关门，绝不能用灭火器、椅子把它顶开。' },
+  ];
+
+  const spots = facilitySpecs.map((spec) => {
+    const node = hotspot({
+      id: `fx12-spot-${spec.key}`, name: `设施热点 · ${spec.label}`, x: spec.x, y: 76, width: 60, height: 60,
+      label: spec.label, tip: spec.tip, color: spec.color, labelColor: C.onDark, labelPosition: 'right', pulse: true, tipWidth: 320,
+    });
+    interact(node, 'click', [act.setVar('fire_facility_topic', spec.topic)]);
+    clickPop(node);
+    return node;
+  });
+  interact(spots[0], 'doubleClick', [act.audio('fire-audio-alert', false)]);
+  interact(spots[1], 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  const panel = group([
+    extCard('fx12-panel-bg', 0, 0, 1040, 460, C.night2, C.nightLine, 26),
+    t({
+      id: 'fx12-panel-title', name: '设施面板标题', x: 24, y: 16, width: 620, height: 36,
+      text: '校园五大消防设施（点击热点查看用途）',
+      style: { fontSize: 22, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+    t({
+      id: 'fx12-panel-hint', name: '设施面板提示', x: 640, y: 18, width: 376, height: 32,
+      text: '点击热点 · 弹出说明',
+      style: { fontSize: 16, fontWeight: 500, color: C.onDarkMuted, align: 'right', valign: 'middle', wrap: false },
+    }),
+    ...spots,
+    ...facilitySpecs.map((spec, index) => t({
+      id: `fx12-desc-${spec.key}`, name: `${spec.label}说明`, x: 12 + index * 200, y: 158, width: 192, height: 102,
+      text: spec.desc,
+      style: { fontSize: 16, fontWeight: 500, color: C.onDarkSoft, align: 'center', valign: 'top', lineHeight: 1.6, wrap: true },
+    })),
+    t({
+      id: 'fx12-status', name: '当前了解动态文本', x: 24, y: 286, width: 992, height: 44,
+      text: '当前了解：{{fire_facility_topic|点击上方热点，认识身边的消防设施}}',
+      style: { fontSize: 21, fontWeight: 700, color: C.orange, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+    t({
+      id: 'fx12-note', name: '设施小知识', x: 24, y: 348, width: 992, height: 84,
+      text: '小知识：烟感探测器只“探测报警”、不会喷水；自动喷水灭火系统才会喷水。发现设施损坏、缺失或被遮挡，要第一时间报告老师。',
+      style: { fontSize: 17, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.6, wrap: true },
+    }),
+  ], { id: 'fx12-panel', name: '校园五大消防设施面板', x: 120, y: 190, width: 1040, height: 460 });
+
+  const flipSpecs = [
+    {
+      id: 'fx12-flip-door', name: '翻转卡 · 常闭防火门',
+      front: { title: '常闭防火门能一直敞着吗？', body: '为了搬东西方便，有人用灭火器把防火门顶住。\n点击翻面看正确做法。' },
+      back: { title: '不能！必须随手关闭', body: '常闭式防火门能阻隔烟火与高温；通行后要随手关好，绝不能用杂物、灭火器顶住或拆掉门扇。' },
+      fb: '#FFF4EF', fc: C.ink, fa: C.red, bb: '#7A1F1F', ba: C.orange,
+    },
+    {
+      id: 'fx12-flip-hydrant', name: '翻转卡 · 消火栓前堆物',
+      front: { title: '消火栓前面能堆纸箱吗？', body: '走廊里的纸箱、拖把把消火栓箱挡住了。\n点击翻面看正确做法。' },
+      back: { title: '不能！器材前要留出通道', body: '消火栓、灭火器周围不能堆物遮挡：箱门要随时能打开，水带水枪要齐全完好，取用通道保持畅通。' },
+      fb: '#FFF7E8', fc: C.ink, fa: C.orangeDeep, bb: '#7A4A0E', ba: C.yellow,
+    },
+    {
+      id: 'fx12-flip-alarm', name: '翻转卡 · 手动报警按钮',
+      front: { title: '手动报警按钮能随便按吗？', body: '红红的按钮看起来很酷，想按一下试试？\n点击翻面看正确做法。' },
+      back: { title: '不能乱按！发现火情才按', body: '只有发现火情或确认危险时才按下报警按钮；乱按会造成恐慌和误报。按下后要保持冷静，听老师指挥撤离。' },
+      fb: '#F1F7FF', fc: C.ink, fa: '#3B6FB8', bb: '#173A63', ba: '#8FB8FF',
+    },
+  ];
+  const flipCards = flipSpecs.map((spec, index) => {
+    const node = flip({
+      id: spec.id, name: spec.name, x: 1200, y: 190 + index * 168, width: 600, height: 150,
+      radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面', shadow: cardShadow,
+      front: { title: spec.front.title, body: spec.front.body, background: spec.fb, color: spec.fc, accent: spec.fa },
+      back: { title: spec.back.title, body: spec.back.body, background: spec.bb, color: C.onDark, accent: spec.ba },
+    });
+    hoverLift(node);
+    return node;
+  });
+
+  const guideCard = group([
+    extCard('fx12-guide-bg', 0, 0, 600, 180, C.orangePale, '#F2C98A', 22),
+    icon({ id: 'fx12-guide-icon', name: '设施口诀图标', x: 20, y: 22, width: 46, height: 46, icon: 'lightbulb', color: C.orangeDeep, strokeWidth: 2.2, background: { type: 'solid', color: '#FFFFFF' }, radius: 14 }),
+    t({ id: 'fx12-guide-title', name: '设施口诀标题', x: 80, y: 20, width: 420, height: 36, text: '设施三不要：不遮挡 · 不损坏 · 不挪用', style: { fontSize: 21, fontWeight: 800, color: C.goldInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx12-guide-body', name: '设施口诀正文', x: 80, y: 64, width: 490, height: 62, text: '消防设施是“生命通道”的守护者。发现损坏、缺失或被遮挡，要马上报告老师，也可以请家长帮忙反映。', style: { fontSize: 16, fontWeight: 500, color: C.goldInk, lineHeight: 1.5, wrap: true } }),
+  ], { id: 'fx12-guide', name: '设施三不要提示卡', x: 1200, y: 700, width: 600, height: 180 });
+
+  const reportHot = hotspot({
+    id: 'fx12-report-hot', name: '举报热线热点', x: 1680, y: 712, width: 56, height: 56, label: '举报热线',
+    tip: '发现火灾隐患或消防违法行为，可以拨打 96119 举报投诉；发现火情，火警电话仍然是 119。',
+    color: C.red, labelColor: C.ink, labelPosition: 'bottom', pulse: true, tipWidth: 300,
+  });
+  clickPop(reportHot);
+  interact(reportHot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  const chips = [
+    extChip('fx12-chip-1', '① 认设施（本页）', 120, 668, 330, 52, C.red, '#FFFFFF', 19),
+    extChip('fx12-chip-2', '② 识标识（下一页翻牌）', 470, 668, 330, 52, '#FFFFFF', C.redDeep, 19),
+    extChip('fx12-chip-3', '③ 会连线（再下一页）', 820, 668, 330, 52, '#FFFFFF', C.redDeep, 19),
+  ];
+
+  const { prev, next } = extNav('fx12', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(
+    p,
+    header.kicker, header.num, header.title, header.sub,
+    panel, ...flipCards, guideCard, reportHot, ...chips,
+    prev, next, header.footer,
+  );
+
+  extEnterHeader(header);
+  animate(panel, 'riseIn', { startMode: 'delay', delay: 140, duration: 560 });
+  spots.forEach((spot) => {
+    animate(spot, 'zoomIn', { startMode: 'delay', delay: 220, duration: 460 });
+  });
+  flipCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 300, duration: 480 });
+  });
+  animate(guideCard, 'riseIn', { startMode: 'delay', delay: 360, duration: 480 });
+  animate(reportHot, 'zoomIn', { startMode: 'delay', delay: 360, duration: 400 });
+  chips.forEach((chip, index) => {
+    animate(chip, 'fadeIn', { startMode: 'delay', delay: 420 + index * 30, duration: 380 });
+  });
+  animate(prev, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，先来认一认校园里的五类消防设施。老师从左侧面板上的第一处热点开始点击：手动报警按钮——发现火情立即按下，报警信号就会传到消防控制室；室内消火栓——箱里有水带、水枪和阀门，连接后可以扑救初起火灾；烟感探测器——装在天花板上，探测到烟雾会自动发出报警信号，它只报警、不喷水；应急照明灯——断电时自动亮起，为黑暗中的疏散指引方向；常闭式防火门——能阻隔烟火和高温。每点击一个热点，面板下方“当前了解”就会同步显示名称。接着请两位同学翻一翻右侧三张卡片：常闭防火门能不能一直敞着？不能！消火栓前能不能堆纸箱？不能！手动报警按钮能不能随便按？也不能！最后看右下角的“设施三不要”：不遮挡、不损坏、不挪用，发现损坏马上报告老师；发现火灾隐患还可以拨打 96119 举报。',
+    goal: '认识校园五类常见消防设施，知道它们的用途与使用禁忌，能说出“不遮挡、不损坏、不挪用”的设施保护要求。',
+    points: [
+      '手动报警按钮：发现火情按下即报警，平时不能乱按。',
+      '室内消火栓：连接水带水枪扑救初起火灾，箱前不能堆物遮挡。',
+      '烟感探测器只探测报警不喷水；应急照明灯在断电时自动亮起。',
+      '常闭式防火门必须保持关闭，通行后随手关门，绝不能用杂物顶住。',
+      '设施三不要：不遮挡、不损坏、不挪用；隐患举报热线 96119，火警 119。',
+    ],
+    question: '如果看到同学用灭火器把防火门顶住，你该怎样劝他？',
+    answer: '告诉他：常闭式防火门是阻挡烟火蔓延的“生命门”，顶住后火灾时烟火会顺着楼梯间蔓延，非常危险；应立即把灭火器放回原位、关好防火门。',
+    operation: '依次点击面板上的 5 个设施热点，观察“当前了解”动态文本；翻看右侧三张禁忌翻转卡；点击右下角「举报热线」热点；点击「下一页」进入消防标识翻牌挑战；点击「上一页」返回章节页。',
+    transition: '认识了设施，我们再来看那些挂在墙上、贴在地上的标志——它们到底在说什么？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 13 消防标识翻牌挑战
+
+function buildExtSigns(): Page {
+  const p = page(
+    'fire-ext-signs',
+    '消防标识翻牌挑战',
+    { type: 'gradient', color: '#14181F', color2: '#242B34', angle: 150 },
+    { type: 'flip', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx13', '13 / 30', '06 识器 · 消防标识翻牌挑战 · SIGN FLIP', '消防标识速认：翻一翻，记住 6 个“救命标志”', '看正面描述猜标识，点击翻面揭晓答案；每张只计一次分，翻满 6 张自动通关，可随时「重新开始」。', { dark: true, titleWidth: 1340 });
+
+  const confetti = effect({
+    id: 'fx13-confetti', name: '通关彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.orange, C.red, C.greenBright, C.yellow, C.onDark], count: 56, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+
+  const progressCard = group([
+    extCard('fx13-progress-bg', 0, 0, 420, 250, C.night2, C.nightLine, 24),
+    extLabel('fx13-progress-label', '翻牌进度 · FLIPS', 24, 16, 320, C.orange, 18, 30),
+    t({
+      id: 'fx13-progress-text', name: '翻牌进度动态文本', x: 24, y: 50, width: 372, height: 56,
+      text: '已翻开 {{fire_sign_flips}} / 6 张',
+      style: { fontSize: 32, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.2, wrap: false },
+    }),
+    t({
+      id: 'fx13-progress-note', name: '翻牌剩余提示', x: 24, y: 112, width: 372, height: 36,
+      text: '还差 {{fire_sign_flips >= 6 ? 0 : 6 - fire_sign_flips}} 张',
+      style: { fontSize: 22, fontWeight: 700, color: C.yellow, valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+    t({
+      id: 'fx13-progress-tip', name: '翻牌规则说明', x: 24, y: 158, width: 372, height: 72,
+      text: '同一张卡片只计一次分；翻面后请把名称和做法一起读出来。',
+      style: { fontSize: 16, fontWeight: 500, color: C.onDarkMuted, lineHeight: 1.5, wrap: true },
+    }),
+  ], { id: 'fx13-progress', name: '翻牌进度卡', x: 120, y: 190, width: 420, height: 250 });
+
+  const winBanner = group([
+    shape('roundRect', { x: 0, y: 0, width: 420, height: 100, radius: 24, fill: { type: 'solid', color: '#124A2E' }, stroke: { color: C.greenBright, width: 2 } }),
+    icon({ id: 'fx13-win-icon', name: '通关奖杯图标', x: 18, y: 26, width: 48, height: 48, icon: 'trophy', color: C.greenBright, strokeWidth: 2.2 }),
+    t({
+      id: 'fx13-win-text', name: '通关文案', x: 78, y: 18, width: 324, height: 64,
+      text: '全部翻完！6 个救命标识都记住了，点「重新开始」再考自己一遍。',
+      style: { fontSize: 17, fontWeight: 800, color: '#E6FBEF', valign: 'middle', lineHeight: 1.45, wrap: true },
+    }),
+  ], { id: 'fx13-win', name: '翻牌通关横幅', x: 120, y: 462, width: 420, height: 100, visible: false });
+
+  const memoCard = group([
+    extCard('fx13-memo-bg', 0, 0, 420, 128, '#1A1F27', C.nightLine, 22),
+    icon({ id: 'fx13-memo-icon', name: '颜色口诀图标', x: 18, y: 20, width: 40, height: 40, icon: 'lightbulb', color: C.yellow, strokeWidth: 2.2 }),
+    t({
+      id: 'fx13-memo-text', name: '标识颜色口诀', x: 70, y: 14, width: 330, height: 44,
+      text: '速记：绿色是“生路”',
+      style: { fontSize: 20, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+    t({
+      id: 'fx13-memo-body', name: '标识颜色口诀说明', x: 70, y: 58, width: 334, height: 56,
+      text: '绿色 = 安全出口与疏散方向；红色 = 禁止与消防器材。',
+      style: { fontSize: 16, fontWeight: 500, color: C.onDarkSoft, lineHeight: 1.5, wrap: true },
+    }),
+  ], { id: 'fx13-memo', name: '标识颜色口诀卡', x: 120, y: 590, width: 420, height: 128 });
+
+  const signSpecs = [
+    {
+      id: 'fx13-card-1',
+      frontTitle: '猜标识 ①', frontBody: '绿色方形，白色奔跑人形和箭头\n它在哪里？往哪儿走？',
+      backTitle: '安全出口 EXIT', backBody: '含义：此处可通往安全区域。\n做法：沿箭头方向撤离，出口门不要关闭。',
+      fb: '#F6FBF8', fc: C.ink, fa: C.green, bb: '#0F3A25', ba: C.greenBright,
+    },
+    {
+      id: 'fx13-card-2',
+      frontTitle: '猜标识 ②', frontBody: '绿色底上一支白色箭头\n它要告诉你什么？',
+      backTitle: '疏散方向指示', backBody: '含义：指向最近的安全出口。\n做法：顺箭头走，不逆行、不乘电梯。',
+      fb: '#F6FBF8', fc: C.ink, fa: C.green, bb: '#146C40', ba: C.yellow,
+    },
+    {
+      id: 'fx13-card-3',
+      frontTitle: '猜标识 ③', frontBody: '红色圆圈加斜杠\n里面是一根燃烧的火柴',
+      backTitle: '禁止烟火', backBody: '含义：此处严禁烟火。\n做法：不吸烟、不用明火，发现火情立即报告。',
+      fb: '#FFF6F5', fc: C.ink, fa: C.red, bb: '#7A1F1F', ba: C.yellow,
+    },
+    {
+      id: 'fx13-card-4',
+      frontTitle: '猜标识 ④', frontBody: '红底白色图案\n一个带水带的箱体',
+      backTitle: '消防设施 · 消火栓', backBody: '含义：此处有消火栓等消防器材。\n做法：不遮挡、不挪用，损坏及时报告。',
+      fb: '#FFF6F5', fc: C.ink, fa: C.red, bb: '#7A2A10', ba: C.yellow,
+    },
+    {
+      id: 'fx13-card-5',
+      frontTitle: '猜标识 ⑤', frontBody: '红底白色电话听筒\n旁边写着 119',
+      backTitle: '火警电话 119', backBody: '含义：发现火情拨打 119。\n做法：说清地点、火情、被困与联系方式。',
+      fb: '#FFF6F5', fc: C.ink, fa: C.red, bb: '#2A1A1A', ba: C.orange,
+    },
+    {
+      id: 'fx13-card-6',
+      frontTitle: '猜标识 ⑥', frontBody: '红色斜杠盖住了\n堆放在门口的箱子',
+      backTitle: '禁止堵塞通道', backBody: '含义：疏散通道禁止堆放杂物。\n做法：保持楼梯、走廊、安全出口畅通。',
+      fb: '#FFF8EC', fc: C.ink, fa: C.orangeDeep, bb: '#5A3A0A', ba: C.yellow,
+    },
+  ];
+
+  const signCards = signSpecs.map((spec, index) => {
+    const col = index % 3;
+    const row = Math.floor(index / 3);
+    const card = flip({
+      id: spec.id, name: `标识翻牌 ${index + 1}`, x: 580 + col * 410, y: 196 + row * 230, width: 386, height: 210,
+      radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面', shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.fb, color: spec.fc, accent: spec.fa },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.bb, color: C.onDark, accent: spec.ba },
+    });
+    hoverLift(card);
+    const varName = `fire_sign_${index + 1}`;
+    interact(card, 'click', [
+      act.branch(
+        when(varName, 'eq', '0'),
+        [
+          act.setVar(varName, '1'),
+          act.addVar('fire_sign_flips', '1'),
+          act.audio('fire-audio-click', false),
+          act.branch(
+            when('fire_sign_flips', 'eq', '6'),
+            [act.show('fx13-win', 'pop'), act.show('fx13-confetti', 'none'), act.audio('fire-audio-success', false)],
+            [],
+          ),
+        ],
+        [],
+      ),
+    ]);
+    return card;
+  });
+
+  const quizHot = hotspot({
+    id: 'fx13-quiz-hot', name: '场景思考热点', x: 1700, y: 664, width: 56, height: 56, label: '想一想',
+    tip: '先找绿色“安全出口”和疏散方向标志：应急照明灯亮起的地方，通常就是疏散通道。停电时不要慌，顺着绿色箭头走。',
+    color: C.yellow, labelColor: C.onDark, labelPosition: 'left', pulse: true, tipWidth: 320,
+  });
+  clickPop(quizHot);
+  interact(quizHot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  const questionLine = t({
+    id: 'fx13-question', name: '场景思考问题', x: 580, y: 664, width: 1100, height: 56,
+    text: '想一想：商场突然停电、烟雾弥漫，你最先该找哪一个标志？',
+    style: { fontSize: 22, fontWeight: 600, color: C.onDarkSoft, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const resetBtn = extResetBtn(
+    'fx13',
+    [['fire_sign_1', '0'], ['fire_sign_2', '0'], ['fire_sign_3', '0'], ['fire_sign_4', '0'], ['fire_sign_5', '0'], ['fire_sign_6', '0'], ['fire_sign_flips', '0']],
+    { dark: true, x: 470, y: 916, width: 190 },
+  );
+  const hint = t({
+    id: 'fx13-hint', name: '操作提示', x: 690, y: 926, width: 900, height: 40,
+    text: '点击卡片翻面即可计 1 张；翻满 6 张自动通关并撒下彩带；按「重新开始」可再练一次。',
+    style: { fontSize: 18, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const { prev, next } = extNav('fx13', { dark: true, nextAccent: C.orange, nextHover: '#FFA84A', nextText: '#231400' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_sign_1', '0'), act.setVar('fire_sign_2', '0'), act.setVar('fire_sign_3', '0'),
+    act.setVar('fire_sign_4', '0'), act.setVar('fire_sign_5', '0'), act.setVar('fire_sign_6', '0'),
+    act.setVar('fire_sign_flips', '0'),
+    act.hide('fx13-win', 'none'), act.hide('fx13-confetti', 'none'),
+  ]);
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    progressCard, winBanner, memoCard, ...signCards, questionLine, quizHot,
+    resetBtn, hint, prev, next, header.footer, confetti,
+  );
+
+  extEnterHeader(header);
+  animate(progressCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(memoCard, 'riseIn', { startMode: 'delay', delay: 200, duration: 480 });
+  signCards.forEach((card, index) => {
+    animate(card, 'zoomIn', { startMode: 'delay', delay: 220 + (index % 3) * 30, duration: 460 });
+  });
+  animate(questionLine, 'fadeIn', { startMode: 'delay', delay: 360, duration: 420 });
+  animate(quizHot, 'zoomIn', { startMode: 'delay', delay: 360, duration: 400 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 480, duration: 380 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  startLoop(quizHot, 'pulseLoop', 900, 2200, true);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，这一页是消防标识翻牌挑战。共有 6 张卡片，正面是描述，背面是答案。请 6 位同学轮流上台，选一张卡片点击翻面：① 绿色方形、白色奔跑人形和箭头——安全出口 EXIT，含义是此处可通往安全区域，疏散时沿箭头方向撤离，出口门不要关闭；② 绿色底上的白色箭头——疏散方向指示，顺着箭头走，不逆行、不乘电梯；③ 红圈斜杠里一根燃烧的火柴——禁止烟火；④ 红底白色、带水带的箱体——消防设施消火栓，不遮挡、不挪用；⑤ 红底白色电话听筒写着 119——火警电话；⑥ 红色斜杠盖住堆放的箱子——禁止堵塞通道。每翻一张，左侧「已翻开 x / 6 张」就会加 1；翻满 6 张会自动弹出通关横幅并撒下彩带。如果点同一张卡片，不会重复计分。想再来一遍，点「重新开始」或翻完点它重新计时。最后请思考右下角的问题：停电时最先找哪个标志？答案是绿色的安全出口与疏散方向标志。',
+    goal: '能根据图形描述辨认常见消防安全标识，说出其含义与对应做法，形成“看图识标识”的条件反射。',
+    points: [
+      '安全出口：绿色、奔跑人形与箭头，表示此处通向安全区域。',
+      '疏散方向指示：绿色箭头指向最近的安全出口，顺箭头不逆行。',
+      '禁止烟火、禁止堵塞通道：红色禁令标志，看到就要远离危险行为。',
+      '消防设施（消火栓）与火警电话 119：红底白色图案，代表器材与报警。',
+      '口诀：绿色是“生路”，红色是“禁令与器材”。',
+    ],
+    question: '为什么安全出口与疏散方向的标志都用绿色，而禁止类标志用红色？',
+    answer: '绿色代表安全、通行，醒目且让人安心，便于在浓烟或停电时快速找到生路；红色代表禁止、危险和消防器材，警示性强，能第一时间引起注意。',
+    operation: '依次点击 6 张卡片翻面，观察左侧“已翻开 x / 6 张”和“还差 x 张”的动态变化；翻满 6 张查看通关横幅与彩带；点「重新开始」重置；点击「想一想」热点查看提示；点「下一页」进入设施连线配对。',
+    transition: '认识了标识，我们用连线配对来检验一下：这些设施到底各管什么用？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 14 设施连线配对
+
+function buildExtMatch(): Page {
+  const p = page(
+    'fire-ext-match',
+    '消防设施连线配对',
+    { type: 'gradient', color: '#F8F5EF', color2: '#EDE6D9', angle: 160 },
+    { type: 'push', duration: 380, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx14', '14 / 30', '06 识器 · 设施连线配对 · MATCH', '设施连线配对：它们各管什么用？', '把 5 类消防设施与正确用途一一连起来，再用两道小题检查：常闭防火门该怎么保持？发现隐患找谁？');
+
+  const matchNode = matching({
+    id: 'fx14-match',
+    name: '消防设施与用途连线配对',
+    x: 120,
+    y: 190,
+    width: 1060,
+    height: 660,
+    prompt: '连线配对：把设施与正确用途连起来',
+    leftTitle: '消防设施',
+    rightTitle: '正确用途',
+    pairs: [
+      { id: 'fx14-pair-1', left: '手动报警按钮', right: '按下即可向消防控制室报警' },
+      { id: 'fx14-pair-2', left: '室内消火栓', right: '连接水带水枪扑救室内火灾' },
+      { id: 'fx14-pair-3', left: '烟感探测器', right: '探到烟雾自动发出警报' },
+      { id: 'fx14-pair-4', left: '应急照明灯', right: '断电时自动亮起照亮通道' },
+      { id: 'fx14-pair-5', left: '常闭式防火门', right: '阻隔烟火，通行后随手关闭' },
+    ],
+    shuffleRight: true,
+    mode: 'click',
+    variableName: 'fire_facility_match',
+    explanation: '',
+    correctText: '设施用途全对！设施与用途一一对应。',
+    wrongText: '有配对不正确：再想想每类设施“做什么用、怎么配合火灾场景”。',
+    style: {
+      promptColor: C.ink,
+      textColor: C.ink,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      activeColor: '#E3F5EA',
+      correctColor: C.green,
+      wrongColor: C.redDeep,
+      accent: C.green,
+      fontSize: 17,
+      radius: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  const quizNode = quiz({
+    id: 'fx14-quiz',
+    name: '常闭防火门随堂判断',
+    x: 1220,
+    y: 190,
+    width: 580,
+    height: 440,
+    prefix: '',
+    question: '楼道里的常闭式防火门，平时应该保持什么状态？',
+    options: [
+      { id: 'fx14-opt-a', text: '常开，方便同学们通行', correct: false },
+      { id: 'fx14-opt-b', text: '常闭，通行后随手把门关好', correct: true },
+      { id: 'fx14-opt-c', text: '用灭火器顶住，保持敞开通风', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'fire_facility_quiz',
+    explanation: '常闭式防火门是阻挡烟火蔓延的“生命门”，必须保持关闭；不要用灭火器、椅子或纸箱把它顶开。',
+    correctText: '答对了！常闭式防火门必须保持关闭，别拿灭火器去顶门。',
+    wrongText: '再想想：防火门敞开后，火灾时烟气和高温会顺着楼梯间迅速蔓延。',
+    style: {
+      questionColor: C.ink,
+      textColor: C.body,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      optionBg: '#FBF6EF',
+      optionHoverBg: '#F6EAD9',
+      accent: C.red,
+      correctColor: C.green,
+      wrongColor: C.redDeep,
+      fontSize: 19,
+      questionSize: 22,
+      radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const reportCard = group([
+    extCard('fx14-report-bg', 0, 0, 580, 190, C.orangePale, '#F2C98A', 22),
+    icon({ id: 'fx14-report-icon', name: '隐患举报图标', x: 20, y: 22, width: 46, height: 46, icon: 'info', color: C.orangeDeep, strokeWidth: 2.2, background: { type: 'solid', color: '#FFFFFF' }, radius: 14 }),
+    t({ id: 'fx14-report-title', name: '隐患举报标题', x: 80, y: 20, width: 420, height: 36, text: '发现设施损坏或被遮挡，怎么办？', style: { fontSize: 21, fontWeight: 800, color: C.goldInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx14-report-body', name: '隐患举报正文', x: 80, y: 62, width: 480, height: 104, text: '第一时间报告老师或学校保卫处；在家可以告诉家长，也可以拨打 96119 举报火灾隐患。火警电话仍是 119，发现火情要先报警、再撤离。', style: { fontSize: 17, fontWeight: 500, color: C.goldInk, lineHeight: 1.55, wrap: true } }),
+  ], { id: 'fx14-report', name: '隐患举报提示卡', x: 1220, y: 660, width: 580, height: 190 });
+
+  const reportHot = hotspot({
+    id: 'fx14-hot', name: '隐患举报热线热点', x: 1700, y: 672, width: 56, height: 56, label: '96119',
+    tip: '96119 是火灾隐患举报投诉热线，可反映消防设施损坏、通道堵塞等问题；遇到火情，请第一时间拨打 119。',
+    color: C.red, labelColor: C.ink, labelPosition: 'left', pulse: true, tipWidth: 300,
+  });
+  clickPop(reportHot);
+  interact(reportHot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  const hint = t({
+    id: 'fx14-hint', name: '配对操作提示', x: 120, y: 864, width: 1060, height: 34,
+    text: '操作提示：先点左侧的设施，再点右侧对应的用途即可配对；全部连好后点「检查」查看结果。',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false },
+  });
+
+  const { prev, next } = extNav('fx14', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    matchNode, quizNode, reportCard, reportHot, hint,
+    prev, next, header.footer,
+  );
+
+  extEnterHeader(header);
+  animate(matchNode, 'zoomIn', { startMode: 'delay', delay: 140, duration: 560 });
+  animate(quizNode, 'slideInRight', { startMode: 'delay', delay: 200, duration: 560 });
+  animate(reportCard, 'riseIn', { startMode: 'delay', delay: 280, duration: 480 });
+  animate(reportHot, 'zoomIn', { startMode: 'delay', delay: 280, duration: 400 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 400, duration: 380 });
+  animate(prev, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，我们来把消防设施和它们的用途连起来。请 5 位同学上台，每人负责一对：手动报警按钮——按下即可向消防控制室报警；室内消火栓——连接水带水枪扑救室内火灾；烟感探测器——探到烟雾自动发出警报；应急照明灯——断电时自动亮起照亮通道；常闭式防火门——阻隔烟火，通行后随手关闭。配对完成后点「检查」，全部正确会显示绿色反馈。接着看右侧的判断：楼道里的常闭式防火门，平时应该保持什么状态？正确答案是 B——常闭，通行后随手把门关好。A 选项常开、C 选项用灭火器顶住都非常危险，火灾时烟火会顺着楼梯间蔓延。最后看右下角：发现设施损坏或被遮挡，要第一时间报告老师，也可以拨打 96119 举报火灾隐患；如果发现火情，火警电话仍然是 119。',
+    goal: '能把五类常见消防设施与正确用途准确配对，知道常闭式防火门必须保持关闭，了解隐患举报热线 96119。',
+    points: [
+      '手动报警按钮 → 报警；消火栓 → 水带水枪灭火；烟感探测器 → 探测报警。',
+      '应急照明灯断电亮起；常闭式防火门阻隔烟火，通行后随手关闭。',
+      '常闭式防火门不能常开，更不能用灭火器、椅子、纸箱顶住。',
+      '发现设施损坏或通道堵塞：报告老师；隐患举报 96119，火警 119。',
+    ],
+    question: '为什么常闭式防火门一敞开，火灾时楼梯间会变得特别危险？',
+    answer: '楼梯间与走廊连通，防火门敞开时烟气和高温会顺着楼梯间向上蔓延，既阻挡逃生又可能形成“烟囱效应”，让整栋楼都充满烟气。',
+    operation: '点击左侧设施再点右侧用途进行配对，点「检查」查看结果；完成右侧选择题；点击「96119」热点查看举报提示；点「下一页」进入生活章节第 15 页。',
+    transition: '设施和标识都认清了。接下来把目光从学校移回家：厨房、插座、电动车，家里的火灾往往就藏在这些地方。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 15 章节页 07 · 生活
+
+function buildExtChapter07(): Page {
+  const p = page(
+    'fire-ext-ch07',
+    '生活：厨房、用电与电动车',
+    { type: 'gradient', color: '#17120E', color2: '#2E2218', angle: 150 },
+    { type: 'chapter', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx15', '15 / 30', 'CHAPTER 07 · 生活 · KITCHEN & POWER', '生活：厨房、用电与电动车，家庭火灾高发区', '家里最容易起火的地方，往往就在灶台边、插座旁和楼道里的充电位。', { dark: true, titleWidth: 1320 });
+
+  const spark = effect({
+    id: 'fx15-spark', name: '章节余烬粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'fireflies', colors: [C.orange, C.yellow, C.red, C.onDark], count: 30, speed: 0.8, size: 0.9, loop: false, autoPlay: true,
+  });
+  const halo = shape('ellipse', { id: 'fx15-halo', name: '章节装饰圆环', x: 70, y: 650, width: 360, height: 360, fill: { type: 'none' }, stroke: { color: C.orange, width: 2, opacity: 0.26 } });
+
+  const goalSpecs = [
+    { id: 'fx15-goal-1', title: '厨房火患找茬', desc: '60 秒内找出油锅、插线板、毛巾、燃气阀 4 处隐患。', icon: 'search', tint: '#3B2A14', iconColor: C.yellow },
+    { id: 'fx15-goal-2', title: '119 报警接力赛', desc: '按正确顺序连点四步报警要素，把话说清、说全。', icon: 'bell', tint: '#3B1A18', iconColor: C.red },
+    { id: 'fx15-goal-3', title: '逃生抉择与油锅处置', desc: '三个抉择走向不同结局，再练一练油锅起火与高层逃生。', icon: 'flag', tint: '#16382A', iconColor: C.greenBright },
+  ];
+  const goalCards = goalSpecs.map((spec, index) => group([
+    extCard(`${spec.id}-bg`, 0, 0, 560, 150, '#1A1F27', C.nightLine, 22, darkShadow),
+    icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 24, y: 30, width: 64, height: 64, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 18 }),
+    t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 108, y: 20, width: 420, height: 40, text: spec.title, style: { fontSize: 26, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+    t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 108, y: 64, width: 424, height: 66, text: spec.desc, style: { fontSize: 17, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.5, wrap: true } }),
+  ], { id: spec.id, name: `章节目标卡 ${index + 1}`, x: 120, y: 210 + index * 172, width: 560, height: 150 }));
+
+  const bigNum = t({
+    id: 'fx15-big', name: '章节大数字 07', x: 1280, y: 220, width: 520, height: 256, text: '07',
+    style: { fontSize: 210, fontWeight: 800, color: C.orange, letterSpacing: 4, align: 'right', valign: 'middle', lineHeight: 1.1, wrap: false },
+  });
+  const chapterTitle = t({
+    id: 'fx15-chapter-title', name: '章节中文标题', x: 1280, y: 486, width: 520, height: 88, text: '生活',
+    style: { fontSize: 70, fontWeight: 800, color: C.onDark, align: 'right', valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+  const chapterSub = t({
+    id: 'fx15-chapter-sub', name: '章节副标题', x: 1280, y: 582, width: 520, height: 44, text: '厨房 · 用电 · 电动车',
+    style: { fontSize: 27, fontWeight: 600, color: C.orange, align: 'right', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const desc = t({
+    id: 'fx15-desc', name: '章节导语', x: 1180, y: 646, width: 620, height: 160,
+    text: '厨房的油锅、拉满插座的插线板、楼道里充电的电动车——这三样，是家庭火灾里最常见的“导火索”。找茬、接力、抉择，边玩边学会怎么防。',
+    style: { fontSize: 19, fontWeight: 400, color: C.onDarkSoft, align: 'right', lineHeight: 1.7, wrap: true },
+  });
+  const hot = hotspot({
+    id: 'fx15-hot', name: '章节任务热点', x: 1220, y: 486, width: 56, height: 56, label: '本章任务',
+    tip: '本章共 7 页：厨房火患找茬 → 电动车充电安全 → 119 报警接力赛 → 火场逃生抉择 → 油锅起火处置 → 高层逃生与火场决策伪代码。点击下方按钮从第一页开始。',
+    color: C.yellow, labelColor: C.onDark, labelPosition: 'left', pulse: true, tipWidth: 360,
+  });
+  const enterBtn = extGoBtn('fx15-enter', '进入本章：厨房火患找茬', 120, 742, 360, 66, 'fire-ext-kitchen');
+  const { prev, next } = extNav('fx15', { dark: true, nextAccent: C.orange, nextHover: '#FFA84A', nextText: '#231400' });
+
+  add(p, halo, header.kicker, header.num, header.title, header.sub, ...goalCards, bigNum, chapterTitle, chapterSub, desc, hot, enterBtn, prev, next, header.footer, spark);
+
+  extEnterHeader(header);
+  animate(bigNum, 'zoomIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterTitle, 'riseIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterSub, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  animate(desc, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  goalCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+    hoverLift(card);
+  });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 250, duration: 360 });
+  animate(enterBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  clickPop(hot);
+  interact(hot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，前面我们从学校走进了“识器”章节，这一章我们把目光移回家，进入第七章节——生活：厨房、用电与电动车。请看左边三张目标卡：第一站厨房火患找茬，60 秒内找出油锅、插线板、毛巾、燃气阀 4 处隐患；第二站 119 报警接力赛，按正确顺序连点四步报警要素；第三站火场逃生抉择与油锅起火处置，还要看懂一段火场决策伪代码。可以点击右上方的「本章任务」热点听老师介绍完整流程，然后点「进入本章：厨房火患找茬」或「下一页」开始。这一章全部是生活里最常见的火灾诱因，学完请把清单带回家和爸爸妈妈一起对照。',
+    goal: '明确第七章节“生活”的学习任务，建立“厨房、用电、电动车是家庭火灾高发区”的风险意识。',
+    points: [
+      '家庭火灾三大高发区：厨房（油锅、燃气）、用电（插座过载）、电动车（飞线充电、进楼停放）。',
+      '本章玩法：限时找茬、报警接力连点、逃生分支抉择、油锅处置、决策伪代码。',
+      '学完把家庭隐患清单带回家，和家人一起对照整改。',
+    ],
+    question: '你家里有没有“插线板插满插头”“电动车在楼道充电”这类情况？',
+    answer: '开放回答。可引导学生说出家中插座数量、电动车停放位置，并约定回家提醒家长不要在楼道充电、不要超负荷用电。',
+    operation: '点击「本章任务」热点查看任务说明；点击「进入本章：厨房火患找茬」或「下一页」进入第 16 页；点击「上一页」返回第 14 页。',
+    transition: '先走进厨房，来一场 60 秒的火患找茬吧！',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 16 厨房火患找茬
+
+function buildExtKitchen(): Page {
+  const p = page(
+    'fire-ext-kitchen',
+    '厨房火患找茬',
+    { type: 'gradient', color: '#FBF6EE', color2: '#F2E7D4', angle: 150 },
+    { type: 'circle', duration: 560, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx16', '16 / 30', '07 生活 · 厨房火患找茬 · KITCHEN HUNT', '厨房火患找茬：60 秒找出 4 处危险', '点击厨房场景里的热点，找出 4 处火灾隐患；点到安全的地方会有提示。全部找齐自动通关，先想清楚再动手。');
+
+  const confetti = effect({
+    id: 'fx16-confetti', name: '找齐彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.orange, C.red, C.greenBright, C.yellow, C.paper], count: 56, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+
+  const countdown = timer({
+    id: 'fx16-timer', name: '60 秒找茬倒计时', x: 120, y: 196, width: 400, height: 150,
+    mode: 'countdown', duration: 60, autoStart: false, showControls: true,
+    finishedText: '时间到！点「重新开始」再找一次',
+    style: { color: C.ink, bg: '#FFF7F3', borderColor: '#F3C7B8', accent: C.red, fontSize: 40, radius: 20 },
+  });
+
+  const statusCard = group([
+    extCard('fx16-status-bg', 0, 0, 400, 190, C.night2, C.nightLine, 22),
+    extLabel('fx16-status-label', '排查进度 · FOUND', 24, 14, 300, C.orange, 17, 28),
+    t({
+      id: 'fx16-status-text', name: '隐患计数动态文本', x: 24, y: 46, width: 352, height: 48,
+      text: '已找到隐患 {{fire_hunt_found}} / 4 处',
+      style: { fontSize: 28, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.2, wrap: false },
+    }),
+    t({
+      id: 'fx16-status-state', name: '找茬状态提示', x: 24, y: 100, width: 352, height: 40,
+      text: "{{fire_hunt_found >= 4 ? '全部找齐，厨房安全！' : '仔细看：灶台、插座、毛巾、燃气阀'}}",
+      style: { fontSize: 17, fontWeight: 700, color: C.yellow, valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+    t({
+      id: 'fx16-status-note', name: '找茬规则说明', x: 24, y: 142, width: 352, height: 34,
+      text: '先点计时器开始，再找 4 处隐患；点错安全处会有提示。',
+      style: { fontSize: 15, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+  ], { id: 'fx16-status', name: '排查进度卡', x: 120, y: 366, width: 400, height: 190 });
+
+  const winBanner = group([
+    shape('roundRect', { x: 0, y: 0, width: 400, height: 110, radius: 22, fill: { type: 'solid', color: '#124A2E' }, stroke: { color: C.greenBright, width: 2 } }),
+    icon({ id: 'fx16-win-icon', name: '找齐奖杯图标', x: 16, y: 28, width: 48, height: 48, icon: 'trophy', color: C.greenBright, strokeWidth: 2.2 }),
+    t({ id: 'fx16-win-title', name: '找齐标题', x: 76, y: 14, width: 308, height: 36, text: '太棒了！4 处隐患全部找出', style: { fontSize: 19, fontWeight: 800, color: '#E6FBEF', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx16-win-body', name: '找齐说明', x: 76, y: 54, width: 308, height: 46, text: '对照下方清单，说说每处隐患该怎么改。', style: { fontSize: 15, fontWeight: 500, color: '#B9F5D2', valign: 'top', wrap: true, lineHeight: 1.4 } }),
+  ], { id: 'fx16-win', name: '找齐通关横幅', x: 120, y: 576, width: 400, height: 110, visible: false });
+
+  const checklist = group([
+    extCard('fx16-checklist-bg', 0, 0, 400, 170, C.orangePale, '#F2C98A', 20),
+    t({ id: 'fx16-checklist-title', name: '隐患清单标题', x: 20, y: 12, width: 360, height: 30, text: '隐患清单（通关后核对）', style: { fontSize: 17, fontWeight: 800, color: C.goldInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({
+      id: 'fx16-checklist-lines', name: '隐患清单内容', x: 20, y: 46, width: 360, height: 112,
+      text: '① 油锅在灶上加热无人看管\n② 插线板插满大功率电器\n③ 毛巾搭在灶台边靠近灶火\n④ 燃气阀门未关、软管老化',
+      style: { fontSize: 16, fontWeight: 500, color: C.goldInk, lineHeight: 1.65, wrap: true },
+    }),
+  ], { id: 'fx16-checklist', name: '厨房隐患清单', x: 120, y: 706, width: 400, height: 170, visible: false });
+
+  // 右侧：手绘厨房场景（形状组合），热点与绿色“已排除”标记用绝对坐标叠在场景上
+  const flameIcon = icon({ id: 'fx16-flame', name: '灶火', x: 286, y: 224, width: 44, height: 44, icon: 'fire', color: C.orange, strokeWidth: 2.2 });
+  const scene = group([
+    extCard('fx16-scene-bg', 0, 0, 1240, 640, '#FFF8EC', '#E7D9BE', 28),
+    shape('roundRect', { id: 'fx16-floor', name: '厨房地面', x: 8, y: 430, width: 1224, height: 202, radius: 20, fill: { type: 'solid', color: '#EFE3CC' } }),
+    shape('roundRect', { id: 'fx16-upper', name: '吊柜', x: 40, y: 36, width: 300, height: 96, radius: 14, fill: { type: 'solid', color: '#DCC9A8' }, stroke: { color: '#C4AE86', width: 2 } }),
+    t({ id: 'fx16-upper-label', name: '吊柜标注', x: 56, y: 64, width: 268, height: 38, text: '吊柜（无易燃物）', style: { fontSize: 18, fontWeight: 700, color: '#7A6238', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    shape('roundRect', { id: 'fx16-window', name: '厨房窗户', x: 860, y: 36, width: 300, height: 140, radius: 16, fill: { type: 'solid', color: '#CBE9F5' }, stroke: { color: '#A9D4E6', width: 3 } }),
+    shape('rect', { id: 'fx16-window-v', name: '窗框竖条', x: 1007, y: 40, width: 6, height: 132, fill: { type: 'solid', color: '#A9D4E6' } }),
+    shape('rect', { id: 'fx16-window-h', name: '窗框横条', x: 864, y: 103, width: 292, height: 6, fill: { type: 'solid', color: '#A9D4E6' } }),
+    shape('roundRect', { id: 'fx16-counter', name: '厨房台面', x: 40, y: 320, width: 780, height: 110, radius: 16, fill: { type: 'solid', color: '#CFAE7E' } }),
+    shape('roundRect', { id: 'fx16-stove', name: '燃气灶', x: 180, y: 286, width: 300, height: 46, radius: 12, fill: { type: 'solid', color: '#3F454D' } }),
+    shape('ellipse', { id: 'fx16-pot', name: '油锅', x: 244, y: 196, width: 150, height: 74, fill: { type: 'solid', color: '#9AA0A8' }, stroke: { color: '#5F676F', width: 3 } }),
+    shape('roundRect', { id: 'fx16-pot-handle', name: '油锅手柄', x: 390, y: 222, width: 54, height: 16, radius: 8, fill: { type: 'solid', color: '#5F676F' } }),
+    flameIcon,
+    t({ id: 'fx16-stove-label', name: '燃气灶标注', x: 190, y: 342, width: 280, height: 34, text: '燃气灶 · 油锅', style: { fontSize: 18, fontWeight: 700, color: '#4A3418', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    shape('roundRect', { id: 'fx16-towel', name: '灶台边毛巾', x: 520, y: 264, width: 110, height: 64, radius: 10, fill: { type: 'solid', color: '#E8A09A' }, stroke: { color: '#B96F68', width: 2 } }),
+    t({ id: 'fx16-towel-label', name: '毛巾标注', x: 532, y: 280, width: 86, height: 32, text: '毛巾', style: { fontSize: 17, fontWeight: 700, color: '#7A2A24', align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    shape('roundRect', { id: 'fx16-strip', name: '插线板', x: 660, y: 150, width: 170, height: 96, radius: 14, fill: { type: 'solid', color: '#FFFFFF' }, stroke: { color: C.red, width: 3 } }),
+    shape('rect', { id: 'fx16-plug-1', name: '插头一', x: 676, y: 166, width: 26, height: 34, radius: 4, fill: { type: 'solid', color: '#3A4049' } }),
+    shape('rect', { id: 'fx16-plug-2', name: '插头二', x: 714, y: 166, width: 26, height: 34, radius: 4, fill: { type: 'solid', color: '#3A4049' } }),
+    shape('rect', { id: 'fx16-plug-3', name: '插头三', x: 752, y: 166, width: 26, height: 34, radius: 4, fill: { type: 'solid', color: '#3A4049' } }),
+    t({ id: 'fx16-strip-label', name: '插线板标注', x: 664, y: 256, width: 162, height: 30, text: '插线板', style: { fontSize: 17, fontWeight: 700, color: C.redDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    shape('roundRect', { id: 'fx16-fridge', name: '冰箱', x: 980, y: 180, width: 130, height: 170, radius: 14, fill: { type: 'solid', color: '#DCE6EA' }, stroke: { color: '#9FB4BE', width: 2 } }),
+    shape('roundRect', { id: 'fx16-gas-box', name: '燃气阀门箱', x: 960, y: 440, width: 190, height: 90, radius: 14, fill: { type: 'solid', color: '#F1E3C6' }, stroke: { color: '#C9A77A', width: 2 } }),
+    t({ id: 'fx16-gas-label', name: '燃气阀门标注', x: 972, y: 486, width: 166, height: 32, text: '燃气阀门', style: { fontSize: 18, fontWeight: 700, color: '#7A4E0B', align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx16-scene-cap', name: '场景说明', x: 40, y: 588, width: 700, height: 34, text: '厨房场景 · 点击热点排查隐患（4 处）', style: { fontSize: 17, fontWeight: 600, color: '#8A7A5E', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ], { id: 'fx16-scene', name: '厨房场景', x: 560, y: 190, width: 1240, height: 640 });
+
+  const hazardSpecs = [
+    { key: 'oil', flag: 'fire_hunt_1', label: '灶台', relX: 320, relY: 188, okId: 'fx16-ok-oil', okText: '✓ 油锅要关火', okX: 250, okY: 140, okW: 170, tip: '油锅在灶上加热却无人看管：油温过高会自燃！人离开前要先关火，起火时盖锅盖隔绝空气。' },
+    { key: 'strip', flag: 'fire_hunt_2', label: '插线板', relX: 700, relY: 120, okId: 'fx16-ok-strip', okText: '✓ 插线板过载', okX: 640, okY: 28, okW: 180, tip: '一个插线板插满大功率电器，导线过载发热极易短路起火。应分路用电、使用合格插线板。' },
+    { key: 'towel', flag: 'fire_hunt_3', label: '毛巾', relX: 556, relY: 238, okId: 'fx16-ok-towel', okText: '✓ 毛巾远离灶火', okX: 470, okY: 140, okW: 190, tip: '毛巾、抹布搭在灶台边，遇到明火或高温油星很快被点燃，要收在远离灶火的地方。' },
+    { key: 'gas', flag: 'fire_hunt_4', label: '燃气阀', relX: 1020, relY: 380, okId: 'fx16-ok-gas', okText: '✓ 燃气阀门要关好', okX: 960, okY: 338, okW: 200, tip: '燃气阀门未关、软管老化，燃气泄漏遇明火会爆燃。用完随手关阀，定期检查软管。' },
+  ];
+
+  const hazardSpots = hazardSpecs.map((spec) => {
+    const okNode = t({
+      id: spec.okId, name: `已排除标记 · ${spec.label}`, x: 560 + spec.okX, y: 190 + spec.okY, width: spec.okW, height: 34,
+      text: spec.okText,
+      style: { fontSize: 15, fontWeight: 800, color: C.greenDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      background: { type: 'solid', color: C.greenPale },
+      padding: 8,
+      radius: 17,
+    });
+    okNode.visible = false;
+    const node = hotspot({
+      id: `fx16-spot-${spec.key}`, name: `找茬热点 · ${spec.label}`, x: 560 + spec.relX, y: 190 + spec.relY, width: 56, height: 56,
+      label: spec.label, tip: spec.tip, color: C.red, labelColor: C.ink,
+      labelPosition: spec.key === 'oil' || spec.key === 'gas' ? 'right' : 'top',
+      pulse: true, tipWidth: 320,
+    });
+    interact(node, 'click', [
+      act.branch(
+        when(spec.flag, 'eq', '0'),
+        [
+          act.setVar(spec.flag, '1'),
+          act.addVar('fire_hunt_found', '1'),
+          act.audio('fire-audio-click', false),
+          act.show(spec.okId, 'pop'),
+          act.branch(
+            when('fire_hunt_found', 'gte', '4'),
+            [
+              act.show('fx16-win', 'pop'),
+              act.show('fx16-checklist', 'pop'),
+              act.show('fx16-confetti', 'none'),
+              act.audio('fire-audio-success', false),
+            ],
+            [],
+          ),
+        ],
+        [],
+      ),
+    ]);
+    clickPop(node);
+    return { node, okNode, spec };
+  });
+
+  const decoySpecs = [
+    { key: 'window', label: '窗户', relX: 1000, relY: 70, tip: '这里很安全：开窗通风能让燃气和烟气散出去，不算隐患。' },
+    { key: 'fridge', label: '冰箱', relX: 1040, relY: 230, tip: '这里很安全：冰箱远离灶台摆放，周围没有可燃物，不算隐患。' },
+  ];
+  const decoySpots = decoySpecs.map((spec) => {
+    const node = hotspot({
+      id: `fx16-spot-${spec.key}`, name: `非隐患热点 · ${spec.label}`, x: 560 + spec.relX, y: 190 + spec.relY, width: 56, height: 56,
+      label: spec.label, tip: spec.tip, color: C.green, labelColor: C.ink, labelPosition: 'bottom', pulse: true, tipWidth: 280,
+    });
+    interact(node, 'click', [
+      act.audio('fire-audio-chime', false),
+      act.show('fx16-decoy', 'rise'),
+      act.wait(2200),
+      act.hide('fx16-decoy', 'fade'),
+    ]);
+    clickPop(node);
+    return node;
+  });
+
+  const decoyHint = tipPill('fx16-decoy', '非隐患提示条', 720, 204, 620, 48, '这处很安全，不是隐患——再找找灶台、插线板、毛巾和燃气阀。', 17);
+
+  const resetBtn = extResetBtn('fx16', [['fire_hunt_found', '0'], ['fire_hunt_1', '0'], ['fire_hunt_2', '0'], ['fire_hunt_3', '0'], ['fire_hunt_4', '0']], { x: 470, y: 916, width: 190 });
+  const hint = t({
+    id: 'fx16-hint', name: '操作提示', x: 690, y: 926, width: 900, height: 40,
+    text: '先点计时器开始 60 秒倒计时，再点击场景热点；找齐 4 处自动通关，可点「重新开始」。',
+    style: { fontSize: 18, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const { prev, next } = extNav('fx16', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_hunt_found', '0'),
+    act.setVar('fire_hunt_1', '0'),
+    act.setVar('fire_hunt_2', '0'),
+    act.setVar('fire_hunt_3', '0'),
+    act.setVar('fire_hunt_4', '0'),
+    act.hide('fx16-win', 'none'),
+    act.hide('fx16-checklist', 'none'),
+    act.hide('fx16-confetti', 'none'),
+    act.hide('fx16-decoy', 'none'),
+  ]);
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    countdown, statusCard, winBanner, checklist, scene,
+    ...hazardSpots.flatMap((item) => [item.okNode, item.node]),
+    ...decoySpots, decoyHint,
+    resetBtn, hint, prev, next, header.footer, confetti,
+  );
+
+  extEnterHeader(header);
+  animate(countdown, 'zoomIn', { startMode: 'delay', delay: 140, duration: 480 });
+  animate(statusCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 480 });
+  animate(scene, 'zoomIn', { startMode: 'delay', delay: 200, duration: 540 });
+  [...hazardSpots.map((item) => item.node), ...decoySpots].forEach((spot) => {
+    animate(spot, 'zoomIn', { startMode: 'delay', delay: 260, duration: 420 });
+  });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 480, duration: 380 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  startLoop(flameIcon, 'sway', 1000, 1800, true);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，厨房是家里最容易起火的地方之一。先点左上角的计时器，开始 60 秒倒计时，然后点击右侧厨房场景里的热点来“找茬”。这幅图里有 4 处真隐患、2 处安全设计：请同学依次找出——灶台上的油锅正在加热却无人看管；插线板同时插满了大功率电器，已经过载；毛巾搭在灶台边，离灶火太近；燃气阀门没有关好、软管也有老化风险。每点中一处，左侧“已找到隐患 x / 4 处”就会加一，找到的地方会变成绿色“已排除”标记。如果点到窗户或冰箱，会提示这是安全做法——开窗通风能散出燃气，冰箱远离灶台摆放。4 处全部找齐，会自动弹出通关横幅、隐患清单和彩带。请学生对照清单，说说每一处该怎么改。时间到了也没关系，点「重新开始」再找一次。',
+    goal: '能在一幅厨房场景中识别油锅无人看管、插线板过载、毛巾靠近灶火、燃气阀门未关等隐患，并区分安全做法，体验限时找茬。',
+    points: [
+      '油锅加热要有人看管，人离开先关火；起火时盖锅盖，绝不能浇水。',
+      '插线板不能同时插多个大功率电器，避免过载发热。',
+      '毛巾、抹布、纸巾等可燃物要远离灶火与抽油烟机。',
+      '燃气用完随手关阀，定期检查软管是否老化开裂。',
+      '开窗通风、冰箱远离灶台是安全做法，不算隐患。',
+    ],
+    question: '你家的厨房里，有没有和图中一样“随手一放”的隐患？该怎么改？',
+    answer: '开放回答。例如：抹布搭在灶台边要收好；插线板插满要分插；做完饭要关燃气总阀；人离开灶台前先关火。',
+    operation: '点击计时器开始 60 秒倒计时；依次点击场景中 4 处真隐患热点（灶台、插线板、毛巾、燃气阀）与 2 处安全热点（窗户、冰箱）；观察左侧“已找到隐患 x / 4 处”动态文本；找齐查看通关横幅与隐患清单；点「重新开始」重置；点「下一页」进入电动车充电安全。',
+    transition: '厨房的隐患找完了，下一站我们到楼道里看一看——电动车的充电安全。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 17 电动车充电安全
+
+function buildExtEv(): Page {
+  const p = page(
+    'fire-ext-ev',
+    '电动车充电安全',
+    { type: 'gradient', color: '#F8F5EF', color2: '#EDE6D9', angle: 160 },
+    { type: 'blinds', duration: 460, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx17', '17 / 30', '07 生活 · 电动车充电安全 · EV SAFETY', '电动车充电安全：为什么不能“进楼入户、飞线充电”？', '先看一份示例数据，再用“充电三不要”标签页、充电时长滑块和翻卡，弄明白电动车起火有多快、多危险。');
+
+  const barChart = chart({
+    id: 'fx17-bar', name: '电动车火灾诱因占比柱状图',
+    x: 120, y: 190, width: 700, height: 380,
+    chartType: 'bar',
+    title: '电动车火灾主要诱因占比（示例数据，%）',
+    categories: ['长时间充电', '飞线充电', '电池改装', '楼道停放'],
+    series: [{ name: '占比', values: [34, 28, 22, 16], color: C.red }],
+    options: {
+      palette: [C.red, C.orange, '#E9B44C', '#9AA0A8'],
+      showLegend: false, showValues: true, showGrid: true, showAxis: true,
+      yMin: 0, yMax: 100, smooth: false, pointRadius: 5, valuePrefix: '', valueSuffix: '%',
+      fontSize: 16, titleSize: 21, titleColor: C.ink, textColor: C.body,
+      axisColor: '#C9BFB0', gridColor: '#EEE8DE', barRadius: 10,
+      background: '#FFFFFF', radius: 24, padding: 26, legendPosition: 'top',
+    },
+    shadow: cardShadow,
+  });
+  const barCaption = t({
+    id: 'fx17-bar-cap', name: '柱状图读图提示', x: 120, y: 578, width: 700, height: 42,
+    text: '读图：约三分之一发生在长时间充电时；飞线充电、电池改装、楼道停放紧随其后——把电池带回家、从楼上拉线充电，都是高危动作。',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', lineHeight: 1.45, wrap: true },
+  });
+
+  const tabsNode = tabs({
+    id: 'fx17-tabs', name: '电动车充电三不要标签页', x: 860, y: 190, width: 460, height: 430,
+    activeIndex: 0, layout: 'left',
+    items: [
+      { id: 'fx17-tab-home', label: '不进楼', title: '不进楼、不入户', body: '电动车和电池不进电梯、不进家门、不在楼道与楼梯间停放充电。一旦起火，浓烟会瞬间充满楼梯间，堵住全楼逃生通道。', icon: 'home' },
+      { id: 'fx17-tab-line', label: '不飞线', title: '不飞线、不私拉电线', body: '从楼上拉线充电、插座裸露在外，雨天受潮、电线磨损都极易短路。应使用小区集中充电桩，充满及时断电。', icon: 'zap' },
+      { id: 'fx17-tab-over', label: '不过充', title: '不过充、不改装', body: '一般充电不宜超过 6～8 小时；私自改装电池、加装大容量电池会让电池过热鼓包，引发热失控，几十秒内就能起火。', icon: 'clock' },
+      { id: 'fx17-tab-deal', label: '会处置', title: '冒烟起火了怎么办', body: '发现电池冒烟、有焦糊味：立即切断电源、远离并拨打 119；不要用水浇，不要靠近拍照围观，更不要搬动已冒烟的电池。', icon: 'warning' },
+    ],
+    style: {
+      accent: C.red, cardBg: '#FFFFFF', cardBorder: C.rule, tabBg: '#F1ECE2',
+      activeTabColor: C.redDeep, tabColor: C.body, titleColor: C.ink, bodyColor: C.body,
+      tabRadius: 12, cardRadius: 22, fontSize: 17, titleSize: 21, tabSize: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const evSlider = slider({
+    id: 'fx17-slider', name: '充电时长滑块', x: 20, y: 48, width: 400, height: 96,
+    label: '充电时长', min: 0, max: 12, step: 1, value: 6, unit: '小时', decimals: 0,
+    showValue: true, variableName: 'fire_ev_hours', syncFromVariable: true,
+    trackColor: '#EFE6D8', fillColor: C.orange, thumbColor: C.red, textColor: C.ink, fontSize: 18,
+  });
+  const sliderCard = group([
+    extCard('fx17-slider-bg', 0, 0, 440, 250, C.card, C.rule, 24),
+    t({ id: 'fx17-slider-title', name: '滑块卡片标题', x: 20, y: 12, width: 400, height: 34, text: '③ 拖动滑块：模拟充电时长', style: { fontSize: 20, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    evSlider,
+    t({
+      id: 'fx17-readout', name: '充电时长动态判定', x: 20, y: 152, width: 400, height: 86,
+      text: "{{fire_ev_hours <= 6 ? '安全区间：建议 6～8 小时内充满断电' : (fire_ev_hours <= 9 ? '注意：长时间充电，电池持续发热，尽量白天有人看护' : '危险：超过 10 小时过充，极易引发电池热失控！')}}",
+      style: { fontSize: 16, fontWeight: 700, color: C.redDeep, lineHeight: 1.5, wrap: true },
+    }),
+  ], { id: 'fx17-slider-card', name: '充电时长滑块卡', x: 1360, y: 190, width: 440, height: 250 });
+
+  const flipCard = flip({
+    id: 'fx17-flip', name: '翻转卡 · 电池鼓包',
+    x: 1360, y: 460, width: 440, height: 250,
+    radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面', shadow: cardShadow,
+    front: { title: '电池鼓包了还能继续用吗？', body: '充完电发现电池变鼓、发烫……\n点击翻面看正确做法。', background: '#FFF4EF', color: C.ink, accent: C.red },
+    back: { title: '不能！鼓包就是危险信号', body: '电池鼓包、发烫、有焦味，说明内部已异常发热。立即停止充电、移到空旷处，并请家长联系专业维修或更换，绝不能继续使用。', background: '#7A1F1F', color: C.onDark, accent: C.orange },
+  });
+  hoverLift(flipCard);
+
+  const timelineCard = group([
+    extCard('fx17-timeline-bg', 0, 0, 700, 210, C.night2, C.nightLine, 24),
+    t({ id: 'fx17-timeline-title', name: '起火速度标题', x: 24, y: 12, width: 650, height: 36, text: '电动车电池起火有多快？（示意）', style: { fontSize: 21, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    ...['0 秒', '30 秒', '100 秒'].flatMap((label, index) => [
+      extChip(`fx17-t-chip-${index + 1}`, label, 24, 62 + index * 46, 96, 34, C.orange, '#231400', 15),
+      t({
+        id: `fx17-t-text-${index + 1}`, name: `起火时间线 ${label}`, x: 136, y: 58 + index * 46, width: 540, height: 42,
+        text: ['电池故障冒烟，伴随刺激性气味', '明火窜出，温度迅速升高', '毒烟充满楼道，逃生通道被堵死'][index],
+        style: { fontSize: 17, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+    ]),
+  ], { id: 'fx17-timeline', name: '电动车起火时间线卡', x: 120, y: 650, width: 700, height: 210 });
+  void timelineCard;
+
+  const whyHot = hotspot({
+    id: 'fx17-why', name: '热失控热点', x: 1680, y: 726, width: 56, height: 56, label: '为什么',
+    tip: '锂电池热失控：电池内部温度升高后，化学反应会不断加速，几十秒内就能喷出高温火焰和有毒气体，普通灭火器很难扑灭，所以预防最重要。',
+    color: C.red, labelColor: C.ink, labelPosition: 'top', pulse: true, tipWidth: 320,
+  });
+  clickPop(whyHot);
+  interact(whyHot, 'doubleClick', [act.audio('fire-audio-alert', false)]);
+  const whyNote = t({
+    id: 'fx17-note', name: '数据说明', x: 1360, y: 736, width: 300, height: 80,
+    text: '以上为课堂讨论用示例数据；真实案例里，电动车电池起火常伴随爆燃与大量毒烟。',
+    style: { fontSize: 15, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+  });
+
+  const { prev, next } = extNav('fx17', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    barChart, barCaption, tabsNode, sliderCard, flipCard, timelineCard, whyHot, whyNote,
+    prev, next, header.footer,
+  );
+
+  extEnterHeader(header);
+  animate(barChart, 'chartReveal', { startMode: 'delay', delay: 140, duration: 1000 });
+  animate(barCaption, 'fadeIn', { startMode: 'delay', delay: 200, duration: 420 });
+  animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 200, duration: 520 });
+  animate(sliderCard, 'riseIn', { startMode: 'delay', delay: 240, duration: 520 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(timelineCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(whyHot, 'zoomIn', { startMode: 'delay', delay: 360, duration: 400 });
+  animate(whyNote, 'fadeIn', { startMode: 'delay', delay: 360, duration: 400 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，电动车方便了生活，但“进楼入户、飞线充电”是极大的火灾隐患。先看左侧柱状图（示例数据）：电动车火灾诱因里，长时间充电约占 34%，飞线充电约 28%，电池改装约 22%，楼道停放约 16%。请学生读出结论：充电环节的问题占了大多数。接着看右侧标签页：不进楼——电池不进电梯、不进家门、不在楼道充电；不飞线——不从楼上拉线，使用集中充电桩；不过充——一般不超过 6～8 小时，不改装电池；会处置——冒烟有焦味先断电、远离、打 119。再请同学拖动「充电时长」滑块，从 6 小时拖到 11 小时，观察下方判定由安全变成危险。翻卡问题的答案是：电池鼓包、发烫绝对不能继续用。最后看左下角时间线：0 秒冒烟、30 秒明火、100 秒毒烟封楼；点击「为什么」热点了解锂电池热失控。',
+    goal: '能用数据与标签页说明电动车“不进楼、不飞线、不过充、不改装”的充电要求，理解热失控的危险与正确处置方法。',
+    points: [
+      '电动车火灾诱因中，长时间充电、飞线充电、电池改装、楼道停放是主要来源（示例数据）。',
+      '不进楼：电池不进电梯、不进家门、不在楼道与楼梯间充电。',
+      '不飞线、不过充、不改装：集中充电桩充电，6～8 小时内充满断电。',
+      '电池鼓包、发烫、有焦味，立即停充、远离并联系维修或更换；冒烟起火先断电、远离、打 119。',
+      '锂电池热失控可在几十秒内喷出高温火焰与毒烟，预防远比扑救重要。',
+    ],
+    question: '为什么说“把电动车电池带回家充电”就是把危险请进门？',
+    answer: '家里空间小、可燃物多，电池一旦热失控，几十秒就喷出高温火焰和毒烟；楼梯间、客厅、卧室几乎没有逃生余地，还会连累整栋楼的邻居。',
+    operation: '读柱状图并说出主要诱因；切换右侧四个标签页；拖动「充电时长」滑块观察动态判定变化；点击翻卡查看电池鼓包的处理；点击「为什么」热点了解热失控；点「下一页」进入 119 报警接力赛。',
+    transition: '电动车起火了第一时间要干什么？报警！接下来进入 119 报警接力赛，看看四步该怎么说。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 18 119 报警接力赛
+
+function buildExtReportGame(): Page {
+  const p = page(
+    'fire-ext-report-game',
+    '119 报警接力赛',
+    { type: 'gradient', color: '#171A20', color2: '#2C2228', angle: 150 },
+    { type: 'wipe', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx18', '18 / 30', '07 生活 · 119 报警接力赛 · CALL RELAY', '119 报警接力赛：四步说清楚，顺序不能乱', '火警电话 119 拨通后，要先说什么、再说什么？按正确顺序点击 4 个步骤；点错会有提醒，四步点对自动通关。', { dark: true, titleWidth: 1340 });
+
+  const confetti = effect({
+    id: 'fx18-confetti', name: '报警成功彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.orange, C.red, C.greenBright, C.yellow, C.onDark], count: 56, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+
+  const consoleCard = group([
+    extCard('fx18-console-bg', 0, 0, 1680, 120, C.night2, C.nightLine, 22),
+    icon({ id: 'fx18-console-icon', name: '调度台图标', x: 22, y: 30, width: 60, height: 60, icon: 'bell', color: C.red, strokeWidth: 2.2, background: { type: 'solid', color: '#2A1A1A' }, radius: 16 }),
+    t({ id: 'fx18-console-label', name: '调度台标题', x: 98, y: 14, width: 320, height: 30, text: '119 调度台 · 请按顺序说清信息', style: { fontSize: 18, fontWeight: 700, color: C.orange, letterSpacing: 1, valign: 'middle', wrap: false, lineHeight: 1.2 } }),
+    t({
+      id: 'fx18-console-tip', name: '下一步话术提示', x: 98, y: 48, width: 1180, height: 52,
+      text: "{{fire_report_step == '0' ? '第 1 步：说清详细地址——学校、街道、门牌号与楼栋楼层' : fire_report_step == '1' ? '第 2 步：说明火情——什么着火、火势大小、有无人员被困' : fire_report_step == '2' ? '第 3 步：报出报警人姓名与联系电话' : fire_report_step == '3' ? '第 4 步：到路口等候，引导消防车进入' : '四步全部完成，报警成功！消防员已出发。'}}",
+      style: { fontSize: 22, fontWeight: 700, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+    t({
+      id: 'fx18-console-progress', name: '报警接力进度', x: 1300, y: 34, width: 356, height: 52,
+      text: '进度 {{fire_report_step}} / 4 · 顺序错误 {{fire_report_wrong}} 次',
+      style: { fontSize: 18, fontWeight: 700, color: C.yellow, align: 'right', valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+  ], { id: 'fx18-console', name: '119 调度台', x: 120, y: 186, width: 1680, height: 120 });
+
+  const stepSpecs = [
+    { i: 2, label: '说明火情', icon: 'fire', x: 120, y: 330, desc: '什么着火、火势大小、有无人员被困' },
+    { i: 1, label: '说清地址', icon: 'home', x: 610, y: 330, desc: '学校、街道、门牌号与楼栋楼层' },
+    { i: 4, label: '路口接应', icon: 'flag', x: 120, y: 460, desc: '到路口等候，引导消防车进入' },
+    { i: 3, label: '姓名电话', icon: 'user', x: 610, y: 460, desc: '留下报警人姓名与联系电话' },
+  ];
+  const stepButtons = stepSpecs.map((spec) => {
+    const node = btn({
+      id: `fx18-btn-${spec.i}`, name: `报警步骤按钮 ${spec.i} · ${spec.label}`, x: spec.x, y: spec.y, width: 470, height: 110,
+      label: spec.label, icon: spec.icon, iconPosition: 'left', hoverEffect: 'scale',
+      style: { background: '#1F242C', hoverBackground: '#2D343F', textColor: C.onDark, fontSize: 26, fontWeight: 800, radius: 22, borderColor: C.nightLine, borderWidth: 2, paddingX: 22 },
+    });
+    interact(node, 'click', [
+      act.branch(
+        when('fire_report_step', 'eq', String(spec.i - 1)),
+        [
+          act.setVar('fire_report_step', String(spec.i)),
+          act.audio('fire-audio-chime', false),
+          act.hide(`fx18-btn-${spec.i}`, 'pop'),
+          act.show(`fx18-done-${spec.i}`, 'pop'),
+          act.branch(
+            when('fire_report_step', 'eq', '4'),
+            [
+              act.show('fx18-win', 'pop'),
+              act.show('fx18-confetti', 'none'),
+              act.audio('fire-audio-success', false),
+            ],
+            [],
+          ),
+        ],
+        [
+          act.addVar('fire_report_wrong', '1'),
+          act.audio('fire-audio-alert', false),
+          act.show('fx18-wrong', 'rise'),
+          act.wait(1800),
+          act.hide('fx18-wrong', 'fade'),
+        ],
+      ),
+    ]);
+    return node;
+  });
+
+  const doneCards = stepSpecs.map((spec) => group([
+    extCard(`fx18-done-bg-${spec.i}`, 0, 0, 470, 110, '#124A2E', C.greenBright, 22, darkShadow),
+    icon({ id: `fx18-done-icon-${spec.i}`, name: `完成图标 ${spec.i}`, x: 20, y: 30, width: 48, height: 48, icon: 'check', color: C.greenBright, strokeWidth: 2.6 }),
+    t({ id: `fx18-done-title-${spec.i}`, name: `完成步骤标题 ${spec.i}`, x: 84, y: 16, width: 360, height: 38, text: `第 ${spec.i} 步 · ${spec.label}`, style: { fontSize: 23, fontWeight: 800, color: '#E6FBEF', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: `fx18-done-desc-${spec.i}`, name: `完成步骤说明 ${spec.i}`, x: 84, y: 56, width: 366, height: 36, text: spec.desc, style: { fontSize: 16, fontWeight: 500, color: '#B9F5D2', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ], { id: `fx18-done-${spec.i}`, name: `第 ${spec.i} 步完成卡`, x: spec.x, y: spec.y, width: 470, height: 110, visible: false }));
+
+  const wrongHint = tipPill('fx18-wrong', '顺序错误提示条', 120, 610, 960, 50, '顺序不对：想一想消防员最先需要知道什么——先说是哪里着火！', 18);
+  wrongHint.background = { type: 'solid', color: '#4A2A10', color2: '#4A2A10', angle: 0, opacity: 1 };
+  wrongHint.style.color = '#FFE9C9';
+
+  const winBanner = group([
+    shape('roundRect', { x: 0, y: 0, width: 960, height: 96, radius: 24, fill: { type: 'solid', color: '#124A2E' }, stroke: { color: C.greenBright, width: 2 } }),
+    icon({ id: 'fx18-win-icon', name: '通关图标', x: 22, y: 24, width: 48, height: 48, icon: 'trophy', color: C.greenBright, strokeWidth: 2.2 }),
+    t({ id: 'fx18-win-title', name: '通关标题', x: 86, y: 12, width: 840, height: 36, text: '四步全部点对！报警成功，消防员已出发。', style: { fontSize: 23, fontWeight: 800, color: '#E6FBEF', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx18-win-body', name: '通关说明', x: 86, y: 52, width: 850, height: 34, text: '记住顺序：说清地址 → 说明火情 → 姓名电话 → 路口接应；挂电话后保持电话畅通。', style: { fontSize: 16, fontWeight: 500, color: '#B9F5D2', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ], { id: 'fx18-win', name: '报警成功横幅', x: 120, y: 606, width: 960, height: 96, visible: false });
+
+  const speechCard = group([
+    extCard('fx18-speech-bg', 0, 0, 630, 250, C.card, C.rule, 24),
+    icon({ id: 'fx18-speech-icon', name: '话术图标', x: 20, y: 18, width: 42, height: 42, icon: 'message', color: C.red, strokeWidth: 2.2, background: { type: 'solid', color: C.redSoft }, radius: 12 }),
+    t({ id: 'fx18-speech-title', name: '话术标题', x: 74, y: 18, width: 520, height: 42, text: '标准报警话术（示例）', style: { fontSize: 22, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({
+      id: 'fx18-speech-body', name: '话术正文', x: 24, y: 70, width: 584, height: 162,
+      text: '“您好，这里是育才中学教学楼三楼 302 教室，教室电器起火冒烟，有 2 名同学可能被困，我是初三（2）班安全员李明，电话 138****0000，我到校门口接您。”',
+      style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.7, wrap: true },
+    }),
+  ], { id: 'fx18-speech', name: '标准报警话术卡', x: 1170, y: 330, width: 630, height: 250 });
+
+  const rulesCard = group([
+    extCard('fx18-rules-bg', 0, 0, 630, 150, C.orangePale, '#F2C98A', 22),
+    t({ id: 'fx18-rules-title', name: '报警三不要标题', x: 22, y: 14, width: 540, height: 36, text: '报警三不要', style: { fontSize: 20, fontWeight: 800, color: C.goldInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx18-rules-body', name: '报警三不要正文', x: 22, y: 54, width: 588, height: 84, text: '不要抢先挂电话；不要谎报火情；不要到路口围观——要主动到路口等候，引导消防车。', style: { fontSize: 17, fontWeight: 500, color: C.goldInk, lineHeight: 1.55, wrap: true } }),
+  ], { id: 'fx18-rules', name: '报警三不要卡', x: 1170, y: 600, width: 630, height: 150 });
+
+  const rulesHot = hotspot({
+    id: 'fx18-hot', name: '119 小知识热点', x: 1720, y: 612, width: 56, height: 56, label: '119', labelPosition: 'left',
+    tip: '119 是火警电话，报警免费、全天畅通；谎报火警属于违法行为。报警后要保持电话畅通，方便消防员回拨确认。',
+    color: C.red, labelColor: C.ink, pulse: true, tipWidth: 300,
+  });
+  clickPop(rulesHot);
+
+  const resetBtn = extResetBtn('fx18', [['fire_report_step', '0'], ['fire_report_wrong', '0']], { dark: true, x: 470, y: 916, width: 190 });
+  const hint = t({
+    id: 'fx18-hint', name: '操作提示', x: 690, y: 926, width: 900, height: 40,
+    text: '按正确顺序点击 4 个步骤按钮；点错会提示并累计次数；点「重新开始」可重新接力。',
+    style: { fontSize: 18, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const { prev, next } = extNav('fx18', { dark: true, nextAccent: C.orange, nextHover: '#FFA84A', nextText: '#231400' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_report_step', '0'),
+    act.setVar('fire_report_wrong', '0'),
+    act.hide('fx18-win', 'none'),
+    act.hide('fx18-wrong', 'none'),
+    act.hide('fx18-confetti', 'none'),
+  ]);
+  interact(p, 'keyDown', [act.setVar('fire_report_step', '0'), act.setVar('fire_report_wrong', '0'), act.resetPage()], { key: 'r' });
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    consoleCard, ...stepButtons, ...doneCards, wrongHint, winBanner,
+    speechCard, rulesCard, rulesHot, resetBtn, hint, prev, next, header.footer, confetti,
+  );
+
+  extEnterHeader(header);
+  animate(consoleCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  stepButtons.forEach((item) => {
+    animate(item, 'zoomIn', { startMode: 'delay', delay: 220, duration: 460 });
+  });
+  animate(speechCard, 'riseIn', { startMode: 'delay', delay: 260, duration: 480 });
+  animate(rulesCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 480 });
+  animate(rulesHot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 400 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 480, duration: 380 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，报警是火场逃生的第一件事。这一页是 119 报警接力赛：屏幕上有 4 个打乱的步骤按钮——说明火情、说清地址、路口接应、姓名电话。请同学按正确顺序点击：第一步先说清详细地址（学校、街道、门牌号、楼栋楼层），第二步说明火情（什么着火、火势大小、有没有人被困），第三步报出报警人姓名与电话号码，第四步到路口等候、引导消防车。点对了，按钮会变成绿色的完成卡，上方“119 调度台”的话术提示也会自动跳到下一步；点错了会提示“先说是哪里着火”，并累计“顺序错误 n 次”。四步全部点对，会弹出“报警成功”横幅和彩带。右侧给出一段标准话术示例，请学生大声读一遍；再记住报警三不要：不要抢先挂电话、不要谎报火情、不要围观。',
+    goal: '能按“地址 → 火情 → 姓名电话 → 路口接应”的顺序完成 119 报警，能说出一段完整清晰的报警话术。',
+    points: [
+      '报警顺序：说清地址 → 说明火情与被困 → 报姓名电话 → 路口接应。',
+      '地址要具体：学校、街道、门牌号、楼栋楼层、教室或房间。',
+      '火情要说清：什么着火、火势大小、有无人员被困。',
+      '留在电话旁保持畅通，到路口引导消防车；不要谎报火警。',
+    ],
+    question: '如果只知道“学校着火了”，消防员会迟到吗？为什么？',
+    answer: '会。学校面积大、楼栋多，没有楼栋楼层和具体房间，消防员要先找位置，浪费宝贵的救援时间。',
+    operation: '按正确顺序点击 4 个步骤按钮，观察调度台话术提示与“进度 x / 4 · 顺序错误 n 次”动态变化；故意点错一次看提示；四步点对看报警成功横幅与彩带；点「重新开始」或按 R 重新接力；点击「119」热点查看小知识；点「下一页」进入火场逃生抉择。',
+    transition: '报警说清了，接下来看火场里的三个关键抉择——每一步选错，后果都可能不一样。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 19 火场逃生抉择
+
+function buildExtBranch(): Page {
+  const p = page(
+    'fire-ext-branch',
+    '火场逃生抉择',
+    { type: 'gradient', color: '#15171C', color2: '#2A242A', angle: 150 },
+    { type: 'slideUp', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx19', '19 / 30', '07 生活 · 火场逃生抉择 · ESCAPE CHOICES', '火场抉择：门外传来烟味，你每一步怎么选？', '三个关键抉择，选错会立刻看到后果；每一步都选对，才能安全等到消防员。点击选项按钮开始。', { dark: true, titleWidth: 1340 });
+
+  const spark = effect({
+    id: 'fx19-spark', name: '正确选择星光', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'sparkles', colors: [C.greenBright, C.yellow, C.orange], count: 36, speed: 1, size: 0.95, loop: false, autoPlay: false, visible: false,
+  });
+  const confetti = effect({
+    id: 'fx19-confetti', name: '安全获救彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.greenBright, C.yellow, C.orange, C.onDark], count: 64, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+
+  const sceneCard = group([
+    extCard('fx19-scene-bg', 0, 0, 520, 590, C.night2, C.nightLine, 26),
+    img({
+      id: 'fx19-scene-art', name: '教学楼情景插画', x: 20, y: 20, width: 480, height: 270,
+      assetId: 'fire-asset-cover', fit: 'cover', radius: 18, border: { color: '#FFFFFF', width: 2, opacity: 1 },
+      alt: '校园教学楼夜间情景插画：安全出口指示牌亮着绿光，疏散箭头指向楼下，门缝里渗进灰色烟雾。',
+    }),
+    t({ id: 'fx19-scene-title', name: '情景标题', x: 24, y: 302, width: 472, height: 40, text: '情景：教学楼三楼教室', style: { fontSize: 22, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({
+      id: 'fx19-scene-body', name: '情景正文', x: 24, y: 348, width: 472, height: 190,
+      text: '下午第二节课，走廊里突然飘来焦糊味，门缝正在渗进灰烟。同学们有点慌，班长看向你——现在每一步选择，都关系到全班的安危。',
+      style: { fontSize: 18, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.7, wrap: true },
+    }),
+    t({
+      id: 'fx19-scene-progress', name: '抉择进度', x: 24, y: 540, width: 472, height: 36,
+      text: '已完成抉择：{{fire_branch_stage}} / 3 步',
+      style: { fontSize: 18, fontWeight: 700, color: C.orange, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+  ], { id: 'fx19-scene', name: '火场情景卡', x: 120, y: 200, width: 520, height: 590 });
+
+  const feedback = group([
+    extCard('fx19-fb-bg', 0, 0, 1040, 130, C.orangePale, '#F2C98A', 20),
+    icon({ id: 'fx19-fb-icon', name: '反馈图标', x: 18, y: 40, width: 46, height: 46, icon: 'warning', color: C.orangeDeep, strokeWidth: 2.3, background: { type: 'solid', color: '#FFFFFF' }, radius: 13 }),
+    t({
+      id: 'fx19-fb-text', name: '抉择反馈动态文本', x: 78, y: 16, width: 940, height: 98,
+      text: "{{fire_branch_pick == 'q1a' ? '错误：打开房门会让空气对流，烟火瞬间涌进教室。先用手背试门把手温度，再决定开不开门。' : fire_branch_pick == 'q1c' ? '错误：火灾时电梯可能断电、停运，电梯井还会像烟囱一样抽入浓烟。绝不能乘电梯！' : fire_branch_pick == 'q2a' ? '错误：门把手烫手说明门外火势很大，开门会让火焰和高温烟气扑进教室。' : fire_branch_pick == 'q2c' ? '错误：衣柜、床底等封闭空间会被浓烟充满，躲进去反而等不到救援。应退回教室、关门堵缝、窗口呼救。' : fire_branch_pick == 'q3a' ? '错误：三楼跳下极易重伤。固守待援比盲目跳楼安全得多。' : fire_branch_pick == 'q3c' ? '错误：不呼救外面就不知道你们被困。应到窗边挥舞鲜艳衣物、大声呼救，并拨打 119 说清人数。' : '选项已提交，请继续。'}}",
+      style: { fontSize: 17, fontWeight: 600, color: C.goldInk, lineHeight: 1.5, wrap: true },
+    }),
+  ], { id: 'fx19-fb', name: '抉择反馈卡', x: 40, y: 320, width: 1040, height: 130, visible: false });
+
+  const panel = group([
+    extCard('fx19-panel-bg', 0, 0, 1120, 590, C.card, C.rule, 26),
+    t({
+      id: 'fx19-question', name: '当前抉择问题', x: 40, y: 24, width: 1040, height: 96,
+      text: "{{fire_branch_stage == '0' ? '第 1 步：正在上课，门缝冒烟、闻到焦糊味，你第一步做什么？' : fire_branch_stage == '1' ? '第 2 步：手背一摸，门把手烫手、门缝浓烟——接下来怎么办？' : fire_branch_stage == '2' ? '第 3 步：退回教室固守待援，怎么让外面知道你们的位置和人数？' : '通关！你的每一步都选对了。'}}",
+      style: { fontSize: 28, fontWeight: 800, color: C.ink, lineHeight: 1.4, wrap: true },
+    }),
+    t({ id: 'fx19-hint', name: '抉择操作提示', x: 40, y: 128, width: 1040, height: 32, text: '点击一个选项按钮——选对了会出现星光，选错了会看到后果说明。', style: { fontSize: 17, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    feedback,
+  ], { id: 'fx19-panel', name: '抉择面板', x: 680, y: 200, width: 1120, height: 590 });
+
+  interface ExtChoiceSpec {
+    key: string;
+    set: number;
+    label: string;
+    icon: string;
+    x: number;
+    y: number;
+    correct?: number;
+    wrong?: string;
+  }
+  const optionSpecs: ExtChoiceSpec[] = [
+    { key: 'o1a', set: 1, label: '直接开门冲出去', icon: 'fire', x: 720, y: 390, wrong: 'q1a' },
+    { key: 'o1b', set: 1, label: '手背试门把手', icon: 'shield', x: 1060, y: 390, correct: 1 },
+    { key: 'o1c', set: 1, label: '乘电梯下楼', icon: 'arrowDown', x: 1400, y: 390, wrong: 'q1c' },
+    { key: 'o2a', set: 2, label: '用力开门冲出去', icon: 'fire', x: 720, y: 390, wrong: 'q2a' },
+    { key: 'o2b', set: 2, label: '退回教室堵门缝', icon: 'shield', x: 1060, y: 390, correct: 2 },
+    { key: 'o2c', set: 2, label: '躲进衣柜里', icon: 'lock', x: 1400, y: 390, wrong: 'q2c' },
+    { key: 'o3a', set: 3, label: '跳楼逃生', icon: 'arrowDown', x: 720, y: 390, wrong: 'q3a' },
+    { key: 'o3b', set: 3, label: '窗边呼救拨 119', icon: 'bell', x: 1060, y: 390, correct: 3 },
+    { key: 'o3c', set: 3, label: '躲着不出声', icon: 'eyeOff', x: 1400, y: 390, wrong: 'q3c' },
+  ];
+  const optionNodes = new Map<string, ButtonNode>();
+  for (const spec of optionSpecs) {
+    const node = btn({
+      id: `fx19-${spec.key}`, name: `抉择选项 · ${spec.label}`, x: spec.x, y: spec.y, width: 310, height: 84,
+      label: spec.label, icon: spec.icon, iconPosition: 'left', hoverEffect: 'scale',
+      style: { background: C.night2, hoverBackground: C.night3, textColor: C.onDark, fontSize: 20, fontWeight: 700, radius: 20, borderColor: C.night2, borderWidth: 0, paddingX: 16 },
+    });
+    if (spec.correct !== undefined) {
+      const stage = spec.correct;
+      const actions: Action[] = [
+        act.hide('fx19-fb', 'fade'),
+        act.setVar('fire_branch_stage', String(stage)),
+        act.show('fx19-spark', 'none'),
+        act.hide(`fx19-opts${stage}`, 'fade'),
+      ];
+      if (stage < 3) {
+        actions.push(
+          act.show(`fx19-opts${stage + 1}`, 'pop'),
+          act.audio('fire-audio-chime', false),
+        );
+      } else {
+        actions.push(
+          act.hide('fx19-panel', 'fade'),
+          act.show('fx19-end', 'pop'),
+          act.show('fx19-confetti', 'none'),
+          act.audio('fire-audio-success', false),
+        );
+      }
+      interact(node, 'click', actions);
+    } else {
+      interact(node, 'click', [
+        act.setVar('fire_branch_pick', spec.wrong ?? ''),
+        act.show('fx19-fb', 'rise'),
+        act.audio('fire-audio-alert', false),
+      ]);
+    }
+    optionNodes.set(spec.key, node);
+  }
+  const optionGroup = (set: number, visible: boolean) => group(
+    optionSpecs.filter((spec) => spec.set === set).map((spec) => optionNodes.get(spec.key) as ButtonNode),
+    { id: `fx19-opts${set}`, name: `第 ${set} 步选项组`, x: 0, y: 0, width: 1920, height: 1080, visible },
+  );
+  const opts1 = optionGroup(1, true);
+  const opts2 = optionGroup(2, false);
+  const opts3 = optionGroup(3, false);
+
+  const retryBtn = btn({
+    id: 'fx19-retry', name: '再挑战一次按钮', x: 48, y: 420, width: 280, height: 64,
+    label: '再挑战一次', icon: 'refresh', iconPosition: 'left', hoverEffect: 'lift',
+    style: { background: C.orange, hoverBackground: '#FFA84A', textColor: '#231400', fontSize: 22, fontWeight: 800, radius: 32, borderColor: C.orange, borderWidth: 0, paddingX: 20 },
+  });
+  interact(retryBtn, 'click', [act.setVar('fire_branch_stage', '0'), act.setVar('fire_branch_pick', ''), act.resetPage()]);
+  const endNextBtn = extGoBtn('fx19-end-next', '继续：油锅起火处置', 360, 420, 380, 64, 'fire-ext-oil', C.greenBright, '#5FE0A8', '#0B2A1C');
+
+  const endCard = group([
+    shape('roundRect', { x: 0, y: 0, width: 1120, height: 590, radius: 26, fill: { type: 'solid', color: '#0F3A25' }, stroke: { color: C.greenBright, width: 2 } }),
+    icon({ id: 'fx19-end-icon', name: '获救奖杯图标', x: 40, y: 36, width: 72, height: 72, icon: 'trophy', color: C.greenBright, strokeWidth: 2.2 }),
+    t({ id: 'fx19-end-title', name: '结局标题', x: 132, y: 38, width: 920, height: 56, text: '安全获救！你守住了这 90 秒', style: { fontSize: 34, fontWeight: 800, color: '#E6FBEF', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({
+      id: 'fx19-end-body', name: '结局要点', x: 48, y: 140, width: 1020, height: 220,
+      text: '① 先试门温：门把手烫手，绝不开门\n② 关门堵缝：用湿毛巾、衣物堵住门缝，并泼水降温\n③ 窗口呼救：拨打 119 说清学校、楼层与人数，挥舞鲜艳衣物\n结局：消防员很快赶到，全班安全撤离，无一人受伤。',
+      style: { fontSize: 21, fontWeight: 500, color: '#B9F5D2', lineHeight: 1.9, wrap: true },
+    }),
+    retryBtn, endNextBtn,
+    t({ id: 'fx19-end-note', name: '结局拓展提示', x: 48, y: 512, width: 1020, height: 34, text: '拓展：如果门把手不烫、楼道烟也不浓，就湿毛巾捂口鼻、低姿走楼梯撤离。', style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ], { id: 'fx19-end', name: '安全获救结局卡', x: 680, y: 200, width: 1120, height: 590, visible: false });
+
+  const resetBtn = extResetBtn('fx19', [['fire_branch_stage', '0'], ['fire_branch_pick', '']], { dark: true, x: 470, y: 916, width: 190 });
+  const hint = t({
+    id: 'fx19-hint-bar', name: '操作提示', x: 690, y: 926, width: 900, height: 40,
+    text: '每一步只有一个正确选择；选错可以再选，选对会亮起星光并进入下一步。',
+    style: { fontSize: 18, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const { prev, next } = extNav('fx19', { dark: true, nextAccent: C.orange, nextHover: '#FFA84A', nextText: '#231400' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_branch_stage', '0'),
+    act.setVar('fire_branch_pick', ''),
+    act.hide('fx19-fb', 'none'),
+    act.hide('fx19-end', 'none'),
+    act.hide('fx19-spark', 'none'),
+    act.hide('fx19-confetti', 'none'),
+  ]);
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    sceneCard, panel, opts1, opts2, opts3, endCard,
+    resetBtn, hint, prev, next, header.footer, spark, confetti,
+  );
+
+  extEnterHeader(header);
+  animate(sceneCard, 'slideInLeft', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(panel, 'zoomIn', { startMode: 'delay', delay: 200, duration: 520 });
+  animate(opts1, 'riseIn', { startMode: 'delay', delay: 260, duration: 440 });
+  animate(opts2, 'riseIn', { startMode: 'delay', delay: 260, duration: 440 });
+  animate(opts3, 'riseIn', { startMode: 'delay', delay: 260, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 480, duration: 380 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，这一页是火场逃生抉择。请看左边情景：下午第二节课，走廊飘来焦糊味，门缝正在渗进灰烟。接下来有三个抉择，请同学举手抢答，再上台点击选项。第 1 步：你第一步做什么？三个选项：直接开门冲出去、手背试门把手、乘电梯下楼。正确答案是“手背试门把手”——先判断门外火情，绝不能盲目开门，也绝不能乘电梯。第 2 步：门把手烫手、门缝浓烟，怎么办？正确答案是“退回教室堵门缝”——关门堵缝、泼水降温，退回窗边固守待援；开门冲出去和躲衣柜都是错的。第 3 步：怎么让外面知道你们的位置？正确答案是“窗边呼救拨 119”——说清学校、楼层、人数，挥舞鲜艳衣物。每选对一步会亮起星光并进入下一步；选错会弹出后果说明，再选一次就好。三步全对，会出现“安全获救”结局卡与彩带，还可以点「再挑战一次」或继续下一页。',
+    goal: '能在“门缝冒烟、门把手烫手”的真实情景中做出正确抉择：先试门温、固守待援、窗口呼救并拨打 119。',
+    points: [
+      '开门前先用用手背试门把手温度；烫手绝不能开门。',
+      '门烫、烟大：退回教室，关紧房门、用湿毛巾或衣物堵缝、泼水降温。',
+      '固守待援时到窗边挥舞鲜艳衣物、大声呼救，并拨打 119 说清学校、楼层、人数。',
+      '绝不乘电梯、绝不跳楼、不躲进衣柜床底等封闭空间。',
+      '若门把手不烫、楼道烟不浓，则湿毛巾捂口鼻、低姿走楼梯撤离。',
+    ],
+    question: '为什么“门把手烫手”就一定不能开门？',
+    answer: '门把手烫手说明门外火焰或高温烟气很近，一开门空气对流会让火焰和浓烟瞬间扑进房间，室内反而比关门固守更危险。',
+    operation: '在第 1 步点击三个选项尝试不同结果，正确选项为「手背试门把手」；第 2 步正确选项为「退回教室堵门缝」；第 3 步正确选项为「窗边呼救拨 119」；三步全对查看结局卡、彩带与「再挑战一次」；点「重新开始」重置本页；点「下一页」进入油锅起火处置。',
+    transition: '火场中“退回固守”能救命，回到厨房也是一样：油锅起火时，先关火、盖锅盖。下一页我们排一排处置顺序。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 20 油锅起火处置
+
+function buildExtOil(): Page {
+  const p = page(
+    'fire-ext-oil',
+    '油锅起火处置',
+    { type: 'gradient', color: '#FBF5EC', color2: '#F1E4CE', angle: 160 },
+    { type: 'slideRight', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx20', '20 / 30', '07 生活 · 油锅起火处置 · KITCHEN FIRE', '油锅起火处置：关火、盖盖、不浇水、速撤离', '油锅起火是家庭常见的厨房火情。先把 4 步处置排成正确顺序，再补全“三不”口诀，最后翻卡看看为什么不能用水浇。');
+
+  const sortNode = sortable({
+    id: 'fx20-sort',
+    name: '油锅起火处置四步排序',
+    x: 120, y: 190, width: 660, height: 590,
+    prompt: '拖拽排序：油锅起火的正确处置顺序',
+    items: [
+      { id: 'fx20-sort-1', text: '① 立即关掉燃气阀门，切断火源' },
+      { id: 'fx20-sort-2', text: '② 用锅盖或湿抹布沿锅边盖住油锅' },
+      { id: 'fx20-sort-3', text: '③ 关掉抽油烟机，不端锅、不浇水' },
+      { id: 'fx20-sort-4', text: '④ 火势扩大时立即撤离并拨打 119' },
+    ],
+    correctOrder: ['fx20-sort-1', 'fx20-sort-2', 'fx20-sort-3', 'fx20-sort-4'],
+    orientation: 'vertical', shuffle: true, variableName: 'fire_oil_sort',
+    explanation: '',
+    correctText: '排序正确！关火 → 盖锅盖 → 不乱动 → 速撤离。',
+    wrongText: '顺序还不对：先关火源，再盖锅盖隔绝空气；不要端锅、不浇水，火大就撤离报警。',
+    style: {
+      promptColor: C.ink, itemBg: '#FFFFFF', itemBorder: C.rule, itemTextColor: C.ink,
+      activeBg: C.orangePale, activeBorder: C.orange, correctColor: C.green, wrongColor: C.redDeep,
+      accent: C.red, fontSize: 18, radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const fillNode = fillBlank({
+    id: 'fx20-fill',
+    name: '油锅起火三不口诀填空',
+    x: 820, y: 190, width: 700, height: 390,
+    prefix: '油锅起火 · 三不口诀',
+    question: '补全油锅起火处置口诀：',
+    blanks: [
+      { id: 'fx20-blank-1', label: '① 不 ______ 浇', placeholder: '一个字', answers: ['水', '用水'], width: 110 },
+      { id: 'fx20-blank-2', label: '② 不端锅 ______', placeholder: '如：乱跑', answers: ['乱跑', '跑', '乱动', '移动'], width: 130 },
+      { id: 'fx20-blank-3', label: '③ 关火并盖 ______', placeholder: '如：锅盖', answers: ['锅盖', '锅盖或湿抹布', '湿抹布'], width: 140 },
+    ],
+    explanation: '油锅起火：先关火源，再用锅盖或湿抹布沿锅边盖住，隔绝空气灭火；绝对不能浇水，水会让热油爆溅；也不要端锅乱跑。',
+    correctText: '油锅口诀齐！不浇水、不端锅、关火盖锅盖。',
+    wrongText: '再检查：不能用水浇；不要端锅乱跑；关火后用锅盖或湿抹布盖住。',
+    variableName: 'fire_oil_fill',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      inputBg: '#FBF6EF', inputBorder: '#D9C9B2', focusColor: C.orange, accent: C.red,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 18, questionSize: 22, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const flipCard = flip({
+    id: 'fx20-flip', name: '翻转卡 · 油锅能用水浇吗',
+    x: 820, y: 598, width: 700, height: 200,
+    radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面', shadow: cardShadow,
+    front: { title: '油锅起火能用水浇吗？', body: '水倒进滚烫的油锅会发生什么？\n点击翻面看科学原理。', background: '#FFF4EF', color: C.ink, accent: C.red },
+    back: { title: '绝对不能！水会让热油爆溅', body: '水的沸点只有 100℃，遇到几百℃的热油会瞬间汽化膨胀，把燃烧的油溅得到处都是，火势反而更大。', background: '#7A1F1F', color: C.onDark, accent: C.orange },
+  });
+  hoverLift(flipCard);
+
+  const hint = t({
+    id: 'fx20-hint', name: '油锅口诀提示', x: 120, y: 804, width: 900, height: 36,
+    text: '口诀：关火 → 盖锅盖 → 不浇水 → 速撤离；火势大了先保命，撤离后拨打 119。',
+    style: { fontSize: 18, fontWeight: 600, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const { prev, next } = extNav('fx20', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, sortNode, fillNode, flipCard, hint, prev, next, header.footer);
+
+  extEnterHeader(header);
+  animate(sortNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 560 });
+  animate(fillNode, 'zoomIn', { startMode: 'delay', delay: 200, duration: 540 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 280, duration: 500 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 360, duration: 400 });
+  animate(prev, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，油锅起火是家庭厨房最常见也最容易慌乱的火情。第一步，请同学把左边打乱的 4 步拖成正确顺序：① 立即关掉燃气阀门，切断火源；② 用锅盖或湿抹布沿锅边盖住油锅，隔绝空气；③ 关掉抽油烟机，不端锅、不浇水；④ 火势扩大时立即撤离并拨打 119。排好后点「检查」看结果。接着补全右侧“三不”口诀：不**水**浇、不端锅**乱跑**、关火并盖**锅盖**。为什么要这样？请同学翻开下方卡片：水遇到几百℃的热油会瞬间汽化膨胀，把燃烧的油溅得到处都是，火反而更大！所以绝不能用水浇，也不要把着火的锅端来端去。记住顺序口诀：关火 → 盖锅盖 → 不浇水 → 速撤离。',
+    goal: '能正确排列油锅起火“关火、盖锅盖、不端锅不浇水、火大撤离报警”的处置顺序，理解不能用水浇的科学原因。',
+    points: [
+      '油锅起火处置顺序：关火源 → 锅盖或湿抹布盖住 → 关抽油烟机、不端锅不浇水 → 火大撤离并拨 119。',
+      '水的沸点只有 100℃，遇热油会瞬间汽化爆溅，使火势扩大。',
+      '不要端锅乱跑，避免热油泼洒引燃其他物品。',
+      '火势扩大无法控制时，立即撤离并拨打 119，生命第一。',
+    ],
+    question: '为什么油锅着火时，盖锅盖要“沿锅边”盖下去？',
+    answer: '沿锅边缓慢盖下可以让锅盖挡住飞溅的热油并逐渐隔绝空气，直接扣下去容易把燃烧的油挤出来或被烫伤手。',
+    operation: '拖动左侧 4 个步骤排好顺序并点「检查」；在右侧填空填入“水”“乱跑”“锅盖”并提交；点击翻转卡查看不能浇水的原因；点「下一页」进入火场决策伪代码。',
+    transition: '处置完油锅，我们把视线抬高一点：住高层遇到火灾怎么办？先看一段火场决策“伪代码”。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 21 高层逃生与火场决策伪代码
+
+function buildExtCode(): Page {
+  const p = page(
+    'fire-ext-code',
+    '火场决策伪代码',
+    { type: 'gradient', color: '#F6F8FB', color2: '#E7ECF3', angle: 160 },
+    { type: 'cube', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx21', '21 / 30', '07 生活 · 高层逃生与决策伪代码 · CODE THINKING', '高层逃生：读一段“火场决策”伪代码，选出正确输出', '用信息科技里的 if 判断理解火场决策：门温高或有浓烟，就“固守待援”；否则“低姿撤离”。先读代码，再选输出。');
+
+  const codeNode = codeBlock({
+    id: 'fx21-code', name: '火场决策伪代码块',
+    x: 120, y: 190, width: 720, height: 360,
+    language: 'javascript', filename: 'fireDecision.js',
+    showHeader: true, showLineNumbers: true, wrap: false,
+    highlightLines: [3, 4],
+    code: [
+      '// 火场逃生决策（伪代码）',
+      'function decide(doorHot, smokeHeavy) {',
+      '  if (doorHot || smokeHeavy) {',
+      "    return '固守待援';   // 关门、堵缝、泼水、窗边呼救",
+      '  }',
+      "  return '低姿撤离';     // 湿毛巾捂口鼻、走楼梯、不乘电梯",
+      '}',
+      'console.log(decide(true, true));',
+    ].join('\n'),
+    style: {
+      background: '#0E1B1C', headerBg: '#172423', headerColor: '#B7F0E4', textColor: '#E8F0EC',
+      lineNumberColor: '#5B6B67', accent: C.orange, fontSize: 17, lineHeight: 1.55, radius: 18, padding: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  const tipsCard = group([
+    extCard('fx21-tips-bg', 0, 0, 720, 236, C.night2, C.nightLine, 22),
+    t({ id: 'fx21-tips-title', name: '高层逃生要点标题', x: 24, y: 12, width: 660, height: 36, text: '高层住宅逃生三要点', style: { fontSize: 21, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    ...([
+      ['arrowDown', '向下不向上：楼道有烟也要低姿下楼，绝不往楼顶跑。'],
+      ['shield', '浓烟封路：退回房间关门堵缝、泼水降温，窗口呼救。'],
+      ['warning', '三不：不乘电梯、不跳楼、不贪财物返回火场。'],
+    ] as [string, string][]).flatMap(([iconName, text], index) => [
+      icon({ id: `fx21-tip-icon-${index + 1}`, name: `逃生要点图标 ${index + 1}`, x: 24, y: 60 + index * 46, width: 30, height: 30, icon: iconName, color: C.orange, strokeWidth: 2.2 }),
+      t({ id: `fx21-tip-text-${index + 1}`, name: `逃生要点 ${index + 1}`, x: 66, y: 56 + index * 46, width: 636, height: 40, text, style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    ]),
+    t({ id: 'fx21-tips-note', name: '逻辑或提示', x: 24, y: 196, width: 660, height: 30, text: '提示：代码中的 || 是“或者”——只要一个条件成立，就执行 if 里的 return。', style: { fontSize: 15, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ], { id: 'fx21-tips', name: '高层逃生三要点卡', x: 120, y: 570, width: 720, height: 236 });
+
+  const quizNode = quiz({
+    id: 'fx21-quiz',
+    name: '伪代码输出选择题',
+    x: 880, y: 190, width: 600, height: 540,
+    prefix: '',
+    question: '运行这段伪代码，console.log 会输出什么？',
+    options: [
+      { id: 'fx21-opt-a', text: '“固守待援”', correct: true },
+      { id: 'fx21-opt-b', text: '“低姿撤离”', correct: false },
+      { id: 'fx21-opt-c', text: '“先乘电梯下楼”', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'fire_code_quiz',
+    explanation: 'decide(true, true)：doorHot 为 true，smokeHeavy 也为 true，doorHot || smokeHeavy 成立，于是返回“固守待援”。若改成 decide(true, false)，因为用的是“或”||，输出仍然是“固守待援”。',
+    correctText: '判断正确！两个条件只要有一个成立，结果就是“固守待援”。',
+    wrongText: '再读一次条件：doorHot || smokeHeavy，两个都是 true 时走哪一条 return？',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      optionBg: '#F6F8FB', optionHoverBg: '#E9EEF6', accent: C.orangeDeep,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 20, questionSize: 23, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const expandNote = t({
+    id: 'fx21-note', name: '拓展问题', x: 880, y: 752, width: 640, height: 86,
+    text: '拓展：如果把最后一行改成 console.log(decide(true, false))，因为用的是“或”||，输出还是“固守待援”——门先烫手，就不能贸然开门。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true },
+  });
+
+  const whyHot = hotspot({
+    id: 'fx21-hot', name: '逻辑或热点', x: 1690, y: 760, width: 56, height: 56, label: '为什么',
+    tip: '|| 是“逻辑或”：只要 doorHot 或 smokeHeavy 有一个为 true，条件就成立，程序会执行 if 里的 return。所以门烫手时，哪怕楼道没烟，也应该固守待援。',
+    color: C.orangeDeep, labelColor: C.ink, labelPosition: 'left', pulse: true, tipWidth: 320,
+  });
+  clickPop(whyHot);
+  interact(whyHot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  const { prev, next } = extNav('fx21', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, codeNode, tipsCard, quizNode, expandNote, whyHot, prev, next, header.footer);
+
+  extEnterHeader(header);
+  animate(codeNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 540 });
+  animate(tipsCard, 'riseIn', { startMode: 'delay', delay: 200, duration: 500 });
+  animate(quizNode, 'slideInRight', { startMode: 'delay', delay: 200, duration: 560 });
+  animate(expandNote, 'fadeIn', { startMode: 'delay', delay: 320, duration: 420 });
+  animate(whyHot, 'zoomIn', { startMode: 'delay', delay: 320, duration: 400 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，住高层遇到火灾怎么办？我们先看一段“火场决策伪代码”。代码里 define 了一个函数 decide(doorHot, smokeHeavy)：如果门把手烫（doorHot）或者楼道浓烟重（smokeHeavy），就返回“固守待援”——关门、堵缝、泼水、窗边呼救；否则返回“低姿撤离”——湿毛巾捂口鼻、走楼梯、不乘电梯。最后一行 console.log(decide(true, true))，两个条件都是 true，问问大家输出是什么？正确答案是“固守待援”。这里 | | 表示“或者”，只要一个条件成立就够；所以就算改成 decide(true, false)，输出仍然是“固守待援”。请学生看左下角的三要点：向下不向上、浓烟封路固守待援、不乘电梯不跳楼。点击「为什么」热点可以再看一次逻辑解释。',
+    goal: '能读懂简单的 if 判断与逻辑或“||”，并把它和火场“门温 / 浓烟 → 固守待援或低姿撤离”的决策对应起来。',
+    points: [
+      '伪代码：if (doorHot || smokeHeavy) 返回“固守待援”，否则返回“低姿撤离”。',
+      '|| 是逻辑或：两个条件只要有一个成立，整个条件就成立。',
+      'decide(true, true) 输出“固守待援”；decide(true, false) 也输出“固守待援”。',
+      '高层逃生三要点：向下不向上、浓烟封路固守待援、不乘电梯不跳楼。',
+    ],
+    question: '如果要把“门烫手才固守，否则低姿撤离”改成“门烫手且有浓烟才固守”，代码里的 || 应该改成什么？',
+    answer: '改成 &&（逻辑与），表示两个条件都成立才执行 if 里的 return；此时 decide(true, false) 会走“低姿撤离”。',
+    operation: '阅读代码块与高亮行；在选择题中选出输出；点击「为什么」热点查看逻辑或解释；结合左下角卡片说说高层逃生要点；点「下一页」进入实战章节。',
+    transition: '学完了生活里的火险与科学原理，接下来进入最后一章——实战闯关，把本领练成肌肉记忆。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 22 章节页 08 · 实战
+
+function buildExtChapter08(): Page {
+  const p = page(
+    'fire-ext-ch08',
+    '实战：消防闯关与能力检验',
+    { type: 'gradient', color: '#0F1418', color2: '#232A30', angle: 145 },
+    { type: 'chapter', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx22', '22 / 30', 'CHAPTER 08 · 实战 · FINAL MISSIONS', '实战：消防闯关与综合能力检验', '知识学得怎么样，玩一玩就知道——六关小游戏，把本领练成肌肉记忆。', { dark: true, titleWidth: 1300 });
+
+  const spark = effect({
+    id: 'fx22-spark', name: '实战星光粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'sparkles', colors: [C.orange, C.yellow, C.red, C.onDark], count: 34, speed: 0.85, size: 0.9, loop: false, autoPlay: true,
+  });
+  const halo = shape('ellipse', { id: 'fx22-halo', name: '章节装饰圆环', x: 1420, y: 60, width: 400, height: 400, fill: { type: 'none' }, stroke: { color: C.red, width: 2, opacity: 0.28 } });
+  const bigNum = t({
+    id: 'fx22-big', name: '章节大数字 08', x: 116, y: 244, width: 560, height: 256, text: '08',
+    style: { fontSize: 210, fontWeight: 800, color: C.red, letterSpacing: 4, valign: 'middle', lineHeight: 1.1, wrap: false },
+  });
+  const chapterTitle = t({
+    id: 'fx22-chapter-title', name: '章节中文标题', x: 120, y: 510, width: 600, height: 88, text: '实战',
+    style: { fontSize: 70, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+  const chapterSub = t({
+    id: 'fx22-chapter-sub', name: '章节副标题', x: 122, y: 606, width: 600, height: 44, text: '六关小游戏 · 综合能力检验',
+    style: { fontSize: 27, fontWeight: 600, color: C.orange, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const desc = t({
+    id: 'fx22-desc', name: '章节导语', x: 122, y: 664, width: 540, height: 150,
+    text: '火场敲击算、情景快问快答、器材误区翻卡、疏散用时计算、烟气蔓延数据、安全承诺投票——六关各有玩法，每关都能重来。',
+    style: { fontSize: 21, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.7, wrap: true },
+  });
+  const hot = hotspot({
+    id: 'fx22-hot', name: '章节任务热点', x: 636, y: 286, width: 56, height: 56, label: '本章任务',
+    tip: '本章六关：① 火场敲击算 ② 情景快问快答 ③ 器材误区翻卡 ④ 疏散用时计算 ⑤ 烟气蔓延数据 ⑥ 安全承诺投票，最后还有综合复盘。点下方按钮从第 1 关开始。',
+    color: C.yellow, labelColor: C.onDark, labelPosition: 'right', pulse: true, tipWidth: 360,
+  });
+
+  const goalSpecs = [
+    { id: 'fx22-goal-1', title: '火场敲击算', desc: '算出 2 × 4 的答案，再敲中 8 只地鼠，敲多要重来。', icon: 'target', tint: '#3B2A14', iconColor: C.yellow },
+    { id: 'fx22-goal-2', title: '情景快问快答', desc: '三道火场情景选择题，借助 90 秒倒计时练第一反应。', icon: 'zap', tint: '#3B1A18', iconColor: C.red },
+    { id: 'fx22-goal-3', title: '投票与复盘', desc: '器材误区翻卡、疏散计算、烟气数据、投票计票与综合复盘。', icon: 'trophy', tint: '#16382A', iconColor: C.greenBright },
+  ];
+  const goalCards = goalSpecs.map((spec, index) => group([
+    extCard(`${spec.id}-bg`, 0, 0, 520, 150, '#1A1F27', C.nightLine, 22, darkShadow),
+    icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 24, y: 30, width: 64, height: 64, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 18 }),
+    t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 108, y: 20, width: 380, height: 40, text: spec.title, style: { fontSize: 28, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+    t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 108, y: 64, width: 386, height: 66, text: spec.desc, style: { fontSize: 17, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.5, wrap: true } }),
+  ], { id: spec.id, name: `章节目标卡 ${index + 1}`, x: 700, y: 210 + index * 172, width: 520, height: 150 }));
+
+  const enterBtn = extGoBtn('fx22-enter', '进入第 1 关：火场敲击算', 700, 742, 360, 66, 'fire-ext-mole');
+  const { prev, next } = extNav('fx22', { dark: true, nextAccent: C.orange, nextHover: '#FFA84A', nextText: '#231400' });
+
+  add(p, halo, header.kicker, header.num, header.title, header.sub, bigNum, chapterTitle, chapterSub, desc, ...goalCards, hot, enterBtn, prev, next, header.footer, spark);
+
+  extEnterHeader(header);
+  animate(bigNum, 'zoomIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterTitle, 'riseIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterSub, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  animate(desc, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  goalCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+    hoverLift(card);
+  });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 250, duration: 360 });
+  animate(enterBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  clickPop(hot);
+  interact(hot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，欢迎来到最后一章——实战：消防闯关与综合能力检验。这一章有六关：第 1 关火场敲击算，算式是“每层 4 个灭火器、2 层共几个”，算出结果就去敲同样数量的地鼠；第 2 关情景快问快答，三道真实场景选择题；第 3 关消防器材误区翻卡；第 4 关疏散用时计算；第 5 关烟气蔓延数据；第 6 关安全承诺投票。点「本章任务」热点可以看到全部关卡说明，点「进入第 1 关：火场敲击算」或「下一页」出发。会玩、会算、会判断，才说明本领真的长在身上。',
+    goal: '明确第八章节“实战”的六关任务与玩法，带着“检验学习成果”的心态进入游戏化闯关。',
+    points: [
+      '六关：火场敲击算、情景快问快答、器材误区翻卡、疏散用时计算、烟气蔓延数据、安全承诺投票。',
+      '每一关都与前七章的知识点对应，做错可以重来，重点是弄懂。',
+      '通关后还有综合复盘与第 30 页课堂小结、安全承诺。',
+    ],
+    question: '前七章里，你觉得哪一章最有趣？哪一章还想再练一遍？',
+    answer: '开放回答。可记录学生选择，提醒他们对薄弱章节回到对应页面重做。',
+    operation: '点击「本章任务」热点查看任务说明；点击「进入第 1 关：火场敲击算」或「下一页」进入第 23 页；点击「上一页」返回第 21 页。',
+    transition: '先来算一算：每层 4 个灭火器、2 层共几个？去敲对数量的地鼠吧！',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 23 消防算术打地鼠
+
+function buildExtMole(): Page {
+  const p = page(
+    'fire-ext-mole',
+    '消防算术打地鼠',
+    { type: 'gradient', color: '#FBF6EC', color2: '#F1E4CE', angle: 150 },
+    { type: 'zoom', duration: 420, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx23', '23 / 30', '08 实战 · 火场敲击算 · WHACK-A-MOLE', '消防算术打地鼠：每层 4 个灭火器，2 层共几个？', '先算出算式的结果，再敲击同样数量的地鼠：敲对数量自动通关，敲多了要重新开始。');
+
+  const confetti = effect({
+    id: 'fx23-confetti', name: '通关彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.orange, C.red, C.greenBright, C.yellow, C.onDark], count: 56, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+  const spark = effect({
+    id: 'fx23-spark', name: '敲击星光', x: 760, y: 186, width: 1040, height: 640,
+    kind: 'sparkles', colors: [C.yellow, C.orange, C.paper], count: 26, speed: 1.1, size: 0.9, loop: false, autoPlay: false, visible: false,
+  });
+
+  const questionCard = group([
+    extCard('fx23-q-bg', 0, 0, 600, 220, C.card, C.rule, 24),
+    extLabel('fx23-q-label', '火情算式 · FIRE MATH', 24, 14, 420, C.redDeep, 17, 28),
+    t({
+      id: 'fx23-q-text', name: '题目主文案', x: 24, y: 48, width: 552, height: 72,
+      text: '每层 4 个灭火器 × 2 层 = ？',
+      style: { fontSize: 34, fontWeight: 800, color: C.ink, valign: 'middle', lineHeight: 1.25, wrap: false },
+    }),
+    t({
+      id: 'fx23-q-hint', name: '题目提示', x: 24, y: 126, width: 552, height: 78,
+      text: '先算 4 × 2 等于几；结果是多少，就点几只地鼠。',
+      style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true },
+    }),
+  ], { id: 'fx23-question', name: '题目卡片', x: 120, y: 190, width: 600, height: 220 });
+
+  const flipCard = flip({
+    id: 'fx23-flip', name: '算一算提示翻卡',
+    x: 120, y: 430, width: 600, height: 150,
+    radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面', shadow: cardShadow,
+    front: { title: '算不清怎么办？', body: '点一下卡片，看看 4 × 2 怎么算。', background: C.night2, color: C.onDark, accent: C.orange },
+    back: { title: '4 + 4 = 8', body: '2 层就是 2 个 4 相加，4 × 2 = 8，所以要敲 8 只地鼠。', background: C.card, color: C.ink, accent: C.red },
+  });
+  hoverLift(flipCard);
+
+  const progressCard = group([
+    extCard('fx23-prog-bg', 0, 0, 600, 120, C.night2, C.nightLine, 24),
+    extLabel('fx23-prog-label', '敲击计数 · STRIKE', 24, 10, 320, C.orange, 17, 28),
+    t({
+      id: 'fx23-prog-text', name: '敲击进度动态文本', x: 24, y: 40, width: 400, height: 56,
+      text: '已敲击 {{fire_mole_hits}} / 8',
+      style: { fontSize: 34, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.2, wrap: false },
+    }),
+    t({
+      id: 'fx23-prog-note', name: '敲击剩余提示', x: 360, y: 56, width: 220, height: 34,
+      text: '还差 {{fire_mole_hits >= 8 ? 0 : 8 - fire_mole_hits}} 只',
+      style: { fontSize: 19, fontWeight: 600, color: C.yellow, align: 'right', valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+  ], { id: 'fx23-progress', name: '敲击进度面板', x: 120, y: 600, width: 600, height: 120 });
+
+  const winBanner = group([
+    shape('roundRect', { x: 0, y: 0, width: 600, height: 96, radius: 48, fill: { type: 'solid', color: C.greenBright }, stroke: { color: C.greenDeep, width: 2 } }),
+    icon({ id: 'fx23-win-icon', name: '通关奖杯图标', x: 20, y: 24, width: 48, height: 48, icon: 'trophy', color: '#0B2A1C', strokeWidth: 2.2 }),
+    t({ id: 'fx23-win-text', name: '通关文案', x: 80, y: 14, width: 504, height: 68, text: '答对了！4 × 2 = 8，8 只地鼠全部敲中！', style: { fontSize: 21, fontWeight: 800, color: '#0B2A1C', valign: 'middle', lineHeight: 1.4, wrap: true } }),
+  ], { id: 'fx23-win', name: '通关横幅', x: 120, y: 738, width: 600, height: 96, visible: false });
+
+  const overHint = t({
+    id: 'fx23-over', name: '敲多提示', x: 760, y: 842, width: 1040, height: 48, visible: false,
+    text: '敲多啦！目标只有 8 只地鼠，点「重新开始」再算一遍 4 × 2。',
+    style: { fontSize: 20, fontWeight: 700, color: C.redDeep, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+    background: { type: 'solid', color: C.redPale },
+    padding: 8,
+    radius: 24,
+  });
+
+  const moleGroups: ReturnType<typeof group>[] = [];
+  for (let index = 0; index < 9; index += 1) {
+    const n = index + 1;
+    const col = index % 3;
+    const row = Math.floor(index / 3);
+    const moleBtn = btn({
+      id: `fx23-btn-${n}`, name: `地鼠 ${n} 敲击按钮`, x: 55, y: 100, width: 130, height: 42,
+      label: '敲它', icon: '', iconPosition: 'left', hoverEffect: 'scale',
+      style: { background: C.red, hoverBackground: '#EE5248', textColor: '#FFFFFF', fontSize: 19, fontWeight: 700, radius: 21, borderColor: C.red, borderWidth: 0, paddingX: 14 },
+    });
+    interact(moleBtn, 'click', [
+      act.audio('fire-audio-click', false),
+      act.addVar('fire_mole_hits', '1'),
+      act.hide(`fx23-g-${n}`, 'pop'),
+      act.show('fx23-spark', 'none'),
+      act.branch(
+        when('fire_mole_hits', 'eq', '8'),
+        [act.show('fx23-win', 'pop'), act.show('fx23-confetti', 'none'), act.audio('fire-audio-success', false)],
+        [act.branch(when('fire_mole_hits', 'gt', '8'), [act.show('fx23-over', 'rise'), act.hide('fx23-win', 'none')], [])],
+      ),
+    ]);
+    const mole = group([
+      shape('ellipse', { id: `fx23-shadow-${n}`, name: `地鼠影子 ${n}`, x: 20, y: 116, width: 200, height: 24, fill: { type: 'solid', color: '#02101A', opacity: 0.42 } }),
+      shape('ellipse', { id: `fx23-ear-l-${n}`, name: `地鼠左耳 ${n}`, x: 2, y: 2, width: 42, height: 42, fill: { type: 'solid', color: '#E8C29A' }, stroke: { color: '#7A4A2A', width: 2 } }),
+      shape('ellipse', { id: `fx23-ear-r-${n}`, name: `地鼠右耳 ${n}`, x: 196, y: 2, width: 42, height: 42, fill: { type: 'solid', color: '#E8C29A' }, stroke: { color: '#7A4A2A', width: 2 } }),
+      shape('ellipse', { id: `fx23-body-${n}`, name: `地鼠身体 ${n}`, x: 12, y: 0, width: 216, height: 118, fill: { type: 'solid', color: '#D9A066' }, stroke: { color: '#7A4A2A', width: 2 } }),
+      shape('ellipse', { id: `fx23-eye-l-${n}`, name: `地鼠左眼 ${n}`, x: 66, y: 34, width: 24, height: 24, fill: { type: 'solid', color: C.ink } }),
+      shape('ellipse', { id: `fx23-eye-r-${n}`, name: `地鼠右眼 ${n}`, x: 150, y: 34, width: 24, height: 24, fill: { type: 'solid', color: C.ink } }),
+      shape('ellipse', { id: `fx23-nose-${n}`, name: `地鼠鼻子 ${n}`, x: 108, y: 62, width: 24, height: 16, fill: { type: 'solid', color: C.red } }),
+      shape('rect', { id: `fx23-tooth-l-${n}`, name: `地鼠门牙左 ${n}`, x: 108, y: 82, width: 10, height: 12, radius: 3, fill: { type: 'solid', color: C.paper } }),
+      shape('rect', { id: `fx23-tooth-r-${n}`, name: `地鼠门牙右 ${n}`, x: 122, y: 82, width: 10, height: 12, radius: 3, fill: { type: 'solid', color: C.paper } }),
+      moleBtn,
+    ], {
+      id: `fx23-g-${n}`, name: `地鼠 ${n}`, x: 60 + col * 320, y: 60 + row * 170, width: 240, height: 145,
+    });
+    moleGroups.push(mole);
+  }
+
+  const board = group([
+    extCard('fx23-board-bg', 0, 0, 1040, 640, '#1F1714', '#5A4636', 28, darkShadow),
+    t({ id: 'fx23-board-label', name: '敲击区标题', x: 34, y: 14, width: 500, height: 30, text: 'FIRE DRILL · 火场敲击区', style: { fontSize: 19, fontWeight: 700, color: C.orange, letterSpacing: 2, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    t({ id: 'fx23-board-tip', name: '敲击区提示', x: 600, y: 14, width: 410, height: 30, text: '每只火情地鼠点一下即可敲击', style: { fontSize: 17, fontWeight: 500, color: C.onDarkMuted, align: 'right', valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    ...moleGroups,
+    t({ id: 'fx23-board-note', name: '敲击区说明', x: 34, y: 584, width: 950, height: 34, text: '敲到第 8 只自动通关并撒彩带；敲到第 9 只就会提示“敲多啦”，需要重新开始。', style: { fontSize: 16, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+  ], { id: 'fx23-board', name: '地鼠敲击盘面', x: 760, y: 186, width: 1040, height: 640 });
+
+  const resetBtn = extResetBtn('fx23', [['fire_mole_hits', '0']], { x: 470, y: 916, width: 190 });
+  const hint = t({
+    id: 'fx23-hint', name: '操作提示', x: 690, y: 926, width: 900, height: 40,
+    text: '点每只地鼠即可计数；敲满 8 只自动通关；点「重新开始」或按 R 可重置。',
+    style: { fontSize: 18, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const { prev, next } = extNav('fx23', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_mole_hits', '0'),
+    act.hide('fx23-win', 'none'),
+    act.hide('fx23-over', 'none'),
+    act.hide('fx23-confetti', 'none'),
+    act.hide('fx23-spark', 'none'),
+  ]);
+  interact(p, 'keyDown', [act.setVar('fire_mole_hits', '0'), act.resetPage()], { key: 'r' });
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    questionCard, flipCard, progressCard, winBanner, board, overHint,
+    resetBtn, hint, prev, next, header.footer, confetti, spark,
+  );
+
+  extEnterHeader(header);
+  animate(questionCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(progressCard, 'riseIn', { startMode: 'delay', delay: 200, duration: 500 });
+  animate(board, 'zoomIn', { startMode: 'delay', delay: 220, duration: 520 });
+  moleGroups.forEach((mole) => {
+    animate(mole, 'riseIn', { startMode: 'delay', delay: 280, duration: 460 });
+  });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 480, duration: 380 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，这一关是“消防算术打地鼠”。题目是：每层楼有 4 个灭火器，2 层楼一共有多少个？请学生先算一算：4 × 2 = 8，所以一共有 8 个灭火器。算到几，就敲几只地鼠！先请 8 位同学轮流上台，点一下地鼠，每敲一只，左侧“已敲击 x / 8”就加 1，还会闪一下星光。敲到第 8 只时，会出现“答对了”通关横幅、彩带特效和通关提示音。如果手快敲到第 9 只，页面会提示“敲多啦”，这时点「重新开始」或按 R 键，计数清零、9 只地鼠全部复位。如果算不清，可以点左侧「算不清怎么办」翻卡：2 层就是 2 个 4 相加，4 + 4 = 8。',
+    goal: '通过“先把算式算对、再敲对数量”的方式，把乘法意义与数量一一对应，并体验变量累加、条件分支、特效与重置本页。',
+    points: [
+      '4 × 2 表示 2 个 4 相加，4 + 4 = 8，所以敲 8 只地鼠。',
+      '每敲一只，变量 fire_mole_hits 累加 1，并隐藏该地鼠；动态文本实时显示“已敲击 x / 8”。',
+      '敲满 8 只触发 fire_mole_hits = 8 的分支：显示通关横幅、彩带与通关音。',
+      '敲到第 9 只触发“敲多啦”提示；点「重新开始」或按 R 清零变量并恢复全部地鼠。',
+    ],
+    question: '如果改成“每层 4 个灭火器，3 层楼”，要敲几只地鼠？',
+    answer: '4 × 3 = 12，要敲 12 只；这里盘面只有 9 只，可以先算出 12，再想想为什么敲不够——引出数量与盘面数量的区别。',
+    operation: '先心算 4 × 2；依次点击 8 只地鼠，观察“已敲击 x / 8”“还差 x 只”、星光与通关横幅；可尝试多点一只看“敲多啦”提示；点「重新开始」或按 R 重置；点击翻卡查看算法；点「下一页」进入情景快问快答。',
+    transition: '答对了算术，我们再来三题情景快问快答，看看你对火场的“第一反应”准不准。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 24 火场情景快问快答
+
+function buildExtQuick(): Page {
+  const p = page(
+    'fire-ext-quick',
+    '火场情景快问快答',
+    { type: 'gradient', color: '#F8F5EF', color2: '#EDE6D9', angle: 160 },
+    { type: 'slideDown', duration: 340, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx24', '24 / 30', '08 实战 · 火场情景快问快答 · QUICK QUIZ', '火场情景快问快答：三道场景题，考验你的第一反应', '每题三个选项、3 次尝试机会，答错会有提示；借助 90 秒倒计时，练出火场里的正确“第一反应”。');
+
+  const quiz1 = quiz({
+    id: 'fx24-quiz1',
+    name: '情景一 · 插座冒烟起火',
+    x: 120, y: 190, width: 540, height: 520,
+    prefix: '',
+    question: '情景一：教室里的插座冒烟起火，你首先应该做什么？',
+    options: [
+      { id: 'fx24-q1-a', text: '立刻用水浇灭', correct: false },
+      { id: 'fx24-q1-b', text: '立即切断电源，再用干粉灭火器扑灭', correct: true },
+      { id: 'fx24-q1-c', text: '徒手拔掉冒烟的插头', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'fire_quick_quiz1',
+    explanation: '电器着火必须先切断电源，再使用干粉灭火器或厚衣物覆盖；带电时用水浇会导电触电。',
+    correctText: '答对了！先断电，再灭火。',
+    wrongText: '再想想：带电的电器着火，能直接用水浇或徒手拔插头吗？',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      optionBg: '#FBF6EF', optionHoverBg: '#F6EAD9', accent: C.red,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 18, questionSize: 21, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+  const quiz2 = quiz({
+    id: 'fx24-quiz2',
+    name: '情景二 · 楼梯间同学摔倒',
+    x: 690, y: 190, width: 540, height: 520,
+    prefix: '',
+    question: '情景二：疏散下楼时，前面同学不小心摔倒了，你应该？',
+    options: [
+      { id: 'fx24-q2-a', text: '跨过去继续往前跑', correct: false },
+      { id: 'fx24-q2-b', text: '大声提醒后面的人停步，扶起同学', correct: true },
+      { id: 'fx24-q2-c', text: '停下来围观发生了什么', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'fire_quick_quiz2',
+    explanation: '拥挤踩踏常发生在楼梯拐弯处：大声提醒后方停步，扶起同学，才能避免连锁跌倒。',
+    correctText: '答对了！先提醒停步，再扶起同学。',
+    wrongText: '再想想：有人摔倒时，最怕后面的人不知道，继续往前挤。',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      optionBg: '#FBF6EF', optionHoverBg: '#F6EAD9', accent: C.red,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 18, questionSize: 21, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+  const quiz3 = quiz({
+    id: 'fx24-quiz3',
+    name: '情景三 · 浓烟漫进走廊',
+    x: 1260, y: 190, width: 540, height: 520,
+    prefix: '',
+    question: '情景三：浓烟已经漫进走廊，你准备撤离，正确做法是？',
+    options: [
+      { id: 'fx24-q3-a', text: '直起身子快速冲过走廊', correct: false },
+      { id: 'fx24-q3-b', text: '湿毛巾捂住口鼻，弯腰低姿贴墙走', correct: true },
+      { id: 'fx24-q3-c', text: '先打开所有窗户让烟散掉', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'fire_quick_quiz3',
+    explanation: '烟气向上聚集，低处烟少：用折叠的湿毛巾捂住口鼻、弯腰低姿贴墙，沿绿色疏散指示撤离。',
+    correctText: '答对了！湿毛巾捂口鼻、弯腰低姿贴墙走。',
+    wrongText: '再想想：烟往上走、人往下走，应该保持什么姿势？',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      optionBg: '#FBF6EF', optionHoverBg: '#F6EAD9', accent: C.red,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 18, questionSize: 21, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const countdown = timer({
+    id: 'fx24-timer', name: '快答 90 秒倒计时', x: 120, y: 740, width: 340, height: 140,
+    mode: 'countdown', duration: 90, autoStart: false, showControls: true,
+    finishedText: '时间到！说说你的答案吧',
+    style: { color: C.ink, bg: '#FFF7F3', borderColor: '#F3C7B8', accent: C.red, fontSize: 40, radius: 20 },
+  });
+
+  const rulesCard = group([
+    extCard('fx24-rules-bg', 0, 0, 700, 140, C.orangePale, '#F2C98A', 20),
+    t({ id: 'fx24-rules-title', name: '快答规则标题', x: 20, y: 12, width: 500, height: 34, text: '快答规则与答题方法', style: { fontSize: 19, fontWeight: 800, color: C.goldInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx24-rules-body', name: '快答规则正文', x: 20, y: 50, width: 660, height: 80, text: '每题 3 次机会，答错会给提示与解析，别急着点；先圈出题干中的“首先”“正确做法”等关键词，再排除危险选项。', style: { fontSize: 16, fontWeight: 500, color: C.goldInk, lineHeight: 1.5, wrap: true } }),
+  ], { id: 'fx24-rules', name: '快答规则卡', x: 500, y: 740, width: 700, height: 140 });
+
+  const tipBtn = btn({
+    id: 'fx24-tip-btn', name: '快答小贴士按钮', x: 1240, y: 784, width: 200, height: 52,
+    label: '小贴士', icon: 'lightbulb', iconPosition: 'left', hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 19 },
+  });
+  wireTipButton(tipBtn, 'fx24-tip', 'fire-audio-chime');
+  const tipNode = tipPill('fx24-tip', '快答小贴士提示条', TIP_X, TIP_Y, TIP_W, TIP_H, '小贴士：读题先圈关键词——“首先”“第一反应”“正确做法”，再排除最危险的选项。', 18);
+
+  const { prev, next } = extNav('fx24', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    quiz1, quiz2, quiz3, countdown, rulesCard, tipBtn, tipNode,
+    prev, next, header.footer,
+  );
+
+  extEnterHeader(header);
+  animate(quiz1, 'zoomIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(quiz2, 'riseIn', { startMode: 'delay', delay: 180, duration: 520 });
+  animate(quiz3, 'zoomIn', { startMode: 'delay', delay: 220, duration: 520 });
+  animate(countdown, 'zoomIn', { startMode: 'delay', delay: 280, duration: 460 });
+  animate(rulesCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 460 });
+  animate(tipBtn, 'zoomIn', { startMode: 'delay', delay: 320, duration: 420 });
+  animate(prev, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，这一页是三题“情景快问快答”。可以先点下方的 90 秒倒计时，给全班 90 秒读完三题并做出判断。第一题：教室里的插座冒烟起火，首先应该做什么？正确答案是 B——立即切断电源，再用干粉灭火器扑灭；用水浇会导电触电，徒手拔冒烟插头也很危险。第二题：疏散下楼时前面的同学摔倒了，应该？正确答案是 B——大声提醒后面的人停步，再扶起同学，防止踩踏。第三题：浓烟已经漫进走廊，正确做法？正确答案是 B——湿毛巾捂住口鼻，弯腰低姿贴墙走；直立快跑会吸入更多浓烟，开窗只会让空气对流助长火势。每题有 3 次机会，答错会有提示和解析，请学生说说其他选项错在哪里。也可以点「小贴士」，记住答题方法：先圈关键词，再排除危险选项。',
+    goal: '能在“电器起火、楼梯摔倒、浓烟走廊”三个真实情景中快速做出正确判断，并说明错误选项的危险之处。',
+    points: [
+      '电器着火：先切断电源，再用干粉灭火器或厚衣物覆盖，不能用水浇。',
+      '疏散中有人摔倒：大声提醒后方停步，扶起同学，防止踩踏。',
+      '浓烟走廊：湿毛巾捂口鼻、弯腰低姿贴墙，沿疏散指示撤离。',
+      '答题方法：圈关键词 → 排除危险选项 → 对照知识点。',
+    ],
+    question: '为什么“打开所有窗户让烟散掉”在火场里不是好主意？',
+    answer: '开窗会让空气对流，把更多新鲜空气送向火源，反而助长火势；同时窗边的烟和高温也会涌回室内。应关门堵缝、窗口呼救。',
+    operation: '点计时器开始 90 秒倒计时；依次完成三道情景选择题，尝试答错看提示与解析；点「小贴士」或悬停查看答题方法；点「下一页」进入消防器材误区翻卡。',
+    transition: '答完三题，再来翻一翻四张“想当然”的器材使用误区卡。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 25 消防器材误区翻卡
+
+function buildExtGear(): Page {
+  const p = page(
+    'fire-ext-gear',
+    '消防器材使用误区',
+    { type: 'gradient', color: '#F7F4EE', color2: '#EAE3D6', angle: 155 },
+    { type: 'flip', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx25', '25 / 30', '08 实战 · 消防器材误区翻卡 · GEAR MYTHS', '消防器材误区翻卡：这些“想当然”的用法，你中招了吗？', '四张翻卡，四个常见的器材使用误区：先自己判断对错，再点击翻面看正确做法；读满 4 张自动撒下彩带。');
+
+  const confetti = effect({
+    id: 'fx25-confetti', name: '读满彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.orange, C.red, C.greenBright, C.yellow, C.paper], count: 52, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+
+  const gearSpecs = [
+    {
+      id: 'fx25-card-1',
+      frontTitle: '误区一：对准火焰上部喷', frontBody: '有人说：灭火器对着火焰最高处喷就行。\n点击翻面看对不对。',
+      backTitle: '错！要对准火焰根部', backBody: '干粉灭火器要站在上风口，对准火焰根部左右扫射、由近及远，才能切断燃烧。',
+      fb: '#FFF6F5', fc: C.ink, fa: C.red, bb: '#7A1F1F', ba: C.yellow,
+    },
+    {
+      id: 'fx25-card-2',
+      frontTitle: '误区二：压力表红指针也能用', frontBody: '灭火器的压力表指针指在红色区域，还能继续用？\n点击翻面看对不对。',
+      backTitle: '错！红区压力不足要更换', backBody: '指针在绿色区域才是正常可用；红区表示压力不足，黄区表示压力偏高，都要报告老师维修或更换。',
+      fb: '#FFF8EC', fc: C.ink, fa: C.orangeDeep, bb: '#7A4A0E', ba: C.yellow,
+    },
+    {
+      id: 'fx25-card-3',
+      frontTitle: '误区三：消火栓水枪随便对人喷', frontBody: '消火栓水压很大，可以对着人喷水降温？\n点击翻面看对不对。',
+      backTitle: '错！高压水柱伤人，电器火灾不能用水', backBody: '消火栓水柱冲击力大且水导电，不能对着人喷，也不能用于电器火灾；应由老师或消防员操作。',
+      fb: '#F1F7FF', fc: C.ink, fa: '#3B6FB8', bb: '#173A63', ba: '#8FB8FF',
+    },
+    {
+      id: 'fx25-card-4',
+      frontTitle: '误区四：用过的灭火器放着就行', frontBody: '灭火器用过一次，看起来没坏，下次还能再用？\n点击翻面看对不对。',
+      backTitle: '错！用过的灭火器要报告补充', backBody: '灭火器一经使用压力就会下降，必须报告老师及时补充或更换，不能当成“还能用”放回原处。',
+      fb: '#F6FBF8', fc: C.ink, fa: C.green, bb: '#0F3A25', ba: C.greenBright,
+    },
+  ];
+
+  const gearCards = gearSpecs.map((spec, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const card = flip({
+      id: spec.id, name: `器材误区翻卡 ${index + 1}`,
+      x: 120 + col * 840, y: 190 + row * 290, width: 840, height: 270,
+      radius: 24, titleSize: 24, bodySize: 17, hint: '点击翻面', shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.fb, color: spec.fc, accent: spec.fa },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.bb, color: C.onDark, accent: spec.ba },
+    });
+    hoverLift(card);
+    const varName = `fire_gear_${index + 1}`;
+    interact(card, 'click', [
+      act.branch(
+        when(varName, 'eq', '0'),
+        [
+          act.setVar(varName, '1'),
+          act.addVar('fire_gear_flips', '1'),
+          act.audio('fire-audio-click', false),
+          act.branch(
+            when('fire_gear_flips', 'gte', '4'),
+            [act.show('fx25-confetti', 'none'), act.audio('fire-audio-success', false)],
+            [],
+          ),
+        ],
+        [],
+      ),
+    ]);
+    return card;
+  });
+
+  const resetBtnInStrip = btn({
+    id: 'fx25-reset', name: '重新翻读按钮', x: 1300, y: 30, width: 220, height: 60,
+    label: '重新翻读', icon: 'refresh', iconPosition: 'left', hoverEffect: 'lift',
+    style: { background: C.night3, hoverBackground: '#333A44', textColor: C.orange, fontSize: 19, fontWeight: 700, radius: 30, borderColor: C.orange, borderWidth: 2, paddingX: 16 },
+  });
+  interact(resetBtnInStrip, 'click', [
+    act.setVar('fire_gear_1', '0'), act.setVar('fire_gear_2', '0'), act.setVar('fire_gear_3', '0'), act.setVar('fire_gear_4', '0'),
+    act.setVar('fire_gear_flips', '0'),
+    act.resetPage(),
+  ]);
+  bindPress(resetBtnInStrip, pressClip(resetBtnInStrip));
+
+  const gearHot = hotspot({
+    id: 'fx25-hot', name: '压力表热点', x: 1590, y: 34, width: 56, height: 56, label: '压力表', labelPosition: 'top',
+    tip: '压力表看指针：绿区正常、红区压力不足、黄区压力偏高。日常还要检查保险销、喷管是否完好，瓶身是否在有效期内。',
+    color: C.orange, labelColor: C.onDark, pulse: true, tipWidth: 320,
+  });
+  clickPop(gearHot);
+
+  const strip = group([
+    extCard('fx25-strip-bg', 0, 0, 1680, 120, C.night2, C.nightLine, 22),
+    icon({ id: 'fx25-strip-icon', name: '误区提醒图标', x: 24, y: 36, width: 48, height: 48, icon: 'lightbulb', color: C.orange, strokeWidth: 2.2 }),
+    t({ id: 'fx25-strip-count', name: '已读卡片动态文本', x: 88, y: 18, width: 600, height: 44, text: '已读误区卡：{{fire_gear_flips}} / 4 张', style: { fontSize: 24, fontWeight: 800, color: C.onDark, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    t({
+      id: 'fx25-strip-state', name: '已读状态提示', x: 88, y: 62, width: 980, height: 36,
+      text: "{{fire_gear_flips >= 4 ? '四张都读完了！把正确用法记下来，也提醒身边的同学。' : '翻一翻卡片，看看每个误区的正确做法。'}}",
+      style: { fontSize: 17, fontWeight: 600, color: C.yellow, valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+    resetBtnInStrip,
+    gearHot,
+  ], { id: 'fx25-strip', name: '误区翻卡进度条', x: 120, y: 770, width: 1680, height: 120 });
+
+  const { prev, next } = extNav('fx25', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_gear_1', '0'), act.setVar('fire_gear_2', '0'), act.setVar('fire_gear_3', '0'), act.setVar('fire_gear_4', '0'),
+    act.setVar('fire_gear_flips', '0'),
+    act.hide('fx25-confetti', 'none'),
+  ]);
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    ...gearCards, strip,
+    prev, next, header.footer, confetti,
+  );
+
+  extEnterHeader(header);
+  gearCards.forEach((card, index) => {
+    animate(card, 'zoomIn', { startMode: 'delay', delay: 160 + (index % 2) * 40, duration: 480 });
+  });
+  animate(strip, 'riseIn', { startMode: 'delay', delay: 320, duration: 480 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，消防器材用错了，可能比不用更危险。这一页有四张误区卡，请先自己判断对错，再点击翻面。误区一：灭火器对着火焰上部喷？错！要站在上风口，对准火焰根部左右扫射、由近及远。误区二：压力表指针在红区也能用？错！指针在绿色区域才正常可用，红区压力不足、黄区压力偏高，都要报告老师维修或更换。误区三：消火栓水枪可以对着人喷？错！高压水柱冲击力大而且水导电，不能对着人喷，也不能用于电器火灾。误区四：用过的灭火器放回去下次接着用？错！灭火器一经使用压力会下降，必须报告老师及时补充或更换。每翻一张，下方“已读误区卡 x / 4 张”就加一；读满 4 张会自动撒下彩带。想再来一遍，可以点「重新翻读」。',
+    goal: '能辨析灭火器喷射部位、压力表读数、消火栓使用、灭火器使用后处理四个常见误区，说出正确做法。',
+    points: [
+      '干粉灭火器对准火焰根部左右扫射，站在上风口，保持 3~5 米距离。',
+      '压力表指针在绿区才正常；红区压力不足、黄区压力偏高，需维修更换。',
+      '消火栓水柱冲击力大且水导电：不能对着人，也不能用于电器火灾。',
+      '灭火器一经使用必须报告补充或更换，不能放回原处继续充数。',
+    ],
+    question: '为什么“用过的灭火器放回去”会带来更大的风险？',
+    answer: '用过的灭火器压力已经下降，下一次真正起火时可能喷不出足够干粉，耽误扑救初起火灾的最佳时机，所以必须及时补充或更换。',
+    operation: '依次点击四张翻卡判断对错并查看正确做法，观察下方“已读误区卡 x / 4 张”变化；读满 4 张查看彩带；点击「重新翻读」重置；点击「压力表」热点查看检查要点；点「下一页」进入疏散用时计算。',
+    transition: '器材会用、用对，还要把时间算清楚——下一页我们来算一算疏散演练的用时。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 26 疏散用时计算
+
+function buildExtEvac(): Page {
+  const p = page(
+    'fire-ext-evac',
+    '疏散用时计算',
+    { type: 'gradient', color: '#F7F6F1', color2: '#E9E5D8', angle: 160 },
+    { type: 'push', duration: 380, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('fx26', '26 / 30', '08 实战 · 疏散用时计算 · TIME & NUMBERS', '疏散用时计算：用数据复盘一场 4 层楼的疏散演练', '看各楼层疏散用时柱状图，算一算 160 人通过安全出口需要多长时间，再想想怎样让疏散更快、更安全。');
+
+  const barChart = chart({
+    id: 'fx26-chart', name: '各楼层疏散用时柱状图',
+    x: 120, y: 190, width: 700, height: 380,
+    chartType: 'bar',
+    title: '教学楼各楼层疏散用时（秒，示例数据）',
+    categories: ['1 楼', '2 楼', '3 楼', '4 楼'],
+    series: [{ name: '用时', values: [45, 68, 92, 118], color: C.orange }],
+    options: {
+      palette: [C.orange, C.green, C.red, '#9AA0A8'],
+      showLegend: false, showValues: true, showGrid: true, showAxis: true,
+      yMin: 0, yMax: 140, smooth: false, pointRadius: 5, valuePrefix: '', valueSuffix: ' 秒',
+      fontSize: 16, titleSize: 21, titleColor: C.ink, textColor: C.body,
+      axisColor: '#C9BFB0', gridColor: '#EEE8DE', barRadius: 10,
+      background: '#FFFFFF', radius: 24, padding: 26, legendPosition: 'top',
+    },
+    shadow: cardShadow,
+  });
+  const barCaption = t({
+    id: 'fx26-chart-cap', name: '柱状图读图提示', x: 120, y: 574, width: 700, height: 40,
+    text: '读图：楼层越高、离出口越远，用时越长；4 楼约是 1 楼的 2.6 倍——分层分流、就近出口能明显提速。',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', lineHeight: 1.45, wrap: true },
+  });
+
+  const fillNode = fillBlank({
+    id: 'fx26-fill',
+    name: '疏散用时计算填空',
+    x: 860, y: 190, width: 660, height: 390,
+    prefix: '疏散计算 · 算一算',
+    question: '某校 4 个班共 160 人，安全出口每分钟可通过 40 人：',
+    blanks: [
+      { id: 'fx26-blank-1', label: '① 全部通过至少需要 ______ 分钟', placeholder: '数字', answers: ['4', '4分钟', '4 分钟'], width: 110 },
+      { id: 'fx26-blank-2', label: '② 若 2 分钟疏散完，每分钟至少要过 ______ 人', placeholder: '数字', answers: ['80', '80人', '80 人'], width: 110 },
+      { id: 'fx26-blank-3', label: '③ 到操场后先 ______ 再解散', placeholder: '如：清点', answers: ['清点人数', '清点', '点名', '清点人数并报告'], width: 170 },
+    ],
+    explanation: '160 ÷ 40 = 4 分钟；160 ÷ 2 = 80 人/分钟；到操场后按班列队清点人数并报告，确认全员到齐才能解散。',
+    correctText: '算对了！160 ÷ 40 = 4 分钟；160 ÷ 2 = 80 人/分钟。',
+    wrongText: '再检查：160 ÷ 40 = 4；160 ÷ 2 = 80；到操场先清点人数。',
+    variableName: 'fire_evac_fill',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      inputBg: '#FBF6EF', inputBorder: '#D9C9B2', focusColor: C.orange, accent: C.orangeDeep,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 17, questionSize: 20, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const waysCard = group([
+    extCard('fx26-ways-bg', 0, 0, 1680, 236, C.card, C.rule, 24),
+    t({ id: 'fx26-ways-title', name: '疏散提速标题', x: 28, y: 14, width: 640, height: 38, text: '疏散提速三招（演练复盘）', style: { fontSize: 22, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    ...([
+      ['users', '提前分工', '前后门分流、班长举牌带队，楼梯口安排引导员。'],
+      ['arrowDown', '低姿快走不推挤', '湿毛巾捂口鼻，靠右有序下行，不逆行、不折返。'],
+      ['flag', '操场清点报告', '按班列队、清点人数并向老师报告，全员到齐才解散。'],
+    ] as [string, string, string][]).flatMap(([iconName, title, desc], index) => {
+      const colX = 28 + index * 562;
+      return [
+        icon({ id: `fx26-way-icon-${index + 1}`, name: `提速招数图标 ${index + 1}`, x: colX, y: 66, width: 46, height: 46, icon: iconName, color: C.orangeDeep, strokeWidth: 2.2, background: { type: 'solid', color: C.orangePale }, radius: 14 }),
+        t({ id: `fx26-way-title-${index + 1}`, name: `提速招数标题 ${index + 1}`, x: colX + 58, y: 62, width: 450, height: 36, text: title, style: { fontSize: 20, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        t({ id: `fx26-way-desc-${index + 1}`, name: `提速招数说明 ${index + 1}`, x: colX + 58, y: 100, width: 460, height: 96, text: desc, style: { fontSize: 16, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true } }),
+      ];
+    }),
+  ], { id: 'fx26-ways', name: '疏散提速三招卡', x: 120, y: 624, width: 1680, height: 236 });
+
+  const whyHot = hotspot({
+    id: 'fx26-hot', name: '奔跑危险热点', x: 1712, y: 638, width: 56, height: 56, label: '为什么', labelPosition: 'left',
+    tip: '疏散时奔跑过快容易摔倒并引发踩踏，楼梯拐弯处最危险；有序快步走既快又安全，切忌推挤、逆行和折返。',
+    color: C.red, labelColor: C.ink, pulse: true, tipWidth: 300,
+  });
+  clickPop(whyHot);
+  interact(whyHot, 'doubleClick', [act.audio('fire-audio-chime', false)]);
+
+  const { prev, next } = extNav('fx26', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, barChart, barCaption, fillNode, waysCard, whyHot, prev, next, header.footer);
+
+  extEnterHeader(header);
+  animate(barChart, 'chartReveal', { startMode: 'delay', delay: 140, duration: 1000 });
+  animate(barCaption, 'fadeIn', { startMode: 'delay', delay: 200, duration: 420 });
+  animate(fillNode, 'zoomIn', { startMode: 'delay', delay: 200, duration: 540 });
+  animate(waysCard, 'riseIn', { startMode: 'delay', delay: 280, duration: 520 });
+  animate(whyHot, 'zoomIn', { startMode: 'delay', delay: 320, duration: 400 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，疏散演练不是“跑完了就算”，还要用数据复盘。看左边柱状图（示例数据）：1 楼用时 45 秒，2 楼 68 秒，3 楼 92 秒，4 楼 118 秒。为什么楼层越高用时越长？因为距离出口更远、楼梯间人流交汇更多。再算一算右侧的题：4 个班共 160 人，安全出口每分钟可通过 40 人，全部通过至少需要 160 ÷ 40 = 4 分钟；如果要在 2 分钟内疏散完，每分钟至少要过 160 ÷ 2 = 80 人；到了操场，第一件事是按班清点人数并报告，全员到齐才能解散。最后看左下角“疏散提速三招”：提前分工、低姿快走不推挤、操场清点报告。点击「为什么」热点，记住一条：疏散时不能奔跑，楼梯拐弯处最容易摔伤和踩踏。',
+    goal: '能读懂各楼层疏散用时数据，用除法计算疏散最少用时与所需通过速度，知道到操场后要清点人数并报告。',
+    points: [
+      '数据读图：楼层越高用时越长，4 楼约是 1 楼的 2.6 倍。',
+      '160 ÷ 40 = 4 分钟；160 ÷ 2 = 80 人/分钟。',
+      '到操场后按班列队清点人数并报告，全员到齐才解散。',
+      '提速三招：提前分工、低姿快走不推挤、操场清点报告。',
+    ],
+    question: '为什么疏散演练要求“快走不奔跑”？',
+    answer: '奔跑容易摔倒，楼梯拐弯处还会引发连锁跌倒（踩踏）；有序快步走既能保证速度，又能守住安全，还能让队伍不断流。',
+    operation: '读柱状图说出楼层用时差异；完成三道填空并提交；点击「为什么」热点查看奔跑的危险；点「下一页」进入烟气蔓延数据。',
+    transition: '人走多快可以算，烟走多快呢？下一页面用折线图看烟气层下降的速度。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 27 烟气蔓延数据
+
+function buildExtSmoke(): Page {
+  const p = page(
+    'fire-ext-smoke',
+    '烟气蔓延数据',
+    { type: 'gradient', color: '#F6F7F4', color2: '#E7ECE7', angle: 160 },
+    { type: 'wipe', duration: 520, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx27', '27 / 30', '08 实战 · 烟气蔓延数据 · SMOKE & TIME', '烟气蔓延数据：起火几分钟后，烟气会压到多低？', '看烟气层高度随时间变化的折线图，拖动“起火已过去几分钟”滑块预测危险，再做一道读数题。');
+
+  const lineChart = chart({
+    id: 'fx27-chart', name: '烟气层高度折线图',
+    x: 120, y: 190, width: 740, height: 400,
+    chartType: 'line',
+    title: '烟气层高度随时间变化（米，示例数据）',
+    categories: ['0 分', '1 分', '2 分', '3 分', '4 分', '5 分'],
+    series: [{ name: '烟气层高度', values: [3.0, 2.6, 2.0, 1.3, 0.8, 0.3], color: C.orange }],
+    options: {
+      palette: [C.orange, C.red, C.green, '#9AA0A8'],
+      showLegend: false, showValues: true, showGrid: true, showAxis: true,
+      yMin: 0, yMax: 3.2, smooth: true, pointRadius: 6, valuePrefix: '', valueSuffix: ' m',
+      fontSize: 15, titleSize: 20, titleColor: C.ink, textColor: C.body,
+      axisColor: '#C9BFB0', gridColor: '#EEE8DE', barRadius: 8,
+      background: '#FFFFFF', radius: 24, padding: 26, legendPosition: 'top',
+    },
+    shadow: cardShadow,
+  });
+  const chartCaption = t({
+    id: 'fx27-chart-cap', name: '折线图读图提示', x: 120, y: 598, width: 740, height: 44,
+    text: '读图：起火 3 分钟后烟气层降到约 1.3 米，已经低于成人站立高度；5 分钟后只剩约 0.3 米——留给你的时间只有几分钟。',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', lineHeight: 1.45, wrap: true },
+  });
+
+  const flipCard = flip({
+    id: 'fx27-flip', name: '翻转卡 · 烟气为什么下压',
+    x: 120, y: 656, width: 740, height: 200,
+    radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面', shadow: cardShadow,
+    front: { title: '为什么烟气会“压下来”？', body: '热烟气明明往上飘，怎么越积越低？\n点击翻面看原因。', background: '#FFF7E8', color: C.ink, accent: C.orangeDeep },
+    back: { title: '上升遇冷、顶棚积聚后向下压', body: '热烟气上升碰到顶棚后向四周扩散、冷却下沉，逐渐形成越来越厚的烟气层；层越低，能见度越差、毒气越浓。', background: '#7A4A0E', color: C.onDark, accent: C.yellow },
+  });
+  hoverLift(flipCard);
+
+  const evSmokeSlider = slider({
+    id: 'fx27-slider', name: '起火时长滑块', x: 20, y: 48, width: 560, height: 96,
+    label: '起火已过去几分钟', min: 0, max: 5, step: 1, value: 0, unit: '分钟', decimals: 0,
+    showValue: true, variableName: 'fire_smoke_min', syncFromVariable: true,
+    trackColor: '#EEF1EE', fillColor: C.orange, thumbColor: C.red, textColor: C.ink, fontSize: 18,
+  });
+  const sliderCard = group([
+    extCard('fx27-slider-bg', 0, 0, 900, 210, C.card, C.rule, 24),
+    t({ id: 'fx27-slider-title', name: '滑块卡片标题', x: 20, y: 10, width: 700, height: 34, text: '拖动滑块：起火已经过去几分钟？', style: { fontSize: 20, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    evSmokeSlider,
+    t({
+      id: 'fx27-readout', name: '烟气危险动态判定', x: 20, y: 150, width: 860, height: 46,
+      text: "{{fire_smoke_min <= 1 ? '烟气层还高：立即低姿撤离！' : (fire_smoke_min <= 2 ? '烟气快速下降：弯腰捂鼻，沿指示快走' : (fire_smoke_min <= 3 ? '烟气层约 1.3 米：已低于站立高度，必须弯腰低姿' : '浓烟压顶：能见度极低，无法撤离时退回房间关门固守待援'))}}",
+      style: { fontSize: 19, fontWeight: 700, color: C.redDeep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+  ], { id: 'fx27-slider-card', name: '起火时长滑块卡', x: 900, y: 190, width: 900, height: 210 });
+
+  const quizNode = quiz({
+    id: 'fx27-quiz',
+    name: '烟气层读数选择题',
+    x: 900, y: 430, width: 900, height: 400,
+    prefix: '',
+    question: '根据折线图，起火 3 分钟后烟气层大约降到多高？',
+    options: [
+      { id: 'fx27-opt-a', text: '约 2.6 米', correct: false },
+      { id: 'fx27-opt-b', text: '约 1.3 米', correct: true },
+      { id: 'fx27-opt-c', text: '约 0.3 米', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'fire_smoke_quiz',
+    explanation: '3 分钟对应约 1.3 米；1 分钟约 2.6 米，5 分钟约 0.3 米。3 分钟时烟气已经低于成人站立高度。',
+    correctText: '读图正确！3 分钟约 1.3 米，已低于站立高度。',
+    wrongText: '再看横轴找到“3 分”，沿竖线找到曲线上的点，再读纵轴数值。',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      optionBg: '#F6F7F4', optionHoverBg: '#EBF0EA', accent: C.orangeDeep,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 20, questionSize: 23, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const { prev, next } = extNav('fx27', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, lineChart, chartCaption, flipCard, sliderCard, quizNode, prev, next, header.footer);
+
+  extEnterHeader(header);
+  animate(lineChart, 'chartReveal', { startMode: 'delay', delay: 140, duration: 1000 });
+  animate(chartCaption, 'fadeIn', { startMode: 'delay', delay: 200, duration: 420 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 260, duration: 500 });
+  animate(sliderCard, 'riseIn', { startMode: 'delay', delay: 200, duration: 520 });
+  animate(quizNode, 'slideInRight', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，火灾中最危险的往往不是火焰，而是烟气。看左侧折线图（示例数据）：起火 0 分钟时烟气层在 3 米高，1 分钟降到约 2.6 米，2 分钟约 2.0 米，3 分钟约 1.3 米，4 分钟约 0.8 米，5 分钟只剩约 0.3 米。也就是说，短短 3 分钟，烟气层就已经低于成年人站立的高度。请同学拖动右侧滑块，从 0 分钟拖到 5 分钟，看下方判定从“立即低姿撤离”变成“必须弯腰低姿”，再到“浓烟压顶、退回房间固守待援”。再完成选择题：3 分钟后烟气层大约降到多高？答案是约 1.3 米。翻卡告诉我们为什么烟会“压下来”：热烟气上升遇顶棚后扩散冷却下沉，形成越来越厚的烟气层。请大家记住：烟气往上走、人往下走，越早撤离越安全。',
+    goal: '能读懂烟气层高度随时间变化的折线图，用滑块模拟不同时间点的危险等级，理解“烟气向上聚集、低姿快速撤离”的科学依据。',
+    points: [
+      '烟气层高度随时间下降：1 分钟约 2.6 米，3 分钟约 1.3 米，5 分钟约 0.3 米。',
+      '3 分钟后烟气层低于站立高度，必须弯腰低姿、湿毛巾捂口鼻。',
+      '烟气上升遇顶棚后扩散冷却下沉，形成越来越厚的烟气层。',
+      '能见度极低无法撤离时，退回房间关门堵缝、窗口呼救。',
+    ],
+    question: '如果起火 4 分钟后你还在教室里，烟气层约多高？这时该怎么走？',
+    answer: '约 0.8 米，已经低于课桌高度附近；必须弯腰低姿甚至匍匐，最好贴近地面沿墙沿绿色指示撤离，不能再直立行走。',
+    operation: '读折线图说出各时间点烟气层高度；拖动「起火已过去几分钟」滑块观察动态判定；完成读数选择题；翻卡查看烟气下压原理；点「下一页」进入安全承诺投票。',
+    transition: '数据和原理都看清了，最后我们来投一票：家里的第一件消防准备，你会选什么？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 28 安全承诺投票计票
+
+function buildExtVote(): Page {
+  const p = page(
+    'fire-ext-vote',
+    '安全承诺投票计票',
+    { type: 'gradient', color: '#FAF6EF', color2: '#EFE6D7', angle: 158 },
+    { type: 'circle', duration: 560, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx28', '28 / 30', '08 实战 · 安全承诺投票 · CLASS VOTE', '安全承诺投票：家里最该先做哪一件消防准备？', '四选一投票：点选项投票，可多次点击累计票数；右侧实时显示票数与领先选项，点「重置投票」清零。');
+
+  const questionBanner = group([
+    extCard('fx28-banner-bg', 0, 0, 1680, 110, C.night2, C.nightLine, 22),
+    t({ id: 'fx28-banner-title', name: '投票问题标题', x: 28, y: 14, width: 1620, height: 42, text: '投票问题：如果只能先做一件家庭消防准备，你选哪一件？为什么？', style: { fontSize: 25, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx28-banner-sub', name: '投票方式说明', x: 28, y: 60, width: 1620, height: 34, text: '课堂上可请同学举手，老师按票数多次点击对应选项累计；也可以每位同学点一次表达自己的选择。', style: { fontSize: 17, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ], { id: 'fx28-banner', name: '投票问题横幅', x: 120, y: 186, width: 1680, height: 110 });
+
+  const voteSpecs = [
+    { key: 'A', label: 'A 装一个烟雾报警器', icon: 'bell', x: 120, bg: C.red, hover: '#EE5248', text: '#FFFFFF' },
+    { key: 'B', label: 'B 备一具灭火器', icon: 'fire', x: 540, bg: C.orange, hover: '#FFA84A', text: '#231400' },
+    { key: 'C', label: 'C 画一张家庭逃生路线图', icon: 'home', x: 960, bg: C.green, hover: '#2DB56E', text: '#FFFFFF' },
+    { key: 'D', label: 'D 做一次燃气安全检查', icon: 'shield', x: 1380, bg: C.night2, hover: C.night3, text: C.onDark },
+  ];
+  const voteButtons = voteSpecs.map((spec) => {
+    const node = btn({
+      id: `fx28-vote-${spec.key}`, name: `投票选项 ${spec.key}`, x: spec.x, y: 330, width: 390, height: 100,
+      label: spec.label, icon: spec.icon, iconPosition: 'left', hoverEffect: 'scale',
+      style: { background: spec.bg, hoverBackground: spec.hover, textColor: spec.text, fontSize: 21, fontWeight: 800, radius: 22, borderColor: spec.bg, borderWidth: 0, paddingX: 18 },
+    });
+    interact(node, 'click', [
+      act.addVar(`fire_vote_${spec.key.toLowerCase()}`, '1'),
+      act.setVar('fire_vote_choice', spec.key),
+      act.audio('fire-audio-click', false),
+    ]);
+    bindPress(node, pressClip(node));
+    return node;
+  });
+  void voteButtons;
+
+  const tallyHot = hotspot({
+    id: 'fx28-hot', name: '计票说明热点', x: 1584, y: 14, width: 56, height: 56, label: '说明', labelPosition: 'left',
+    tip: '每点击一次选项，该选项票数就 +1，可以多次点击累计；动态文本会实时显示四选项票数、当前领先项和我的一票；点「重置投票」清零。',
+    color: C.orange, labelColor: C.onDark, pulse: true, tipWidth: 320,
+  });
+  clickPop(tallyHot);
+
+  const tallyPanel = group([
+    extCard('fx28-tally-bg', 0, 0, 1680, 250, C.night2, C.nightLine, 26),
+    t({ id: 'fx28-tally-title', name: '计票标题', x: 28, y: 14, width: 400, height: 36, text: '实时计票 · LIVE TALLY', style: { fontSize: 20, fontWeight: 800, color: C.orange, letterSpacing: 2, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    tallyHot,
+    t({
+      id: 'fx28-tally-counts', name: '四选项票数动态文本', x: 28, y: 60, width: 1500, height: 44,
+      text: '得票：A 烟雾报警器 {{fire_vote_a}} 票 · B 灭火器 {{fire_vote_b}} 票 · C 逃生路线图 {{fire_vote_c}} 票 · D 燃气检查 {{fire_vote_d}} 票',
+      style: { fontSize: 22, fontWeight: 700, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+    t({
+      id: 'fx28-tally-leader', name: '领先选项动态文本', x: 28, y: 112, width: 1500, height: 48,
+      text: "{{fire_vote_a + fire_vote_b + fire_vote_c + fire_vote_d == 0 ? '暂无投票 · 点击上方任一选项开始计票' : fire_vote_a >= fire_vote_b && fire_vote_a >= fire_vote_c && fire_vote_a >= fire_vote_d ? '当前领先：A · 烟雾报警器' : fire_vote_b >= fire_vote_c && fire_vote_b >= fire_vote_d ? '当前领先：B · 灭火器' : fire_vote_c >= fire_vote_d ? '当前领先：C · 家庭逃生路线图' : '当前领先：D · 燃气安全检查'}}",
+      style: { fontSize: 26, fontWeight: 800, color: C.yellow, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+    t({
+      id: 'fx28-tally-mine', name: '我的一票动态文本', x: 28, y: 170, width: 1500, height: 44,
+      text: "我的一票：{{fire_vote_choice == 'A' ? 'A · 装一个烟雾报警器' : fire_vote_choice == 'B' ? 'B · 备一具灭火器' : fire_vote_choice == 'C' ? 'C · 画一张家庭逃生路线图' : fire_vote_choice == 'D' ? 'D · 做一次燃气安全检查' : '尚未投票'}}",
+      style: { fontSize: 20, fontWeight: 600, color: C.onDarkSoft, valign: 'middle', wrap: false, lineHeight: 1.3 },
+    }),
+  ], { id: 'fx28-tally', name: '实时计票面板', x: 120, y: 470, width: 1680, height: 250 });
+
+  const promiseCard = group([
+    extCard('fx28-promise-bg', 0, 0, 1680, 130, C.orangePale, '#F2C98A', 22),
+    icon({ id: 'fx28-promise-icon', name: '承诺图标', x: 22, y: 40, width: 50, height: 50, icon: 'heart', color: C.red, strokeWidth: 2.2, background: { type: 'solid', color: '#FFFFFF' }, radius: 14 }),
+    t({ id: 'fx28-promise-title', name: '承诺延伸标题', x: 86, y: 16, width: 1540, height: 38, text: '投完票，也把承诺带回家', style: { fontSize: 21, fontWeight: 800, color: C.goldInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'fx28-promise-body', name: '承诺延伸正文', x: 86, y: 58, width: 1540, height: 56, text: '不管选哪一项，回家都和爸爸妈妈一起做到：装好烟雾报警器、备好灭火器、画好家庭逃生路线图、定期检查燃气，并约定一个小区集合地点。', style: { fontSize: 17, fontWeight: 500, color: C.goldInk, lineHeight: 1.5, wrap: true } }),
+  ], { id: 'fx28-promise', name: '承诺延伸卡', x: 120, y: 740, width: 1680, height: 130 });
+
+  const resetBtn = extResetBtn(
+    'fx28',
+    [['fire_vote_a', '0'], ['fire_vote_b', '0'], ['fire_vote_c', '0'], ['fire_vote_d', '0'], ['fire_vote_choice', '']],
+    { x: 470, y: 916, width: 190, label: '重置投票' },
+  );
+  const hint = t({
+    id: 'fx28-hint', name: '操作提示', x: 690, y: 926, width: 900, height: 40,
+    text: '点选项投票（可多次累计票数）；点「重置投票」清零；点击「说明」热点看计票规则。',
+    style: { fontSize: 18, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const { prev, next } = extNav('fx28', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fire_vote_a', '0'),
+    act.setVar('fire_vote_b', '0'),
+    act.setVar('fire_vote_c', '0'),
+    act.setVar('fire_vote_d', '0'),
+    act.setVar('fire_vote_choice', ''),
+  ]);
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    questionBanner, ...voteButtons, tallyPanel, promiseCard,
+    resetBtn, hint, prev, next, header.footer,
+  );
+
+  extEnterHeader(header);
+  animate(questionBanner, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  voteButtons.forEach((node) => {
+    animate(node, 'zoomIn', { startMode: 'delay', delay: 200, duration: 460 });
+  });
+  animate(tallyPanel, 'riseIn', { startMode: 'delay', delay: 260, duration: 520 });
+  animate(promiseCard, 'riseIn', { startMode: 'delay', delay: 320, duration: 480 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 480, duration: 380 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，学完这么多消防本领，我们来投一票：如果只能先做一件家庭消防准备，你会选哪一件？A 装一个烟雾报警器；B 备一具灭火器；C 画一张家庭逃生路线图；D 做一次燃气安全检查。请同学们举手表达选择，老师按举手人数多次点击对应选项来累计票数。每点一次，选项票数 +1，“得票”一行实时刷新；“当前领先”会自动算出得票最多的选项；下方“我的一票”显示你最后一次的选择。投完后请学生说说理由——烟雾报警器能最早发现火情；灭火器能扑救初起火灾；逃生路线图让全家知道怎么走；燃气检查能从源头消除隐患。其实四件事都重要，回家可以和爸爸妈妈一起完成。点「重置投票」可以清零重新投。',
+    goal: '通过投票与实时计票表达对家庭消防准备优先级的判断，并说明理由；能看懂票数、领先项与我的一票等动态数据。',
+    points: [
+      '四个选项对应四件家庭消防准备：烟雾报警器、灭火器、逃生路线图、燃气检查。',
+      '每次点击选项，变量 fire_vote_a/b/c/d 累加 1；动态文本实时显示票数。',
+      '“当前领先”通过比较四个票数得出；全为 0 时提示“暂无投票”。',
+      '四个人选项都重要，回家和爸爸妈妈一起完成并约定集合地点。',
+    ],
+    question: '你认为“最早发现火情”和“扑灭初起火灾”哪个更重要？为什么？',
+    answer: '开放回答。烟雾报警器能更早发现火情，为撤离和报警争取时间；灭火器适合扑救初起小火。两者互补，条件允许时应同时准备。',
+    operation: '点击 A / B / C / D 选项投票，观察“得票”“当前领先”“我的一票”动态变化；多次点击同一选项累计票数；点「重置投票」清零；点击「说明」热点查看计票规则；点「下一页」进入综合复盘。',
+    transition: '投完票，我们进入最后一页复盘：把 30 页的知识收成四个关键词，再做一条课后行动。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 29 综合复盘闯关
+
+function buildExtReview(): Page {
+  const p = page(
+    'fire-ext-review',
+    '综合复盘闯关',
+    { type: 'gradient', color: '#F7F5EF', color2: '#EAE4D8', angle: 160 },
+    { type: 'blinds', duration: 460, easing: 'easeInOutCubic' },
+  );
+
+  const header = extHeader('fx29', '29 / 30', '08 实战 · 综合复盘闯关 · FINAL REVIEW', '综合复盘：四个关键词，把 30 页的安全课装进脑子', '回顾识隐患、会报警、能逃生、不盲从四个关键词，完成一道综合选择题，再选一条课后行动带回家。');
+
+  const tabsNode = tabs({
+    id: 'fx29-tabs', name: '四个关键词标签页',
+    x: 120, y: 190, width: 780, height: 470,
+    activeIndex: 0, layout: 'left',
+    items: [
+      { id: 'fx29-tab-1', label: '识隐患', title: '识隐患 · 查在前头', body: '插座不过载、明火不靠近可燃物、疏散通道不堆物、电动车电池不进楼——发现隐患早报告、早整改，把火灾挡在发生之前。', icon: 'search' },
+      { id: 'fx29-tab-2', label: '会报警', title: '会报警 · 说清四要素', body: '火警 119：说清地址 → 说明火情与被困 → 报姓名电话 → 路口接应；不谎报、不抢先挂电话，报警后保持电话畅通。', icon: 'bell' },
+      { id: 'fx29-tab-3', label: '能逃生', title: '能逃生 · 先判后动', body: '开门先试门温；浓烟中湿毛巾捂口鼻、弯腰低姿走楼梯，不乘电梯、不跳楼；门烫固守待援，关门堵缝、窗口呼救并拨 119。', icon: 'arrowDown' },
+      { id: 'fx29-tab-4', label: '不盲从', title: '不盲从 · 科学处置', body: '油锅起火不浇水、盖锅盖；电器起火先断电；用过的灭火器要报告补充；用知识代替“想当然”，不传谣、不慌乱。', icon: 'lightbulb' },
+    ],
+    style: {
+      accent: C.red, cardBg: '#FFFFFF', cardBorder: C.rule, tabBg: '#F1ECE2',
+      activeTabColor: C.redDeep, tabColor: C.body, titleColor: C.ink, bodyColor: C.body,
+      tabRadius: 12, cardRadius: 22, fontSize: 18, titleSize: 22, tabSize: 17,
+    },
+    shadow: cardShadow,
+  });
+
+  const quizNode = quiz({
+    id: 'fx29-quiz',
+    name: '综合复盘选择题',
+    x: 940, y: 190, width: 860, height: 420,
+    prefix: '',
+    question: '综合题：下面哪一组做法全部正确？',
+    options: [
+      { id: 'fx29-opt-a', text: '发现火情 → 先拿书包 → 乘电梯下楼', correct: false },
+      { id: 'fx29-opt-b', text: '发现火情 → 呼喊并拨 119 → 湿毛巾捂口鼻低姿走楼梯 → 操场集合清点', correct: true },
+      { id: 'fx29-opt-c', text: '发现火情 → 躲进卫生间锁门 → 打开窗跳下', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'fire_review_quiz',
+    explanation: '正确顺序：先报警呼救 → 湿毛巾捂口鼻低姿走楼梯 → 到操场按班清点。不拿财物、不乘电梯、不跳楼。',
+    correctText: '答对了！报警、低姿撤离、到场清点，一步不落。',
+    wrongText: '再想想：哪一组既报警、又低姿撤离，还到操场清点了人数？',
+    style: {
+      questionColor: C.ink, textColor: C.body, cardBg: '#FFFFFF', cardBorder: C.rule,
+      optionBg: '#FBF6EF', optionHoverBg: '#F6EAD9', accent: C.red,
+      correctColor: C.green, wrongColor: C.redDeep, fontSize: 19, questionSize: 23, radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  const actionCard = group([
+    extCard('fx29-action-bg', 0, 0, 860, 240, C.night2, C.nightLine, 24),
+    t({ id: 'fx29-action-title', name: '课后行动标题', x: 28, y: 14, width: 800, height: 38, text: '课后行动清单：选一条今天就做', style: { fontSize: 21, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    ...([
+      ['home', '和爸爸妈妈一起查一查家里的插线板和电动车充电位置'],
+      ['flag', '画一张家庭逃生路线图，并约定小区的集合地点'],
+      ['users', '把灭火器“提、拔、握、压、扫”五字诀教给家人'],
+    ] as [string, string][]).flatMap(([iconName, text], index) => [
+      icon({ id: `fx29-action-icon-${index + 1}`, name: `行动图标 ${index + 1}`, x: 28, y: 66 + index * 54, width: 32, height: 32, icon: iconName, color: C.orange, strokeWidth: 2.2 }),
+      t({ id: `fx29-action-text-${index + 1}`, name: `行动条目 ${index + 1}`, x: 74, y: 62 + index * 54, width: 760, height: 42, text, style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    ]),
+  ], { id: 'fx29-action', name: '课后行动清单卡', x: 940, y: 640, width: 860, height: 240 });
+
+  const backBtn = extGoBtn('fx29-back', '回到情景闯关再练一次', 120, 700, 330, 64, 'fire-page-challenge', C.night2, C.night3, C.onDark);
+  const backNote = t({
+    id: 'fx29-back-note', name: '复盘提示', x: 470, y: 712, width: 430, height: 40,
+    text: '还想再练？回到第 10 页情景闯关，也可点「下一页」进入课堂小结。',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: true },
+  });
+
+  const { prev, next } = extNav('fx29', { nextAccent: C.red, nextHover: '#EE5248', nextText: '#FFFFFF' });
+
+  add(
+    p, header.kicker, header.num, header.title, header.sub,
+    tabsNode, quizNode, actionCard, backBtn, backNote,
+    prev, next, header.footer,
+  );
+
+  extEnterHeader(header);
+  animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 560 });
+  animate(quizNode, 'slideInRight', { startMode: 'delay', delay: 200, duration: 560 });
+  animate(actionCard, 'riseIn', { startMode: 'delay', delay: 260, duration: 520 });
+  animate(backBtn, 'zoomIn', { startMode: 'delay', delay: 320, duration: 440 });
+  animate(backNote, 'fadeIn', { startMode: 'delay', delay: 320, duration: 400 });
+  animate(prev, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(next, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(header.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  animate(header.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们，30 页的安全课即将收尾，我们用四个关键词做一次复盘。请看左侧标签页：识隐患——插座不过载、明火远离可燃物、通道不堆物、电动车电池不进楼；会报警——火警 119，说清地址 → 火情与被困 → 姓名电话 → 路口接应；能逃生——开门先试门温，浓烟低姿捂鼻走楼梯，门烫固守待援、窗口呼救；不盲从——油锅起火不浇水、电器起火先断电、用过的灭火器要报告补充。接着完成右侧综合题：哪一组做法全部正确？答案是 B——呼喊并拨 119 → 湿毛巾捂口鼻低姿走楼梯 → 操场集合清点。A 选项先拿书包还乘电梯，C 选项锁门跳楼，都危险。最后看课后行动清单，请每位同学选一条今天就做：查家里的插线板与电动车充电位置、画家庭逃生路线图并约定集合地点、把五字诀教给家人。点「回到情景闯关再练一次」可以再练，点「下一页」进入课堂小结与安全承诺。',
+    goal: '用四个关键词串联全课要点，完成综合判断题，并把消防知识转化为三条可执行的课后行动。',
+    points: [
+      '识隐患：查插座、远明火、清通道、电动车电池不进楼。',
+      '会报警：119，地址 → 火情 → 姓名电话 → 路口接应。',
+      '能逃生：试门温、低姿捂鼻走楼梯、门烫固守待援。',
+      '不盲从：油锅不浇水、电器先断电、用过的灭火器要报告补充。',
+      '课后行动：查隐患、画路线、教家人五字诀。',
+    ],
+    question: '把今天学到的知识浓缩成一句口诀，你会怎么说？',
+    answer: '开放回答。例如“识隐患、会报警、能逃生、不盲从：先报警、先撤离、不慌张”。',
+    operation: '切换左侧四个关键词标签页；完成右侧综合选择题；阅读课后行动清单；点击「回到情景闯关再练一次」返回第 10 页；点「下一页」进入第 30 页课堂小结与安全承诺。',
+    transition: '最后，让我们一起做出安全承诺，把今天学到的本领带回家。',
+  });
+  return p;
+}
+
 // ---------------------------------------------------------------- 项目导出
-/** 创建“火场逃生：校园消防安全情景课”互动课件模板项目（11 页，1920×1080） */
+/** 创建“火场逃生：校园消防安全情景课”互动课件模板项目（30 页，1920×1080） */
 export function createFireSafetyTemplate(): Project {
   const pages: Page[] = [
     buildCoverPage(),
@@ -5529,13 +8456,32 @@ export function createFireSafetyTemplate(): Project {
     buildHomePage(),
     buildMythsPage(),
     buildChallengePage(),
+    buildExtChapter06(),
+    buildExtFacilities(),
+    buildExtSigns(),
+    buildExtMatch(),
+    buildExtChapter07(),
+    buildExtKitchen(),
+    buildExtEv(),
+    buildExtReportGame(),
+    buildExtBranch(),
+    buildExtOil(),
+    buildExtCode(),
+    buildExtChapter08(),
+    buildExtMole(),
+    buildExtQuick(),
+    buildExtGear(),
+    buildExtEvac(),
+    buildExtSmoke(),
+    buildExtVote(),
+    buildExtReview(),
     buildSummaryPage(),
   ];
 
   const project = makeProject({
     name: '火场逃生：校园消防安全情景课',
     description:
-      '面向中小学安全教育主题班会的互动课件：从火灾危害与隐患搜查、正确报警 119、灭火器五字诀、逃生姿势与路线、校园疏散演练、家庭消防计划、常见误区辨析，到情景闯关与安全承诺，11 页把消防安全知识讲清、练熟、记牢。',
+      '面向中小学安全教育主题班会的互动课件：从火灾危害与隐患搜查、正确报警 119、灭火器五字诀、逃生姿势与路线、校园疏散演练、家庭消防计划、常见误区辨析、情景闯关，到消防设施与标识翻牌、厨房火患找茬、电动车充电安全、119 报警接力、火场抉择分支、油锅处置、火场敲击算、投票计票与安全承诺，30 页把消防安全知识讲清、练熟、记牢。',
     templateId: 'fire-safety',
     pages,
     assets: buildAssets(),
@@ -5569,6 +8515,47 @@ export function createFireSafetyTemplate(): Project {
       ['fire_challenge_done', 'false'],
       ['fire_pledge', '未承诺'],
       ['fire_summary_quiz', ''],
+      ['fire_facility_topic', ''],
+      ['fire_sign_1', '0'],
+      ['fire_sign_2', '0'],
+      ['fire_sign_3', '0'],
+      ['fire_sign_4', '0'],
+      ['fire_sign_5', '0'],
+      ['fire_sign_6', '0'],
+      ['fire_sign_flips', '0'],
+      ['fire_facility_match', ''],
+      ['fire_facility_quiz', ''],
+      ['fire_hunt_found', '0'],
+      ['fire_hunt_1', '0'],
+      ['fire_hunt_2', '0'],
+      ['fire_hunt_3', '0'],
+      ['fire_hunt_4', '0'],
+      ['fire_ev_hours', '6'],
+      ['fire_report_step', '0'],
+      ['fire_report_wrong', '0'],
+      ['fire_branch_stage', '0'],
+      ['fire_branch_pick', ''],
+      ['fire_oil_sort', ''],
+      ['fire_oil_fill', ''],
+      ['fire_code_quiz', ''],
+      ['fire_mole_hits', '0'],
+      ['fire_quick_quiz1', ''],
+      ['fire_quick_quiz2', ''],
+      ['fire_quick_quiz3', ''],
+      ['fire_gear_1', '0'],
+      ['fire_gear_2', '0'],
+      ['fire_gear_3', '0'],
+      ['fire_gear_4', '0'],
+      ['fire_gear_flips', '0'],
+      ['fire_evac_fill', ''],
+      ['fire_smoke_min', '0'],
+      ['fire_smoke_quiz', ''],
+      ['fire_vote_a', '0'],
+      ['fire_vote_b', '0'],
+      ['fire_vote_c', '0'],
+      ['fire_vote_d', '0'],
+      ['fire_vote_choice', ''],
+      ['fire_review_quiz', ''],
     ),
   });
 
@@ -5594,22 +8581,41 @@ export function createFireSafetyTemplate(): Project {
       pathNode('lp-fire-7', '课堂小结', 'fire-page-summary'),
     ],
     chapters: {
-      'fire-page-hazards': { index: '01', total: '05', title: '识险', subtitle: '火源隐患大搜查' },
-      'fire-page-report': { index: '02', total: '05', title: '报警', subtitle: '119 四要素' },
-      'fire-page-extinguisher': { index: '03', total: '05', title: '控火', subtitle: '灭火器使用' },
-      'fire-page-escape': { index: '04', total: '05', title: '脱险疏散', subtitle: '逃生姿势与 90 秒演练' },
-      'fire-page-challenge': { index: '05', total: '05', title: '情景闯关', subtitle: '四关连闯检验成果' },
+      'fire-page-hazards': { index: '01', total: '08', title: '识险', subtitle: '火源隐患大搜查' },
+      'fire-page-report': { index: '02', total: '08', title: '报警', subtitle: '119 四要素' },
+      'fire-page-extinguisher': { index: '03', total: '08', title: '控火', subtitle: '灭火器使用' },
+      'fire-page-escape': { index: '04', total: '08', title: '脱险疏散', subtitle: '逃生姿势与 90 秒演练' },
+      'fire-page-challenge': { index: '05', total: '08', title: '情景闯关', subtitle: '四关连闯检验成果' },
+      'fire-ext-ch06': { index: '06', total: '08', title: '识器', subtitle: '身边的消防设施与安全标识' },
+      'fire-ext-ch07': { index: '07', total: '08', title: '生活', subtitle: '厨房、用电与电动车安全' },
+      'fire-ext-ch08': { index: '08', total: '08', title: '实战', subtitle: '消防闯关与综合能力检验' },
     },
     transitions: {
       'fire-page-danger': 'slideLeft',
       'fire-page-drill': 'cube',
       'fire-page-home': 'blinds',
       'fire-page-myths': 'flip',
+      'fire-ext-facilities': 'zoom',
+      'fire-ext-signs': 'flip',
+      'fire-ext-match': 'push',
+      'fire-ext-kitchen': 'circle',
+      'fire-ext-ev': 'blinds',
+      'fire-ext-report-game': 'wipe',
+      'fire-ext-branch': 'slideUp',
+      'fire-ext-oil': 'slideRight',
+      'fire-ext-code': 'cube',
+      'fire-ext-mole': 'zoom',
+      'fire-ext-quick': 'slideDown',
+      'fire-ext-gear': 'flip',
+      'fire-ext-evac': 'push',
+      'fire-ext-smoke': 'wipe',
+      'fire-ext-vote': 'circle',
+      'fire-ext-review': 'blinds',
     },
     goalCard: {
       title: '目标：通关消防训练营',
-      points: ['完成险情三连答', '排好灭火器四步', '情景闯关一次答对'],
-      minutes: 40,
+      points: ['认全消防设施与标识', '找齐厨房 4 处隐患', '实战游戏全部通关'],
+      minutes: 78,
       rewardPreview: '安全小卫士徽章',
     },
     hook: { text: '火灾发生后，黄金 90 秒该做什么？', x: 160, y: 968, width: 760, height: 60, fill: '#FFD166', color: '#1B1B1B' },

@@ -156,6 +156,43 @@ export class TextureStore {
     return null;
   }
 
+  /** 获取由内联 SVG 栅格化的皮肤纹理：按缓存键去重并异步加载，完成后通知宿主重绘 */
+  getSvgTexture(cacheKey: string, svg: string, width: number, height: number): Texture | null {
+    if (typeof document === 'undefined') return null;
+    const key = `svg:${cacheKey}`;
+    const cached = this.textures.get(key);
+    if (cached) return cached;
+    if (this.pending.has(key)) return null;
+    // 大尺寸皮肤降低栅格倍率，控制显存占用
+    const ratio = width * height > 600 * 420 ? 1.5 : 2;
+    const pixelWidth = Math.max(1, Math.ceil(width * ratio));
+    const pixelHeight = Math.max(1, Math.ceil(height * ratio));
+    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const task = loadHtmlImage(dataUrl)
+      .then((image) => {
+        if (this.disposed) return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+        const context = canvas.getContext('2d');
+        if (context) {
+          context.clearRect(0, 0, pixelWidth, pixelHeight);
+          context.drawImage(image, 0, 0, pixelWidth, pixelHeight);
+        }
+        const source = new CanvasSource({ resource: canvas, resolution: 1 });
+        const texture = new Texture({ source });
+        this.textures.set(key, texture);
+        return texture;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.pending.delete(key);
+        this.notify();
+      });
+    this.pending.set(key, task);
+    return null;
+  }
+
   /** 获取内置图标纹理；pixelSize 会按 32 像素向上取整以复用缓存 */
   getIconTexture(name: string, color: string, strokeWidth: number, pixelSize: number): Texture | null {
     const bucket = Math.min(512, Math.max(64, Math.ceil(pixelSize / 32) * 32));

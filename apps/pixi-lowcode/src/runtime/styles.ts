@@ -67,6 +67,47 @@ export const PLAYER_STYLES = `
   user-select: none;
   max-width: calc(100vw - 16px);
 }
+.plc-controls.is-collapsed {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(14px) scale(0.96);
+}
+/* 角落切换小按钮：44px 点击热区、内部 24px 淡色圆点，默认低调显示 */
+.plc-controls-toggle {
+  position: absolute;
+  right: calc(4px + env(safe-area-inset-right, 0px));
+  bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background-color: rgba(8, 16, 17, 0.3);
+  background-clip: content-box;
+  color: rgba(234, 242, 239, 0.58);
+  cursor: pointer;
+  z-index: 41;
+  transition: opacity 0.22s ease, color 0.22s ease, background-color 0.22s ease, transform 0.22s ease;
+}
+.plc-controls-toggle:hover {
+  background-color: rgba(8, 16, 17, 0.56);
+  color: var(--plc-chrome-accent, #f4b740);
+}
+.plc-controls-toggle.is-open {
+  background-color: rgba(8, 16, 17, 0.56);
+  color: var(--plc-chrome-accent, #f4b740);
+}
+.plc-controls-toggle:active { transform: scale(0.92); }
+.plc-controls-toggle:focus-visible { outline: 2px solid var(--plc-chrome-accent, #f4b740); outline-offset: -4px; }
+.plc-root.plc-idle:not(.plc-keep-ui) .plc-controls-toggle {
+  opacity: 0;
+  pointer-events: none;
+}
 .plc-root.plc-idle:not(.plc-keep-ui) .plc-controls {
   opacity: 0;
   transform: translateX(-50%) translateY(10px);
@@ -548,6 +589,7 @@ export const PLAYER_STYLES = `
     scrollbar-width: none;
   }
   .plc-controls::-webkit-scrollbar { display: none; }
+  .plc-controls-toggle.is-open { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   .plc-btn { width: 44px; height: 44px; flex: none; }
   .plc-page-btn { height: 44px; padding: 0 10px; font-size: 12px; flex: none; }
   .plc-divider { margin: 0 3px; flex: none; }
@@ -892,6 +934,67 @@ export const PLAYER_STYLES = `
   background: var(--plc-accent, #1D5C54);
 }
 .plc-hud-vol:focus-visible { outline: 2px solid var(--plc-chrome-accent, #f4b740); outline-offset: 2px; border-radius: 999px; }
+/* 右下角音量坞：位于控制条「更多」圆钮左侧，收起时只保留一枚低透明小喇叭图标，悬浮 / 聚焦时向左展开音量滑块 */
+.plc-sound-dock {
+  position: absolute;
+  right: calc(52px + env(safe-area-inset-right, 0px));
+  bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  z-index: 31;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  pointer-events: none;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.plc-sound-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: rgba(8, 16, 17, 0.3);
+  color: rgba(234, 242, 239, 0.58);
+  cursor: pointer;
+  transition: color 0.22s ease, background-color 0.22s ease, transform 0.16s ease;
+}
+.plc-sound-btn:hover,
+.plc-sound-dock:hover .plc-sound-btn,
+.plc-sound-btn:focus-visible,
+.plc-sound-dock:has(:focus-visible) .plc-sound-btn {
+  background-color: rgba(8, 16, 17, 0.56);
+  color: var(--plc-chrome-accent, #f4b740);
+}
+.plc-sound-btn:active { transform: scale(0.92); }
+.plc-sound-btn:focus-visible { outline: 2px solid var(--plc-chrome-accent, #f4b740); outline-offset: 2px; }
+.plc-sound-btn.is-muted { color: var(--plc-chrome-accent, #f4b740); }
+.plc-sound-icon { display: inline-flex; align-items: center; justify-content: center; }
+.plc-sound-icon svg { display: block; }
+.plc-sound-dock .plc-hud-vol {
+  width: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: width 0.2s ease, margin 0.2s ease, opacity 0.16s ease;
+}
+.plc-sound-dock:hover .plc-hud-vol,
+.plc-sound-dock:has(:focus-visible) .plc-hud-vol {
+  width: 88px;
+  margin-right: 4px;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+/* 无悬浮能力的触屏设备：直接显示滑块，保证音量可调 */
+@media (hover: none) {
+  .plc-sound-dock .plc-hud-vol { width: 84px; margin-right: 4px; opacity: 1; visibility: visible; pointer-events: auto; }
+}
 .plc-hud-goal {
   position: absolute;
   top: calc(100% + 14px);
@@ -1587,7 +1690,7 @@ export const PLAYER_STYLES = `
   .plc-hud-combo, .plc-hud-score { padding: 6px 10px; margin-left: 6px; }
   .plc-hud-settings { height: 44px; margin-left: 6px; padding: 0 4px; }
   .plc-hud-btn { height: 44px; padding: 0 9px; margin: 0 1px; font-size: 14px; }
-  .plc-hud-vol { width: 64px; margin: 0 1px 0 4px; }
+  .plc-sound-dock { right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   .plc-hud-dot { margin-right: 14px; }
   .plc-hud-dot + .plc-hud-dot::before { width: 14px; right: 14px; }
   .plc-results-panel { padding: 24px 18px 20px; }
@@ -1600,9 +1703,9 @@ export const PLAYER_STYLES = `
   .plc-hud-goal-start { height: 50px; font-size: 18px; }
   .plc-results-badge { flex-basis: 100%; }
 }
-/* 窄屏手机：隐藏路径与音量滑块，压缩 HUD 宽度，保证 XP / 连击 / 得分 / 设置全部在屏内 */
+/* 窄屏手机：隐藏路径，压缩 HUD 宽度，保证 XP / 连击 / 得分 / 结算全部在屏内（音量坞独立在右下角，不受影响） */
 @media (max-width: 600px) {
-  .plc-hud-path, .plc-hud-vol { display: none; }
+  .plc-hud-path { display: none; }
   .plc-hud-xp { padding: 0 8px; }
   .plc-hud-level { min-width: 32px; padding: 0 7px; margin-right: 6px; }
   .plc-hud-bar { width: 84px; margin-right: 6px; }
@@ -1613,8 +1716,8 @@ export const PLAYER_STYLES = `
   .plc-hud-goal { width: min(420px, 106vw); }
 }
 /* ---------------- 动效档位（calm / off）下的 CSS 过渡降级 ---------------- */
-.plc-root:is([data-motion="calm"], [data-motion="off"]) :is(.plc-progress-bar, .plc-controls, .plc-btn, .plc-page-btn, .plc-preview-exit, .plc-narration, .plc-annot-btn, .plc-annot-color, .plc-hud-btn, .plc-hud-vol, .plc-hud-goal-start, .plc-hud-dot, .plc-results-more, .plc-results-cta, .plc-results-badge, .plc-transition-skip, .plc-guide-skip, .plc-guide-next, .plc-guide-launcher, .plc-chapter) { transition: none; }
-.plc-root[data-motion="off"] :is(.plc-controls, .plc-btn, .plc-page-btn, .plc-preview-exit, .plc-narration, .plc-annot-btn, .plc-annot-color, .plc-hud-btn, .plc-hud-vol, .plc-results-more, .plc-transition-skip, .plc-guide-skip, .plc-guide-next, .plc-guide-launcher, .plc-chapter) { animation: none; }
+.plc-root:is([data-motion="calm"], [data-motion="off"]) :is(.plc-progress-bar, .plc-controls, .plc-btn, .plc-page-btn, .plc-preview-exit, .plc-narration, .plc-annot-btn, .plc-annot-color, .plc-hud-btn, .plc-hud-vol, .plc-sound-btn, .plc-hud-goal-start, .plc-hud-dot, .plc-results-more, .plc-results-cta, .plc-results-badge, .plc-transition-skip, .plc-guide-skip, .plc-guide-next, .plc-guide-launcher, .plc-chapter, .plc-controls-toggle) { transition: none; }
+.plc-root[data-motion="off"] :is(.plc-controls, .plc-btn, .plc-page-btn, .plc-preview-exit, .plc-narration, .plc-annot-btn, .plc-annot-color, .plc-hud-btn, .plc-hud-vol, .plc-sound-btn, .plc-results-more, .plc-transition-skip, .plc-guide-skip, .plc-guide-next, .plc-guide-launcher, .plc-chapter, .plc-controls-toggle) { animation: none; }
 /* ---------------- 投影模式：HUD / 结算 / 引导 / 章节 / 目录与备注统一放大字号 ---------------- */
 .plc-root[data-projection="true"] .plc-hud-level,
 .plc-root[data-projection="true"] .plc-hud-xp-num,
@@ -1626,6 +1729,7 @@ export const PLAYER_STYLES = `
 .plc-root[data-projection="true"] .plc-hud-dot { width: 17px; height: 17px; }
 .plc-root[data-projection="true"] .plc-hud-dot-label { font-size: 17px; }
 .plc-root[data-projection="true"] .plc-hud-btn { font-size: 17px; }
+.plc-root[data-projection="true"] .plc-sound-btn { background-color: rgba(8, 16, 17, 0.5); color: rgba(234, 242, 239, 0.82); }
 .plc-root[data-projection="true"] .plc-hud-goal-title { font-size: 23px; }
 .plc-root[data-projection="true"] .plc-hud-goal-list { font-size: 18px; }
 .plc-root[data-projection="true"] .plc-hud-goal-meta { font-size: 16px; }
@@ -1700,6 +1804,7 @@ export function injectPlayerStyles(): void {
 
 /** 内置控制条 SVG 图标路径 */
 export const PLAYER_ICONS: Record<string, string> = {
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   prev: '<path d="m15 18-6-6 6-6"/>',
   next: '<path d="m9 18 6-6-6-6"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',

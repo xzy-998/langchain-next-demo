@@ -1,6 +1,6 @@
 /**
  * 模板构建函数动态加载器：首页按需 import 具体模板模块，
- * 避免首次打开首页就加载全部 20 套模板代码，减小初始包体积。
+ * 避免首次打开首页就加载全部 33 套模板代码，减小初始包体积。
  */
 
 import type { Project } from '@/shared/types';
@@ -28,6 +28,19 @@ const loaders: Record<string, () => Promise<TemplateFactory>> = {
   'python-basics': async () => (await import('./pythonBasics')).createPythonBasicsTemplate,
   'editor-onboarding': async () => (await import('./editorOnboarding')).createEditorOnboardingTemplate,
   'component-gallery': async () => (await import('./componentGallery')).createComponentGalleryTemplate,
+  'quarterly-review': async () => (await import('./quarterlyReview')).createQuarterlyReviewTemplate,
+  'ev-charging-research': async () => (await import('./evChargingResearch')).createEvChargingResearchTemplate,
+  'investment-promotion': async () => (await import('./investmentPromotion')).createInvestmentPromotionTemplate,
+  'javascript-dom': async () => (await import('./javascriptDom')).createJavascriptDomTemplate,
+  'sql-queries': async () => (await import('./sqlQueries')).createSqlQueriesTemplate,
+  'sorting-algorithms': async () => (await import('./sortingAlgorithms')).createSortingAlgorithmsTemplate,
+  'live-commerce': async () => (await import('./liveCommerce')).createLiveCommerceTemplate,
+  'ecommerce-service': async () => (await import('./ecommerceService')).createEcommerceServiceTemplate,
+  'first-aid-cpr': async () => (await import('./firstAidCpr')).createFirstAidCprTemplate,
+  'financial-statements': async () => (await import('./financialStatements')).createFinancialStatementsTemplate,
+  'contract-review': async () => (await import('./contractReview')).createContractReviewTemplate,
+  'lean-manufacturing': async () => (await import('./leanManufacturing')).createLeanManufacturingTemplate,
+  'tour-guide': async () => (await import('./tourGuide')).createTourGuideTemplate,
 };
 
 /** 按模板 ID 动态加载构建函数，未知 ID 返回 null */

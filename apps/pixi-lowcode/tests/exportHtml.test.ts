@@ -492,7 +492,7 @@ test('buildExportHtml 内联播放样式到 head 的 style 标签并转义闭合
   assert.ok(!plain.includes('plc-player-styles'), '未提供样式时不生成额外 style 标签');
 });
 
-test('20 套内置模板导出的独立 HTML 均不超过 2.0MB 且无外部资源引用', (t) => {
+test('33 套内置模板导出的独立 HTML 均不超过 4.0MB 且无外部资源引用', (t) => {
   const runtimePath = resolve(dirname(fileURLToPath(import.meta.url)), '../public/runtime/pixi-lowcode-runtime.js');
   if (!existsSync(runtimePath)) {
     t.skip('未找到已构建的播放运行时，跳过导出体积检查');
@@ -501,14 +501,14 @@ test('20 套内置模板导出的独立 HTML 均不超过 2.0MB 且无外部资�
   const runtimeCode = readFileSync(runtimePath, 'utf8');
   const cssPath = resolve(dirname(fileURLToPath(import.meta.url)), '../public/runtime/pixi-lowcode-runtime.css');
   const runtimeCss = existsSync(cssPath) ? readFileSync(cssPath, 'utf8') : '';
-  const limit = 2 * 1024 * 1024;
-  assert.equal(PROJECT_TEMPLATES.length, 20);
+  const limit = 4 * 1024 * 1024;
+  assert.equal(PROJECT_TEMPLATES.length, 33);
   for (const template of PROJECT_TEMPLATES) {
     const project = template.create();
     const options: ExportOptions = { ...BASE_OPTIONS, title: template.title };
     const html = buildExportHtml({ project, runtimeCode, runtimeCss, options });
     const bytes = utf8ByteLength(html);
-    assert.ok(bytes <= limit, `模板 ${template.id} 导出 ${(bytes / 1024).toFixed(1)}KB 超过 2.0MB 上限`);
+    assert.ok(bytes <= limit, `模板 ${template.id} 导出 ${(bytes / 1024).toFixed(1)}KB 超过 4.0MB 上限`);
     // 项目数据与运行时代码之外不得有外链脚本、样式或 @import，也不得出现网络资源 url()
     assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i, `${template.id} 含外链脚本`);
     assert.doesNotMatch(html, /<link\b[^>]*\bhref\s*=/i, `${template.id} 含外链样式`);

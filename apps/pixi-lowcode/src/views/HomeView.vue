@@ -4,7 +4,7 @@
  * 支持新建空白项目、从模板创建、导入 JSON 项目以及项目复制/导出/删除。
  */
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import HelpDialog from '@/components/HelpDialog.vue';
 import PageThumbSvg from '@/components/PageThumbSvg.vue';
@@ -14,6 +14,7 @@ import { vModalFocus } from '@/lib/modalFocus';
 import { flattenNodes } from '@/shared/animation';
 import { createProject, DEFAULT_EXPORT_OPTIONS, NODE_TYPE_LABELS } from '@/shared/defaults';
 import { formatBytes, formatRelativeTime } from '@/shared/format';
+import { getTemplateSfxProfile } from '@/shared/templateSfx';
 import type { NodeType, Project as ProjectType } from '@/shared/types';
 import { downloadHtmlFile, exportProjectHtml } from '@/lib/exportProject';
 import { getStorageInfo } from '@/lib/storage';
@@ -23,6 +24,9 @@ import { useToastStore } from '@/stores/toast';
 import { createProjectFromTemplateId } from '@/templates/loaders';
 import { PROJECT_TEMPLATE_METAS } from '@/templates/meta';
 import type { TemplateCategory, TemplateLevel, TemplateMeta } from '@/templates/types';
+
+/** 试看弹窗按需加载：首页初始包不提前下载 PixiJS 播放运行时 */
+const PreviewModal = defineAsyncComponent(() => import('@/components/PreviewModal.vue'));
 
 const router = useRouter();
 const route = useRoute();
@@ -117,6 +121,9 @@ interface DetailStats {
 }
 
 /** 详情弹窗的模板统计：页数、元素、互动点、动画片段、节点类型与素材 */
+/** 详情弹窗当前模板的专属音色说明 */
+const detailSoundProfile = computed(() => getTemplateSfxProfile(detailMeta.value?.id));
+
 const detailStats = computed<DetailStats | null>(() => {
   const project = detailProject.value;
   if (!project) return null;
@@ -287,6 +294,51 @@ async function useTemplate(template: TemplateMeta): Promise<void> {
   } finally {
     creatingId.value = null;
   }
+}
+
+// ---------------- 模板运行时试看 ----------------
+/** 当前正在试看的模板元信息（为空表示未打开试看弹窗） */
+const previewMeta = ref<TemplateMeta | null>(null);
+/** 试看使用的模板项目：直接从构建函数取得，不写入「我的项目」 */
+const previewProject = ref<ProjectType | null>(null);
+/** 正在加载试看项目的模板 ID，用于按钮禁用与加载文案 */
+const previewingId = ref<string | null>(null);
+
+/** 加载模板并打开与导出 HTML 一致的运行时试看；详情弹窗已加载同一模板时直接复用 */
+async function previewTemplate(template: TemplateMeta): Promise<void> {
+  if (previewingId.value) return;
+  const cached = detailMeta.value?.id === template.id ? detailProject.value : null;
+  if (cached) {
+    previewProject.value = cached;
+    previewMeta.value = template;
+    closeTemplateDetail();
+    return;
+  }
+  previewingId.value = template.id;
+  try {
+    const project = await createProjectFromTemplateId(template.id);
+    if (!project) throw new Error('未找到模板实现');
+    previewProject.value = project;
+    previewMeta.value = template;
+    closeTemplateDetail();
+  } catch (error) {
+    toast.error(`模板试看加载失败：${error instanceof Error ? error.message : '未知错误'}`);
+  } finally {
+    previewingId.value = null;
+  }
+}
+
+/** 关闭模板运行时试看并释放项目数据 */
+function closeTemplatePreview(): void {
+  previewMeta.value = null;
+  previewProject.value = null;
+}
+
+/** 在试看顶栏点击「使用此模板」：关闭试看并创建项目进入编辑器 */
+function usePreviewTemplate(): void {
+  const meta = previewMeta.value;
+  closeTemplatePreview();
+  if (meta) void useTemplate(meta);
 }
 
 /** 打开系统文件选择框导入项目 */
@@ -492,7 +544,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="hero-facts">
             <span class="hero-fact"><i></i>WebGL 渲染与动画引擎</span>
-            <span class="hero-fact"><i></i>20 套内置模板</span>
+            <span class="hero-fact"><i></i>33 套内置模板</span>
             <span class="hero-fact"><i></i>21 类节点组件</span>
             <span class="hero-fact"><i></i>48 种动画预设</span>
             <span class="hero-fact"><i></i>单文件离线导出</span>
@@ -614,7 +666,15 @@ onBeforeUnmount(() => {
 
         <div v-else class="template-grid">
           <article v-for="tpl in visibleTemplates" :key="tpl.id" class="tpl-card">
-            <div class="tpl-cover" :style="templateCoverStyle(tpl)" role="img" :aria-label="`${tpl.title} 模板封面`">
+            <button
+              type="button"
+              class="tpl-cover"
+              :style="templateCoverStyle(tpl)"
+              :disabled="previewingId === tpl.id"
+              :aria-label="`试看「${tpl.title}」实际运行效果`"
+              :title="`点击试看「${tpl.title}」运行效果`"
+              @click="previewTemplate(tpl)"
+            >
               <span class="tpl-cover-kicker">{{ tpl.coverKicker }}</span>
               <span class="tpl-cover-title">{{ tpl.coverTitle }}</span>
               <span class="tpl-cover-deco deco-1"></span>
@@ -625,9 +685,11 @@ onBeforeUnmount(() => {
                 <span class="tpl-cover-pages">{{ tpl.pages }} 页</span>
               </span>
               <span class="tpl-cover-cta" aria-hidden="true">
-                <UiIcon name="arrowRight" :size="16" />
+                <span v-if="previewingId === tpl.id" class="spinner tpl-cover-spinner"></span>
+                <UiIcon v-else name="play" :size="13" />
+                <span>{{ previewingId === tpl.id ? '加载中' : '试看' }}</span>
               </span>
-            </div>
+            </button>
             <div class="tpl-body">
               <div class="tpl-title-row">
                 <h3 class="tpl-title">{{ tpl.title }}</h3>
@@ -893,6 +955,10 @@ onBeforeUnmount(() => {
                 <div class="tpl-stat"><strong>{{ detailStats.types }}</strong><span>节点类型</span></div>
                 <div class="tpl-stat"><strong>{{ detailStats.assets }}</strong><span>内嵌素材</span></div>
               </div>
+              <div v-if="detailSoundProfile" class="tpl-detail-block">
+                <h4>专属音色 · {{ detailSoundProfile.label }}</h4>
+                <p class="tpl-detail-sound">{{ detailSoundProfile.summary }}</p>
+              </div>
               <div class="tpl-detail-block">
                 <h4>组件构成</h4>
                 <div class="tpl-type-chips">
@@ -916,6 +982,10 @@ onBeforeUnmount(() => {
           <span class="tpl-detail-foot-note">创建后会完整复制模板到「我的项目」，可自由编辑与导出。</span>
           <div class="tpl-detail-foot-actions">
             <button type="button" class="btn" @click="closeTemplateDetail">关闭</button>
+            <button type="button" class="btn" :disabled="previewingId === detailMeta.id" @click="previewTemplate(detailMeta)">
+              <UiIcon name="play" :size="14" />
+              <span>{{ previewingId === detailMeta.id ? '加载中…' : '运行试看' }}</span>
+            </button>
             <button type="button" class="btn btn-primary" :disabled="creatingId === detailMeta.id" @click="useTemplate(detailMeta)">
               <UiIcon name="sparkles" :size="15" />
               <span>{{ creatingId === detailMeta.id ? '创建中…' : '使用此模板' }}</span>
@@ -924,6 +994,23 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!-- 模板运行时试看：直接挂载播放运行时，不写入「我的项目」 -->
+    <Suspense v-if="previewMeta && previewProject">
+      <PreviewModal
+        :project="previewProject"
+        :title="`模板试看 · ${previewMeta.title}`"
+        action-label="使用此模板"
+        @action="usePreviewTemplate"
+        @close="closeTemplatePreview"
+      />
+      <template #fallback>
+        <div class="tpl-preview-fallback" role="status">
+          <span class="spinner"></span>
+          <span>正在准备模板试看…</span>
+        </div>
+      </template>
+    </Suspense>
 
     <HelpDialog v-if="showHelp" @close="showHelp = false" />
     <!-- 数据存储弹窗：展示当前存储后端、数据目录与占用统计 -->
@@ -1553,9 +1640,19 @@ onBeforeUnmount(() => {
   border: none;
   padding: 22px 24px;
   text-align: left;
-  cursor: default;
+  font: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
   color: #fff;
   overflow: hidden;
+}
+.tpl-cover:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+.tpl-cover:disabled {
+  cursor: progress;
 }
 .tpl-cover-kicker {
   position: relative;
@@ -1640,15 +1737,31 @@ onBeforeUnmount(() => {
   right: 20px;
   bottom: 18px;
   z-index: 2;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
   background: #fff;
   color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 16px rgba(12, 25, 24, 0.18);
   display: flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
   transition: transform 0.2s ease;
+}
+.tpl-cover-cta .ui-icon {
+  margin-right: 4px;
+}
+.tpl-cover-spinner {
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  border-width: 2px;
+  border-color: rgba(15, 46, 43, 0.22);
+  border-top-color: var(--ink);
 }
 .tpl-cover:hover .tpl-cover-cta {
   transform: translateX(4px);
@@ -2220,6 +2333,26 @@ onBeforeUnmount(() => {
 .tpl-detail-btn .ui-icon {
   margin-right: 4px;
 }
+/* 模板试看异步组件加载中的全屏占位，与预览弹窗底色一致 */
+.tpl-preview-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 8500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #0b1415;
+  color: #cfe2de;
+  font-size: 13px;
+}
+.tpl-preview-fallback .spinner {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 12px;
+  border-color: rgba(255, 255, 255, 0.18);
+  border-top-color: var(--gold);
+}
 
 /* 模板详情弹窗：加高并用单层滚动承载全部内容，缩略图每行 7 个、两行展示全部页面 */
 .tpl-detail-modal {
@@ -2404,6 +2537,12 @@ onBeforeUnmount(() => {
   margin-top: 3px;
   font-size: 10.5px;
   color: var(--muted);
+}
+.tpl-detail-sound {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-2);
 }
 .tpl-detail-block {
   margin-top: 16px;

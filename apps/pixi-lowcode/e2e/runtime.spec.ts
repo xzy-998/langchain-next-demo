@@ -87,6 +87,44 @@ test.describe('演示运行时与预览', () => {
     expect(errors).toEqual([]);
   });
 
+  test('底部控制条默认收起，点击角落小图标展开与收起', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await openTemplateEditor(page);
+    await page.locator('.header-preview').click();
+    await expect(page.locator('.preview-host .plc-root')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.preview-host .plc-stage > canvas:not(.plc-annot-canvas)')).toBeVisible({ timeout: 30_000 });
+    const bar = page.locator('.preview-host .plc-controls');
+    const toggle = page.locator('.preview-host .plc-controls-toggle');
+
+    // 默认收起：控制条不可见、不参与无障碍树，角落小图标可见且点击热区 ≥44px
+    await expect(bar).toHaveClass(/is-collapsed/);
+    await expect(bar).not.toBeVisible();
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-label', '展开控制条');
+    const box = await toggle.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    // 点击小图标展开：控制条可见、属性同步，翻页按钮可用
+    await toggle.click();
+    await expect(bar).not.toHaveClass(/is-collapsed/);
+    await expect(bar).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAttribute('aria-label', '收起控制条');
+    await page.locator('.preview-host .plc-next').click();
+    await expect(page.locator('.preview-host .plc-page-btn')).toHaveText(/^2 \/ \d+$/);
+
+    // 再次点击小图标收起控制条
+    await toggle.click();
+    await expect(bar).toHaveClass(/is-collapsed/);
+    await expect(bar).not.toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await page.locator('.preview-close').click();
+    await expect(page.locator('.preview-modal')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test('演讲者视图：预览图、备注同步与计时控制', async ({ page }) => {
     const errors = trackPageErrors(page);
     await openTemplateEditor(page);

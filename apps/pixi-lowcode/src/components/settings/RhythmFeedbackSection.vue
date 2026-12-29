@@ -14,6 +14,7 @@ import ToggleInput from '@/components/ui/ToggleInput.vue';
 import { BEAT_DEFAULTS } from '@/shared/choreography';
 import { createDefaultGameSettings } from '@/shared/defaults';
 import { THEME_PRESET_OPTIONS, THEME_PRESETS, contrastRatio } from '@/shared/themePresets';
+import { getTemplateSfxProfile, isTemplateSfxPresetId, templateSfxOptions } from '@/shared/templateSfx';
 import type {
   FeedbackSettings,
   GameSettings,
@@ -84,6 +85,30 @@ const ACT_LABELS: Record<ResultsActId, string> = {
   xp: '第 3 幕 · XP 与徽章',
   cta: '第 4 幕 · 行动按钮',
 };
+
+/** 模板音色下拉选项：首项为跟随主题，其余为 33 套内置模板音色 */
+const soundPresetOptions = computed(() => [
+  { value: '', label: '跟随主题（不指定模板音色）' },
+  ...templateSfxOptions().map((item) => ({ value: item.value, label: item.label })),
+]);
+
+/** 当前选中的模板音色方案 */
+const activeSoundProfile = computed(() => getTemplateSfxProfile(g.value.sound.preset));
+
+/** 模板音色说明文案 */
+const soundProfileSummary = computed(() => {
+  const profile = activeSoundProfile.value;
+  return profile ? `${profile.label}：${profile.summary}` : '未指定模板音色：仅按主题预设调整增益、滤波与随机抖动。';
+});
+
+/** 切换模板音色；选择首项时移除预设，回退为主题映射 */
+function setSoundPreset(value: string | number): void {
+  const id = String(value);
+  patch('切换模板音色', (game) => {
+    if (isTemplateSfxPresetId(id)) game.sound.preset = id;
+    else delete game.sound.preset;
+  }, false);
+}
 
 /** 四幕合计时长（毫秒） */
 const totalActMs = computed(() => g.value.results.acts.reduce((sum, act) => sum + (act.enabled ? act.durationMs : 0), 0));
@@ -335,7 +360,12 @@ function patchAct(actId: ResultsActId, label: string, patchObj: Partial<{ enable
             <NumberInput :model-value="g.sound.music.volume" :min="0" :max="0.5" :step="0.02" :precision="2" :disabled="!g.sound.music.enabled" @update:model-value="(v) => patch('修改音乐音量', (game) => { game.sound.music.volume = Math.max(0, Math.min(0.5, v)); })" />
           </div>
         </div>
-        <div class="field-hint">全部音效由运行时 Web Audio 实时合成，不占素材体积；导出后左下角静音按钮可随时静音或调节音量。</div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>模板音色</span><em>{{ activeSoundProfile?.label ?? '跟随主题' }}</em></div>
+          <SelectInput :model-value="g.sound.preset ?? ''" :options="soundPresetOptions" @update:model-value="setSoundPreset" />
+          <div class="field-hint">{{ soundProfileSummary }}</div>
+        </div>
+        <div class="field-hint">全部音效由运行时 Web Audio 实时合成，不占素材体积；每套内置模板自带专属调式与音色，导出后左下角静音按钮可随时静音或调节音量。</div>
       </template>
     </div>
 

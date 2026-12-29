@@ -26,9 +26,10 @@ test.describe('导出增强', () => {
     // 导出效果预览 iframe 中播放器可运行并翻页
     const frame = page.frameLocator('.export-frame');
     await expect(frame.locator('.plc-root')).toBeVisible({ timeout: 30_000 });
-    await expect(frame.locator('.plc-page-btn')).toHaveText(/^1 \/ 11$/);
+    await expect(frame.locator('.plc-page-btn')).toHaveText(/^1 \/ 30$/);
+    await frame.locator('.plc-controls-toggle').click();
     await frame.locator('.plc-next').click();
-    await expect(frame.locator('.plc-page-btn')).toHaveText(/^2 \/ 11$/);
+    await expect(frame.locator('.plc-page-btn')).toHaveText(/^2 \/ 30$/);
 
     // 嵌入代码实时生成：地址、标题与尺寸范围钳制
     const embed = page.locator('.embed-code');
@@ -91,9 +92,10 @@ test.describe('导出增强', () => {
     await offline.goto(pathToFileURL(htmlPath).href);
     await expect(offline.locator('.plc-root')).toBeVisible({ timeout: 30_000 });
     await expect(offline.locator('.plc-stage > canvas:not(.plc-annot-canvas)')).toBeVisible({ timeout: 30_000 });
-    await expect(offline.locator('.plc-page-btn')).toHaveText(/^1 \/ 11$/);
+    await expect(offline.locator('.plc-page-btn')).toHaveText(/^1 \/ 30$/);
+    await offline.locator('.plc-controls-toggle').click();
     await offline.locator('.plc-next').click();
-    await expect(offline.locator('.plc-page-btn')).toHaveText(/^2 \/ 11$/);
+    await expect(offline.locator('.plc-page-btn')).toHaveText(/^2 \/ 30$/);
     // 游戏化运行时随导出文件离线可用：HUD 在第 2 页显示、静音按钮与读屏状态区存在
     await expect(offline.locator('.plc-hud')).toBeVisible({ timeout: 15_000 });
     await expect(offline.locator('.plc-mute')).toHaveCount(1);
@@ -113,7 +115,7 @@ test.describe('导出增强', () => {
   });
 
   test('导出 PDF 打印页与逐页 PNG 图片', async ({ page, context }, testInfo) => {
-    test.setTimeout(180_000);
+    test.setTimeout(300_000);
     const errors = trackPageErrors(page);
     // 避免无头环境弹出系统打印对话框，同时记录自动打印是否被触发
     await context.addInitScript(() => {
@@ -149,14 +151,14 @@ test.describe('导出增强', () => {
       page.locator('.export-pdf-btn').click(),
     ]);
     await printPage.waitForLoadState('domcontentloaded');
-    await expect(printPage.locator('.print-sheet')).toHaveCount(11, { timeout: 120_000 });
+    await expect(printPage.locator('.print-sheet')).toHaveCount(30, { timeout: 180_000 });
     const imgPrefixes = await printPage
       .locator('.print-sheet img')
       .evaluateAll((els) => els.map((el) => (el as HTMLImageElement).src.slice(0, 22)));
-    expect(imgPrefixes.length).toBe(11);
+    expect(imgPrefixes.length).toBe(30);
     expect(imgPrefixes.every((prefix) => prefix === 'data:image/png;base64,')).toBe(true);
     await expect(printPage.locator('.print-toolbar')).toContainText('光合作用');
-    await expect(printPage.locator('.print-toolbar-hint')).toContainText('共 11 页');
+    await expect(printPage.locator('.print-toolbar-hint')).toContainText('共 30 页');
     await expect(page.locator('.toast-item').last()).toContainText('已生成打印预览');
     await expect
       .poll(async () => printPage.evaluate(() => (window as unknown as { __printCalled?: boolean }).__printCalled === true), {

@@ -3,9 +3,12 @@
  * 运行时在 clickable 为真时可点击步骤切换当前高亮，并把步骤索引写入项目变量。
  */
 
-import { Container, Graphics, Rectangle } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite } from 'pixi.js';
+import { mixHex } from '@/shared/palette';
 import type { StepperNode } from '@/shared/types';
 import { clearContainer, createText, roundRectPath } from './draw';
+import { buildPlayCardSkinSvg, playCardSkinKey, type PlayCardSkinInput } from './playSkin';
+import { bindSkinSprite, createSkinSlot } from './skinSlot';
 import { createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -27,6 +30,7 @@ function drawCheckMark(g: Graphics, cx: number, cy: number, radius: number, colo
 export function createStepperView(node: StepperNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
+  const skinSlot = createSkinSlot(ctx);
   const { width: W, height: H, style, steps } = node;
   const horizontal = node.orientation !== 'vertical';
   const count = steps.length;
@@ -62,6 +66,32 @@ export function createStepperView(node: StepperNode, ctx: SceneBuildContext): No
 
     const radiusLimit = horizontal ? Math.min(W / count / 2, H / 2) : Math.min(W / 2, H / count / 2);
     const cardRadius = Math.max(0, Math.min(style.radius, radiusLimit));
+    // 步骤卡片几何（横向 / 纵向共用同一套材质尺寸）
+    const cardW = horizontal ? Math.max(1, cellSize - 12) : Math.max(1, W - 12);
+    const cardH = horizontal ? Math.max(1, H - 12) : Math.max(1, cellSize - 12);
+    const stepCardRadius = Math.min(cardRadius, cardW / 2, cardH / 2);
+    const skinInput: PlayCardSkinInput = {
+      material: 'paper',
+      width: cardW,
+      height: cardH,
+      radius: stepCardRadius,
+      base: style.cardBg,
+      border: style.borderColor,
+      accent: style.accent,
+      seed: 31,
+    };
+    const skinTexture = skinSlot.get(
+      {
+        key: playCardSkinKey(skinInput),
+        svg: buildPlayCardSkinSvg(skinInput),
+        width: Math.max(4, Math.round(cardW)),
+        height: Math.max(4, Math.round(cardH)),
+      },
+      () => {
+        render();
+        ctx.requestRender();
+      },
+    );
     // 每个步骤都带圆角卡片底，当前步骤使用强调色描边突出显示
     const cards = new Graphics();
     drawLayer.addChild(cards);
@@ -73,30 +103,39 @@ export function createStepperView(node: StepperNode, ctx: SceneBuildContext): No
       const cellW = cellSize;
       const circleR = Math.max(10, Math.min(24, Math.min(cellW * 0.16, H * 0.15)));
       const circleY = Math.max(circleR + 6, H * 0.27);
-      const cardW = Math.max(1, cellW - 12);
-      const cardH = Math.max(1, H - 12);
       for (let i = 0; i < count; i += 1) {
-        roundRectPath(cards, cellW * i + 6, 6, cardW, cardH, Math.min(cardRadius, cardW / 2, cardH / 2));
-        cards.fill({ color: style.cardBg });
+        roundRectPath(cards, cellW * i + 6, 6, cardW, cardH, stepCardRadius);
+        if (!skinTexture) cards.fill({ color: style.cardBg });
         if (i === activeIndex) {
           cards.stroke({ color: style.accent, width: 2, alignment: 0.5 });
         } else {
           cards.stroke({ color: style.borderColor, width: 1.2, alignment: 0.5 });
         }
       }
+      if (skinTexture) {
+        for (let i = 0; i < count; i += 1) {
+          const sprite = new Sprite();
+          bindSkinSprite(sprite, skinTexture, cardW, cardH);
+          sprite.position.set(cellW * i + 6, 6);
+          drawLayer.addChild(sprite);
+        }
+      }
 
-      // 连接线：已完成区间使用完成色，其余使用线条色
+      // 连接线：已完成区间使用完成色，其余使用线条色；三遍描边形成细麻绳质感
       for (let i = 0; i < count - 1; i += 1) {
         const fromX = cellW * (i + 0.5) + circleR + 6;
         const toX = cellW * (i + 1.5) - circleR - 6;
         if (toX <= fromX) continue;
+        const color = i < activeIndex ? style.doneColor : style.lineColor;
         connector.moveTo(fromX, circleY);
         connector.lineTo(toX, circleY);
-        connector.stroke({
-          color: i < activeIndex ? style.doneColor : style.lineColor,
-          width: lineWidth,
-          cap: 'round',
-        });
+        connector.stroke({ color: mixHex(color, '#2A2117', 0.32), width: lineWidth + 1.8, cap: 'round', alpha: 0.2 });
+        connector.moveTo(fromX, circleY);
+        connector.lineTo(toX, circleY);
+        connector.stroke({ color, width: lineWidth, cap: 'round' });
+        connector.moveTo(fromX, circleY);
+        connector.lineTo(toX, circleY);
+        connector.stroke({ color: mixHex(color, '#FFFFFF', 0.45), width: Math.max(1, lineWidth * 0.34), cap: 'round', alpha: 0.5 });
       }
       drawLayer.addChild(connector);
 
@@ -150,30 +189,39 @@ export function createStepperView(node: StepperNode, ctx: SceneBuildContext): No
       const rowH = cellSize;
       const circleR = Math.max(10, Math.min(22, Math.min(rowH * 0.24, W * 0.09)));
       const circleX = 16 + circleR;
-      const cardW = Math.max(1, W - 12);
-      const cardH = Math.max(1, rowH - 12);
       for (let i = 0; i < count; i += 1) {
-        roundRectPath(cards, 6, rowH * i + 6, cardW, cardH, Math.min(cardRadius, cardW / 2, cardH / 2));
-        cards.fill({ color: style.cardBg });
+        roundRectPath(cards, 6, rowH * i + 6, cardW, cardH, stepCardRadius);
+        if (!skinTexture) cards.fill({ color: style.cardBg });
         if (i === activeIndex) {
           cards.stroke({ color: style.accent, width: 2, alignment: 0.5 });
         } else {
           cards.stroke({ color: style.borderColor, width: 1.2, alignment: 0.5 });
         }
       }
+      if (skinTexture) {
+        for (let i = 0; i < count; i += 1) {
+          const sprite = new Sprite();
+          bindSkinSprite(sprite, skinTexture, cardW, cardH);
+          sprite.position.set(6, rowH * i + 6);
+          drawLayer.addChild(sprite);
+        }
+      }
 
-      // 左右列之间的竖向连接线
+      // 左右列之间的竖向连接线（与横向一致的三遍描边）
       for (let i = 0; i < count - 1; i += 1) {
         const fromY = rowH * (i + 0.5) + circleR + 6;
         const toY = rowH * (i + 1.5) - circleR - 6;
         if (toY <= fromY) continue;
+        const color = i < activeIndex ? style.doneColor : style.lineColor;
         connector.moveTo(circleX, fromY);
         connector.lineTo(circleX, toY);
-        connector.stroke({
-          color: i < activeIndex ? style.doneColor : style.lineColor,
-          width: lineWidth,
-          cap: 'round',
-        });
+        connector.stroke({ color: mixHex(color, '#2A2117', 0.32), width: lineWidth + 1.8, cap: 'round', alpha: 0.2 });
+        connector.moveTo(circleX, fromY);
+        connector.lineTo(circleX, toY);
+        connector.stroke({ color, width: lineWidth, cap: 'round' });
+        connector.moveTo(circleX, fromY);
+        connector.lineTo(circleX, toY);
+        connector.stroke({ color: mixHex(color, '#FFFFFF', 0.45), width: Math.max(1, lineWidth * 0.34), cap: 'round', alpha: 0.5 });
       }
       drawLayer.addChild(connector);
 
@@ -244,13 +292,20 @@ export function createStepperView(node: StepperNode, ctx: SceneBuildContext): No
       g.fill({ color: style.accent, alpha: 0.16 });
       g.circle(cx, cy, r);
       g.fill({ color: style.accent });
+      // 珐琅徽章高光：内圈细亮环 + 左上光泽点
+      g.circle(cx, cy, Math.max(2, r - 1.6)).stroke({ color: '#FFFFFF', alpha: 0.34, width: Math.max(1, r * 0.09) });
+      g.circle(cx - r * 0.3, cy - r * 0.34, Math.max(1.4, r * 0.24)).fill({ color: '#FFFFFF', alpha: 0.3 });
     } else if (done) {
       g.circle(cx, cy, r);
       g.fill({ color: style.doneColor });
+      g.circle(cx, cy, Math.max(2, r - 1.6)).stroke({ color: '#FFFFFF', alpha: 0.3, width: Math.max(1, r * 0.09) });
+      g.circle(cx - r * 0.3, cy - r * 0.34, Math.max(1.4, r * 0.24)).fill({ color: '#FFFFFF', alpha: 0.26 });
     } else {
       g.circle(cx, cy, r);
       g.fill({ color: style.cardBg });
       g.stroke({ color: style.lineColor, width: 2, alignment: 0.5 });
+      // 内圈淡描边：让空心步骤圆更像一枚压边小圆牌
+      g.circle(cx, cy, Math.max(2, r - 2.2)).stroke({ color: mixHex(style.lineColor, style.cardBg, 0.55), alpha: 0.6, width: 1 });
     }
     if (done) {
       drawCheckMark(g, cx, cy, r, '#FFFFFF');
@@ -319,6 +374,10 @@ export function createStepperView(node: StepperNode, ctx: SceneBuildContext): No
     view.onEnter = reset;
     view.restart = reset;
   }
+
+  view.dispose = () => {
+    skinSlot.dispose();
+  };
 
   return view;
 }

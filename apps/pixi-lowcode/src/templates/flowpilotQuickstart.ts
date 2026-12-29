@@ -5,7 +5,7 @@
  * 视觉：深色控制台底 #0B1B1F + 电光薄荷 #5FD3C4 + 纸白卡片，科技感与清晰步骤编号并存。
  * 与现有 FlowPilot 发布演示呼应，本模板聚焦「从注册到跑通第一个项目」的五步实操路径。
  *
- * 页面结构（共 10 页，全部数据与命令均为教学示例）：
+ * 页面结构（共 30 页，全部数据与命令均为教学示例）：
  * 01 封面 — 控制台 / 任务看板 SVG 插画、五步速览、开始上手 / 提示音 / 全屏按钮与课程地图热点；
  * 02 5 分钟认识 FlowPilot — 四张 KPI 卡、折线图与柱状图、两张价值翻转卡与界面入口热点；
  * 03 界面导览 — 整页界面示意图 + 四个热点、四大模块标签页、动态聚焦文本与模块按钮；
@@ -15,13 +15,16 @@
  * 07 第 4 步：查看数据看板 — 折线图 / 柱状图 / 环形图、指标表格、视图标签页、读图选择题与口径热点；
  * 08 第 5 步：发布与复盘 — 发布步骤条、iframe 嵌入代码块、进度条完成度、10 分钟复盘计时器、发布小测与热点；
  * 09 模板市场、集成与常见问题 — 集成工具配对、上线步骤排序、两张 FAQ 翻转卡、投票小测与提示音控制；
- * 10 课程总结与 30 分钟挑战 — 回顾填空、行动清单排序、挑战计时器与状态分支、彩带特效与重启 / 返回封面按钮。
+ * 第 5 章 玩法工坊（10 章节页 + 11–16）— 规则触发打地鼠、快捷键记忆翻牌、控制台寻宝、超时升级流程排序、90 秒术语配对、大促前分支选择；
+ * 第 6 章 行业实战（17 章节页 + 18–22）— 电商订单全链路、商业汇报 ROI 计算器、教育教务自动化、制造 90 秒限时搭建、财务分级审批；
+ * 第 7 章 高手进阶（23 章节页 + 24–29）— 模板 DIY、排错挑战、集成地图、安全合规、催周报规则拼装、投票与 30 天计划；
+ * 30 课程总结与 30 分钟挑战 — 回顾填空、行动清单排序、挑战计时器与状态分支、彩带特效与重启 / 返回封面按钮。
  *
  * 使用到的新能力：全部 21 类节点、四种节点事件与页面事件、15 种交互动作、act.branch、act.wait、
- * 动态文本 {{变量}}、内嵌 3 张原创 SVG 与 4 段 WAV 提示音、10 种页面转场。
+ * 动态文本 {{变量}}、内嵌 3 张原创 SVG 与 4 段 WAV 提示音、12 种页面转场、8 个章节过场卡、6 个闯关玩法与多个行业案例。
  */
 
-import type { Asset, ButtonNode, GroupNode, Page, Project, SceneNode, TextNode } from '@/shared/types';
+import type { Action, AnimationClip, Asset, ButtonNode, GroupNode, Page, Project, SceneNode, TextNode } from '@/shared/types';
 import { chimeAsset, svgAsset } from './assets';
 import {
   act,
@@ -624,7 +627,7 @@ function buildFlowpilotAssets(): Asset[] {
 function buildCoverPage(): Page {
   const p = page(
     'fpq-page-cover',
-    '封面',
+    '30 分钟启程',
     { type: 'gradient', color: C.ink, color2: C.ink2, angle: 140 },
     { type: 'fade', duration: 560, easing: 'easeOutCubic' },
   );
@@ -677,7 +680,7 @@ function buildCoverPage(): Page {
       wrap: false,
     },
   });
-  const num = pageNum('fpq-cv-num', '01 / 10', true);
+  const num = pageNum('fpq-cv-num', '01 / 30', true);
 
   // 左侧标题区
   const kick = t({
@@ -727,7 +730,7 @@ function buildCoverPage(): Page {
     y: 650,
     width: 900,
     height: 32,
-    text: '本课共 10 页 · 约 30 分钟 · 5 步上手路径 · 3 张原创示意图 · 4 段内嵌提示音，全部数据为教学示例',
+    text: '本课共 30 页 · 约 70 分钟 · 5 步上手 + 6 关游戏 + 8 个行业实战 + 7 个进阶专题 · 数据为教学示例',
     style: { fontSize: 18, fontWeight: 500, color: '#8FBDB7', valign: 'middle', wrap: false, lineHeight: 1.3 },
   });
 
@@ -773,7 +776,7 @@ function buildCoverPage(): Page {
     width: 52,
     height: 52,
     label: '课程地图',
-    tip: '本课共 10 页：第 2–3 页认识产品与界面，第 4–8 页按五步实操，第 9 页讲模板市场、集成与常见问题，第 10 页做 30 分钟挑战。全程约 30 分钟。',
+    tip: '本课共 30 页：第 2–3 页认识产品与界面，第 4–8 页按五步实操，第 9 页讲模板市场与集成，第 10–29 页是玩法工坊、行业实战与高手进阶，第 30 页做 30 分钟挑战。全程约 70 分钟。',
     color: C.gold,
     labelColor: C.cream,
     labelPosition: 'left',
@@ -909,7 +912,7 @@ function buildCoverPage(): Page {
     y: 132,
     width: 800,
     height: 46,
-    text: '课程地图：02 认识产品 · 03 界面导览 · 04–08 五步实操 · 09 生态答疑 · 10 挑战复盘',
+    text: '课程地图：02–03 导览 · 04–08 五步实操 · 09 生态答疑 · 10–29 玩法与实战 · 30 挑战复盘',
     visible: false,
     background: { type: 'solid', color: C.ink3 },
     radius: 23,
@@ -999,18 +1002,18 @@ function buildCoverPage(): Page {
     minutes: 2,
     opening: true,
     script:
-      '欢迎来到《FlowPilot 快速上手：30 分钟落地第一个项目》。这门课面向第一次接触 FlowPilot 的新成员、客户成功同学和内部赋能团队，目标很直接：用一个番茄钟的时间，亲手跑通一个会自己流转的小项目。请看页面下方的五步路径：创建项目、拆解任务、搭建自动化、查看数据看板、发布与复盘；右侧就是 FlowPilot 控制台与任务看板的样子。全课共 10 页、约 30 分钟，所有数据、命令与规则都是教学示例，可以在练习环境里大胆点、大胆改。',
+      '欢迎来到《FlowPilot 快速上手：30 分钟落地第一个项目》。这门课面向第一次接触 FlowPilot 的新成员、客户成功同学和内部赋能团队，目标很直接：用一个番茄钟的时间，亲手跑通一个会自己流转的小项目。请看页面下方的五步路径：创建项目、拆解任务、搭建自动化、查看数据看板、发布与复盘；右侧就是 FlowPilot 控制台与任务看板的样子。全课共 30 页、约 70 分钟，所有数据、命令与规则都是教学示例，可以在练习环境里大胆点、大胆改。',
     goal: '让学员知道本课的学习目标、五步上手路径与交互方式，建立“30 分钟能跑通第一个项目”的信心。',
     points: [
       '课程主线是五步：创建项目与导入任务、拆解任务与分配角色、搭建自动化规则、查看数据看板、发布与复盘。',
-      '五步路径依次落在第 4 页到第 8 页；第 2–3 页先认识产品与界面，第 9–10 页做生态补充与 30 分钟挑战。',
-      '全课共 10 页、约 30 分钟；所有数据、命令和规则均为教学示例，练习时可以放心修改。',
+      '五步路径依次落在第 4 页到第 8 页；第 2–3 页先认识产品与界面，第 9 页做生态补充，第 10–29 页是玩法工坊、行业实战与高手进阶，第 30 页做 30 分钟挑战。',
+      '全课共 30 页、约 70 分钟；所有数据、命令和规则均为教学示例，练习时可以放心修改。',
       '操作方式：点击「开始上手」进入下一页，按 F 全屏，按 1 直达第 2 页，按 H 显示课程地图，点击空白处收起提示。',
       '「提示音」单击播放点击音、双击播放星光音；「全屏演示」单击进入全屏、双击退出全屏。',
     ],
     question: '如果只有 30 分钟，你觉得应该先做哪一步？为什么？',
     answer: '先创建项目并导入任务：没有项目与任务，后面的拆解、自动化和看板都没有数据可依托；导入任务之后每一步都有看得见的结果。',
-    operation: '点击「开始上手」进入第 2 页；点击右侧「课程地图」热点查看 10 页路线；投影时点「全屏演示」或按 F；按 1 直接跳到第 2 页；单击或双击「提示音」试听两段音效；点击空白画布可收起顶部提示。',
+    operation: '点击「开始上手」进入第 2 页；点击右侧「课程地图」热点查看 30 页路线；投影时点「全屏演示」或按 F；按 1 直接跳到第 2 页；单击或双击「提示音」试听两段音效；点击空白画布可收起顶部提示。',
     transition: '先别急着动手，我们用 5 分钟把 FlowPilot 是什么、能带来什么价值讲清楚。',
     board: '口诀：五步一条龙——建项目、拆任务、搭规则、看数据、做复盘。',
   });
@@ -1107,7 +1110,7 @@ function buildOverviewPage(): Page {
   const grid = gridOverlay('fpq-ov-grid', false);
   const kick = kicker('fpq-ov-kicker', '认识产品 · WHAT IS FLOWPILOT');
   const title = pageTitle('fpq-ov-title', '5 分钟认识 FlowPilot：把流程交给系统跑', 1140);
-  const num = pageNum('fpq-ov-num', '02 / 10');
+  const num = pageNum('fpq-ov-num', '02 / 30');
   const lead = leadText(
     'fpq-ov-lead',
     '一句话：FlowPilot 是团队的任务与流程自动化平台——任务自动流转、逾期提醒、数据汇总。数据均为教学示例。',
@@ -1499,7 +1502,7 @@ function buildTourPage(): Page {
   const grid = gridOverlay('fpq-tour-grid', false);
   const kick = kicker('fpq-tour-kicker', '界面导览 · INTERFACE TOUR');
   const title = pageTitle('fpq-tour-title', '界面导览：四个模块，一屏看懂', 1140);
-  const num = pageNum('fpq-tour-num', '03 / 10');
+  const num = pageNum('fpq-tour-num', '03 / 30');
   const lead = leadText(
     'fpq-tour-lead',
     '左侧是任务看板示意：四个圆点标出侧栏、任务看板、自动化与报表；点击圆点看要点，再点右侧标签页展开。',
@@ -1910,7 +1913,7 @@ function buildStep1Page(): Page {
   const grid = gridOverlay('fpq-step1-grid', false);
   const kick = kicker('fpq-step1-kicker', '第 1 步 · STEP 01 / CREATE PROJECT');
   const title = pageTitle('fpq-step1-title', '第 1 步：创建项目，把任务一次导入', 1140);
-  const num = pageNum('fpq-step1-num', '04 / 10');
+  const num = pageNum('fpq-step1-num', '04 / 30');
   const current = t({
     id: 'fpq-step1-current',
     name: '当前步骤（动态文本）',
@@ -2298,7 +2301,7 @@ function buildStep2Page(): Page {
   const grid = gridOverlay('fpq-step2-grid', false);
   const kick = kicker('fpq-step2-kicker', '第 2 步 · STEP 02 / BREAK DOWN & ASSIGN');
   const title = pageTitle('fpq-step2-title', '第 2 步：拆解任务，把对的人放到对的位置', 1400);
-  const num = pageNum('fpq-step2-num', '05 / 10');
+  const num = pageNum('fpq-step2-num', '05 / 30');
   const lead = leadText(
     'fpq-step2-lead',
     '先拆任务再排优先级：左侧拖动排序上线任务，右侧把角色与权限配对，下方看板预览与视图切换可随时演示。',
@@ -2374,7 +2377,7 @@ function buildStep2Page(): Page {
     mode: 'click',
     variableName: 'fpq_role_match',
     explanation: '角色与权限一一对应：负责人管项目与分配，成员管自己的任务，自动化管理员管规则，访客只读。',
-    correctText: '配对全部正确！权限边界清晰。',
+    correctText: '四组配对全对！权限边界清晰。',
     wrongText: '有配对不正确，再检查一下权限边界。',
     style: {
       promptColor: C.inkText,
@@ -2691,7 +2694,7 @@ function buildStep3Page(): Page {
   const grid = gridOverlay('fpq-step3-grid', false);
   const kick = kicker('fpq-step3-kicker', '第 3 步 · STEP 03 / AUTOMATION RULES');
   const title = pageTitle('fpq-step3-title', '第 3 步：搭自动化规则，让任务自己流转', 1000);
-  const num = pageNum('fpq-step3-num', '06 / 10');
+  const num = pageNum('fpq-step3-num', '06 / 30');
   const summary = t({
     id: 'fpq-step3-summary',
     name: '规则三要素速记',
@@ -3168,7 +3171,7 @@ function buildStep4Page(): Page {
   const grid = gridOverlay('fpq-step4-grid', false);
   const kick = kicker('fpq-step4-kicker', '第 4 步 · STEP 04 / DATA DASHBOARD');
   const title = pageTitle('fpq-step4-title', '第 4 步：用数据看板验证自动化成效', 960);
-  const num = pageNum('fpq-step4-num', '07 / 10');
+  const num = pageNum('fpq-step4-num', '07 / 30');
   const summary = t({
     id: 'fpq-step4-summary',
     name: '看板三看速记',
@@ -3549,7 +3552,7 @@ function buildStep5Page(): Page {
   const grid = gridOverlay('fpq-step5-grid', false);
   const kick = kicker('fpq-step5-kicker', '第 5 步 · STEP 05 / SHIP & REVIEW');
   const title = pageTitle('fpq-step5-title', '第 5 步：发布与复盘，让成果被看见', 940);
-  const num = pageNum('fpq-step5-num', '08 / 10');
+  const num = pageNum('fpq-step5-num', '08 / 30');
   const summary = t({
     id: 'fpq-step5-summary',
     name: '发布前三问速记',
@@ -4124,7 +4127,7 @@ function buildEcoPage(): Page {
   const grid = gridOverlay('fpq-eco-grid', false);
   const kick = kicker('fpq-eco-kicker', '生态与答疑 · TEMPLATES, INTEGRATIONS & FAQ');
   const title = pageTitle('fpq-eco-title', '模板市场、集成与常见问题：少走弯路', 940);
-  const num = pageNum('fpq-eco-num', '09 / 10');
+  const num = pageNum('fpq-eco-num', '09 / 30');
   const summary = t({
     id: 'fpq-eco-summary',
     name: '模板市场速记',
@@ -4146,7 +4149,7 @@ function buildEcoPage(): Page {
   const ecoTip = hintTip(
     'fpq-eco-tip',
     '生态与答疑快捷键提示',
-    'F 全屏 · 1 第 10 页 · 2 回第 5 步 · H 提示 · 点击空白收起',
+    'F 全屏 · 1 第 30 页 · 2 回第 5 步 · H 提示 · 点击空白收起',
     1180,
     186,
     620,
@@ -4175,7 +4178,7 @@ function buildEcoPage(): Page {
     mode: 'click',
     variableName: 'fpq_int_match',
     explanation: '四组集成覆盖通知、代码流转、审批待办与日程同步。',
-    correctText: '配对全部正确！集成选型心里有数了。',
+    correctText: '四组配对全对！集成选型心里有数了。',
     wrongText: '有配对不正确，再想想每个工具最擅长的场景。',
     style: {
       promptColor: C.inkText,
@@ -4605,7 +4608,7 @@ function buildSummaryPage(): Page {
 
   const kick = kicker('fpq-sum-kicker', '课程总结 · 30 分钟挑战', true);
   const title = pageTitle('fpq-sum-title', '把 30 分钟变成你的第一个自动化项目', 960, true);
-  const num = pageNum('fpq-sum-num', '10 / 10', true);
+  const num = pageNum('fpq-sum-num', '30 / 30', true);
   const summary = t({
     id: 'fpq-sum-summary',
     name: '挑战目标速记',
@@ -5173,6 +5176,6671 @@ function buildSummaryPage(): Page {
   return p;
 }
 
+// ================================================================ 扩展章节公共组件（第 10–29 页）
+
+/** 扩展内容页：浅色内容页骨架（转场由 applyTemplateGameFeel 统一按语义覆盖） */
+function extContentPage(id: string, name: string): Page {
+  return page(
+    id,
+    name,
+    { type: 'gradient', color: C.paper, color2: C.paper2, angle: 160 },
+    { type: 'slideLeft', duration: 300, easing: 'easeOutCubic' },
+  );
+}
+
+/** 扩展章节页：深色控制台页骨架（章节卡由 applyTemplateGameFeel 统一写入） */
+function extChapterPage(id: string, name: string): Page {
+  return page(
+    id,
+    name,
+    { type: 'gradient', color: C.ink, color2: C.ink2, angle: 140 },
+    { type: 'fade', duration: 260, easing: 'easeOutCubic' },
+  );
+}
+
+/** 判题组件统一浅色卡片样式 */
+const extQuizStyle = {
+  questionColor: C.inkText,
+  textColor: C.body,
+  cardBg: C.card,
+  cardBorder: C.rule,
+  optionBg: '#F5F8F7',
+  optionHoverBg: C.mintSoft,
+  accent: C.mintDeep,
+  correctColor: C.ok,
+  wrongColor: C.danger,
+  fontSize: 18,
+  questionSize: 23,
+  radius: 20,
+};
+
+/** 填空组件统一浅色卡片样式 */
+const extBlankStyle = {
+  questionColor: C.inkText,
+  textColor: C.body,
+  cardBg: C.card,
+  cardBorder: C.rule,
+  inputBg: '#F1F7F5',
+  inputBorder: '#BFD0CC',
+  focusColor: C.mintDeep,
+  accent: C.mintDeep,
+  correctColor: C.ok,
+  wrongColor: C.danger,
+  fontSize: 19,
+  questionSize: 20,
+  radius: 20,
+};
+
+/** 扩展页内容卡片：图标 + 标题 + 多行正文（可切换深色） */
+function extCard(input: {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title: string;
+  body: string;
+  icon: string;
+  accent: string;
+  tint: string;
+  titleSize?: number;
+  bodySize?: number;
+  dark?: boolean;
+}): GroupNode {
+  const dark = input.dark ?? false;
+  return group(
+    [
+      shape('roundRect', {
+        id: `${input.id}-bg`,
+        name: `${input.title}卡片底板`,
+        x: 0,
+        y: 0,
+        width: input.width,
+        height: input.height,
+        radius: 20,
+        fill: { type: 'solid', color: dark ? C.ink3 : C.card },
+        stroke: { color: dark ? C.line : C.rule, width: 2 },
+        shadow: dark ? darkShadow : cardShadow,
+      }),
+      icon({
+        id: `${input.id}-icon`,
+        name: '卡片图标',
+        x: 20,
+        y: 18,
+        width: 44,
+        height: 44,
+        icon: input.icon,
+        color: input.accent,
+        strokeWidth: 2,
+        background: { type: 'solid', color: input.tint },
+        radius: 12,
+      }),
+      t({
+        id: `${input.id}-title`,
+        name: '卡片标题',
+        x: 76,
+        y: 16,
+        width: input.width - 96,
+        height: 48,
+        text: input.title,
+        style: {
+          fontSize: input.titleSize ?? 22,
+          fontWeight: 700,
+          color: dark ? C.cream : C.inkText,
+          valign: 'middle',
+          wrap: false,
+          lineHeight: 1.25,
+        },
+      }),
+      t({
+        id: `${input.id}-body`,
+        name: '卡片正文',
+        x: 20,
+        y: 72,
+        width: input.width - 40,
+        height: input.height - 84,
+        text: input.body,
+        style: {
+          fontSize: input.bodySize ?? 17,
+          fontWeight: 400,
+          color: dark ? '#C9E6E1' : C.body,
+          lineHeight: 1.55,
+          wrap: true,
+        },
+      }),
+    ],
+    { id: input.id, name: `${input.title}卡片`, x: input.x, y: input.y, width: input.width, height: input.height },
+  );
+}
+
+/** 扩展页成功横幅（初始隐藏，由交互 show 弹出） */
+function extBanner(input: {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title: string;
+  body: string;
+  icon?: string;
+  tone?: 'ok' | 'gold';
+  dark?: boolean;
+}): GroupNode {
+  const ok = (input.tone ?? 'ok') === 'ok';
+  const dark = input.dark ?? false;
+  const bg = ok ? (dark ? C.mintDark : C.okSoft) : dark ? '#3A3220' : C.goldSoft;
+  const border = ok ? C.ok : C.gold;
+  const accent = ok ? (dark ? C.mint : C.okDeep) : dark ? C.goldLight : C.goldDeep;
+  const bodyColor = dark ? '#C9E6E1' : C.inkText;
+  return group(
+    [
+      shape('roundRect', {
+        id: `${input.id}-bg`,
+        name: '横幅底板',
+        x: 0,
+        y: 0,
+        width: input.width,
+        height: input.height,
+        radius: 22,
+        fill: { type: 'solid', color: bg },
+        stroke: { color: border, width: 3 },
+        shadow: cardShadow,
+      }),
+      icon({
+        id: `${input.id}-icon`,
+        name: '横幅图标',
+        x: 24,
+        y: Math.round((input.height - 56) / 2),
+        width: 56,
+        height: 56,
+        icon: input.icon ?? 'trophy',
+        color: accent,
+        strokeWidth: 2,
+      }),
+      t({
+        id: `${input.id}-title`,
+        name: '横幅标题',
+        x: 96,
+        y: 14,
+        width: input.width - 120,
+        height: 42,
+        text: input.title,
+        style: { fontSize: 26, fontWeight: 800, color: accent, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: `${input.id}-body`,
+        name: '横幅说明',
+        x: 96,
+        y: 56,
+        width: input.width - 120,
+        height: input.height - 66,
+        text: input.body,
+        style: { fontSize: 17, fontWeight: 500, color: bodyColor, lineHeight: 1.5, wrap: true },
+      }),
+    ],
+    {
+      id: input.id,
+      name: `成功横幅 · ${input.title}`,
+      x: input.x,
+      y: input.y,
+      width: input.width,
+      height: input.height,
+      visible: false,
+    },
+  );
+}
+
+/** 扩展页小标签（圆角胶囊） */
+function extTag(
+  id: string,
+  name: string,
+  text: string,
+  x: number,
+  y: number,
+  width: number,
+  tone: 'mint' | 'gold' | 'coral' | 'dark' = 'mint',
+  height = 42,
+): TextNode {
+  const palettes = {
+    mint: { bg: C.mintSoft, color: C.mintDeep },
+    gold: { bg: C.goldSoft, color: C.goldDeep },
+    coral: { bg: C.coralSoft, color: C.coralDeep },
+    dark: { bg: C.ink3, color: C.mint },
+  };
+  const palette = palettes[tone];
+  return t({
+    id,
+    name,
+    x,
+    y,
+    width,
+    height,
+    text,
+    background: { type: 'solid', color: palette.bg },
+    radius: Math.round(height / 2),
+    padding: 4,
+    style: {
+      fontSize: 16,
+      fontWeight: 700,
+      color: palette.color,
+      align: 'center',
+      valign: 'middle',
+      wrap: false,
+      lineHeight: 1.3,
+    },
+  });
+}
+
+/** 扩展页手动摇晃片段：点错 / 超限时的反馈动画 */
+function extShakeClip(node: SceneNode, name = '摇晃提醒'): AnimationClip {
+  return animate(node, 'shake', { trigger: 'manual', duration: 480, name });
+}
+
+/** 扩展页通用页面级快捷键与提示交互（F 全屏 / 1 下一页 / 2 上一页 / H 提示 / 点击空白收起） */
+function extPageKeys(p: Page, tipId: string): void {
+  interact(p, 'pageEnter', [act.wait(700), act.show(tipId, 'rise')]);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.next()], { key: '1' });
+  interact(p, 'keyDown', [act.prev()], { key: '2' });
+  interact(p, 'keyDown', [act.show(tipId, 'pop')], { key: 'h' });
+  interact(p, 'backgroundClick', [act.hide(tipId, 'fade')]);
+}
+
+// ---------------------------------------------------------------- 11 章节 05 · 玩法工坊
+function buildCh5Page(): Page {
+  const p = extChapterPage('fpq-page-ch5', '第 5 章 · 玩法工坊');
+
+  const grid = gridOverlay('ext11-grid', true);
+  const kick = t({
+    id: 'ext11-kicker',
+    name: '章节眉标',
+    x: 120,
+    y: 78,
+    width: 900,
+    height: 34,
+    text: 'CHAPTER 05 / 08 · 玩法工坊',
+    style: {
+      fontFamily: C.mono,
+      fontSize: 22,
+      fontWeight: 600,
+      color: C.mint,
+      letterSpacing: 2,
+      valign: 'middle',
+      wrap: false,
+      lineHeight: 1.3,
+    },
+  });
+  const num = pageNum('ext11-num', '10 / 30', true);
+  const bigNum = t({
+    id: 'ext11-big',
+    name: '章节序号 05',
+    x: 112,
+    y: 120,
+    width: 500,
+    height: 240,
+    text: '05',
+    opacity: 0.22,
+    style: {
+      fontFamily: C.mono,
+      fontSize: 200,
+      fontWeight: 800,
+      color: C.mint,
+      lineHeight: 1,
+      valign: 'middle',
+      wrap: false,
+      letterSpacing: -6,
+    },
+  });
+  const title = t({
+    id: 'ext11-title',
+    name: '章节标题',
+    x: 118,
+    y: 390,
+    width: 760,
+    height: 124,
+    text: '玩法工坊',
+    style: { fontSize: 96, fontWeight: 800, color: C.cream, lineHeight: 1.15, valign: 'middle', wrap: false },
+  });
+  const subtitle = t({
+    id: 'ext11-subtitle',
+    name: '章节副标题',
+    x: 122,
+    y: 530,
+    width: 820,
+    height: 46,
+    text: '6 个闯关小游戏，把五步练成肌肉记忆',
+    style: { fontSize: 30, fontWeight: 700, color: C.gold, lineHeight: 1.3, valign: 'middle', wrap: false },
+  });
+  const desc = t({
+    id: 'ext11-desc',
+    name: '章节导语',
+    x: 122,
+    y: 598,
+    width: 780,
+    height: 120,
+    text: '先玩再学：触发敲敲算练规则计数、快捷键翻牌记效率技巧、热点寻宝认全界面入口……每个小游戏都即时计分、可以重来，通关后再回主线继续。',
+    style: { fontSize: 20, fontWeight: 400, color: '#C9E6E1', lineHeight: 1.65, wrap: true },
+  });
+  const chips = [
+    extTag('ext11-chip-1', '标签 · 6 个闯关', '6 个闯关小游戏', 122, 744, 220, 'dark'),
+    extTag('ext11-chip-2', '标签 · 即时反馈', '即时计分反馈', 360, 744, 200, 'dark'),
+    extTag('ext11-chip-3', '标签 · 随时重来', '随时可重来', 578, 744, 180, 'dark'),
+  ];
+
+  // 右侧：6 个闯关小游戏速览卡（2 列 × 3 行）
+  const gameDefs = [
+    { title: '触发敲敲算', body: '按算式答案敲对地鼠数量', icon: 'target', accent: C.mint, tint: C.mintDark },
+    { title: '快捷键翻牌', body: '翻面记住 6 个高频快捷键', icon: 'keyboard', accent: C.gold, tint: '#3A3220' },
+    { title: '控制台寻宝', body: '找出藏在界面里的 5 个入口', icon: 'search', accent: C.mintLight, tint: C.mintDark },
+    { title: '流程步骤排序', body: '拖拽排好超时升级五步', icon: 'layers', accent: C.goldLight, tint: '#3A3220' },
+    { title: '术语限时配对', body: '90 秒连对 5 个自动化术语', icon: 'link', accent: '#FF9B80', tint: '#3A2420' },
+    { title: '场景分支选择', body: '两幕情境，走出你的结局', icon: 'flag', accent: '#9FB6FF', tint: '#1F2E4A' },
+  ];
+  const games = gameDefs.map((def, i) =>
+    extCard({
+      id: `ext11-game-${i + 1}`,
+      x: 1000 + (i % 2) * 410,
+      y: 176 + Math.floor(i / 2) * 160,
+      width: 390,
+      height: 144,
+      title: def.title,
+      body: def.body,
+      icon: def.icon,
+      accent: def.accent,
+      tint: def.tint,
+      titleSize: 21,
+      bodySize: 15,
+      dark: true,
+    }),
+  );
+
+  const startBtn = actionBtn({
+    id: 'ext11-start',
+    name: '开始第 1 关按钮',
+    label: '开始第 1 关 · 打地鼠',
+    x: 1000,
+    y: 700,
+    width: 440,
+    height: 68,
+    icon: 'play',
+    iconPosition: 'left',
+    tone: 'mint',
+    fontSize: 25,
+  });
+  interact(startBtn, 'click', [act.audio('fpq-chime-click', false), act.goto('fpq-page-whack')]);
+  addPressFeedback(startBtn);
+  withTip(startBtn, 'ext11-tip');
+
+  const skipBtn = actionBtn({
+    id: 'ext11-skip',
+    name: '跳过本章按钮',
+    label: '跳过 · 看行业实战',
+    x: 1460,
+    y: 700,
+    width: 340,
+    height: 68,
+    icon: 'arrowRight',
+    iconPosition: 'right',
+    tone: 'darkGhost',
+    fontSize: 21,
+  });
+  interact(skipBtn, 'click', [act.audio('fpq-chime-click', false), act.goto('fpq-page-ch6')]);
+  addPressFeedback(skipBtn);
+  withTip(skipBtn, 'ext11-tip');
+
+  const mapHotspot = hotspot({
+    id: 'ext11-hotspot',
+    name: '热点 · 玩法说明',
+    x: 1744,
+    y: 782,
+    width: 48,
+    height: 48,
+    label: '玩法说明',
+    tip: '6 个闯关都和前面五步呼应：打地鼠练规则计数、翻牌记快捷键、寻宝认界面、排序理流程、配对记术语、分支练决策；每个小游戏都能重来，不计入必答题。',
+    color: C.gold,
+    labelColor: C.cream,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 340,
+  });
+  const tip = hintTip(
+    'ext11-tip',
+    '玩法工坊快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1100,
+    128,
+    700,
+    30,
+    'right',
+    true,
+  );
+  const nav = navNodes('ext11', '玩法工坊 · 点「开始第 1 关 · 打地鼠」进入第 11 页；也可以按 1 直接进入下一关。', 'ext11-tip');
+  const footer = footerText('ext11-footer', '第 5 章 · 玩法工坊 · 6 个闯关小游戏均为课堂互动练习 · 题目与数据为教学示例', true);
+
+  add(
+    p,
+    grid,
+    kick,
+    num,
+    bigNum,
+    title,
+    subtitle,
+    desc,
+    ...chips,
+    ...games,
+    startBtn,
+    skipBtn,
+    mapHotspot,
+    tip,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(num, 'fadeIn');
+  animate(bigNum, 'zoomIn', { duration: 640 });
+  animate(title, 'riseIn');
+  animate(subtitle, 'fadeIn');
+  animate(desc, 'fadeIn');
+  animate(bigNum, 'float', { startMode: 'delay', delay: 720 });
+  chips.forEach((chip, i) => animate(chip, 'riseIn', { startMode: 'delay', delay: 300 + i * 70 }));
+  games.forEach((card, i) => animate(card, 'riseIn', { startMode: 'delay', delay: 360 + i * 70 }));
+  animate(startBtn, 'zoomIn', { startMode: 'delay', delay: 780 });
+  animate(skipBtn, 'fadeIn', { startMode: 'delay', delay: 840 });
+  animate(mapHotspot, 'fadeIn', { startMode: 'delay', delay: 840 });
+  animate(tip, 'fadeIn', { startMode: 'delay', delay: 880 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 900 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 920 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 940 });
+
+  extPageKeys(p, 'ext11-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '进入第 5 章「玩法工坊」。前面五步已经带大家把项目跑通了，接下来用 6 个小游戏把知识练成肌肉记忆：第 11 页触发敲敲算，把算式答案敲成地鼠数量；第 12 页快捷键翻牌，翻面记住 F、H、R 等高频键位；第 13 页控制台寻宝，在控制台示意图上找齐 5 个入口；第 14 页拖拽排序，把超时升级流程按触发→条件→动作排好；第 15 页 90 秒术语配对；第 16 页两幕场景分支选择。每个小游戏都即时反馈、可以重来，答错也不扣必答题分数。现在点「开始第 1 关 · 打地鼠」，或者按 1 直接进入；如果想先看行业应用，也可以点「跳过 · 看行业实战」。',
+    goal: '用 6 个闯关小游戏把五步主线中的操作与概念练熟，并让学员知道每个游戏练的是哪一块知识。',
+    points: [
+      '本章 6 个闯关：触发敲敲算、快捷键翻牌、控制台寻宝、流程步骤排序、术语限时配对、场景分支选择。',
+      '小游戏都是课堂互动练习：即时计分、可以重来，不与必答计分题冲突。',
+      '每个小游戏都对应前面学到的一块内容：规则计数、快捷键、界面入口、流程顺序、术语、决策判断。',
+      '操作入口：点「开始第 1 关 · 打地鼠」进入第 11 页，或点「跳过 · 看行业实战」直接去第 17 页。',
+    ],
+    question: '这 6 个游戏里，哪一个最能帮你记住「触发 → 条件 → 动作」？',
+    answer: '流程步骤排序和触发敲敲算都可以：排序直接要求把触发、条件、动作按顺序摆好；打地鼠则用「规则每小时触发几次」的算式，把规则频率与计数联系起来。',
+    operation:
+      '点「开始第 1 关 · 打地鼠」进入第 11 页；点「跳过 · 看行业实战」直达第 17 页；点击右下「玩法说明」热点查看 6 个游戏的说明；按 1 进入下一关、按 2 返回上一页、按 F 全屏、按 H 显示提示、点击空白收起提示。',
+    transition: '先玩第一关：规则触发打地鼠，算对答案再敲地鼠。',
+    board: '本章口诀：玩着练，错了重来，通关再走。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 12 玩法 · 触发敲敲算
+function buildWhackPage(): Page {
+  const p = extContentPage('fpq-page-whack', '玩法闯关 · 规则触发打地鼠');
+
+  const grid = gridOverlay('ext12-grid', false);
+  const kick = kicker('ext12-kicker', '玩法闯关 · WHACK & COUNT');
+  const title = pageTitle('ext12-title', '规则触发打地鼠：一小时触发几次？', 1200);
+  const num = pageNum('ext12-num', '11 / 30');
+  const lead = leadText('ext12-lead', '规则 A 每小时触发 2 次，规则 B 每小时触发 4 次。算出几次触发，就敲几只地鼠——敲满 6 只通关！', 1100);
+  const tip = hintTip(
+    'ext12-tip',
+    '打地鼠快捷键提示',
+    'F 全屏 · R 重置计数 · H 提示 · 点击空白收起',
+    1240,
+    186,
+    560,
+    30,
+    'right',
+  );
+
+  // 左侧：题面与计数面板
+  const badge = t({
+    id: 'ext12-badge',
+    name: '玩法标签',
+    x: 28,
+    y: 22,
+    width: 280,
+    height: 42,
+    text: '闯关 01 · 算一算再敲',
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 21,
+    padding: 4,
+    style: { fontSize: 17, fontWeight: 700, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const step1 = t({
+    id: 'ext12-step-1',
+    name: '条件一 · 规则 A',
+    x: 28,
+    y: 84,
+    width: 500,
+    height: 44,
+    text: '① 规则 A：每小时触发 2 次',
+    style: { fontSize: 23, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const step2 = t({
+    id: 'ext12-step-2',
+    name: '条件二 · 规则 B',
+    x: 28,
+    y: 134,
+    width: 500,
+    height: 44,
+    text: '② 规则 B：每小时触发 4 次',
+    style: { fontSize: 23, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const ask = t({
+    id: 'ext12-ask',
+    name: '问题',
+    x: 28,
+    y: 190,
+    width: 500,
+    height: 72,
+    text: '问：两条规则一小时共触发几次？算出几次触发，就敲几只地鼠。',
+    style: { fontSize: 19, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true },
+  });
+  const counter = t({
+    id: 'ext12-counter',
+    name: '已敲击计数（动态文本）',
+    x: 28,
+    y: 272,
+    width: 500,
+    height: 80,
+    text: '已敲击 {{fpq_whack_hits}} / 6 只',
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 18,
+    padding: 4,
+    style: { fontSize: 34, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const state = t({
+    id: 'ext12-state',
+    name: '通关状态（动态文本）',
+    x: 28,
+    y: 360,
+    width: 500,
+    height: 40,
+    text: "{{fpq_whack_hits == '6' ? '达标！6 次触发全敲中' : '继续敲，次数别敲多'}}",
+    style: { fontSize: 20, fontWeight: 600, color: C.coralDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const resetBtn = actionBtn({
+    id: 'ext12-reset',
+    name: '重新开始按钮',
+    label: '重新开始',
+    x: 28,
+    y: 424,
+    width: 240,
+    height: 56,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'dark',
+    fontSize: 21,
+  });
+  const tipBtn = actionBtn({
+    id: 'ext12-tipbtn',
+    name: '看计算提示按钮',
+    label: '看计算提示',
+    x: 288,
+    y: 424,
+    width: 240,
+    height: 56,
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 20,
+  });
+  const tipCard = t({
+    id: 'ext12-tipcard',
+    name: '计算提示（初始隐藏）',
+    x: 28,
+    y: 496,
+    width: 500,
+    height: 112,
+    visible: false,
+    text: '提示：2 + 4 = 6。每小时 2 次 + 4 次 = 6 次，答案是 6，就敲 6 只地鼠。',
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 16,
+    padding: 12,
+    style: { fontSize: 17, fontWeight: 600, color: '#6B4A1D', lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+  const panelNote = t({
+    id: 'ext12-note',
+    name: '面板底部说明',
+    x: 28,
+    y: 614,
+    width: 500,
+    height: 32,
+    text: '敲中的地鼠会缩回洞里，左侧计数同步 +1；点「重新开始」或按 R 可清零。',
+    style: { fontSize: 14, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const panelBg = shape('roundRect', {
+    id: 'ext12-panel-bg',
+    name: '题面面板底板',
+    x: 0,
+    y: 0,
+    width: 560,
+    height: 660,
+    radius: 24,
+    fill: { type: 'solid', color: C.card },
+    stroke: { color: C.rule, width: 2 },
+    shadow: cardShadow,
+  });
+  const panel = group([panelBg, badge, step1, step2, ask, counter, state, resetBtn, tipBtn, tipCard, panelNote], {
+    id: 'ext12-panel',
+    name: '题面与计数面板',
+    x: 120,
+    y: 228,
+    width: 560,
+    height: 660,
+  });
+
+  // 右侧：3×3 地鼠场地
+  const boardBg = shape('roundRect', {
+    id: 'ext12-board-bg',
+    name: '地鼠场地底板',
+    x: 720,
+    y: 228,
+    width: 1080,
+    height: 660,
+    radius: 28,
+    fill: { type: 'linear', color: '#EAF7F4', color2: '#CFEAE4', angle: 160, opacity: 1 },
+    stroke: { color: '#A9D8CF', width: 2 },
+    shadow: cardShadow,
+  });
+  const boardStatus = t({
+    id: 'ext12-board-status',
+    name: '场地顶部计数（动态文本）',
+    x: 760,
+    y: 242,
+    width: 940,
+    height: 46,
+    text: '已敲击 {{fpq_whack_hits}} / 6 只 · 敲满 6 只即通关',
+    style: { fontSize: 26, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const boardDeco = icon({
+    id: 'ext12-board-deco',
+    name: '场地装饰图标',
+    x: 1712,
+    y: 244,
+    width: 56,
+    height: 56,
+    icon: 'target',
+    color: '#8AC9BE',
+    strokeWidth: 1.8,
+  });
+
+  const molePositions = [
+    { x: 780, y: 340 },
+    { x: 1180, y: 340 },
+    { x: 1580, y: 340 },
+    { x: 780, y: 510 },
+    { x: 1180, y: 510 },
+    { x: 1580, y: 510 },
+    { x: 780, y: 680 },
+    { x: 1180, y: 680 },
+    { x: 1580, y: 680 },
+  ];
+  const moundLayer: SceneNode[] = [];
+  const moleButtons: ButtonNode[] = [];
+  molePositions.forEach((pos, i) => {
+    const n = i + 1;
+    moundLayer.push(
+      shape('ellipse', {
+        id: `ext12-mound-${n}`,
+        name: `地洞 ${n}`,
+        x: pos.x + 10,
+        y: pos.y + 70,
+        width: 180,
+        height: 58,
+        fill: { type: 'solid', color: '#B4DDD5' },
+        stroke: { color: '#7FBFB5', width: 2 },
+      }),
+    );
+    const mole = btn({
+      id: `ext12-mole-${n}`,
+      name: `地鼠 ${n}`,
+      x: pos.x,
+      y: pos.y,
+      width: 200,
+      height: 104,
+      label: '地鼠',
+      icon: 'target',
+      iconPosition: 'left',
+      hoverEffect: 'scale',
+      style: {
+        background: C.mintDeep,
+        hoverBackground: '#2A7C72',
+        textColor: C.cream,
+        fontSize: 24,
+        fontWeight: 700,
+        radius: 44,
+        borderColor: C.mint,
+        borderWidth: 3,
+        paddingX: 16,
+      },
+    });
+    moleButtons.push(mole);
+  });
+
+  const boardHint = t({
+    id: 'ext12-board-hint',
+    name: '场地底部说明',
+    x: 760,
+    y: 820,
+    width: 1000,
+    height: 34,
+    text: '点击任意地鼠敲击 · 敲满 6 只出现通关横幅 · 按 R 一键重置',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const winBanner = extBanner({
+    id: 'ext12-win',
+    x: 780,
+    y: 404,
+    width: 960,
+    height: 152,
+    title: '通关成功！6 只地鼠敲满啦',
+    body: '2 + 4 = 6：规则 A 每小时 2 次、规则 B 每小时 4 次，一小时共触发 6 次。触发次数 = 各规则频率之和。',
+    icon: 'trophy',
+  });
+  const spark = effect({
+    id: 'ext12-spark',
+    name: '敲击星光特效',
+    x: 720,
+    y: 228,
+    width: 1080,
+    height: 660,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, '#FFFFFF'],
+    count: 14,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  const confetti = effect({
+    id: 'ext12-confetti',
+    name: '通关彩带特效',
+    x: 720,
+    y: 228,
+    width: 1080,
+    height: 660,
+    kind: 'confetti',
+    colors: [C.mint, C.gold, C.coral, '#7AA7FF', '#FFFFFF'],
+    count: 44,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  // 每只地鼠：点击 → 计数 +1 并缩回洞中；敲满 6 只 → 通关横幅 + 彩带；已达标后再点则摇晃提醒
+  moleButtons.forEach((mole) => {
+    const shake = extShakeClip(mole, '敲多提醒');
+    interact(mole, 'click', [
+      act.audio('fpq-chime-click', false),
+      act.branch(
+        when('fpq_whack_hits', 'lt', '6'),
+        [
+          act.addVar('fpq_whack_hits', '1'),
+          act.hide(mole.id, 'pop'),
+          act.show('ext12-spark', 'none'),
+          act.branch(
+            when('fpq_whack_hits', 'gte', '6'),
+            [act.show('ext12-win', 'pop'), act.show('ext12-confetti', 'none'), act.audio('fpq-chime-success', false)],
+            [],
+          ),
+        ],
+        [act.play(mole.id, shake.id)],
+      ),
+    ]);
+  });
+
+  const resetWhack = (withAudio: boolean): Action[] => [
+    ...(withAudio ? [act.audio('fpq-chime-click', false)] : []),
+    act.setVar('fpq_whack_hits', '0'),
+    act.hide('ext12-win', 'none'),
+    act.hide('ext12-spark', 'none'),
+    act.hide('ext12-confetti', 'none'),
+    act.hide('ext12-tipcard', 'none'),
+    ...moleButtons.map((mole) => act.show(mole.id, 'none')),
+  ];
+  interact(resetBtn, 'click', resetWhack(true));
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext12-tip');
+  interact(tipBtn, 'click', [act.audio('fpq-chime-click', false), act.toggle('ext12-tipcard', 'rise')]);
+  addPressFeedback(tipBtn);
+  withTip(tipBtn, 'ext12-tip');
+
+  const nav = navNodes('ext12', '打地鼠闯关 · 先在左侧算一算，再敲地鼠；敲满 6 只通关，可点「重新开始」或按 R 重来。', 'ext12-tip');
+  const footer = footerText('ext12-footer', '玩法闯关 · 规则触发打地鼠 · 2 + 4 = 6（教学示例）· 重来请点「重新开始」或按 R');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    panel,
+    boardBg,
+    boardStatus,
+    boardDeco,
+    ...moundLayer,
+    ...moleButtons,
+    boardHint,
+    winBanner,
+    spark,
+    confetti,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(panel, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(boardBg, 'zoomIn', { startMode: 'delay', delay: 260, duration: 560 });
+  animate(boardStatus, 'fadeIn', { startMode: 'delay', delay: 460 });
+  animate(boardDeco, 'sway', { startMode: 'delay', delay: 380 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 620 });
+  animate(tipBtn, 'riseIn', { startMode: 'delay', delay: 660 });
+  moleButtons.forEach((mole, i) => animate(mole, 'pop', { startMode: 'delay', delay: 500 + i * 36, duration: 460 }));
+  animate(boardHint, 'fadeIn', { startMode: 'delay', delay: 880 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 900 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 920 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 940 });
+
+  interact(p, 'pageEnter', resetWhack(false));
+  interact(p, 'keyDown', resetWhack(true), { key: 'r' });
+  extPageKeys(p, 'ext12-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '来玩「规则触发打地鼠」。先读题：规则 A 每小时触发 2 次，规则 B 每小时触发 4 次，问两条规则一小时一共触发几次。请学员先自己算：2 + 4 = 6，每小时 2 次 + 4 次 = 6 次。答案是 6，就去右边敲 6 只地鼠。每敲一只，左侧「已敲击 x / 6 只」和场地顶部的计数会一起加 1，敲中的地鼠缩回洞里；敲满 6 只出现通关横幅，并撒下彩带。如果算不清楚，先点「看计算提示」；想重来，点「重新开始」或按 R，计数清零、9 只地鼠全部回洞。敲多了再点只会摇晃提醒，不会扣分。通过这道题记住：多条规则的触发次数要相加。',
+    goal: '能根据各规则的触发频率算出总触发次数，并用打地鼠游戏巩固「先算后敲」的习惯。',
+    points: [
+      '题面：规则 A 每小时 2 次、规则 B 每小时 4 次；一小时总触发次数 = 2 + 4 = 6 次。',
+      '操作：答案是几就敲几只地鼠；左侧计数与场地顶部计数实时同步，敲满 6 只通关。',
+      '通关反馈：出现通关横幅、彩带与通关提示音；已达标后再点地鼠只摇晃提醒，不再计数。',
+      '重置方式：点「重新开始」或按 R，计数归零、地鼠全部回洞；「看计算提示」可展开或收起计算过程。',
+    ],
+    question: '如果再加一条规则 C，每小时触发 3 次，一小时总共触发几次？该敲几只地鼠？',
+    answer: '2 + 4 + 3 = 9 次。触发次数 = 各规则频率之和，需要敲 9 只地鼠；这道题的地鼠一共正好 9 只，想一想为什么恰好是 3×3。',
+    operation:
+      '依次点击右侧地鼠，观察左侧「已敲击 x / 6 只」与顶部计数同步更新；点「看计算提示」展开或收起算式；点「重新开始」或按 R 清空计数并让地鼠全部回洞；按 F 切换全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回章节页。',
+    transition: '算对了触发次数，下一关换个方式练：把常用快捷键翻出来记牢。',
+    board: '规则计数口诀：频率相加，先算后敲。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 13 玩法 · 快捷键记忆翻牌
+function buildFlipPage(): Page {
+  const p = extContentPage('fpq-page-flip', '玩法闯关 · 快捷键记忆翻牌');
+
+  const grid = gridOverlay('ext13-grid', false);
+  const kick = kicker('ext13-kicker', '玩法闯关 · SHORTCUT MEMORY FLIP');
+  const title = pageTitle('ext13-title', '快捷键记忆翻牌：翻一翻就记住', 1200);
+  const num = pageNum('ext13-num', '12 / 30');
+  const lead = leadText('ext13-lead', '先看正面猜一猜按键的作用，再点卡片翻面核对答案；6 张全部翻完，做一道小测检验记忆。', 1150);
+  const tip = hintTip(
+    'ext13-tip',
+    '翻牌快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const flipDefs = [
+    { key: 'F', hint: '按它会怎样？', backTitle: '全屏演示', backBody: '按 F 进入 / 退出全屏演示，投影上课时最常用。' },
+    { key: 'H', hint: '按它会怎样？', backTitle: '显示 / 收起提示', backBody: '按 H 弹出本页快捷键与操作提示，点击空白处收起。' },
+    { key: 'R', hint: '按它会怎样？', backTitle: '重置本页', backBody: '按 R 把当前页恢复到初始状态，例如清空打地鼠计数。' },
+    { key: 'N', hint: '按它会怎样？', backTitle: '新建任务', backBody: '在任务看板按 N 快速新建一张任务卡片，并填写标题。' },
+    { key: '/', hint: '按它会怎样？', backTitle: '全局搜索', backBody: '按 / 或 Ctrl+K 打开全局搜索，直达任务、项目与成员。' },
+    { key: '1', hint: '在课件里按它？', backTitle: '下一页 / 直达', backBody: '在课件里按 1 进入下一页，按 2 返回上一页。' },
+  ];
+  const flipCards = flipDefs.map((def, i) =>
+    flip({
+      id: `ext13-flip-${i + 1}`,
+      name: `快捷键翻牌 · ${def.key}`,
+      x: 120 + (i % 3) * 350,
+      y: 232 + Math.floor(i / 3) * 280,
+      width: 330,
+      height: 260,
+      radius: 20,
+      titleSize: 32,
+      bodySize: 16,
+      hint: '点击翻面',
+      front: { title: def.key, body: def.hint, background: C.card, color: C.inkText, accent: C.mintDeep },
+      back: { title: def.backTitle, body: def.backBody, background: C.mintDeep, color: C.cream, accent: C.goldLight },
+      shadow: cardShadow,
+    }),
+  );
+
+  const shortcutQuiz = quiz({
+    id: 'ext13-quiz',
+    name: '快捷键记忆小测',
+    x: 1200,
+    y: 232,
+    width: 600,
+    height: 460,
+    prefix: '记忆小测',
+    question: '在课件里按 H，会发生什么？',
+    options: [
+      { id: 'ext13-quiz-a', text: '显示 / 收起本页操作提示', correct: true },
+      { id: 'ext13-quiz-b', text: '直接返回封面', correct: false },
+      { id: 'ext13-quiz-c', text: '重置当前页面', correct: false },
+      { id: 'ext13-quiz-d', text: '退出全屏演示', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    explanation: 'H 来自 Help：按 H 弹出提示。F 是全屏、R 是重置本页、1 是下一页。',
+    correctText: '答对了！H 就是 Help，和提示有关。',
+    wrongText: '再想想：H 来自 Help，和提示有关。',
+    variableName: 'fpq_flip_quiz',
+    style: extQuizStyle,
+    shadow: cardShadow,
+  });
+
+  const hintCard = extCard({
+    id: 'ext13-memory',
+    x: 1200,
+    y: 708,
+    width: 600,
+    height: 160,
+    title: '记忆口诀',
+    body: 'F 全屏、H 提示、R 重置、N 新建任务、/ 搜索、1 下一页；先记动作再记键位，用一次就记住。',
+    icon: 'lightbulb',
+    accent: C.goldDeep,
+    tint: C.goldSoft,
+    titleSize: 21,
+    bodySize: 16,
+  });
+
+  const resetBtn = actionBtn({
+    id: 'ext13-reset',
+    name: '重置翻牌按钮',
+    label: '重置翻牌 · 再记一遍',
+    x: 120,
+    y: 800,
+    width: 330,
+    height: 56,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'dark',
+    fontSize: 21,
+  });
+  interact(resetBtn, 'click', [act.audio('fpq-chime-click', false), act.resetPage()]);
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext13-tip');
+
+  const resetNote = t({
+    id: 'ext13-note',
+    name: '翻牌说明',
+    x: 470,
+    y: 804,
+    width: 680,
+    height: 48,
+    text: '点击卡片翻面看答案；点「重置翻牌 · 再记一遍」让 6 张卡片回到正面重新记。',
+    style: { fontSize: 18, fontWeight: 500, color: C.body, valign: 'middle', wrap: true, lineHeight: 1.4 },
+  });
+
+  const nav = navNodes('ext13', '快捷键翻牌 · 6 张卡片翻完再做小测；点「重置翻牌」或按 R 可把卡片全部翻回正面。', 'ext13-tip');
+  const footer = footerText('ext13-footer', '玩法闯关 · 快捷键记忆翻牌 · 快捷键为 FlowPilot 教学示例，可在练习环境逐一验证');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    ...flipCards,
+    shortcutQuiz,
+    hintCard,
+    resetBtn,
+    resetNote,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  flipCards.forEach((card, i) => animate(card, 'flipIn', { startMode: 'delay', delay: 240 + i * 70, duration: 560 }));
+  animate(shortcutQuiz, 'slideInRight', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(hintCard, 'riseIn', { startMode: 'delay', delay: 520 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 600 });
+  animate(resetNote, 'fadeIn', { startMode: 'delay', delay: 640 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 700 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 720 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 740 });
+
+  extPageKeys(p, 'ext13-tip');
+  interact(p, 'keyDown', [act.resetPage()], { key: 'r' });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一关是「快捷键记忆翻牌」。先别急着翻：看正面的大字母或符号，先在脑子里猜一猜它是做什么的，再点卡片翻面核对——F 是全屏演示，H 是显示或收起当前页提示，R 是重置本页，N 是新建任务，/ 或 Ctrl+K 是全局搜索，1 是下一页、2 是上一页。请学员逐张翻完 6 张卡片，边翻边读背面的一句话；然后完成右侧「记忆小测」：在课件里按 H 会发生什么？正确选项是「显示 / 收起本页操作提示」。如果记混了，点左下「重置翻牌 · 再记一遍」或按 R，卡片会全部翻回正面重新记。记住：先记动作，再记键位，用一次就忘不了。',
+    goal: '能说出 6 个高频快捷键的作用，并独立完成快捷键记忆小测。',
+    points: [
+      'F 全屏 / 退出全屏；H 显示 / 收起本页提示；R 重置本页；N 新建任务；/ 或 Ctrl+K 全局搜索；1 下一页、2 上一页。',
+      '记忆方法：先记「动作」再记「键位」；翻牌时先猜后翻，回忆一次比看一遍记得更牢。',
+      '小测答案：H 对应「显示 / 收起本页操作提示」，来自 Help 的首字母。',
+      '「重置翻牌 · 再记一遍」或按 R 会把 6 张卡片全部翻回正面，可以反复练习。',
+    ],
+    question: '如果要给「撤销」或「保存」也设计快捷键，你会怎么选键位？为什么？',
+    answer: '参考通用习惯：撤销用 Ctrl+Z、保存用 Ctrl+S，和主流软件一致，用户不用重新学；课程快捷键尽量选单键且与动作英文首字母相关（如 H=Help、N=New、R=Reset）。',
+    operation:
+      '依次点击 6 张卡片翻面查看答案；完成右侧「快捷键记忆小测」；点「重置翻牌 · 再记一遍」或按 R 把卡片翻回正面；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '快捷键记住了，下一关到界面里找宝贝：5 个功能入口藏在控制台示意图里。',
+    board: '快捷键口诀：F 全屏、H 帮忙、R 重置、N 新建、/ 搜索、1 下一页。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 14 玩法 · 控制台寻宝
+function buildHuntPage(): Page {
+  const p = extContentPage('fpq-page-hunt', '玩法闯关 · 控制台寻宝');
+
+  const grid = gridOverlay('ext14-grid', false);
+  const kick = kicker('ext14-kicker', '玩法闯关 · HOTSPOT HUNT');
+  const title = pageTitle('ext14-title', '控制台寻宝：找齐 5 个功能入口', 1200);
+  const num = pageNum('ext14-num', '13 / 30');
+  const lead = leadText('ext14-lead', '控制台示意图里藏着 5 个闪烁的线索点：逐个点开收集，右侧清单会打勾，集齐 5 个即为通关。', 1150);
+  const tip = hintTip(
+    'ext14-tip',
+    '寻宝快捷键提示',
+    'F 全屏 · R 重置寻宝 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const consoleImg = img({
+    id: 'ext14-console',
+    name: 'FlowPilot 控制台寻宝示意图',
+    x: 120,
+    y: 232,
+    width: 1050,
+    height: 490,
+    assetId: 'fpq-asset-console',
+    fit: 'contain',
+    radius: 22,
+    alt: 'FlowPilot 控制台示意图：左侧为侧栏导航，中间是待办、进行中、已完成三列任务看板，底部是自动化规则与本周完成统计；图上分布着 5 个可点击的寻宝线索点。',
+    border: { color: C.line, width: 2, opacity: 1 },
+    shadow: cardShadow,
+  });
+
+  const hunts = [
+    {
+      x: 166,
+      y: 402,
+      color: C.mintDeep,
+      name: '侧栏导航',
+      tip: '侧栏导航：工作台 / 任务看板 / 自动化 / 报表 / 成员五个模块入口都在这里，底部可切换项目与团队。',
+    },
+    {
+      x: 366,
+      y: 400,
+      color: C.mint,
+      name: '待办卡片',
+      tip: '待办卡片：卡片上显示负责人、截止日期与优先级，点击卡片可查看详情并拖拽改状态。',
+    },
+    {
+      x: 520,
+      y: 658,
+      color: C.gold,
+      name: '自动化规则',
+      tip: '自动化规则：底部这条「任务 > 4 小时未更新 → 通知值班人 → 创建确认子任务」就是一条自动化规则。',
+    },
+    {
+      x: 900,
+      y: 364,
+      color: C.coral,
+      name: '已完成列',
+      tip: '已完成列：把卡片拖到这里即视为完成；列标题旁显示已完成数量。',
+    },
+    {
+      x: 944,
+      y: 658,
+      color: C.goldLight,
+      name: '本周统计',
+      tip: '本周统计：自动汇总本周完成 48 项、较上周 +14%，可直接导出或定时推送为周报。',
+    },
+  ];
+  const hotspotsNodes: SceneNode[] = [];
+  hunts.forEach((item, i) => {
+    const n = i + 1;
+    hotspotsNodes.push(
+      hotspot({
+        id: `ext14-hs-${n}`,
+        name: `寻宝线索 ${n} · ${item.name}`,
+        x: item.x,
+        y: item.y,
+        width: 48,
+        height: 48,
+        label: `线索 ${n}`,
+        tip: item.tip,
+        color: item.color,
+        labelColor: C.inkText,
+        labelPosition: 'right',
+        pulse: true,
+        tipWidth: 300,
+      }),
+    );
+  });
+
+  // 右侧：寻宝进度 + 清单
+  const counterCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext14-counter-bg',
+        name: '寻宝进度底板',
+        x: 0,
+        y: 0,
+        width: 600,
+        height: 128,
+        radius: 22,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext14-counter-title',
+        name: '寻宝进度标题',
+        x: 24,
+        y: 12,
+        width: 420,
+        height: 32,
+        text: '寻宝进度 · 点击线索收集入口',
+        style: { fontSize: 20, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext14-counter-text',
+        name: '已找到计数（动态文本）',
+        x: 24,
+        y: 52,
+        width: 552,
+        height: 64,
+        text: '已找到 {{fpq_hunt_found}} / 5 个入口',
+        background: { type: 'solid', color: C.mintSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 28, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+    ],
+    { id: 'ext14-counter', name: '寻宝进度卡片', x: 1200, y: 232, width: 600, height: 128 },
+  );
+
+  const listChildren: SceneNode[] = [
+    shape('roundRect', {
+      id: 'ext14-list-bg',
+      name: '寻宝清单底板',
+      x: 0,
+      y: 0,
+      width: 600,
+      height: 300,
+      radius: 22,
+      fill: { type: 'solid', color: C.card },
+      stroke: { color: C.rule, width: 2 },
+      shadow: cardShadow,
+    }),
+    t({
+      id: 'ext14-list-title',
+      name: '寻宝清单标题',
+      x: 24,
+      y: 10,
+      width: 420,
+      height: 32,
+      text: '五个功能入口',
+      style: { fontSize: 20, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+    }),
+  ];
+  hunts.forEach((item, i) => {
+    const n = i + 1;
+    const y = 52 + i * 48;
+    listChildren.push(
+      t({
+        id: `ext14-slot-${n}`,
+        name: `待发现槽位 ${n}`,
+        x: 24,
+        y,
+        width: 552,
+        height: 40,
+        text: `？ 待发现 · 入口线索 ${n}`,
+        background: { type: 'solid', color: '#F1F7F5' },
+        radius: 10,
+        padding: 8,
+        style: { fontSize: 18, fontWeight: 600, color: C.muted, align: 'left', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: `ext14-hit-${n}`,
+        name: `已找到槽位 ${n}`,
+        x: 24,
+        y,
+        width: 552,
+        height: 40,
+        visible: false,
+        text: `✓ 已找到 · ${item.name}`,
+        background: { type: 'solid', color: C.okSoft },
+        radius: 10,
+        padding: 8,
+        style: { fontSize: 18, fontWeight: 700, color: C.okDeep, align: 'left', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+    );
+  });
+  const listCard = group(listChildren, {
+    id: 'ext14-list',
+    name: '寻宝清单卡片',
+    x: 1200,
+    y: 374,
+    width: 600,
+    height: 300,
+  });
+
+  const winBanner = extBanner({
+    id: 'ext14-win',
+    x: 1200,
+    y: 688,
+    width: 600,
+    height: 130,
+    title: '寻宝通关！5 个入口全部找到',
+    body: '侧栏导航、任务卡片、自动化规则、已完成列、本周统计——这就是任务看板的五个高频入口。',
+    icon: 'trophy',
+  });
+
+  const resetBtn = actionBtn({
+    id: 'ext14-reset',
+    name: '重新开始寻宝按钮',
+    label: '重新开始寻宝',
+    x: 1200,
+    y: 836,
+    width: 280,
+    height: 56,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'dark',
+    fontSize: 20,
+  });
+  const hintBtn = actionBtn({
+    id: 'ext14-hintbtn',
+    name: '寻宝提示按钮',
+    label: '寻宝提示',
+    x: 1516,
+    y: 836,
+    width: 284,
+    height: 56,
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 20,
+  });
+  const hintCard = t({
+    id: 'ext14-hintcard',
+    name: '寻宝提示（初始隐藏）',
+    x: 120,
+    y: 738,
+    width: 1050,
+    height: 92,
+    visible: false,
+    text: '寻宝提示：侧栏在界面最左；待办卡片在左上方；自动化规则在底部中间；已完成列在右上；本周统计在右下角。点中线索会弹出说明并点亮右侧清单。',
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 16,
+    padding: 12,
+    style: { fontSize: 18, fontWeight: 600, color: '#6B4A1D', lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+  const leftNote = t({
+    id: 'ext14-note',
+    name: '寻宝说明',
+    x: 120,
+    y: 846,
+    width: 1050,
+    height: 40,
+    text: '点中线索后右侧清单会打勾并播放星光音；集齐 5 个出现通关横幅与彩带，点「重新开始寻宝」或按 R 可全部重置。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const spark = effect({
+    id: 'ext14-spark',
+    name: '寻宝星光特效',
+    x: 120,
+    y: 232,
+    width: 1050,
+    height: 490,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, C.coral],
+    count: 14,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  const confetti = effect({
+    id: 'ext14-confetti',
+    name: '寻宝通关彩带',
+    x: 120,
+    y: 232,
+    width: 1050,
+    height: 490,
+    kind: 'confetti',
+    colors: [C.mint, C.gold, C.coral, '#7AA7FF', '#FFFFFF'],
+    count: 44,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  const resetHunt = (withAudio: boolean): Action[] => [
+    ...(withAudio ? [act.audio('fpq-chime-click', false)] : []),
+    act.setVar('fpq_hunt_found', '0'),
+    act.hide('ext14-win', 'none'),
+    act.hide('ext14-spark', 'none'),
+    act.hide('ext14-confetti', 'none'),
+    act.hide('ext14-hintcard', 'none'),
+    ...hunts.flatMap((_, i) => [
+      act.show(`ext14-hs-${i + 1}`, 'none'),
+      act.show(`ext14-slot-${i + 1}`, 'none'),
+      act.hide(`ext14-hit-${i + 1}`, 'none'),
+    ]),
+  ];
+  // 为每个热点挂上收集交互（热点自身点击仍会弹出说明气泡）
+  hotspotsNodes.forEach((node, i) => {
+    const n = i + 1;
+    interact(node, 'click', [
+      act.audio('fpq-chime-sparkle', false),
+      act.addVar('fpq_hunt_found', '1'),
+      act.hide(`ext14-hs-${n}`, 'pop'),
+      act.hide(`ext14-slot-${n}`, 'fade'),
+      act.show(`ext14-hit-${n}`, 'pop'),
+      act.show('ext14-spark', 'none'),
+      act.branch(
+        when('fpq_hunt_found', 'gte', '5'),
+        [act.show('ext14-win', 'pop'), act.show('ext14-confetti', 'none'), act.audio('fpq-chime-success', false)],
+        [],
+      ),
+    ]);
+  });
+  interact(resetBtn, 'click', resetHunt(true));
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext14-tip');
+  interact(hintBtn, 'click', [act.audio('fpq-chime-click', false), act.toggle('ext14-hintcard', 'rise')]);
+  addPressFeedback(hintBtn);
+  withTip(hintBtn, 'ext14-tip');
+
+  const nav = navNodes('ext14', '热点寻宝 · 点图上的 5 个线索收集入口，集齐即可通关；点「重新开始寻宝」或按 R 重置。', 'ext14-tip');
+  const footer = footerText('ext14-footer', '玩法闯关 · 控制台寻宝 · 控制台示意图为原创内嵌 SVG，界面与数据为教学示例');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    consoleImg,
+    ...hotspotsNodes,
+    counterCard,
+    listCard,
+    winBanner,
+    resetBtn,
+    hintBtn,
+    hintCard,
+    leftNote,
+    spark,
+    confetti,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(consoleImg, 'zoomIn', { startMode: 'delay', delay: 240, duration: 600 });
+  hotspotsNodes.forEach((node, i) => animate(node, 'fadeIn', { startMode: 'delay', delay: 420 + i * 70 }));
+  animate(counterCard, 'riseIn', { startMode: 'delay', delay: 300 });
+  animate(listCard, 'slideInRight', { startMode: 'delay', delay: 340, duration: 560 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 600 });
+  animate(hintBtn, 'riseIn', { startMode: 'delay', delay: 640 });
+  animate(leftNote, 'fadeIn', { startMode: 'delay', delay: 660 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 680 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 700 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 720 });
+
+  interact(p, 'pageEnter', resetHunt(false));
+  interact(p, 'keyDown', resetHunt(true), { key: 'r' });
+  extPageKeys(p, 'ext14-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一关是「控制台寻宝」。不用翻页，直接看中间这张控制台示意图：上面藏着 5 个闪烁的线索点，请你找出侧栏导航、待办卡片、自动化规则、已完成列、本周统计这 5 个入口。点中一个线索，会弹出说明气泡，同时右侧「寻宝清单」对应的槽位打勾、顶部「已找到 x / 5 个入口」加 1，还会响一声星光音。5 个全部找到，就出现通关横幅和彩带。卡住的话点「寻宝提示」，会把大致位置告诉你；想重来点「重新开始寻宝」或按 R。找完之后请学员用一句话复述：这 5 个入口分别在哪个位置、管什么。',
+    goal: '能不看笔记在控制台示意图上指出侧栏、任务卡片、自动化规则、已完成列与本周统计 5 个入口。',
+    points: [
+      '5 个寻宝目标：侧栏导航（最左）、待办卡片（左上）、自动化规则（底部中间）、已完成列（右上）、本周统计（右下）。',
+      '点击线索会同时完成三件事：弹出说明、点亮右侧清单、已找到计数 +1。',
+      '集齐 5 个入口出现通关横幅与彩带；点「寻宝提示」可展开位置提示，点「重新开始寻宝」或按 R 可重置。',
+      '每个入口的作用：侧栏管切换、卡片管任务、规则管自动流转、已完成列管验收、本周统计管复盘。',
+    ],
+    question: '如果新人只允许记住 3 个入口，你会推荐哪 3 个？为什么？',
+    answer: '推荐任务看板、自动化规则与报表：看板用来跟进任务，自动化规则用来代替重复提醒，报表用来看成效与复盘；侧栏和统计随用随点即可。',
+    operation:
+      '依次点击图上的 5 个线索（线索 1~5），观察右侧清单打勾与「已找到 x / 5」变化；点「寻宝提示」展开位置提示；点「重新开始寻宝」或按 R 重置寻宝；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '入口都认识了，下一关把它们的顺序排出来：超时自动升级规则的五步搭建。',
+    board: '寻宝口诀：左看侧栏、上看卡片、下看规则、右看统计。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 15 互动练习 · 搭建超时升级流程
+function buildBuildPage(): Page {
+  const p = extContentPage('fpq-page-build', '练习 · 搭建超时升级流程');
+
+  const grid = gridOverlay('ext15-grid', false);
+  const kick = kicker('ext15-kicker', '互动练习 · DRAG TO BUILD');
+  const title = pageTitle('ext15-title', '搭建超时升级规则：把 5 步顺序排对', 1250);
+  const num = pageNum('ext15-num', '14 / 30');
+  const lead = leadText('ext15-lead', '拖拽左侧 5 张步骤卡，按「触发 → 条件 → 动作」排好顺序；排错会提示，排对即可通关。', 1150);
+  const tip = hintTip(
+    'ext15-tip',
+    '流程排序快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const buildSort = sortable({
+    id: 'ext15-sort',
+    name: '超时自动升级流程排序',
+    x: 120,
+    y: 232,
+    width: 820,
+    height: 540,
+    prompt: '拖拽排序：把「超时自动升级」规则按执行顺序排好（触发 → 条件 → 动作）',
+    items: [
+      { id: 'ext15-sort-1', text: '触发：每小时检查一次「进行中」任务' },
+      { id: 'ext15-sort-2', text: '条件：优先级为 P0 且超过 4 小时未更新' },
+      { id: 'ext15-sort-3', text: '动作：通知值班负责人' },
+      { id: 'ext15-sort-4', text: '动作：创建「确认处理」子任务' },
+      { id: 'ext15-sort-5', text: '动作：回写看板状态并写入运行日志' },
+    ],
+    correctOrder: ['ext15-sort-1', 'ext15-sort-2', 'ext15-sort-3', 'ext15-sort-4', 'ext15-sort-5'],
+    orientation: 'vertical',
+    shuffle: true,
+    variableName: 'fpq_build_order',
+    explanation: '先用「每小时检查」触发，再用「P0 且超过 4 小时」判断条件，通过后依次通知负责人、创建子任务、回写状态并写入日志。',
+    correctText: '排序正确！超时升级规则已经搭好了。',
+    wrongText: '顺序还不对：先找「谁启动规则」，再找「什么条件才继续」，最后才是具体动作。',
+    style: {
+      promptColor: C.inkText,
+      itemBg: C.card,
+      itemBorder: '#BFD0CC',
+      itemTextColor: C.inkText,
+      activeBg: C.mintSoft,
+      activeBorder: C.mintDeep,
+      correctColor: C.ok,
+      wrongColor: C.danger,
+      accent: C.mintDeep,
+      fontSize: 19,
+      radius: 14,
+    },
+    shadow: cardShadow,
+  });
+
+  const leftNote = t({
+    id: 'ext15-note',
+    name: '排序说明',
+    x: 120,
+    y: 790,
+    width: 820,
+    height: 64,
+    text: '排序小窍门：先问「谁启动了规则」，再问「通过什么判断」，最后才是「具体做什么」。把卡片拖到正确位置后松手即可判定。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true },
+  });
+
+  const whyCard = extCard({
+    id: 'ext15-why',
+    x: 980,
+    y: 232,
+    width: 820,
+    height: 184,
+    title: '为什么顺序不能乱？',
+    body: '顺序错了规则不会生效：先判断后触发，事件还没来；先建单后通知，负责人不明；不写日志，出了问题查不到。',
+    icon: 'info',
+    accent: C.coralDeep,
+    tint: C.coralSoft,
+    titleSize: 22,
+    bodySize: 16,
+  });
+
+  const tipsCard = t({
+    id: 'ext15-tips',
+    name: '排序技巧（初始隐藏）',
+    x: 980,
+    y: 432,
+    width: 820,
+    height: 220,
+    visible: false,
+    text: '① 先找起点：哪个事件会「启动」规则（每小时检查任务）。\n② 再找边界：什么条件下才继续（优先级 P0 且超过 4 小时）。\n③ 最后排动作：先通知到人，再创建子任务，最后回写状态并留痕写日志。',
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 20,
+    padding: 16,
+    style: { fontSize: 19, fontWeight: 600, color: '#6B4A1D', lineHeight: 1.7, wrap: true, valign: 'middle' },
+  });
+
+  const tipsBtn = actionBtn({
+    id: 'ext15-tipsbtn',
+    name: '看排序技巧按钮',
+    label: '看排序技巧',
+    x: 980,
+    y: 668,
+    width: 280,
+    height: 56,
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    tone: 'gold',
+    fontSize: 21,
+  });
+  interact(tipsBtn, 'click', [act.audio('fpq-chime-click', false), act.toggle('ext15-tips', 'rise')]);
+  addPressFeedback(tipsBtn);
+  withTip(tipsBtn, 'ext15-tip');
+
+  const formulaText = t({
+    id: 'ext15-formula',
+    name: '规则三要素口诀',
+    x: 1284,
+    y: 676,
+    width: 516,
+    height: 40,
+    text: '规则三要素：触发定起点、条件画边界、动作落到人。',
+    style: { fontSize: 19, fontWeight: 700, color: C.mintDeep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const pitfallHotspot = hotspot({
+    id: 'ext15-hotspot',
+    name: '热点 · 常见坑',
+    x: 1744,
+    y: 856,
+    width: 48,
+    height: 48,
+    label: '常见坑',
+    tip: '常见坑：把条件写成动作、把通知写在触发前、忘记写运行日志。排完读一遍：每小时检查 → P0 且 4 小时 → 通知 → 建单 → 回写并写日志。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const rightNote = t({
+    id: 'ext15-rightnote',
+    name: '右侧补充说明',
+    x: 980,
+    y: 790,
+    width: 740,
+    height: 64,
+    text: '拖拽排序与「看排序技巧」都会即时反馈；后面第 21 页的限时搭建会把这三类卡片再练一次。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true },
+  });
+
+  const nav = navNodes('ext15', '流程排序 · 把 5 张步骤卡按执行顺序排好；点「看排序技巧」可展开三步法提示。', 'ext15-tip');
+  const footer = footerText('ext15-footer', '互动练习 · 超时自动升级流程排序 · 规则内容与阈值为教学示例');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    buildSort,
+    leftNote,
+    whyCard,
+    tipsCard,
+    tipsBtn,
+    formulaText,
+    pitfallHotspot,
+    rightNote,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(buildSort, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(whyCard, 'riseIn', { startMode: 'delay', delay: 300 });
+  animate(tipsBtn, 'riseIn', { startMode: 'delay', delay: 380 });
+  animate(formulaText, 'fadeIn', { startMode: 'delay', delay: 420 });
+  animate(pitfallHotspot, 'fadeIn', { startMode: 'delay', delay: 460 });
+  animate(leftNote, 'fadeIn', { startMode: 'delay', delay: 500 });
+  animate(rightNote, 'fadeIn', { startMode: 'delay', delay: 540 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 580 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 620 });
+
+  extPageKeys(p, 'ext15-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页是流程排序练习：把「超时自动升级」这条规则拆成了 5 张步骤卡，顺序被打乱了，请你拖拽排好。先找起点：哪一步会启动规则？是「每小时检查一次进行中的任务」；再找边界：什么条件才继续？是「优先级 P0 且超过 4 小时未更新」；最后排动作：先通知值班负责人，再创建确认处理子任务，最后回写看板状态并写入运行日志。排好松手，正确会给出绿色提示和解析；排错会告诉你错在哪里，可以再调。卡住时点「看排序技巧」展开三步法，或者看右下「常见坑」热点。请学员记住口诀：触发定起点、条件画边界、动作落到人。',
+    goal: '能把一条真实规则拆成触发、条件、动作，并按正确顺序完成拖拽排序。',
+    points: [
+      '正确顺序：每小时检查进行中任务（触发）→ P0 且超过 4 小时（条件）→ 通知负责人 → 创建确认子任务 → 回写状态并写日志（动作）。',
+      '排序方法：先找触发（谁启动），再找条件（什么边界），最后排动作（先通知到人、再建单、最后留痕）。',
+      '常见错误：把条件写成动作、先建单后通知、忘记写运行日志。',
+      '「看排序技巧」可展开三步法提示，右下角「常见坑」热点有更详细的避坑说明。',
+    ],
+    question: '为什么「创建确认子任务」要放在「通知值班负责人」之后？',
+    answer: '先通知到人，负责人知道发生了什么，才能接手并处理刚建出来的子任务；如果先建单再通知，通知里无法说明子任务编号，负责人也容易漏看新任务。',
+    operation:
+      '拖拽 5 张步骤卡完成排序并查看判定结果；点「看排序技巧」展开或收起三步法提示；点击右下「常见坑」热点查看避坑说明；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '流程会排了，术语也要说得准：下一关用 90 秒把 5 组术语连对。',
+    board: '排序口诀：先触发、再条件、后动作；先通知、再建单、后留痕。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 16 互动练习 · 自动化术语限时配对
+function buildMatchPage(): Page {
+  const p = extContentPage('fpq-page-match', '练习 · 自动化术语限时配对');
+
+  const grid = gridOverlay('ext16-grid', false);
+  const kick = kicker('ext16-kicker', '互动练习 · MATCH & BEAT THE CLOCK');
+  const title = pageTitle('ext16-title', '自动化术语限时配对：90 秒连对 5 组', 1300);
+  const num = pageNum('ext16-num', '15 / 30');
+  const lead = leadText('ext16-lead', '先点左侧术语，再点右侧含义完成配对；点计时器 ▶ 开始 90 秒倒计时，看看能否在时间到之前全部连对。', 1150);
+  const tip = hintTip(
+    'ext16-tip',
+    '术语配对快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const termMatch = matching({
+    id: 'ext16-match',
+    name: '自动化术语连线配对',
+    x: 120,
+    y: 232,
+    width: 1020,
+    height: 580,
+    prompt: '连线配对：把自动化术语和它的含义对应起来',
+    leftTitle: '术语',
+    rightTitle: '含义',
+    pairs: [
+      { id: 'ext16-pair-1', left: '触发器', right: '启动规则的事件或时间点' },
+      { id: 'ext16-pair-2', left: '条件', right: '判断字段是否达到阈值的规则' },
+      { id: 'ext16-pair-3', left: '动作', right: '条件通过后自动执行的操作' },
+      { id: 'ext16-pair-4', left: '运行日志', right: '记录每次执行结果与耗时的记录' },
+      { id: 'ext16-pair-5', left: '试运行', right: '不改动真实数据的规则演练模式' },
+    ],
+    shuffleRight: true,
+    mode: 'click',
+    variableName: 'fpq_term_match',
+    explanation: '触发器启动规则，条件决定是否继续，动作负责执行，运行日志留下记录，试运行可以安全演练。',
+    correctText: '5 组术语连线全对！这些术语已经掌握了。',
+    wrongText: '有配对不对：先找「启动」「判断」「执行」这些关键词，再检查剩下的。',
+    style: {
+      promptColor: C.inkText,
+      textColor: C.inkText,
+      cardBg: C.card,
+      cardBorder: C.rule,
+      activeColor: C.mintSoft,
+      correctColor: C.ok,
+      wrongColor: C.danger,
+      accent: C.mintDeep,
+      fontSize: 18,
+      radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const matchNote = t({
+    id: 'ext16-note',
+    name: '配对说明',
+    x: 120,
+    y: 824,
+    width: 1020,
+    height: 44,
+    text: '配对完成后会即时提示对错并给出解析；卡住可以先看右侧两张速记卡。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const clock = timer({
+    id: 'ext16-timer',
+    name: '90 秒术语配对倒计时',
+    x: 1180,
+    y: 232,
+    width: 620,
+    height: 150,
+    mode: 'countdown',
+    duration: 90,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！再读一遍术语说明',
+    style: { color: C.inkText, bg: '#FFFFFF', borderColor: C.rule, accent: C.mintDeep, fontSize: 42, radius: 20 },
+    shadow: { enabled: false, color: C.ink, blur: 0, offsetX: 0, offsetY: 0, opacity: 0 },
+  });
+
+  const formulaCard = extCard({
+    id: 'ext16-formula',
+    x: 1180,
+    y: 402,
+    width: 620,
+    height: 220,
+    title: '规则三要素速记',
+    body: '规则 = 触发 + 条件 + 动作：触发决定「什么时候看」，条件决定「要不要做」，动作决定「做什么」。',
+    icon: 'zap',
+    accent: C.mintDeep,
+    tint: C.mintSoft,
+    titleSize: 21,
+    bodySize: 17,
+  });
+
+  const dryRunCard = extCard({
+    id: 'ext16-dryrun',
+    x: 1180,
+    y: 642,
+    width: 620,
+    height: 176,
+    title: '什么时候用试运行？',
+    body: '新规则先试运行，确认日志里触发、条件、动作都符合预期，再开启正式运行，避免误发通知。',
+    icon: 'play',
+    accent: C.goldDeep,
+    tint: C.goldSoft,
+    titleSize: 21,
+    bodySize: 16,
+  });
+
+  const termHotspot = hotspot({
+    id: 'ext16-hotspot',
+    name: '热点 · 术语小贴士',
+    x: 1744,
+    y: 850,
+    width: 46,
+    height: 46,
+    label: '术语小贴士',
+    tip: '「幂等」指同一条规则重复执行多次，结果保持一致：例如「创建子任务」前先查重，避免重复建单。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const nav = navNodes('ext16', '术语配对 · 90 秒内把 5 组术语连对；配对规则与耗时均为教学示例。', 'ext16-tip');
+  const footer = footerText('ext16-footer', '互动练习 · 自动化术语限时配对 · 术语解释面向零基础学员 · 90 秒为建议用时');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    termMatch,
+    matchNote,
+    clock,
+    formulaCard,
+    dryRunCard,
+    termHotspot,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(termMatch, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(clock, 'riseIn', { startMode: 'delay', delay: 300 });
+  animate(formulaCard, 'slideInRight', { startMode: 'delay', delay: 360, duration: 560 });
+  animate(dryRunCard, 'riseIn', { startMode: 'delay', delay: 440 });
+  animate(termHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(matchNote, 'fadeIn', { startMode: 'delay', delay: 560 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 640 });
+
+  extPageKeys(p, 'ext16-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页做「自动化术语限时配对」。先点计时器的播放键，给自己 90 秒挑战。左边是 5 个术语：触发器、条件、动作、运行日志、试运行；右边是打乱顺序的含义。配对时先找最有把握的：触发器 = 启动规则的事件或时间点，条件 = 判断字段是否达到阈值的规则，动作 = 条件通过后自动执行的操作，运行日志 = 记录每次执行结果与耗时的记录，试运行 = 不改动真实数据的规则演练模式。每连一对系统会即时判断对错；全对会给出成功提示。时间到了也没关系，可以重置计时再练一遍。右下角「术语小贴士」还会补充一个概念「幂等」：同一条规则重复执行多次，结果保持不变。',
+    goal: '能准确说出触发器、条件、动作、运行日志、试运行 5 个术语的含义，并在 90 秒内完成配对。',
+    points: [
+      '触发器 = 启动规则的事件或时间点；条件 = 判断字段是否达到阈值的规则；动作 = 条件通过后执行的操作。',
+      '运行日志 = 记录每次执行结果与耗时，是排错与审计的依据；试运行 = 不改动真实数据的演练模式。',
+      '配对技巧：先找「启动」「判断」「执行」「记录」「演练」这些关键词，再排除剩下的。',
+      '「幂等」：同一条规则重复执行多次结果一致，创建类动作前应先查重。',
+    ],
+    question: '「试运行」和「正式运行」最大的区别是什么？',
+    answer: '试运行只走流程并生成日志，不改动真实数据、不发真实通知；正式运行会真正执行通知、建单等动作。新规则先试运行，确认日志无误再正式开启。',
+    operation:
+      '点击计时器 ▶ 开始 90 秒倒计时；依次点击左侧术语与右侧含义完成 5 组配对；查看即时对错提示与解析；点击右下「术语小贴士」热点了解「幂等」；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '术语都对齐了，下一关进入情境：大促前的分支选择，看看你的决策能得几分。',
+    board: '术语口诀：触发启动、条件把关、动作执行、日志留痕、试运行演练。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 17 玩法 · 场景分支选择挑战
+function buildBranchPage(): Page {
+  const p = extContentPage('fpq-page-branch', '玩法闯关 · 大促前的分支选择');
+
+  const grid = gridOverlay('ext17-grid', false);
+  const kick = kicker('ext17-kicker', '玩法闯关 · CHOOSE YOUR BRANCH');
+  const title = pageTitle('ext17-title', '大促前的分支选择：每一步都算数', 1200);
+  const num = pageNum('ext17-num', '16 / 30');
+  const lead = leadText('ext17-lead', '你是 Q3 上线项目的值班负责人：周五下班前规则连续报警。两幕情境、每次三选一，选对 +1 分。', 1150);
+  const tip = hintTip(
+    'ext17-tip',
+    '分支挑战快捷键提示',
+    'F 全屏 · R 重新挑战 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const optionStyle = (tone: 'mint' | 'gold' | 'dark') => {
+    const palettes = {
+      mint: { background: C.mintSoft, hoverBackground: '#D3EFE9', textColor: C.mintDeep, borderColor: C.mintDeep, borderWidth: 2 },
+      gold: { background: C.goldSoft, hoverBackground: '#FFEBC2', textColor: C.goldDeep, borderColor: C.gold, borderWidth: 2 },
+      dark: { background: C.card, hoverBackground: '#EEF5F3', textColor: C.inkText, borderColor: C.rule, borderWidth: 2 },
+    };
+    return {
+      ...palettes[tone],
+      fontSize: 21,
+      fontWeight: 700,
+      radius: 18,
+      paddingX: 22,
+    };
+  };
+
+  // 第 1 幕
+  const r1Badge = extTag('ext17-r1-badge', '第 1 幕标签', '第 1 幕 · 周五 17:20', 28, 22, 250, 'mint', 40);
+  const r1Title = t({
+    id: 'ext17-r1-title',
+    name: '第 1 幕标题',
+    x: 28,
+    y: 74,
+    width: 944,
+    height: 52,
+    text: '规则突然连续报警：「P0 任务 4 小时未更新」',
+    style: { fontSize: 27, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const r1Desc = t({
+    id: 'ext17-r1-desc',
+    name: '第 1 幕情境',
+    x: 28,
+    y: 132,
+    width: 944,
+    height: 78,
+    text: '系统已经通知值班人并创建了确认子任务，群里开始有人问「是不是规则坏了」。你的第一步是？',
+    style: { fontSize: 19, fontWeight: 400, color: C.body, lineHeight: 1.55, wrap: true },
+  });
+  const r1a = btn({
+    id: 'ext17-r1-a',
+    name: '第 1 幕选项 A',
+    x: 28,
+    y: 230,
+    width: 944,
+    height: 70,
+    label: 'A. 先关掉规则，免得继续刷屏',
+    icon: 'stop',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: optionStyle('dark'),
+  });
+  const r1b = btn({
+    id: 'ext17-r1-b',
+    name: '第 1 幕选项 B',
+    x: 28,
+    y: 316,
+    width: 944,
+    height: 70,
+    label: 'B. 打开任务卡，核对是否真的 4 小时没更新',
+    icon: 'search',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: optionStyle('mint'),
+  });
+  const r1c = btn({
+    id: 'ext17-r1-c',
+    name: '第 1 幕选项 C',
+    x: 28,
+    y: 402,
+    width: 944,
+    height: 70,
+    label: 'C. 在群里 @所有人，让大家自己看',
+    icon: 'users',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: optionStyle('gold'),
+  });
+  const r1Note = t({
+    id: 'ext17-r1-note',
+    name: '第 1 幕提示',
+    x: 28,
+    y: 510,
+    width: 944,
+    height: 60,
+    text: '选好后看右侧「决策记录」：会给出本幕反馈、当前得分，并自动进入下一幕。',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+  });
+  const r1Group = group(
+    [
+      shape('roundRect', {
+        id: 'ext17-r1-bg',
+        name: '第 1 幕底板',
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 620,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      r1Badge,
+      r1Title,
+      r1Desc,
+      r1a,
+      r1b,
+      r1c,
+      r1Note,
+    ],
+    { id: 'ext17-r1', name: '第 1 幕情境卡', x: 120, y: 232, width: 1000, height: 620 },
+  );
+
+  // 第 2 幕
+  const r2Badge = extTag('ext17-r2-badge', '第 2 幕标签', '第 2 幕 · 客户追问', 28, 22, 220, 'gold', 40);
+  const r2Title = t({
+    id: 'ext17-r2-title',
+    name: '第 2 幕标题',
+    x: 28,
+    y: 74,
+    width: 944,
+    height: 52,
+    text: '客户在群里问：「我的任务怎么被升级了？」',
+    style: { fontSize: 27, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const r2Desc = t({
+    id: 'ext17-r2-desc',
+    name: '第 2 幕情境',
+    x: 28,
+    y: 132,
+    width: 944,
+    height: 78,
+    text: '你刚核对完任务卡：任务确实卡在「等待外部审批」超过 4 小时。接下来怎么做？',
+    style: { fontSize: 19, fontWeight: 400, color: C.body, lineHeight: 1.55, wrap: true },
+  });
+  const r2a = btn({
+    id: 'ext17-r2-a',
+    name: '第 2 幕选项 A',
+    x: 28,
+    y: 230,
+    width: 944,
+    height: 70,
+    label: 'A. 假装没看到，等对方自己发现',
+    icon: 'eyeOff',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: optionStyle('dark'),
+  });
+  const r2b = btn({
+    id: 'ext17-r2-b',
+    name: '第 2 幕选项 B',
+    x: 28,
+    y: 316,
+    width: 944,
+    height: 70,
+    label: 'B. 在任务卡评论区同步原因，并说明自动化下一步',
+    icon: 'message',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: optionStyle('mint'),
+  });
+  const r2c = btn({
+    id: 'ext17-r2-c',
+    name: '第 2 幕选项 C',
+    x: 28,
+    y: 402,
+    width: 944,
+    height: 70,
+    label: 'C. 直接关掉规则，并撤回已建的子任务',
+    icon: 'trash',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: optionStyle('gold'),
+  });
+  const r2Note = t({
+    id: 'ext17-r2-note',
+    name: '第 2 幕提示',
+    x: 28,
+    y: 510,
+    width: 944,
+    height: 60,
+    text: '这一幕选完就进入结局：两幕全对是完美结局，对一幕是稳健结局，错两幕会给出复盘建议。',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+  });
+  const r2Group = group(
+    [
+      shape('roundRect', {
+        id: 'ext17-r2-bg',
+        name: '第 2 幕底板',
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 620,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      r2Badge,
+      r2Title,
+      r2Desc,
+      r2a,
+      r2b,
+      r2c,
+      r2Note,
+    ],
+    { id: 'ext17-r2', name: '第 2 幕情境卡', x: 120, y: 232, width: 1000, height: 620, visible: false },
+  );
+
+  // 结局
+  const endTitle = t({
+    id: 'ext17-end-title',
+    name: '结局标题（动态文本）',
+    x: 28,
+    y: 60,
+    width: 944,
+    height: 70,
+    text: "{{fpq_branch_score == '2' ? '完美结局 · 两幕全对！' : fpq_branch_score == '1' ? '稳健结局 · 对了一幕' : '待复盘结局 · 两幕都选偏了'}}",
+    style: { fontSize: 38, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+  });
+  const endDetail = t({
+    id: 'ext17-end-detail',
+    name: '结局解析（动态文本）',
+    x: 28,
+    y: 144,
+    width: 944,
+    height: 150,
+    text: "{{fpq_branch_score == '2' ? '先核实、再同步：自动化负责提醒，人负责判断。先看任务卡有没有真的超时，再把原因同步到评论区，警报就变成了协作信号。' : fpq_branch_score == '1' ? '有一幕选偏了。记住两条：先核实再处理（别一上来就关规则）；用事实沟通（在任务卡评论区同步原因）。' : '两幕都没选到关键点。自动化报警时先别关规则，打开任务卡核实；确认后把原因同步到评论区，让自动化真正帮到人。'}}",
+    style: { fontSize: 20, fontWeight: 500, color: C.body, lineHeight: 1.65, wrap: true },
+  });
+  const winBanner = extBanner({
+    id: 'ext17-win',
+    x: 28,
+    y: 320,
+    width: 944,
+    height: 140,
+    title: '完美通关！两幕都是最优选择',
+    body: '先核实任务卡，再在评论区同步原因：自动化负责提醒，人负责判断——这就是人机协作的正确姿势。',
+    icon: 'trophy',
+  });
+  const restartBtn = actionBtn({
+    id: 'ext17-restart',
+    name: '重新挑战按钮',
+    label: '重新挑战两幕',
+    x: 28,
+    y: 510,
+    width: 300,
+    height: 60,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'dark',
+    fontSize: 22,
+  });
+  const endNote = t({
+    id: 'ext17-end-note',
+    name: '结局操作提示',
+    x: 350,
+    y: 518,
+    width: 630,
+    height: 44,
+    text: '点「重新挑战两幕」清零得分并回到第 1 幕；按 R 也可以重新开始。',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const endGroup = group(
+    [
+      shape('roundRect', {
+        id: 'ext17-end-bg',
+        name: '结局底板',
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 620,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      extTag('ext17-end-badge', '结局标签', '两幕结局 · 分支评定', 28, 14, 250, 'gold', 38),
+      endTitle,
+      endDetail,
+      winBanner,
+      restartBtn,
+      endNote,
+    ],
+    { id: 'ext17-end', name: '结局卡', x: 120, y: 232, width: 1000, height: 620, visible: false },
+  );
+
+  // 右侧：决策记录
+  const roundText = t({
+    id: 'ext17-round',
+    name: '当前进度（动态文本）',
+    x: 28,
+    y: 76,
+    width: 584,
+    height: 64,
+    text: "当前进度：{{fpq_branch_round == '1' ? '第 1 幕 / 共 2 幕' : fpq_branch_round == '2' ? '第 2 幕 / 共 2 幕' : '已通关 · 共 2 幕'}}",
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 14,
+    padding: 4,
+    style: { fontSize: 22, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const scoreText = t({
+    id: 'ext17-score',
+    name: '决策得分（动态文本）',
+    x: 28,
+    y: 156,
+    width: 584,
+    height: 64,
+    text: '决策得分：{{fpq_branch_score}} / 2',
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 14,
+    padding: 4,
+    style: { fontSize: 22, fontWeight: 800, color: C.goldDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const feedbackLabel = t({
+    id: 'ext17-fb-label',
+    name: '最新反馈标题',
+    x: 28,
+    y: 238,
+    width: 584,
+    height: 30,
+    text: '最新反馈',
+    style: { fontSize: 16, fontWeight: 700, color: C.muted, valign: 'middle', wrap: false, letterSpacing: 1, lineHeight: 1.3 },
+  });
+  const feedbackText = t({
+    id: 'ext17-feedback',
+    name: '最新反馈（动态文本）',
+    x: 28,
+    y: 272,
+    width: 584,
+    height: 148,
+    text: '{{fpq_branch_feedback}}',
+    background: { type: 'solid', color: '#F1F7F5' },
+    radius: 16,
+    padding: 12,
+    style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true, valign: 'middle' },
+  });
+  const ruleText = t({
+    id: 'ext17-rule',
+    name: '评分规则',
+    x: 28,
+    y: 442,
+    width: 584,
+    height: 150,
+    text: '评分规则：\n· 每幕三选一，选对 +1 分，选错不扣分。\n· 两幕全对 = 完美结局；对 1 幕 = 稳健结局。\n· 选错后可以点「重新挑战两幕」或按 R 再来。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, lineHeight: 1.65, wrap: true },
+  });
+  const recordHotspot = hotspot({
+    id: 'ext17-hotspot',
+    name: '热点 · 决策提示',
+    x: 556,
+    y: 14,
+    width: 48,
+    height: 48,
+    label: '决策提示',
+    tip: '提示：遇到报警先核实事实，再同步信息；关规则、撤回动作前先确认原因，避免误伤真正的问题。',
+    color: C.gold,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+  const recordCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext17-record-bg',
+        name: '决策记录底板',
+        x: 0,
+        y: 0,
+        width: 640,
+        height: 620,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext17-record-title',
+        name: '决策记录标题',
+        x: 28,
+        y: 18,
+        width: 420,
+        height: 42,
+        text: '决策记录',
+        style: { fontSize: 25, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      roundText,
+      scoreText,
+      feedbackLabel,
+      feedbackText,
+      ruleText,
+      recordHotspot,
+    ],
+    { id: 'ext17-record', name: '决策记录卡片', x: 1160, y: 232, width: 640, height: 620 },
+  );
+
+  const confetti = effect({
+    id: 'ext17-confetti',
+    name: '完美结局彩带',
+    x: 120,
+    y: 232,
+    width: 1000,
+    height: 620,
+    kind: 'confetti',
+    colors: [C.mint, C.gold, C.coral, '#7AA7FF', '#FFFFFF'],
+    count: 44,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  const fbPopClip = animate(feedbackText, 'pop', { trigger: 'manual', duration: 360, name: '反馈弹跳' });
+  const restartActions = (withAudio: boolean): Action[] => [
+    ...(withAudio ? [act.audio('fpq-chime-click', false)] : []),
+    act.setVar('fpq_branch_round', '1'),
+    act.setVar('fpq_branch_score', '0'),
+    act.setVar('fpq_branch_feedback', '等待第 1 幕选择'),
+    act.hide('ext17-r2', 'none'),
+    act.hide('ext17-end', 'none'),
+    act.hide('ext17-win', 'none'),
+    act.hide('ext17-confetti', 'none'),
+    act.show('ext17-r1', 'none'),
+  ];
+
+  const r1Options: { node: ButtonNode; correct: boolean; feedback: string }[] = [
+    { node: r1a, correct: false, feedback: '选了 A：直接关规则会让真正超时的 P0 任务失去提醒，风险更大。' },
+    { node: r1b, correct: true, feedback: '选了 B：先打开任务卡核实事实，判断是误报还是真超时——这是值班人的第一反应。' },
+    { node: r1c, correct: false, feedback: '选了 C：在群里 @所有人只会把问题抛出去，没有解决任何事，还打扰了所有人。' },
+  ];
+  r1Options.forEach((item) => {
+    interact(item.node, 'click', [
+      act.setVar('fpq_branch_feedback', item.feedback),
+      ...(item.correct ? [act.addVar('fpq_branch_score', '1')] : []),
+      act.play('ext17-feedback', fbPopClip.id),
+      act.setVar('fpq_branch_round', '2'),
+      act.hide('ext17-r1', 'fade'),
+      act.show('ext17-r2', 'zoom'),
+      act.audio(item.correct ? 'fpq-chime-sparkle' : 'fpq-chime-click', false),
+    ]);
+    addPressFeedback(item.node);
+  });
+
+  const r2Options: { node: ButtonNode; correct: boolean; feedback: string }[] = [
+    { node: r2a, correct: false, feedback: '选了 A：装作没看到，客户会自己发现并失去信任；自动化替你提醒了，沟通要跟上。' },
+    { node: r2b, correct: true, feedback: '选了 B：在任务卡评论区同步原因与自动化下一步，信息透明，客户也能理解为什么被升级。' },
+    { node: r2c, correct: false, feedback: '选了 C：撤回子任务会让已经暴露的风险重新失控，下次报警仍会重复发生。' },
+  ];
+  r2Options.forEach((item) => {
+    interact(item.node, 'click', [
+      act.setVar('fpq_branch_feedback', item.feedback),
+      ...(item.correct ? [act.addVar('fpq_branch_score', '1')] : []),
+      act.play('ext17-feedback', fbPopClip.id),
+      act.setVar('fpq_branch_round', '3'),
+      act.hide('ext17-r2', 'fade'),
+      act.show('ext17-end', 'pop'),
+      act.branch(
+        when('fpq_branch_score', 'gte', '2'),
+        [act.show('ext17-win', 'pop'), act.show('ext17-confetti', 'none'), act.audio('fpq-chime-success', false)],
+        [act.audio('fpq-chime-alert', false)],
+      ),
+    ]);
+    addPressFeedback(item.node);
+  });
+
+  interact(restartBtn, 'click', restartActions(true));
+  addPressFeedback(restartBtn);
+  withTip(restartBtn, 'ext17-tip');
+
+  const nav = navNodes('ext17', '分支选择挑战 · 两幕三选一，选对 +1 分；看清右侧反馈与得分，可点「重新挑战两幕」或按 R 重来。', 'ext17-tip');
+  const footer = footerText('ext17-footer', '玩法闯关 · 大促前的分支选择 · 两幕情境均为教学示例 · 决策得分不计入必答题');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    r1Group,
+    r2Group,
+    endGroup,
+    recordCard,
+    confetti,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(r1Group, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(recordCard, 'slideInRight', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(recordHotspot, 'fadeIn', { startMode: 'delay', delay: 560 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 640 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 660 });
+
+  interact(p, 'pageEnter', restartActions(false));
+  interact(p, 'keyDown', restartActions(true), { key: 'r' });
+  extPageKeys(p, 'ext17-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一关是「大促前的分支选择」，你是 Q3 上线项目的值班负责人。第 1 幕：周五 17:20，规则突然连续报警「P0 任务 4 小时未更新」，群里有人问是不是规则坏了。三个选项：A 关掉规则、B 打开任务卡核实是否真的超时、C 在群里 @所有人。正确做法是 B——先核实事实，再决定怎么处理；关规则会让真正超时的任务失去提醒。第 2 幕：客户追问「我的任务怎么被升级了」，此时正确的做法是 B——在任务卡评论区同步原因与自动化下一步，信息透明。每次选择右侧「决策记录」都会更新得分与反馈。两幕全对是完美结局，会出现通关横幅和彩带；选错可以点「重新挑战两幕」或按 R 重来。',
+    goal: '能在自动化报警的情境中做出「先核实、再同步」的正确决策，并理解每个选项的后果。',
+    points: [
+      '第 1 幕最优选择 B：先打开任务卡核实是否真的 4 小时未更新；直接关规则会失去提醒，群内 @所有人解决不了问题。',
+      '第 2 幕最优选择 B：在任务卡评论区同步原因与自动化下一步，让客户理解为什么被升级。',
+      '右侧「决策记录」实时显示当前进度、得分与最新反馈；两幕全对触发完美结局横幅与彩带。',
+      '选错不扣分，点「重新挑战两幕」或按 R 可清零得分重新开始。',
+    ],
+    question: '如果核实后发现任务确实超时，但负责人已经下班，你会怎么处理？',
+    answer: '先按规则通知值班负责人或升级到组长，在任务卡评论区写明已升级与原因；必要时由自己先确认子任务范围，避免风险过夜。自动化的价值是及时提醒，人的价值是判断与兜底。',
+    operation:
+      '在第 1 幕点击 A / B / C 之一，观察右侧得分与反馈变化并自动进入第 2 幕；在第 2 幕再次选择，查看结局与彩带；点「重新挑战两幕」或按 R 重新开始；点击右下「决策提示」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一章，按 2 返回上一页。',
+    transition: '玩过、练过了，下一章换个视角：看看各行各业的团队是怎么用 FlowPilot 的。',
+    board: '决策口诀：先核实、再同步；关规则前先问一句为什么。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 18 章节 06 · 行业实战
+function buildCh6Page(): Page {
+  const p = extChapterPage('fpq-page-ch6', '第 6 章 · 行业实战');
+
+  const grid = gridOverlay('ext18-grid', true);
+  const kick = t({
+    id: 'ext18-kicker',
+    name: '章节眉标',
+    x: 120,
+    y: 70,
+    width: 900,
+    height: 34,
+    text: 'CHAPTER 06 / 08 · 行业实战',
+    style: {
+      fontFamily: C.mono,
+      fontSize: 22,
+      fontWeight: 600,
+      color: C.mint,
+      letterSpacing: 2,
+      valign: 'middle',
+      wrap: false,
+      lineHeight: 1.3,
+    },
+  });
+  const num = pageNum('ext18-num', '17 / 30', true);
+  const bigNum = t({
+    id: 'ext18-big',
+    name: '章节序号 06',
+    x: 112,
+    y: 112,
+    width: 290,
+    height: 200,
+    text: '06',
+    opacity: 0.22,
+    style: {
+      fontFamily: C.mono,
+      fontSize: 170,
+      fontWeight: 800,
+      color: C.mint,
+      lineHeight: 1,
+      valign: 'middle',
+      wrap: false,
+      letterSpacing: -6,
+    },
+  });
+  const title = t({
+    id: 'ext18-title',
+    name: '章节标题',
+    x: 400,
+    y: 122,
+    width: 700,
+    height: 110,
+    text: '行业实战',
+    style: { fontSize: 84, fontWeight: 800, color: C.cream, lineHeight: 1.15, valign: 'middle', wrap: false },
+  });
+  const subtitle = t({
+    id: 'ext18-subtitle',
+    name: '章节副标题',
+    x: 404,
+    y: 244,
+    width: 900,
+    height: 44,
+    text: '8 个行业，同一套自动化方法',
+    style: { fontSize: 30, fontWeight: 700, color: C.gold, lineHeight: 1.3, valign: 'middle', wrap: false },
+  });
+  const desc = t({
+    id: 'ext18-desc',
+    name: '章节导语',
+    x: 404,
+    y: 300,
+    width: 1080,
+    height: 50,
+    text: '从电商大促到制造质检、财务报销与教务续费：场景不同，「触发 → 条件 → 动作」的搭法完全一样。',
+    style: { fontSize: 20, fontWeight: 400, color: '#C9E6E1', lineHeight: 1.5, wrap: false },
+  });
+
+  const industryDefs = [
+    { title: '电商订单', body: '付款超时提醒 · 发货升级 · 售后分单', icon: 'tag', accent: C.mint, tint: C.mintDark },
+    { title: '教育培训', body: '报名登记 · 排课提醒 · 续费预警', icon: 'graduationCap', accent: C.gold, tint: '#3A3220' },
+    { title: '智能制造', body: '质检异常 · 设备巡检 · 停线通知', icon: 'cpu', accent: C.mintLight, tint: C.mintDark },
+    { title: '财务报销', body: '分级审批 · 发票查验 · 打款归档', icon: 'briefcase', accent: C.goldLight, tint: '#3A3220' },
+    { title: '医疗健康', body: '预约提醒 · 随访计划 · 排班调度', icon: 'heart', accent: '#FF9B80', tint: '#3A2420' },
+    { title: '人力资源', body: '入职办理 · 试用期提醒 · 面试安排', icon: 'users', accent: '#9FB6FF', tint: '#1F2E4A' },
+    { title: '研发交付', body: '需求流转 · 提测提醒 · 发布复盘', icon: 'monitor', accent: C.mintLight, tint: C.mintDark },
+    { title: '市场活动', body: '线索分配 · 活动邀约 · 效果复盘', icon: 'send', accent: C.goldLight, tint: '#3A3220' },
+  ];
+  const industryCards = industryDefs.map((def, i) =>
+    extCard({
+      id: `ext18-ind-${i + 1}`,
+      x: 120 + (i % 4) * 420,
+      y: 448 + Math.floor(i / 4) * 170,
+      width: 380,
+      height: 150,
+      title: def.title,
+      body: def.body,
+      icon: def.icon,
+      accent: def.accent,
+      tint: def.tint,
+      titleSize: 22,
+      bodySize: 15,
+      dark: true,
+    }),
+  );
+
+  const startBtn = actionBtn({
+    id: 'ext18-start',
+    name: '进入电商实战按钮',
+    label: '进入电商实战 →',
+    x: 120,
+    y: 800,
+    width: 420,
+    height: 64,
+    icon: 'play',
+    iconPosition: 'left',
+    tone: 'mint',
+    fontSize: 24,
+  });
+  interact(startBtn, 'click', [act.audio('fpq-chime-click', false), act.goto('fpq-page-ecom')]);
+  addPressFeedback(startBtn);
+  withTip(startBtn, 'ext18-tip');
+
+  const mapHotspot = hotspot({
+    id: 'ext18-hotspot',
+    name: '热点 · 行业地图',
+    x: 1712,
+    y: 808,
+    width: 48,
+    height: 48,
+    label: '行业地图',
+    tip: '同一套「触发 → 条件 → 动作」方法：电商保履约、教育抓续费、制造盯质检、财务管审批；接下来先看电商，再看教育、制造与财务的完整案例。',
+    color: C.gold,
+    labelColor: C.cream,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 330,
+  });
+  const tip = hintTip(
+    'ext18-tip',
+    '行业实战快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1100,
+    186,
+    700,
+    30,
+    'right',
+    true,
+  );
+  const nav = navNodes('ext18', '行业实战 · 点「进入电商实战 →」查看第一个行业案例；也可以按 1 直接进入下一页。', 'ext18-tip');
+  const footer = footerText('ext18-footer', '第 6 章 · 行业实战 · 8 个行业场景与规则均为教学示例 · 同一套触发 → 条件 → 动作方法', true);
+
+  add(
+    p,
+    grid,
+    kick,
+    num,
+    bigNum,
+    title,
+    subtitle,
+    desc,
+    ...industryCards,
+    startBtn,
+    mapHotspot,
+    tip,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(num, 'fadeIn');
+  animate(bigNum, 'zoomIn', { duration: 620 });
+  animate(title, 'riseIn');
+  animate(subtitle, 'fadeIn');
+  animate(desc, 'fadeIn');
+  animate(bigNum, 'float', { startMode: 'delay', delay: 760 });
+  industryCards.forEach((card, i) => animate(card, 'riseIn', { startMode: 'delay', delay: 340 + i * 60 }));
+  animate(startBtn, 'zoomIn', { startMode: 'delay', delay: 840 });
+  animate(mapHotspot, 'fadeIn', { startMode: 'delay', delay: 860 });
+  animate(tip, 'fadeIn', { startMode: 'delay', delay: 880 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 900 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 920 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 940 });
+
+  extPageKeys(p, 'ext18-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '进入第 6 章「行业实战」。前面玩的游戏和五步都指向同一套方法：触发 → 条件 → 动作。这一章我们看它在 8 个行业里怎么用：电商订单管付款超时、发货升级与售后分单；教育培训管报名、排课、作业提醒与续费预警；智能制造盯质检异常与设备巡检；财务报销做分级审批；还有医疗健康、人力资源、研发交付、市场活动。请学员先扫一眼 8 张行业卡，想一个自己身边的场景；然后点「进入电商实战 →」，或者按 1 进入第 18 页。这一章会深入讲电商、教育、制造、财务四个案例，每个案例都带一道练习或互动。',
+    goal: '知道同一套自动化方法可以迁移到不同行业，并能说出至少 3 个行业的具体场景。',
+    points: [
+      '8 个行业：电商订单、教育培训、智能制造、财务报销、医疗健康、人力资源、研发交付、市场活动。',
+      '共同方法：不管哪个行业，规则都是「触发 → 条件 → 动作」，只是触发事件、条件字段和动作内容不同。',
+      '接下来几页重点案例：电商（第 18 页）、教育（第 20 页）、制造（第 21 页）、财务（第 22 页）。',
+      '操作：点「进入电商实战 →」看第一个案例，或按 1 进入下一页；点右下「行业地图」热点看各行业要点。',
+    ],
+    question: '除了这 8 个行业，你所在的团队最想自动化的一件重复性工作是什么？',
+    answer: '开放回答。判断标准：这件事是否「反复发生、有固定判断条件、有明确后续动作」；三条都满足，就适合用一条「触发 → 条件 → 动作」规则来接管。',
+    operation:
+      '浏览 8 张行业卡片并想一个身边场景；点「进入电商实战 →」进入第 18 页，或按 1 进入下一页；点击右下「行业地图」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 2 返回上一页。',
+    transition: '先从最熟悉的大促电商开始：一张订单会触发哪些自动化规则？',
+    board: '迁移口诀：场景变，方法不变——触发、条件、动作。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 19 电商 · 订单全链路自动化
+function buildEcomPage(): Page {
+  const p = extContentPage('fpq-page-ecom', '电商：订单全链路自动化');
+
+  const grid = gridOverlay('ext19-grid', false);
+  const kick = kicker('ext19-kicker', '行业实战 · 电商 E-COMMERCE');
+  const title = pageTitle('ext19-title', '电商：一张订单的自动化全链路', 1250);
+  const num = pageNum('ext19-num', '18 / 30');
+  const lead = leadText('ext19-lead', '大促期间订单暴涨，用规则把「下单 → 付款 → 发货 → 签收 → 售后」串成自动流转，退货与漏单都少一半。', 1150);
+  const tip = hintTip(
+    'ext19-tip',
+    '电商案例快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const stageDefs = [
+    { title: '① 下单', sub: '自动建单并打渠道标签' },
+    { title: '② 付款', sub: '超时未付自动提醒与关单' },
+    { title: '③ 发货', sub: '超时未发自动升级主管' },
+    { title: '④ 签收', sub: '签收后自动邀评与发券' },
+    { title: '⑤ 售后', sub: '按问题类型自动分单' },
+  ];
+  const stageChips = stageDefs.map((stage, i) =>
+    group(
+      [
+        shape('roundRect', {
+          id: `ext19-stage-${i + 1}-bg`,
+          name: `${stage.title}阶段底板`,
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 92,
+          radius: 18,
+          fill: { type: 'solid', color: C.card },
+          stroke: { color: C.rule, width: 2 },
+          shadow: cardShadow,
+        }),
+        t({
+          id: `ext19-stage-${i + 1}-title`,
+          name: '阶段名称',
+          x: 18,
+          y: 10,
+          width: 264,
+          height: 34,
+          text: stage.title,
+          style: { fontSize: 22, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+        }),
+        t({
+          id: `ext19-stage-${i + 1}-sub`,
+          name: '阶段规则',
+          x: 18,
+          y: 46,
+          width: 264,
+          height: 34,
+          text: stage.sub,
+          style: { fontSize: 15, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 },
+        }),
+      ],
+      { id: `ext19-stage-${i + 1}`, name: `${stage.title}自动化阶段`, x: 120 + i * 330, y: 232, width: 300, height: 92 },
+    ),
+  );
+
+  const ecomTabs = tabs({
+    id: 'ext19-tabs',
+    name: '电商四类自动规则标签页',
+    x: 120,
+    y: 344,
+    width: 840,
+    height: 340,
+    activeIndex: 0,
+    layout: 'top',
+    items: [
+      {
+        id: 'ext19-tab-pay',
+        label: '付款超时',
+        title: '付款超时提醒 · 保住库存',
+        body: '下单后 15 分钟未付款 → 自动推送提醒；\n30 分钟仍未付款 → 释放库存并关闭订单。\n大促期间优先上线这条，避免库存被无效订单占住。',
+        icon: 'clock',
+      },
+      {
+        id: 'ext19-tab-ship',
+        label: '发货升级',
+        title: '发货超时升级 · 守住时效',
+        body: '付款后 24 小时未发货 → 提醒仓库；\n48 小时仍未发货 → 升级主管，并给客户发送补偿券。\n每一步都写入运行日志，便于复盘。',
+        icon: 'send',
+      },
+      {
+        id: 'ext19-tab-review',
+        label: '签收邀评',
+        title: '签收自动邀评 · 攒口碑',
+        body: '签收后 2 小时 → 推送评价邀请；\n好评自动引导入会员群，差评自动转客服跟进。\n避免对刚签收的客户过早打扰。',
+        icon: 'star',
+      },
+      {
+        id: 'ext19-tab-after',
+        label: '售后分单',
+        title: '售后自动分单 · 提时效',
+        body: '按「质量问题 / 物流问题 / 其他」打标签，\n自动分配给对应客服组并设置 SLA 时限。\n超时未响应自动升级组长（教学示例）。',
+        icon: 'message',
+      },
+    ],
+    style: {
+      accent: C.mintDeep,
+      cardBg: C.card,
+      cardBorder: C.rule,
+      tabBg: '#E5EEEC',
+      activeTabColor: C.mintDeep,
+      tabColor: C.body,
+      titleColor: C.inkText,
+      bodyColor: C.body,
+      tabRadius: 12,
+      cardRadius: 20,
+      fontSize: 17,
+      titleSize: 22,
+      tabSize: 17,
+    },
+    shadow: cardShadow,
+  });
+
+  const ecomQuiz = quiz({
+    id: 'ext19-quiz',
+    name: '电商大促规则选择题',
+    x: 1000,
+    y: 344,
+    width: 800,
+    height: 340,
+    prefix: '随堂小测',
+    question: '大促夜订单暴涨，哪条规则最该优先上线？',
+    options: [
+      { id: 'ext19-quiz-a', text: '付款超时提醒与自动关单', correct: true },
+      { id: 'ext19-quiz-b', text: '签收后自动邀评', correct: false },
+      { id: 'ext19-quiz-c', text: '月度复盘报表', correct: false },
+      { id: 'ext19-quiz-d', text: '成员生日祝福', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    explanation: '大促最怕库存被未付款订单占住：先上「付款超时提醒 → 自动关单释放库存」，再补发货升级与售后分单。',
+    correctText: '答对了！大促先保库存与履约。',
+    wrongText: '再想想：大促夜里最占用资源的是「下了单却不付款」。',
+    variableName: 'fpq_ecom_quiz',
+    style: extQuizStyle,
+    shadow: cardShadow,
+  });
+
+  const kpiDefs = [
+    {
+      title: '超时未付：-32%',
+      body: '付款超时提醒上线后，超时未付订单预计减少 32%（示例）。',
+      icon: 'clock',
+      accent: C.mintDeep,
+      tint: C.mintSoft,
+    },
+    {
+      title: '售后响应：2 小时 → 10 分钟',
+      body: '按类型自动分单后，平均首次响应时间大幅缩短（示例）。',
+      icon: 'message',
+      accent: C.coralDeep,
+      tint: C.coralSoft,
+    },
+    {
+      title: '好评率：+6 个百分点',
+      body: '签收后 2 小时自动邀评，好评率提升 6 个百分点（示例）。',
+      icon: 'star',
+      accent: C.goldDeep,
+      tint: C.goldSoft,
+    },
+  ];
+  const kpiCards = kpiDefs.map((def, i) =>
+    extCard({
+      id: `ext19-kpi-${i + 1}`,
+      x: 120 + i * 410,
+      y: 704,
+      width: 380,
+      height: 172,
+      title: def.title,
+      body: def.body,
+      icon: def.icon,
+      accent: def.accent,
+      tint: def.tint,
+      titleSize: 20,
+      bodySize: 15,
+    }),
+  );
+
+  const simStatus = t({
+    id: 'ext19-sim-status',
+    name: '大促模拟状态（动态文本）',
+    x: 18,
+    y: 48,
+    width: 344,
+    height: 54,
+    text: "{{fpq_ecom_sim == '1' ? '已自动处理 128 张订单 · 0 漏单' : '点击按钮模拟一次大促运行'}}",
+    style: { fontSize: 15, fontWeight: 600, color: C.mintDeep, lineHeight: 1.4, wrap: true, valign: 'middle' },
+  });
+  const simBtn = actionBtn({
+    id: 'ext19-sim',
+    name: '模拟大促运行按钮',
+    label: '模拟大促运行',
+    x: 18,
+    y: 108,
+    width: 344,
+    height: 50,
+    icon: 'play',
+    iconPosition: 'left',
+    tone: 'coral',
+    fontSize: 19,
+  });
+  interact(simBtn, 'click', [
+    act.branch(
+      when('fpq_ecom_sim', 'eq', '0'),
+      [act.setVar('fpq_ecom_sim', '1'), act.show('ext19-spark', 'none'), act.audio('fpq-chime-sparkle', false)],
+      [act.setVar('fpq_ecom_sim', '0'), act.hide('ext19-spark', 'none'), act.audio('fpq-chime-click', false)],
+    ),
+  ]);
+  addPressFeedback(simBtn);
+  withTip(simBtn, 'ext19-tip');
+  const simCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext19-sim-bg',
+        name: '大促模拟卡片底板',
+        x: 0,
+        y: 0,
+        width: 380,
+        height: 172,
+        radius: 20,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext19-sim-title',
+        name: '大促模拟标题',
+        x: 18,
+        y: 10,
+        width: 344,
+        height: 34,
+        text: '大促模拟 · 运行 / 重置',
+        style: { fontSize: 20, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      simStatus,
+      simBtn,
+    ],
+    { id: 'ext19-simcard', name: '大促模拟卡片', x: 1350, y: 704, width: 380, height: 172 },
+  );
+
+  const spark = effect({
+    id: 'ext19-spark',
+    name: '大促模拟星光特效',
+    x: 120,
+    y: 232,
+    width: 1610,
+    height: 644,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, C.coral],
+    count: 18,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  const nav = navNodes('ext19', '电商案例 · 先看 5 个订单阶段，再切换 4 个规则标签页，完成右侧小测并点「模拟大促运行」。', 'ext19-tip');
+  const footer = footerText('ext19-footer', '行业实战 · 电商订单全链路自动化 · 所有指标与规则均为教学示例，非真实经营数据');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    ...stageChips,
+    ecomTabs,
+    ecomQuiz,
+    ...kpiCards,
+    simCard,
+    spark,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  stageChips.forEach((chip, i) => animate(chip, 'riseIn', { startMode: 'delay', delay: 220 + i * 60 }));
+  animate(ecomTabs, 'slideInLeft', { startMode: 'delay', delay: 420, duration: 560 });
+  animate(ecomQuiz, 'slideInRight', { startMode: 'delay', delay: 460, duration: 560 });
+  kpiCards.forEach((card, i) => animate(card, 'riseIn', { startMode: 'delay', delay: 520 + i * 60 }));
+  animate(simCard, 'riseIn', { startMode: 'delay', delay: 660 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 720 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 740 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 760 });
+
+  extPageKeys(p, 'ext19-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页看电商行业。一张订单从下单到售后要经过 5 个阶段：下单自动建单并打渠道标签、付款超时提醒与关单、发货超时升级主管、签收后自动邀评、售后按问题类型分单。请学员点一点中间的 4 个标签页：付款超时、发货升级、签收邀评、售后分单，每个标签都写着触发条件与动作。然后做右侧小测：大促夜订单暴涨，最该优先上线哪条规则？答案是「付款超时提醒与自动关单」——先把被占用的库存释放出来，再补其他规则。下方三张指标卡是示例效果：超时未付 -32%、售后响应 2 小时 → 10 分钟、好评率 +6 个百分点。最后点「模拟大促运行」，看看动态文本从「点击按钮」变成「已自动处理 128 张订单」，再点一次可重置。',
+    goal: '能说出电商订单 5 个阶段各配什么规则，并理解大促优先上线付款超时规则的原因。',
+    points: [
+      '订单 5 阶段：下单 → 付款 → 发货 → 签收 → 售后，每个阶段都能挂规则。',
+      '四条高频规则：付款超时提醒与关单、发货超时升级、签收自动邀评、售后自动分单。',
+      '大促优先上线「付款超时提醒与自动关单」：先释放被未付款订单占住的库存，再优化其他环节。',
+      '「模拟大促运行」可切换运行 / 重置：运行后显示「已自动处理 128 张订单 · 0 漏单」并放星光特效。',
+    ],
+    question: '为什么「签收后自动邀评」不建议在签收当天立刻发送？',
+    answer: '客户刚签收还没实际使用，太早邀评容易得到负面评价；等到签收后 2 小时或次日再邀评，体验更好、真实好评率更高。',
+    operation:
+      '点击中间 4 个标签页查看四条规则；完成右侧电商小测；点「模拟大促运行」查看动态文本与星光特效，再点一次重置；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '电商看的是效率，下一页看老板最关心的问题：自动化到底值多少钱？',
+    board: '电商口诀：保库存（付款超时）、守时效（发货升级）、攒口碑（签收邀评）、提响应（售后分单）。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 20 商业汇报 · 自动化 ROI 计算器
+function buildRoiPage(): Page {
+  const p = extContentPage('fpq-page-roi', '商业汇报 · 自动化 ROI 计算器');
+
+  const grid = gridOverlay('ext20-grid', false);
+  const kick = kicker('ext20-kicker', '商业汇报 · ROI CALCULATOR');
+  const title = pageTitle('ext20-title', '商业汇报：自动化 ROI 一算就清楚', 1250);
+  const num = pageNum('ext20-num', '19 / 30');
+  const lead = leadText('ext20-lead', '拖动两个滑块：团队每月上线多少条规则、每条规则每次替人省多少分钟，实时算出每周节省工时与年化价值。', 1150);
+  const tip = hintTip(
+    'ext20-tip',
+    'ROI 快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const resetBtn = actionBtn({
+    id: 'ext20-reset',
+    name: '重置示例按钮',
+    label: '重置示例',
+    x: 28,
+    y: 548,
+    width: 220,
+    height: 52,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 19,
+  });
+  interact(resetBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.setVar('fpq_roi_rules', '4'),
+    act.setVar('fpq_roi_min', '6'),
+  ]);
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext20-tip');
+
+  const calcHotspot = hotspot({
+    id: 'ext20-hotspot',
+    name: '热点 · 口径说明',
+    x: 790,
+    y: 544,
+    width: 48,
+    height: 48,
+    label: '口径说明',
+    tip: '口径说明：每条规则每周运行 20 次、按 80 元/小时折算，均为教学示例；实际汇报请替换为你团队的真实数据。',
+    color: C.gold,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const calcCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext20-calc-bg',
+        name: 'ROI 计算器底板',
+        x: 0,
+        y: 0,
+        width: 860,
+        height: 620,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext20-calc-title',
+        name: '计算器标题',
+        x: 28,
+        y: 14,
+        width: 804,
+        height: 40,
+        text: 'ROI 计算器 · 两个滑块实时算',
+        style: { fontSize: 24, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext20-calc-sub',
+        name: '计算口径说明',
+        x: 28,
+        y: 54,
+        width: 804,
+        height: 28,
+        text: '假设：每条规则每周自动运行 20 次，按 80 元/小时折算人力成本（示例口径）',
+        style: { fontSize: 15, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      slider({
+        id: 'ext20-slider-rules',
+        name: '每月上线规则数滑块',
+        x: 28,
+        y: 92,
+        width: 804,
+        height: 84,
+        label: '每月上线规则数',
+        min: 1,
+        max: 10,
+        step: 1,
+        value: 4,
+        unit: ' 条',
+        decimals: 0,
+        showValue: true,
+        variableName: 'fpq_roi_rules',
+        syncFromVariable: true,
+        trackColor: C.track,
+        fillColor: C.mintDeep,
+        thumbColor: C.gold,
+        textColor: C.inkText,
+        fontSize: 18,
+      }),
+      slider({
+        id: 'ext20-slider-min',
+        name: '每条规则每次节省分钟滑块',
+        x: 28,
+        y: 184,
+        width: 804,
+        height: 84,
+        label: '每条规则每次节省',
+        min: 1,
+        max: 30,
+        step: 1,
+        value: 6,
+        unit: ' 分钟',
+        decimals: 0,
+        showValue: true,
+        variableName: 'fpq_roi_min',
+        syncFromVariable: true,
+        trackColor: C.track,
+        fillColor: C.mintDeep,
+        thumbColor: C.coral,
+        textColor: C.inkText,
+        fontSize: 18,
+      }),
+      t({
+        id: 'ext20-formula-1',
+        name: '每周节省公式（动态文本）',
+        x: 28,
+        y: 282,
+        width: 804,
+        height: 70,
+        text: '每周节省：{{fpq_roi_rules}} 条 × 20 次 × {{fpq_roi_min}} 分钟 = {{fpq_roi_rules * 20 * fpq_roi_min}} 分钟',
+        background: { type: 'solid', color: C.mintSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 19, fontWeight: 700, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext20-formula-2',
+        name: '折合小时与年化（动态文本）',
+        x: 28,
+        y: 364,
+        width: 804,
+        height: 70,
+        text: '折合 {{round(fpq_roi_rules * 20 * fpq_roi_min / 60, 1)}} 小时 / 周 · 年化 {{round(fpq_roi_rules * 20 * fpq_roi_min * 52 / 60)}} 小时',
+        background: { type: 'solid', color: C.goldSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 19, fontWeight: 700, color: C.goldDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext20-result',
+        name: '年化金额结论（动态文本）',
+        x: 28,
+        y: 446,
+        width: 804,
+        height: 84,
+        text: '按 80 元 / 小时折算，每年约省 {{round(fpq_roi_rules * 20 * fpq_roi_min * 52 / 60 * 80)}} 元',
+        background: { type: 'solid', color: C.ink },
+        radius: 16,
+        padding: 4,
+        style: { fontSize: 25, fontWeight: 800, color: C.mint, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      resetBtn,
+      t({
+        id: 'ext20-reset-note',
+        name: '重置说明',
+        x: 270,
+        y: 554,
+        width: 400,
+        height: 40,
+        text: '拖动滑块即可实时重算；点「重置示例」恢复 4 条 / 6 分钟。',
+        style: { fontSize: 14, fontWeight: 500, color: C.muted, valign: 'middle', wrap: true, lineHeight: 1.35 },
+      }),
+      calcHotspot,
+    ],
+    { id: 'ext20-calc', name: 'ROI 计算器卡片', x: 120, y: 232, width: 860, height: 620 },
+  );
+
+  const roiChart = chart({
+    id: 'ext20-chart',
+    name: '不同规则数量的每周节省工时柱状图',
+    x: 1010,
+    y: 232,
+    width: 790,
+    height: 330,
+    chartType: 'bar',
+    title: '不同规则数量的每周节省工时（示例：每条每次 6 分钟）',
+    categories: ['1 条', '4 条', '8 条'],
+    series: [{ name: '每周节省', values: [2, 8, 16], color: C.mintDeep }],
+    options: {
+      palette: [C.mintDeep, C.gold, C.coral],
+      showLegend: false,
+      showValues: true,
+      showGrid: true,
+      showAxis: true,
+      yMin: 0,
+      yMax: 20,
+      smooth: false,
+      pointRadius: 5,
+      valuePrefix: '',
+      valueSuffix: ' 小时',
+      fontSize: 15,
+      titleSize: 18,
+      titleColor: C.inkText,
+      textColor: C.body,
+      axisColor: '#BFD0CC',
+      gridColor: '#E3EDEA',
+      barRadius: 12,
+      background: '#FFFFFF',
+      radius: 22,
+      padding: 18,
+      legendPosition: 'top',
+    },
+    shadow: cardShadow,
+  });
+
+  const talkCard = extCard({
+    id: 'ext20-talk',
+    x: 1010,
+    y: 582,
+    width: 790,
+    height: 270,
+    title: '向老板汇报的三句话',
+    body: '① 现状：每周重复操作 N 次，占用 X 小时；\n② 方案：本月上线 4 条规则，覆盖提醒、分单与汇总；\n③ 收益：每周省 8 小时、年化约 330 小时，约 2.6 万元。\n汇报时只讲结论与口径，细节放进附录。',
+    icon: 'briefcase',
+    accent: C.mintDeep,
+    tint: C.mintSoft,
+    titleSize: 22,
+    bodySize: 17,
+  });
+
+  const talkHotspot = hotspot({
+    id: 'ext20-talk-hotspot',
+    name: '热点 · 汇报技巧',
+    x: 1720,
+    y: 596,
+    width: 48,
+    height: 48,
+    label: '汇报技巧',
+    tip: '汇报技巧：先给结论（省多少小时 / 多少钱），再给口径（每周 20 次、80 元/小时），最后给下一步计划——别一开始就念公式。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const nav = navNodes('ext20', 'ROI 计算器 · 拖两个滑块看每周节省与年化金额实时变化；点「重置示例」恢复 4 条 / 6 分钟。', 'ext20-tip');
+  const footer = footerText('ext20-footer', '商业汇报 · 自动化 ROI 计算器 · 20 次/周与 80 元/小时均为教学示例口径，请替换为团队真实数据');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    calcCard,
+    roiChart,
+    talkCard,
+    talkHotspot,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(calcCard, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(roiChart, 'chartReveal', { startMode: 'delay', delay: 320, duration: 900 });
+  animate(talkCard, 'riseIn', { startMode: 'delay', delay: 420 });
+  animate(talkHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 560 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 640 });
+
+  interact(p, 'pageEnter', [act.setVar('fpq_roi_rules', '4'), act.setVar('fpq_roi_min', '6')]);
+  extPageKeys(p, 'ext20-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页是「商业汇报：自动化 ROI 计算器」，也是你向老板汇报自动化价值时最常用的一页。左边有两个滑块：每月上线规则数和每条规则每次节省的分钟数。示例口径是每条规则每周运行 20 次、按 80 元/小时折算。请学员拖动滑块试试：4 条规则、每条每次省 6 分钟，每周节省 4 × 20 × 6 = 480 分钟，折合 8 小时，年化 416 小时，按 80 元/小时约 3.3 万元。点「重置示例」回到 4 条 / 6 分钟。右边柱状图对比 1 条、4 条、8 条规则对应的每周节省工时；下面「向老板汇报的三句话」给出汇报模板：先说现状，再说方案，最后说收益。讲的时候记住：先结论、再口径，别一上来就念公式。',
+    goal: '能用「规则数 × 每周运行次数 × 单次节省时间」估算自动化 ROI，并用三句话完成一次商业汇报。',
+    points: [
+      'ROI 公式：每周节省分钟 = 规则数 × 每周运行次数 × 单次节省分钟；再 ÷ 60 得到小时，× 52 得到年化。',
+      '示例口径：每周运行 20 次、80 元/小时；4 条规则、每次 6 分钟 → 每周 480 分钟 = 8 小时，年化约 416 小时、约 3.3 万元。',
+      '两个滑块分别是 fpq_roi_rules 与 fpq_roi_min，所有公式与结论都是动态文本，拖动即实时重算。',
+      '汇报三句话：① 现状（重复次数与耗时）② 方案（上线几条规则、覆盖什么）③ 收益（省多少小时、多少钱）。',
+    ],
+    question: '如果把「每条规则每次节省」从 6 分钟改成 15 分钟，4 条规则每周能省多少小时？',
+    answer: '4 × 20 × 15 = 1200 分钟 = 20 小时 / 周，年化 1040 小时；如果 80 元/小时，约 8.3 万元。可以拖动滑块验证这组数字。',
+    operation:
+      '拖动左侧两个滑块，观察三条动态文本与公式实时变化；点「重置示例」或刷新本页恢复 4 条 / 6 分钟；点击「口径说明」与「汇报技巧」两个热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '报表算清了，换个行业：看教育培训机构怎么用规则留住学员。',
+    board: '汇报口诀：先结论、再口径、后计划。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 21 教育 · 从报名到续费的教务自动化
+function buildEduPage(): Page {
+  const p = extContentPage('fpq-page-edu', '教育：从报名到续费的教务自动化');
+
+  const grid = gridOverlay('ext21-grid', false);
+  const kick = kicker('ext21-kicker', '行业实战 · 教育培训 EDUCATION');
+  const title = pageTitle('ext21-title', '教育：从报名到续费的教务自动化', 1250);
+  const num = pageNum('ext21-num', '20 / 30');
+  const lead = leadText('ext21-lead', '培训机构最怕「报了名没人跟」：用 4 条规则把报名、排课、作业提醒与续费预警串起来。', 1150);
+  const tip = hintTip(
+    'ext21-tip',
+    '教育案例快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const eduTabs = tabs({
+    id: 'ext21-tabs',
+    name: '教务四环节自动化标签页',
+    x: 120,
+    y: 232,
+    width: 900,
+    height: 400,
+    activeIndex: 0,
+    layout: 'top',
+    items: [
+      {
+        id: 'ext21-tab-signup',
+        label: '报名登记',
+        title: '报名登记 · 信息一次录入',
+        body: '表单提交后自动创建学员卡片，并按渠道打标签；\n按课程顾问分配跟进人，24 小时内未联系自动提醒；\n所有报名数据汇总到看板，招生进度随时可查。',
+        icon: 'edit',
+      },
+      {
+        id: 'ext21-tab-schedule',
+        label: '排课提醒',
+        title: '排课提醒 · 到场率提上来',
+        body: '开课前 24 小时与 2 小时各提醒一次（家长 + 学员）；\n缺勤自动标记并通知家长，同时推送补课可选时段；\n调课、请假走审批，审批通过自动同步新课表。',
+        icon: 'calendar',
+      },
+      {
+        id: 'ext21-tab-homework',
+        label: '作业跟进',
+        title: '作业跟进 · 学习效果看得见',
+        body: '作业截止后 24 小时未提交 → 自动提醒学员；\n连续两次未交 → 升级给班主任并安排电话回访；\n每周自动生成学习报告，推送给家长。',
+        icon: 'book',
+      },
+      {
+        id: 'ext21-tab-renew',
+        label: '续费预警',
+        title: '续费预警 · 不让人悄悄流失',
+        body: '课时剩余 ≤ 3 次 → 自动生成续费提醒并分配给课程顾问；\n7 天未跟进 → 升级给校区主管并记录原因；\n续费成功后自动创建新合同与排课计划（教学示例）。',
+        icon: 'heart',
+      },
+    ],
+    style: {
+      accent: C.mintDeep,
+      cardBg: C.card,
+      cardBorder: C.rule,
+      tabBg: '#E5EEEC',
+      activeTabColor: C.mintDeep,
+      tabColor: C.body,
+      titleColor: C.inkText,
+      bodyColor: C.body,
+      tabRadius: 12,
+      cardRadius: 20,
+      fontSize: 17,
+      titleSize: 22,
+      tabSize: 17,
+    },
+    shadow: cardShadow,
+  });
+
+  const eduQuiz = quiz({
+    id: 'ext21-quiz',
+    name: '教务续费情景选择题',
+    x: 1040,
+    y: 232,
+    width: 760,
+    height: 400,
+    prefix: '情景小测',
+    question: '学员课时只剩 2 次时，最该自动触发哪一步？',
+    options: [
+      { id: 'ext21-quiz-a', text: '生成续费提醒并分配给课程顾问', correct: true },
+      { id: 'ext21-quiz-b', text: '直接把学员移出班级', correct: false },
+      { id: 'ext21-quiz-c', text: '立即停用全部自动化规则', correct: false },
+      { id: 'ext21-quiz-d', text: '只在群里发一条公告', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    explanation: '课时剩 3 次以内就该预警：自动生成续费提醒并指派课程顾问，7 天未跟进再升级主管，避免学员悄悄流失。',
+    correctText: '答对了！续费预警要「早提醒、有人跟」。',
+    wrongText: '再想想：续费最怕「没人跟」，规则应该把任务派到人。',
+    variableName: 'fpq_edu_quiz',
+    style: extQuizStyle,
+    shadow: cardShadow,
+  });
+
+  const eduStepper = stepper({
+    id: 'ext21-stepper',
+    name: '教务四环节步骤条',
+    x: 120,
+    y: 660,
+    width: 1680,
+    height: 140,
+    orientation: 'horizontal',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'fpq_edu_stage',
+    steps: [
+      { id: 'ext21-step-1', title: '报名登记', desc: '建学员卡 · 打渠道标签\n分配课程顾问', icon: 'edit' },
+      { id: 'ext21-step-2', title: '排课提醒', desc: '开课前两次提醒\n缺勤自动标记', icon: 'calendar' },
+      { id: 'ext21-step-3', title: '作业跟进', desc: '未交作业提醒\n连续未交接班主任', icon: 'book' },
+      { id: 'ext21-step-4', title: '续费预警', desc: '课时 ≤ 3 次预警\n7 天未跟进升级', icon: 'heart' },
+    ],
+    style: {
+      accent: C.mintDeep,
+      doneColor: C.ok,
+      lineColor: '#BFD0CC',
+      titleColor: C.inkText,
+      descColor: C.body,
+      cardBg: C.card,
+      borderColor: C.rule,
+      titleSize: 20,
+      descSize: 14,
+      radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const stageText = t({
+    id: 'ext21-stage-text',
+    name: '当前环节（动态文本）',
+    x: 120,
+    y: 816,
+    width: 1440,
+    height: 44,
+    text: "当前环节：{{fpq_edu_stage == '0' ? '① 报名登记 · 信息一次录入' : fpq_edu_stage == '1' ? '② 排课提醒 · 到场率提上来' : fpq_edu_stage == '2' ? '③ 作业跟进 · 学习效果看得见' : '④ 续费预警 · 不让人悄悄流失'}}",
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 22,
+    padding: 4,
+    style: { fontSize: 19, fontWeight: 700, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const parentHotspot = hotspot({
+    id: 'ext21-hotspot',
+    name: '热点 · 家长体验',
+    x: 1612,
+    y: 816,
+    width: 44,
+    height: 44,
+    label: '家长体验',
+    tip: '家长体验：每条提醒都配一句「如需改期请回复 1」，把单向通知变成双向沟通；提醒频率控制在每周不超过 3 次，避免打扰。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const nav = navNodes('ext21', '教育案例 · 切换 4 个教务环节标签页，点步骤条看当前环节，再完成右侧情景小测。', 'ext21-tip');
+  const footer = footerText('ext21-footer', '行业实战 · 教育培训教务自动化 · 提醒频率与续费规则均为教学示例，请按机构制度调整');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    eduTabs,
+    eduQuiz,
+    eduStepper,
+    stageText,
+    parentHotspot,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(eduTabs, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(eduQuiz, 'slideInRight', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(eduStepper, 'riseIn', { startMode: 'delay', delay: 400 });
+  animate(stageText, 'fadeIn', { startMode: 'delay', delay: 480 });
+  animate(parentHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 560 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 580 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 600 });
+
+  extPageKeys(p, 'ext21-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页看教育培训行业。培训机构最怕「报了名没人跟」，所以用 4 条规则把教务串起来：报名登记，表单提交后自动建学员卡、打渠道标签并分配课程顾问；排课提醒，开课前 24 小时和 2 小时各提醒一次，缺勤自动标记并通知家长；作业跟进，截止后 24 小时未交自动提醒，连续两次未交升级给班主任；续费预警，课时剩余 3 次以内自动生成续费提醒并派给顾问，7 天未跟进升级主管。请学员切换 4 个标签页，再点下面的步骤条（报名登记 → 排课提醒 → 作业跟进 → 续费预警），看到「当前环节」跟着变。最后完成小测：课时只剩 2 次时，最该自动触发的是「生成续费提醒并分配给课程顾问」——提醒要早，更要有人跟。',
+    goal: '能说出教务 4 个环节分别配哪条规则，并理解续费预警要「早提醒、有人跟、可升级」。',
+    points: [
+      '教务四环节：报名登记 → 排课提醒 → 作业跟进 → 续费预警，每一步都能挂规则。',
+      '排课提醒：开课前 24 小时与 2 小时各一次；缺勤自动标记并通知家长。',
+      '续费预警：课时 ≤ 3 次自动生成提醒并指派顾问，7 天未跟进升级主管。',
+      '步骤条可点击切换，动态文本显示当前环节；右下「家长体验」热点提醒控制提醒频率、留出口。',
+    ],
+    question: '如果家长投诉「提醒太多」，你会怎么改规则？',
+    answer: '合并重复提醒（同一节课只提醒一次）、只在关键节点提醒（开课前 24 小时 / 2 小时）、加「回复 1 改期」的出口，并设置每周提醒上限（如 3 次）；在提醒内容里写明原因，减少打扰感。',
+    operation:
+      '切换 4 个教务环节标签页查看规则；点击底部步骤条切换「当前环节」，观察动态文本变化；完成右侧情景小测；点击右下「家长体验」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '教育看的是续费与口碑，下一页去工厂：90 秒限时搭建一条产线质检规则。',
+    board: '教务口诀：报名有人接、上课有人提、作业有人追、续费有人跟。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 22 制造 · 90 秒限时搭建质检规则
+function buildMfgPage(): Page {
+  const p = extContentPage('fpq-page-mfg', '制造 · 90 秒限时搭建质检规则');
+
+  const grid = gridOverlay('ext22-grid', false);
+  const kick = kicker('ext22-kicker', '行业实战 · 智能制造 MANUFACTURING');
+  const title = pageTitle('ext22-title', '制造：90 秒限时搭建产线质检规则', 1300);
+  const num = pageNum('ext22-num', '21 / 30');
+  const lead = leadText('ext22-lead', '产线质检发现异常：同一工位连续 3 件不良。倒计时 90 秒，按顺序点齐「触发 → 条件 → 动作」三张卡片。', 1150);
+  const tip = hintTip(
+    'ext22-tip',
+    '限时搭建快捷键提示',
+    'F 全屏 · R 重新搭建 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const buildTimer = timer({
+    id: 'ext22-timer',
+    name: '90 秒限时搭建倒计时',
+    x: 120,
+    y: 232,
+    width: 400,
+    height: 150,
+    mode: 'countdown',
+    duration: 90,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！点「重新搭建」再来一次',
+    style: { color: C.inkText, bg: '#FFFFFF', borderColor: C.rule, accent: C.coral, fontSize: 42, radius: 20 },
+    shadow: { enabled: false, color: C.ink, blur: 0, offsetX: 0, offsetY: 0, opacity: 0 },
+  });
+
+  const progressText = t({
+    id: 'ext22-progress',
+    name: '搭建进度（动态文本）',
+    x: 22,
+    y: 52,
+    width: 356,
+    height: 64,
+    text: '已搭建 {{fpq_mfg_step}} / 3 步',
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 14,
+    padding: 4,
+    style: { fontSize: 28, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const msgText = t({
+    id: 'ext22-msg',
+    name: '搭建提示（动态文本）',
+    x: 22,
+    y: 126,
+    width: 356,
+    height: 76,
+    text: '{{fpq_mfg_msg}}',
+    style: { fontSize: 16, fontWeight: 600, color: C.body, lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+  const resetBtn = actionBtn({
+    id: 'ext22-reset',
+    name: '重新搭建按钮',
+    label: '重新搭建',
+    x: 120,
+    y: 642,
+    width: 190,
+    height: 52,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'dark',
+    fontSize: 19,
+  });
+  const hintBtn = actionBtn({
+    id: 'ext22-hintbtn',
+    name: '看搭建提示按钮',
+    label: '看搭建提示',
+    x: 330,
+    y: 642,
+    width: 190,
+    height: 52,
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 18,
+  });
+
+  const statusCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext22-status-bg',
+        name: '搭建进度卡片底板',
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 224,
+        radius: 22,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext22-status-title',
+        name: '搭建进度标题',
+        x: 22,
+        y: 12,
+        width: 356,
+        height: 34,
+        text: '限时搭建 · 质检异常规则',
+        style: { fontSize: 20, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      progressText,
+      msgText,
+    ],
+    { id: 'ext22-status', name: '搭建进度卡片', x: 120, y: 398, width: 400, height: 224 },
+  );
+
+  const tipCard = t({
+    id: 'ext22-tipcard',
+    name: '搭建提示（初始隐藏）',
+    x: 120,
+    y: 706,
+    width: 400,
+    height: 124,
+    visible: false,
+    text: '口诀：先选「触发」（什么事件启动规则），再选「条件」（达到什么标准才算异常），最后选「动作」（通知谁、做什么）。',
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 16,
+    padding: 12,
+    style: { fontSize: 16, fontWeight: 600, color: '#6B4A1D', lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+  const leftNote = t({
+    id: 'ext22-leftnote',
+    name: '左栏说明',
+    x: 120,
+    y: 846,
+    width: 400,
+    height: 44,
+    text: '点错会摇晃并提示当前该选哪一类；按 R 可重新搭建。',
+    style: { fontSize: 14, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  // 右侧：3 张待选卡片（顺序打乱：动作 / 触发 / 条件）
+  const mfgCards: {
+    key: 'action' | 'trigger' | 'condition';
+    x: number;
+    label: string;
+    icon: string;
+    tone: ButtonTone;
+    desc: string;
+    check: string;
+    button: ButtonNode;
+  }[] = [
+    {
+      key: 'action',
+      x: 560,
+      label: '动作 · 通知主管停线',
+      icon: 'bell',
+      tone: 'coral',
+      desc: '通知质检主管并暂停产线，等待复核处理。',
+      check: '✓ 已选 · 动作',
+      button: undefined as unknown as ButtonNode,
+    },
+    {
+      key: 'trigger',
+      x: 960,
+      label: '触发 · 质检异常事件',
+      icon: 'warning',
+      tone: 'mint',
+      desc: '当同一工位连续出现 3 件不良品时启动规则。',
+      check: '✓ 已选 · 触发',
+      button: undefined as unknown as ButtonNode,
+    },
+    {
+      key: 'condition',
+      x: 1360,
+      label: '条件 · 不合格率 > 2%',
+      icon: 'target',
+      tone: 'gold',
+      desc: '判断同批次不合格率是否超过 2% 阈值。',
+      check: '✓ 已选 · 条件',
+      button: undefined as unknown as ButtonNode,
+    },
+  ];
+  mfgCards.forEach((card) => {
+    card.button = actionBtn({
+      id: `ext22-card-${card.key}`,
+      name: `待选卡片 · ${card.label}`,
+      label: card.label,
+      x: card.x,
+      y: 232,
+      width: 380,
+      height: 104,
+      icon: card.icon,
+      iconPosition: 'left',
+      tone: card.tone,
+      fontSize: 21,
+    });
+  });
+  const appendCardNodes: SceneNode[] = [];
+  mfgCards.forEach((card) => {
+    appendCardNodes.push(
+      card.button,
+      t({
+        id: `ext22-check-${card.key}`,
+        name: `已选徽章 · ${card.key}`,
+        x: card.x + 40,
+        y: 264,
+        width: 300,
+        height: 40,
+        visible: false,
+        text: card.check,
+        background: { type: 'solid', color: C.okSoft },
+        radius: 12,
+        padding: 4,
+        style: { fontSize: 20, fontWeight: 800, color: C.okDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: `ext22-desc-${card.key}`,
+        name: `卡片说明 · ${card.key}`,
+        x: card.x,
+        y: 346,
+        width: 380,
+        height: 72,
+        text: card.desc,
+        style: { fontSize: 15, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true },
+      }),
+    );
+  });
+
+  const rulePreview = t({
+    id: 'ext22-preview',
+    name: '规则预览（动态文本）',
+    x: 560,
+    y: 444,
+    width: 1180,
+    height: 64,
+    text: "规则预览：{{fpq_mfg_step == '0' ? '等待选择第 1 步…' : fpq_mfg_step == '1' ? '触发已选 → 等待条件…' : fpq_mfg_step == '2' ? '触发 → 条件已选 → 等待动作…' : '触发 → 条件 → 动作 · 搭建完成！'}}",
+    background: { type: 'solid', color: C.ink },
+    radius: 16,
+    padding: 4,
+    style: { fontSize: 20, fontWeight: 700, color: C.mint, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const winBanner = extBanner({
+    id: 'ext22-win',
+    x: 560,
+    y: 534,
+    width: 1180,
+    height: 150,
+    title: '搭建成功！产线质检规则已上线',
+    body: '触发：同一工位连续 3 件不良 → 条件：同批次不合格率 > 2% → 动作：通知质检主管并暂停产线等待复核。',
+    icon: 'trophy',
+  });
+
+  const rightNote = t({
+    id: 'ext22-rightnote',
+    name: '右侧说明',
+    x: 560,
+    y: 708,
+    width: 1180,
+    height: 60,
+    text: '正确顺序：触发（质检异常事件）→ 条件（不合格率 > 2%）→ 动作（通知主管停线）。先点计时器 ▶ 开始 90 秒倒计时，点错会被摇晃并重置提示。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true },
+  });
+
+  const lineHotspot = hotspot({
+    id: 'ext22-hotspot',
+    name: '热点 · 产线小知识',
+    x: 1714,
+    y: 804,
+    width: 48,
+    height: 48,
+    label: '产线小知识',
+    tip: '质检规则要点：触发要选「事件」而不是「时间」；条件用百分比阈值；动作要先通知人再停线，避免误停整条产线。',
+    color: C.gold,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const spark = effect({
+    id: 'ext22-spark',
+    name: '搭建步骤星光特效',
+    x: 560,
+    y: 232,
+    width: 1180,
+    height: 300,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, C.coral],
+    count: 14,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  const confetti = effect({
+    id: 'ext22-confetti',
+    name: '搭建成功彩带',
+    x: 560,
+    y: 232,
+    width: 1180,
+    height: 480,
+    kind: 'confetti',
+    colors: [C.mint, C.gold, C.coral, '#7AA7FF', '#FFFFFF'],
+    count: 44,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  // 三张卡片：只有按 触发 → 条件 → 动作 的顺序点击才会推进；点错摇晃提醒并更新提示
+  mfgCards.forEach((card) => {
+    const shake = extShakeClip(card.button, '顺序提醒');
+    const expected = card.key === 'trigger' ? '0' : card.key === 'condition' ? '1' : '2';
+    const okMsg =
+      card.key === 'trigger'
+        ? '触发已选对！接下来选「条件」：达到什么标准才算异常。'
+        : card.key === 'condition'
+          ? '条件已选对！最后选「动作」：异常发生后通知谁、做什么。'
+          : '搭建完成！触发 → 条件 → 动作，质检规则已经上线。';
+    const wrongMsg =
+      card.key === 'trigger'
+        ? '顺序不对：先选「触发」——什么事件启动了这条规则？'
+        : card.key === 'condition'
+          ? '顺序不对：先选「触发」，再选「条件」——先确认事件已经发生。'
+          : '顺序不对：动作要放在最后——先触发、再判断条件，最后才动作。';
+    interact(card.button, 'click', [
+      act.audio('fpq-chime-click', false),
+      act.branch(
+        when('fpq_mfg_step', 'eq', expected),
+        [
+          act.addVar('fpq_mfg_step', '1'),
+          act.setVar('fpq_mfg_msg', okMsg),
+          act.hide(card.button.id, 'pop'),
+          act.show(`ext22-check-${card.key}`, 'pop'),
+          act.show('ext22-spark', 'none'),
+          act.branch(
+            when('fpq_mfg_step', 'gte', '3'),
+            [act.show('ext22-win', 'pop'), act.show('ext22-confetti', 'none'), act.audio('fpq-chime-success', false)],
+            [],
+          ),
+        ],
+        [act.play(card.button.id, shake.id), act.setVar('fpq_mfg_msg', wrongMsg)],
+      ),
+    ]);
+    addPressFeedback(card.button);
+    withTip(card.button, 'ext22-tip');
+  });
+
+  const resetBuild = (withAudio: boolean): Action[] => [
+    ...(withAudio ? [act.audio('fpq-chime-click', false)] : []),
+    act.setVar('fpq_mfg_step', '0'),
+    act.setVar('fpq_mfg_msg', '按顺序点击三张卡片：触发 → 条件 → 动作'),
+    act.hide('ext22-win', 'none'),
+    act.hide('ext22-spark', 'none'),
+    act.hide('ext22-confetti', 'none'),
+    act.hide('ext22-tipcard', 'none'),
+    ...mfgCards.flatMap((card) => [act.show(card.button.id, 'none'), act.hide(`ext22-check-${card.key}`, 'none')]),
+  ];
+  interact(resetBtn, 'click', resetBuild(true));
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext22-tip');
+  interact(hintBtn, 'click', [act.audio('fpq-chime-click', false), act.toggle('ext22-tipcard', 'rise')]);
+  addPressFeedback(hintBtn);
+  withTip(hintBtn, 'ext22-tip');
+
+  const nav = navNodes('ext22', '限时搭建 · 点计时器开始 90 秒，再按「触发 → 条件 → 动作」顺序点三张卡片；点「重新搭建」或按 R 重来。', 'ext22-tip');
+  const footer = footerText('ext22-footer', '行业实战 · 制造产线质检规则限时搭建 · 90 秒为建议用时，规则内容为教学示例');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    buildTimer,
+    statusCard,
+    resetBtn,
+    hintBtn,
+    tipCard,
+    leftNote,
+    ...appendCardNodes,
+    rulePreview,
+    winBanner,
+    rightNote,
+    lineHotspot,
+    spark,
+    confetti,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(buildTimer, 'riseIn', { startMode: 'delay', delay: 240 });
+  animate(statusCard, 'slideInLeft', { startMode: 'delay', delay: 280, duration: 560 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 380 });
+  animate(hintBtn, 'riseIn', { startMode: 'delay', delay: 420 });
+  mfgCards.forEach((card, i) => animate(card.button, 'pop', { startMode: 'delay', delay: 340 + i * 70, duration: 460 }));
+  animate(rulePreview, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(rightNote, 'fadeIn', { startMode: 'delay', delay: 560 });
+  animate(lineHotspot, 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(leftNote, 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 660 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 680 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 700 });
+
+  interact(p, 'pageEnter', resetBuild(false));
+  interact(p, 'keyDown', resetBuild(true), { key: 'r' });
+  extPageKeys(p, 'ext22-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页是限时搭建挑战：产线质检发现「同一工位连续 3 件不良」，请你在 90 秒内搭好一条质检规则。先点左侧计时器 ▶ 开始倒计时，再在右侧三张卡片里按顺序点：第 1 步选「触发 · 质检异常事件」（事件发生了才开始判断）；第 2 步选「条件 · 不合格率 > 2%」（达到阈值才算异常）；第 3 步选「动作 · 通知主管停线」（通知到人再停线复核）。点对了按钮会变成绿色「已选」徽章，规则预览跟着更新；点错了卡片会摇晃，提示你该选哪一类，不会扣时间。三步全对就出现成功横幅和彩带。超时了也没关系，点「重新搭建」或按 R 可以清空重来。',
+    goal: '能在 90 秒内按「触发 → 条件 → 动作」顺序完成一条质检规则的搭建，并解释每一步的作用。',
+    points: [
+      '正确顺序：触发（同一工位连续 3 件不良事件）→ 条件（同批次不合格率 > 2%）→ 动作（通知质检主管并暂停产线）。',
+      '点对一张卡片：按钮隐藏并显示「已选」徽章、规则预览更新、放星光特效；三张全对触发成功横幅与彩带。',
+      '点错卡片：卡片摇晃并更新提示（如「先选触发，再选条件」），不扣时间，可以继续尝试。',
+      '「重新搭建」或按 R 会清空进度、恢复三张卡片；「看搭建提示」可展开三步口诀。',
+    ],
+    question: '为什么质检规则里「停线」这个动作要放在通知之后？',
+    answer: '先通知到人，由人确认异常是否真实、判断停线范围，再执行停线；如果直接停线，可能是传感器误报导致整条产线白白停顿，损失更大。',
+    operation:
+      '点计时器 ▶ 开始 90 秒倒计时；按「触发 → 条件 → 动作」顺序点击右侧三张卡片，观察进度、规则预览与徽章变化；故意点错一张看摇晃与提示；三步完成后查看成功横幅与彩带；点「重新搭建」或按 R 重来；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '制造看的是质量与节拍，下一页回到办公室：财务报销怎么按金额分级审批？',
+    board: '搭建口诀：触发选事件、条件设阈值、动作通知人。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 23 财务 · 费用报销分级审批
+function buildFinPage(): Page {
+  const p = extContentPage('fpq-page-fin', '财务 · 费用报销分级审批');
+
+  const grid = gridOverlay('ext23-grid', false);
+  const kick = kicker('ext23-kicker', '行业实战 · 财务与行政 FINANCE');
+  const title = pageTitle('ext23-title', '财务：费用报销的分级审批自动化', 1300);
+  const num = pageNum('ext23-num', '22 / 30');
+  const lead = leadText('ext23-lead', '拖动金额滑块，看看报销单会自动走哪一条审批链；超过权限的金额，规则会自动升级到更高层级。', 1150);
+  const tip = hintTip(
+    'ext23-tip',
+    '财务案例快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const submitBtn = actionBtn({
+    id: 'ext23-submit',
+    name: '提交审批按钮',
+    label: '提交审批',
+    x: 24,
+    y: 458,
+    width: 340,
+    height: 50,
+    icon: 'send',
+    iconPosition: 'left',
+    tone: 'mint',
+    fontSize: 21,
+  });
+  interact(submitBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.branch(
+      when('fpq_fin_amt', 'lte', '500'),
+      [
+        act.setVar('fpq_fin_status', '已通过 · 财务自动打款（≤500 元）'),
+        act.show('ext23-badge-ok', 'pop'),
+        act.hide('ext23-badge-mid', 'fade'),
+        act.hide('ext23-badge-hi', 'fade'),
+        act.audio('fpq-chime-success', false),
+      ],
+      [
+        act.branch(
+          when('fpq_fin_amt', 'lte', '2000'),
+          [
+            act.setVar('fpq_fin_status', '部门总监审批中（501–2000 元）'),
+            act.show('ext23-badge-mid', 'pop'),
+            act.hide('ext23-badge-ok', 'fade'),
+            act.hide('ext23-badge-hi', 'fade'),
+            act.audio('fpq-chime-sparkle', false),
+          ],
+          [
+            act.setVar('fpq_fin_status', '需总经理会签（>2000 元）'),
+            act.show('ext23-badge-hi', 'pop'),
+            act.hide('ext23-badge-ok', 'fade'),
+            act.hide('ext23-badge-mid', 'fade'),
+            act.audio('fpq-chime-alert', false),
+          ],
+        ),
+      ],
+    ),
+  ]);
+  addPressFeedback(submitBtn);
+  withTip(submitBtn, 'ext23-tip');
+
+  const resetBtn = actionBtn({
+    id: 'ext23-reset',
+    name: '重置审批状态按钮',
+    label: '重置状态',
+    x: 392,
+    y: 458,
+    width: 340,
+    height: 50,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 20,
+  });
+  interact(resetBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.setVar('fpq_fin_status', '未提交'),
+    act.hide('ext23-badge-ok', 'fade'),
+    act.hide('ext23-badge-mid', 'fade'),
+    act.hide('ext23-badge-hi', 'fade'),
+  ]);
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext23-tip');
+
+  const finCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext23-calc-bg',
+        name: '报销计算卡片底板',
+        x: 0,
+        y: 0,
+        width: 780,
+        height: 520,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext23-calc-title',
+        name: '报销计算标题',
+        x: 24,
+        y: 14,
+        width: 732,
+        height: 38,
+        text: '报销单金额 · 拖动看审批链',
+        style: { fontSize: 23, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      slider({
+        id: 'ext23-slider',
+        name: '报销金额滑块',
+        x: 24,
+        y: 60,
+        width: 732,
+        height: 84,
+        label: '报销金额',
+        min: 100,
+        max: 5000,
+        step: 100,
+        value: 1200,
+        unit: ' 元',
+        decimals: 0,
+        showValue: true,
+        variableName: 'fpq_fin_amt',
+        syncFromVariable: true,
+        trackColor: C.track,
+        fillColor: C.mintDeep,
+        thumbColor: C.gold,
+        textColor: C.inkText,
+        fontSize: 18,
+      }),
+      t({
+        id: 'ext23-level',
+        name: '审批级别（动态文本）',
+        x: 24,
+        y: 156,
+        width: 732,
+        height: 54,
+        text: '{{fpq_fin_amt <= 500 ? "一级审批 · 小额快速通道" : fpq_fin_amt <= 2000 ? "二级审批 · 部门负责人把关" : "三级审批 · 高管会签"}}',
+        background: { type: 'solid', color: C.mintSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 21, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext23-chain',
+        name: '审批链（动态文本）',
+        x: 24,
+        y: 222,
+        width: 732,
+        height: 112,
+        text: '审批链：{{fpq_fin_amt <= 500 ? "直属主管 → 财务初审 → 打款" : fpq_fin_amt <= 2000 ? "直属主管 → 部门总监 → 财务复核 → 打款" : "直属主管 → 部门总监 → 财务总监 → 总经理 → 打款"}}',
+        background: { type: 'solid', color: '#F1F7F5' },
+        radius: 14,
+        padding: 10,
+        style: { fontSize: 18, fontWeight: 600, color: C.body, align: 'left', valign: 'middle', wrap: true, lineHeight: 1.55 },
+      }),
+      t({
+        id: 'ext23-status',
+        name: '审批状态（动态文本）',
+        x: 24,
+        y: 340,
+        width: 732,
+        height: 52,
+        text: '审批状态：{{fpq_fin_status}}',
+        background: { type: 'solid', color: C.goldSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 19, fontWeight: 700, color: C.goldDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext23-badge-ok',
+        name: '快速通道徽章（初始隐藏）',
+        x: 24,
+        y: 398,
+        width: 732,
+        height: 44,
+        visible: false,
+        text: '✓ 已通过：≤ 500 元小额快速通道，财务自动打款',
+        background: { type: 'solid', color: C.okSoft },
+        radius: 12,
+        padding: 4,
+        style: { fontSize: 17, fontWeight: 700, color: C.okDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext23-badge-mid',
+        name: '二级审批徽章（初始隐藏）',
+        x: 24,
+        y: 398,
+        width: 732,
+        height: 44,
+        visible: false,
+        text: '⏳ 审批中：501–2000 元，由部门总监审批',
+        background: { type: 'solid', color: C.goldSoft },
+        radius: 12,
+        padding: 4,
+        style: { fontSize: 17, fontWeight: 700, color: C.goldDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext23-badge-hi',
+        name: '三级会签徽章（初始隐藏）',
+        x: 24,
+        y: 398,
+        width: 732,
+        height: 44,
+        visible: false,
+        text: '⚠ 需会签：超过 2000 元，需财务总监与总经理审批',
+        background: { type: 'solid', color: C.coralSoft },
+        radius: 12,
+        padding: 4,
+        style: { fontSize: 17, fontWeight: 700, color: C.coralDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      submitBtn,
+      resetBtn,
+    ],
+    { id: 'ext23-calc', name: '报销审批计算卡片', x: 120, y: 232, width: 780, height: 520 },
+  );
+
+  const finStepper = stepper({
+    id: 'ext23-stepper',
+    name: '报销单旅程步骤条',
+    x: 920,
+    y: 232,
+    width: 880,
+    height: 150,
+    orientation: 'horizontal',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'fpq_fin_stage',
+    steps: [
+      { id: 'ext23-step-1', title: '提交报销', desc: '上传发票与事由', icon: 'upload' },
+      { id: 'ext23-step-2', title: '规则判定', desc: '按金额匹配审批链', icon: 'zap' },
+      { id: 'ext23-step-3', title: '分级审批', desc: '对应层级签字通过', icon: 'check' },
+      { id: 'ext23-step-4', title: '打款归档', desc: '打款并归档留痕', icon: 'briefcase' },
+    ],
+    style: {
+      accent: C.mintDeep,
+      doneColor: C.ok,
+      lineColor: '#BFD0CC',
+      titleColor: C.inkText,
+      descColor: C.body,
+      cardBg: C.card,
+      borderColor: C.rule,
+      titleSize: 18,
+      descSize: 13,
+      radius: 14,
+    },
+    shadow: cardShadow,
+  });
+
+  const finTable = table({
+    id: 'ext23-table',
+    name: '报销分级审批矩阵表',
+    x: 920,
+    y: 400,
+    width: 880,
+    height: 268,
+    columns: ['金额区间', '审批链', '目标时效'],
+    rows: [
+      ['≤ 500 元', '直属主管 → 财务初审 → 打款', '1 个工作日'],
+      ['501–2000 元', '直属主管 → 部门总监 → 财务复核 → 打款', '3 个工作日'],
+      ['> 2000 元', '直属主管 → 部门总监 → 财务总监 → 总经理 → 打款', '5 个工作日'],
+    ],
+    columnWeights: [1.1, 3.2, 1.1],
+    style: {
+      headerBg: C.ink,
+      headerColor: C.cream,
+      rowBg: C.card,
+      altRowBg: '#F1F7F5',
+      borderColor: C.rule,
+      borderWidth: 1,
+      textColor: C.inkText,
+      fontSize: 15,
+      headerFontSize: 17,
+      paddingX: 14,
+      rowHeight: 60,
+      headerHeight: 46,
+      radius: 18,
+      align: 'left',
+    },
+    shadow: cardShadow,
+  });
+
+  const redlineCard = extCard({
+    id: 'ext23-redline',
+    x: 920,
+    y: 684,
+    width: 880,
+    height: 168,
+    title: '财务自动化三条红线',
+    body: '金额阈值可审计 · 审批留痕不可删改 · 敏感信息脱敏处理',
+    icon: 'shield',
+    accent: C.coralDeep,
+    tint: C.coralSoft,
+    titleSize: 21,
+    bodySize: 17,
+  });
+
+  const invoiceHotspot = hotspot({
+    id: 'ext23-hotspot',
+    name: '热点 · 发票查验',
+    x: 1732,
+    y: 700,
+    width: 44,
+    height: 44,
+    label: '发票查验',
+    tip: '发票查验：上传发票后自动查重与验真，异常发票自动挂起并提醒财务复核，避免重复报销。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const nav = navNodes('ext23', '财务案例 · 拖动金额滑块看审批链变化，点「提交审批」看自动分流，再点步骤条看报销单旅程。', 'ext23-tip');
+  const footer = footerText('ext23-footer', '行业实战 · 财务费用报销分级审批 · 金额区间与时效为教学示例，请以公司财务制度为准');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    finCard,
+    finStepper,
+    finTable,
+    redlineCard,
+    invoiceHotspot,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(finCard, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(finStepper, 'riseIn', { startMode: 'delay', delay: 300 });
+  animate(finTable, 'riseIn', { startMode: 'delay', delay: 380 });
+  animate(redlineCard, 'riseIn', { startMode: 'delay', delay: 460 });
+  animate(invoiceHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(submitBtn, 'riseIn', { startMode: 'delay', delay: 560 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 600 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 640 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 660 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 680 });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fpq_fin_amt', '1200'),
+    act.setVar('fpq_fin_status', '未提交'),
+    act.hide('ext23-badge-ok', 'none'),
+    act.hide('ext23-badge-mid', 'none'),
+    act.hide('ext23-badge-hi', 'none'),
+  ]);
+  extPageKeys(p, 'ext23-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页看财务费用报销。先拖动左侧「报销金额」滑块：500 元以内走一级审批——直属主管、财务初审、打款；501 到 2000 元走二级审批——加部门总监与财务复核；超过 2000 元走三级审批——还要财务总监与总经理会签。审批级别与审批链两条动态文本会跟着金额实时变化。然后点「提交审批」：金额 ≤500 元会显示「已通过 · 财务自动打款」，501–2000 元显示「部门总监审批中」，超过 2000 元显示「需总经理会签」，并响不同的提示音。点「重置状态」可以回到未提交。右上是报销单旅程四步：提交报销 → 规则判定 → 分级审批 → 打款归档；下面表格是审批矩阵；右下提示财务自动化的三条红线：金额阈值可审计、审批留痕不可删改、敏感信息脱敏。',
+    goal: '能根据金额说出对应的审批链，并理解分级审批规则在财务场景中的三条合规红线。',
+    points: [
+      '三档分级：≤500 元一级（主管 → 财务初审 → 打款）；501–2000 元二级（加部门总监 → 财务复核）；>2000 元三级（加财务总监 → 总经理会签）。',
+      '拖动滑块时，审批级别与审批链两条动态文本实时变化；「提交审批」用条件分支给出三种不同状态徽章与提示音。',
+      '「重置状态」清空徽章并回到未提交；步骤条可点击查看报销单旅程四步。',
+      '财务自动化三条红线：金额阈值可审计、审批留痕不可删改、敏感信息脱敏处理。',
+    ],
+    question: '为什么报销金额的阈值不能写死在规则里，而要能从后台配置？',
+    answer: '公司的报销制度会调整（比如预算收紧或放开），阈值应该由财务在后台配置并留下变更记录；写死在规则里每次调整都要改规则、无法审计，还容易改错。',
+    operation:
+      '拖动报销金额滑块分别在 500 元以内、1000 元、3000 元附近停下，观察审批级别与审批链；点「提交审批」看状态与徽章变化，点「重置状态」清空；点击步骤条查看报销单四步；点击「发票查验」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一章，按 2 返回上一页。',
+    transition: '四个行业案例看完了，最后一章：把 FlowPilot 用成团队习惯的高手进阶。',
+    board: '财务口诀：金额定层级，审批留痕迹，敏感必脱敏。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 24 章节 07 · 高手进阶
+function buildCh7Page(): Page {
+  const p = extChapterPage('fpq-page-ch7', '第 7 章 · 高手进阶');
+
+  const grid = gridOverlay('ext24-grid', true);
+  const kick = t({
+    id: 'ext24-kicker',
+    name: '章节眉标',
+    x: 120,
+    y: 70,
+    width: 900,
+    height: 34,
+    text: 'CHAPTER 07 / 08 · 高手进阶',
+    style: {
+      fontFamily: C.mono,
+      fontSize: 22,
+      fontWeight: 600,
+      color: C.mint,
+      letterSpacing: 2,
+      valign: 'middle',
+      wrap: false,
+      lineHeight: 1.3,
+    },
+  });
+  const num = pageNum('ext24-num', '23 / 30', true);
+  const bigNum = t({
+    id: 'ext24-big',
+    name: '章节序号 07',
+    x: 1300,
+    y: 100,
+    width: 500,
+    height: 200,
+    text: '07',
+    opacity: 0.22,
+    style: {
+      fontFamily: C.mono,
+      fontSize: 170,
+      fontWeight: 800,
+      color: C.mint,
+      align: 'right',
+      lineHeight: 1,
+      valign: 'middle',
+      wrap: false,
+      letterSpacing: -6,
+    },
+  });
+  const title = t({
+    id: 'ext24-title',
+    name: '章节标题',
+    x: 118,
+    y: 128,
+    width: 800,
+    height: 110,
+    text: '高手进阶',
+    style: { fontSize: 88, fontWeight: 800, color: C.cream, lineHeight: 1.15, valign: 'middle', wrap: false },
+  });
+  const subtitle = t({
+    id: 'ext24-subtitle',
+    name: '章节副标题',
+    x: 122,
+    y: 254,
+    width: 900,
+    height: 44,
+    text: '把 FlowPilot 用成团队习惯',
+    style: { fontSize: 30, fontWeight: 700, color: C.gold, lineHeight: 1.3, valign: 'middle', wrap: false },
+  });
+  const desc = t({
+    id: 'ext24-desc',
+    name: '章节导语',
+    x: 122,
+    y: 310,
+    width: 760,
+    height: 96,
+    text: '会搭规则只是开始：把模板变成自己的、把排错变成习惯、把集成与安全做扎实，自动化才能长期跑下去。',
+    style: { fontSize: 20, fontWeight: 400, color: '#C9E6E1', lineHeight: 1.6, wrap: true },
+  });
+
+  const topicDefs = [
+    { no: '01', title: '模板 DIY', sub: '三步定制团队专属流程 · 第 24 页', icon: 'layers' },
+    { no: '02', title: '排错挑战', sub: '读懂运行日志，找出规则不触发的原因 · 第 25 页', icon: 'search' },
+    { no: '03', title: '集成地图', sub: '连上 IM、研发、数据与文档工具 · 第 26 页', icon: 'cloud' },
+    { no: '04', title: '安全合规 & 复盘投票', sub: '红线清单、规则拼装与 30 天计划 · 第 27–29 页', icon: 'shield' },
+  ];
+  const topicRows = topicDefs.map((topic, i) =>
+    group(
+      [
+        shape('roundRect', {
+          id: `ext24-topic-${i + 1}-bg`,
+          name: `${topic.title}条目底板`,
+          x: 0,
+          y: 0,
+          width: 760,
+          height: 96,
+          radius: 18,
+          fill: { type: 'solid', color: C.ink3 },
+          stroke: { color: C.line, width: 2 },
+        }),
+        t({
+          id: `ext24-topic-${i + 1}-no`,
+          name: '条目标号',
+          x: 22,
+          y: 24,
+          width: 60,
+          height: 48,
+          text: topic.no,
+          style: {
+            fontFamily: C.mono,
+            fontSize: 30,
+            fontWeight: 800,
+            color: C.mint,
+            valign: 'middle',
+            wrap: false,
+            lineHeight: 1.2,
+          },
+        }),
+        icon({
+          id: `ext24-topic-${i + 1}-icon`,
+          name: '条目标标',
+          x: 88,
+          y: 26,
+          width: 44,
+          height: 44,
+          icon: topic.icon,
+          color: C.gold,
+          strokeWidth: 2,
+        }),
+        t({
+          id: `ext24-topic-${i + 1}-title`,
+          name: '条目标题',
+          x: 148,
+          y: 12,
+          width: 590,
+          height: 40,
+          text: topic.title,
+          style: { fontSize: 24, fontWeight: 800, color: C.cream, valign: 'middle', wrap: false, lineHeight: 1.25 },
+        }),
+        t({
+          id: `ext24-topic-${i + 1}-sub`,
+          name: '条目说明',
+          x: 148,
+          y: 50,
+          width: 590,
+          height: 32,
+          text: topic.sub,
+          style: { fontSize: 16, fontWeight: 500, color: '#A9CFC9', valign: 'middle', wrap: false, lineHeight: 1.3 },
+        }),
+      ],
+      { id: `ext24-topic-${i + 1}`, name: `${topic.title}进阶条目`, x: 120, y: 446 + i * 110, width: 760, height: 96 },
+    ),
+  );
+
+  const questionCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext24-quiz-bg',
+        name: '进阶三问卡片底板',
+        x: 0,
+        y: 0,
+        width: 760,
+        height: 290,
+        radius: 22,
+        fill: { type: 'solid', color: C.ink3 },
+        stroke: { color: C.line, width: 2 },
+        shadow: darkShadow,
+      }),
+      t({
+        id: 'ext24-quiz-title',
+        name: '进阶三问标题',
+        x: 26,
+        y: 16,
+        width: 700,
+        height: 40,
+        text: '进入本章前，先想三个问题',
+        style: { fontSize: 24, fontWeight: 800, color: C.cream, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext24-quiz-q1',
+        name: '问题一',
+        x: 26,
+        y: 72,
+        width: 708,
+        height: 56,
+        text: '① 现有模板能不能改成我们团队自己的字段与流程？',
+        style: { fontSize: 20, fontWeight: 600, color: C.mint, lineHeight: 1.4, wrap: true, valign: 'middle' },
+      }),
+      t({
+        id: 'ext24-quiz-q2',
+        name: '问题二',
+        x: 26,
+        y: 136,
+        width: 708,
+        height: 56,
+        text: '② 规则没有触发，怎么从日志里定位卡在哪一段？',
+        style: { fontSize: 20, fontWeight: 600, color: C.mint, lineHeight: 1.4, wrap: true, valign: 'middle' },
+      }),
+      t({
+        id: 'ext24-quiz-q3',
+        name: '问题三',
+        x: 26,
+        y: 200,
+        width: 708,
+        height: 56,
+        text: '③ 把 FlowPilot 连上其他工具前，要先确认什么？',
+        style: { fontSize: 20, fontWeight: 600, color: C.mint, lineHeight: 1.4, wrap: true, valign: 'middle' },
+      }),
+    ],
+    { id: 'ext24-quiz', name: '进阶三问卡片', x: 960, y: 446, width: 760, height: 290 },
+  );
+
+  const startBtn = actionBtn({
+    id: 'ext24-start',
+    name: '进入高手进阶按钮',
+    label: '进入高手进阶 →',
+    x: 960,
+    y: 768,
+    width: 420,
+    height: 64,
+    icon: 'play',
+    iconPosition: 'left',
+    tone: 'mint',
+    fontSize: 24,
+  });
+  interact(startBtn, 'click', [act.audio('fpq-chime-click', false), act.goto('fpq-page-template')]);
+  addPressFeedback(startBtn);
+  withTip(startBtn, 'ext24-tip');
+
+  const routeHotspot = hotspot({
+    id: 'ext24-hotspot',
+    name: '热点 · 进阶路线',
+    x: 1712,
+    y: 776,
+    width: 48,
+    height: 48,
+    label: '进阶路线',
+    tip: '进阶路线：先把模板改成团队自己的（24 页），再练排错（25 页），然后看集成地图（26 页），再过一遍安全合规（27 页）、拼装一条规则（28 页）并投一票（29 页），第 30 页做结课挑战。',
+    color: C.gold,
+    labelColor: C.cream,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 330,
+  });
+  const tip = hintTip(
+    'ext24-tip',
+    '高手进阶快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1100,
+    186,
+    700,
+    30,
+    'right',
+    true,
+  );
+  const nav = navNodes('ext24', '高手进阶 · 点「进入高手进阶 →」从模板 DIY 开始；也可以按 1 直接进入下一页。', 'ext24-tip');
+  const footer = footerText('ext24-footer', '第 7 章 · 高手进阶 · 模板 DIY、排错、集成与安全合规 · 本章为团队效率与协作方法', true);
+
+  add(
+    p,
+    grid,
+    kick,
+    num,
+    bigNum,
+    title,
+    subtitle,
+    desc,
+    ...topicRows,
+    questionCard,
+    startBtn,
+    routeHotspot,
+    tip,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(num, 'fadeIn');
+  animate(bigNum, 'zoomIn', { duration: 620 });
+  animate(title, 'riseIn');
+  animate(subtitle, 'fadeIn');
+  animate(desc, 'fadeIn');
+  animate(bigNum, 'float', { startMode: 'delay', delay: 760 });
+  topicRows.forEach((row, i) => animate(row, 'slideInLeft', { startMode: 'delay', delay: 280 + i * 70, duration: 520 }));
+  animate(questionCard, 'slideInRight', { startMode: 'delay', delay: 360, duration: 560 });
+  animate(startBtn, 'zoomIn', { startMode: 'delay', delay: 800 });
+  animate(routeHotspot, 'fadeIn', { startMode: 'delay', delay: 820 });
+  animate(tip, 'fadeIn', { startMode: 'delay', delay: 840 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 860 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 880 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 900 });
+
+  extPageKeys(p, 'ext24-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '进入最后一章「高手进阶」。前面你学会了五步上手、玩法闯关，也看了四个行业案例；这一章讲怎么把 FlowPilot 用成团队习惯。左边四件事：01 模板 DIY——把现成模板改成团队自己的字段与流程；02 排错挑战——规则没触发时，怎么从运行日志里定位卡在触发、条件还是动作；03 集成地图——把 IM、研发、数据与文档工具连起来；04 安全合规与复盘投票——上线前的红线清单，以及你最想先自动化的流程投票。右边三个问题可以先想一想，学到后面自然会答。点「进入高手进阶 →」或者按 1 进入第 24 页。',
+    goal: '了解高手进阶的四个主题，带着「怎么把模板变成团队自己的」「怎么排错」「集成前确认什么」三个问题进入本章。',
+    points: [
+      '本章四件事：模板 DIY（24 页）、排错挑战（25 页）、集成地图（26 页）、安全合规与复盘投票（27–29 页，含第 28 页规则拼装演练）。',
+      '模板 DIY 三步：选模板 → 改字段 → 设规则并试运行；18 分钟就能上线一个专属流程。',
+      '排错核心看运行日志的三段：触发是否 fired、条件是否 matched、动作是否为空。',
+      '集成前确认三件事：地址与令牌、触发时机、失败重试；安全合规守住四条红线。',
+    ],
+    question: '在「模板 DIY、排错、集成、安全」四件事里，你团队现在最缺的是哪一件？',
+    answer: '开放回答。常见情况：新团队先用模板 DIY 快速上线；跑了一段时间后规则多了，排错与日志最缺；要连外部工具时先看集成与安全；建议按团队现状排优先级。',
+    operation:
+      '浏览左侧 4 个进阶条目与右侧「进阶三问」；点「进入高手进阶 →」进入第 24 页，或按 1 进入下一页；点击右下「进阶路线」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 2 返回上一页。',
+    transition: '先从最实用的一步开始：三步把通用模板改成团队专属流程。',
+    board: '进阶口诀：改模板、会排错、连工具、守红线。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 25 模板 DIY · 三步定制专属流程
+function buildTemplatePage(): Page {
+  const p = extContentPage('fpq-page-template', '模板 DIY · 三步定制专属流程');
+
+  const grid = gridOverlay('ext25-grid', false);
+  const kick = kicker('ext25-kicker', '高手进阶 · TEMPLATE DIY');
+  const title = pageTitle('ext25-title', '模板 DIY：三步做出团队专属流程', 1300);
+  const num = pageNum('ext25-num', '24 / 30');
+  const lead = leadText('ext25-lead', '别从零开始：选模板、改字段、设规则，三步把通用模板变成贴合自己团队的项目，18 分钟就能上线。', 1150);
+  const tip = hintTip(
+    'ext25-tip',
+    '模板 DIY 快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const diyTabs = tabs({
+    id: 'ext25-tabs',
+    name: '模板 DIY 三步标签页',
+    x: 120,
+    y: 232,
+    width: 900,
+    height: 420,
+    activeIndex: 0,
+    layout: 'top',
+    items: [
+      {
+        id: 'ext25-tab-pick',
+        label: '选模板',
+        title: '第 1 步 · 选择最接近的模板',
+        body: '从模板市场挑一个最接近的流程（如「季度上线」「内容排期」）；\n复制到自己的项目空间，先不改任何字段，直接试运行一遍；\n看一遍默认任务结构与三条示例规则，知道它怎么跑。',
+        icon: 'layers',
+      },
+      {
+        id: 'ext25-tab-field',
+        label: '改字段',
+        title: '第 2 步 · 改字段，对齐团队习惯',
+        body: '把状态列改成团队常用叫法（待办 / 进行中 / 待验收 / 已完成）；\n修改负责人、优先级、截止日期等字段选项；\n保留 1–2 个示例任务，方便新成员对照着用。',
+        icon: 'settings',
+      },
+      {
+        id: 'ext25-tab-rule',
+        label: '设规则',
+        title: '第 3 步 · 按需设规则并试运行',
+        body: '先只开 1–2 条最关键规则（如超时升级、周报汇总）；\n用试运行核对日志：触发、条件、动作是否符合预期；\n稳定运行一周后再加新规则，避免一次改太多。',
+        icon: 'zap',
+      },
+    ],
+    style: {
+      accent: C.mintDeep,
+      cardBg: C.card,
+      cardBorder: C.rule,
+      tabBg: '#E5EEEC',
+      activeTabColor: C.mintDeep,
+      tabColor: C.body,
+      titleColor: C.inkText,
+      bodyColor: C.body,
+      tabRadius: 12,
+      cardRadius: 20,
+      fontSize: 17,
+      titleSize: 22,
+      tabSize: 17,
+    },
+    shadow: cardShadow,
+  });
+
+  const tplBlank = fillBlank({
+    id: 'ext25-blank',
+    name: '模板 DIY 三步填空',
+    x: 1040,
+    y: 232,
+    width: 760,
+    height: 400,
+    prefix: 'DIY 填空',
+    question: '补全三步 DIY：先选一个现成______，再修改任务______，最后配置自动化______。',
+    blanks: [
+      { id: 'ext25-blank-1', label: '① 第一步选什么？', placeholder: '填两个字', answers: ['模板', '流程模板'], width: 160 },
+      { id: 'ext25-blank-2', label: '② 第二步改什么？', placeholder: '填两个字', answers: ['字段', '任务字段'], width: 160 },
+      { id: 'ext25-blank-3', label: '③ 第三步配什么？', placeholder: '填两个字', answers: ['规则', '自动化规则'], width: 160 },
+    ],
+    explanation: '先选模板打底，再改字段对齐团队，最后配置规则并试运行，三步走完就能上线专属流程。',
+    correctText: '三步 DIY 补全了！可以开始改自己的模板了。',
+    wrongText: '还有空没填对：想想先选什么、再改什么、最后配什么。',
+    variableName: 'fpq_tpl_blank',
+    style: extBlankStyle,
+    shadow: cardShadow,
+  });
+
+  const diyCard = extCard({
+    id: 'ext25-diy',
+    x: 1040,
+    y: 650,
+    width: 760,
+    height: 200,
+    title: 'DIY 口诀',
+    body: '模板打底 → 字段对齐 → 规则收口。\n先复制、再小改、最后试运行；每加一条规则都写清「触发 → 条件 → 动作」。',
+    icon: 'lightbulb',
+    accent: C.goldDeep,
+    tint: C.goldSoft,
+    titleSize: 22,
+    bodySize: 17,
+  });
+
+  const whenHotspot = hotspot({
+    id: 'ext25-hotspot',
+    name: '热点 · 何时自建模板',
+    x: 1738,
+    y: 858,
+    width: 44,
+    height: 44,
+    label: '何时自建模板',
+    tip: '当团队有 3 个以上相似项目、且字段与流程长期稳定时，再把 DIY 的结果保存成团队模板，供其他项目一键复制。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const diySteps = [
+    { big: '2 分钟', label: '选模板 · 复制一个最接近的流程', accent: C.mintDeep, tint: C.mintSoft },
+    { big: '5 分钟', label: '改字段 · 对齐团队叫法', accent: C.goldDeep, tint: C.goldSoft },
+    { big: '10 分钟', label: '设规则 · 1–2 条关键规则 + 试运行', accent: C.coralDeep, tint: C.coralSoft },
+  ];
+  const diyStepCards = diySteps.map((step, i) =>
+    group(
+      [
+        shape('roundRect', {
+          id: `ext25-time-${i + 1}-bg`,
+          name: `${step.big}用时卡片底板`,
+          x: 0,
+          y: 0,
+          width: 280,
+          height: 150,
+          radius: 20,
+          fill: { type: 'solid', color: C.card },
+          stroke: { color: C.rule, width: 2 },
+          shadow: cardShadow,
+        }),
+        t({
+          id: `ext25-time-${i + 1}-big`,
+          name: '用时数字',
+          x: 18,
+          y: 14,
+          width: 244,
+          height: 56,
+          text: step.big,
+          style: { fontSize: 34, fontWeight: 800, color: step.accent, valign: 'middle', wrap: false, lineHeight: 1.2 },
+        }),
+        t({
+          id: `ext25-time-${i + 1}-label`,
+          name: '用时说明',
+          x: 18,
+          y: 78,
+          width: 244,
+          height: 58,
+          text: step.label,
+          style: { fontSize: 15, fontWeight: 500, color: C.body, lineHeight: 1.45, wrap: true },
+        }),
+      ],
+      { id: `ext25-time-${i + 1}`, name: `${step.big}卡片`, x: 120 + i * 300, y: 672, width: 280, height: 150 },
+    ),
+  );
+
+  const totalNote = t({
+    id: 'ext25-totalnote',
+    name: '三步合计说明',
+    x: 120,
+    y: 838,
+    width: 900,
+    height: 40,
+    text: '三步合计约 18 分钟：2 分钟选模板 + 5 分钟改字段 + 10 分钟设规则（示例用时）。',
+    style: { fontSize: 17, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const nav = navNodes('ext25', '模板 DIY · 切换 3 个标签页看三步做法，完成右侧填空，再看下方用时卡片。', 'ext25-tip');
+  const footer = footerText('ext25-footer', '高手进阶 · 模板 DIY 三步定制专属流程 · 用时与示例流程为教学说明');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    diyTabs,
+    tplBlank,
+    diyCard,
+    whenHotspot,
+    ...diyStepCards,
+    totalNote,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(diyTabs, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(tplBlank, 'slideInRight', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(diyCard, 'riseIn', { startMode: 'delay', delay: 420 });
+  animate(whenHotspot, 'fadeIn', { startMode: 'delay', delay: 500 });
+  diyStepCards.forEach((card, i) => animate(card, 'riseIn', { startMode: 'delay', delay: 360 + i * 70 }));
+  animate(totalNote, 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 640 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 660 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 680 });
+
+  extPageKeys(p, 'ext25-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页讲「模板 DIY」：不用从零搭，三步把现成模板变成团队专属流程。第 1 步「选模板」：从模板市场挑一个最接近的流程，复制到自己的项目空间，先别改任何东西，直接试运行看一遍默认结构与规则；第 2 步「改字段」：把状态列改成团队常用叫法，调整负责人、优先级、截止日期等字段选项，保留 1–2 个示例任务方便新成员对照；第 3 步「设规则」：先只开 1–2 条最关键规则，用试运行核对日志里的触发、条件、动作，稳定运行一周后再加新规则。请学员切换 3 个标签页，并完成右侧填空：模板、字段、规则；最后看点下面的用时卡：2 分钟选模板、5 分钟改字段、10 分钟设规则，合计约 18 分钟。',
+    goal: '能说出模板 DIY 三步「选模板 → 改字段 → 设规则」的具体做法，并完成三步填空。',
+    points: [
+      '第 1 步选模板：挑最接近的流程，复制后先试运行，读懂默认任务结构与示例规则。',
+      '第 2 步改字段：状态列与字段选项改成团队常用叫法，保留 1–2 个示例任务。',
+      '第 3 步设规则：先开 1–2 条最关键规则，用试运行核对日志，稳定后再扩展。',
+      '用时参考：2 分钟 + 5 分钟 + 10 分钟 ≈ 18 分钟；当团队有 3 个以上相似项目时再考虑保存成团队模板。',
+    ],
+    question: '为什么第 1 步建议「先别改任何字段，直接试运行一遍」？',
+    answer: '先看默认模板怎么跑，才知道每个字段和规则的作用；一上来就大改，容易把原本能跑通的规则改坏，也分不清是模板问题还是自己的修改问题。',
+    operation:
+      '切换 3 个 DIY 标签页查看三步做法；完成右侧「DIY 填空」三道空；点击右下「何时自建模板」热点；观察下方三张用时卡片；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '模板改好了，规则却不触发怎么办？下一关练排错：读懂运行日志。',
+    board: 'DIY 口诀：模板打底、字段对齐、规则收口。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 26 排错挑战 · 规则为什么不触发
+function buildDebugPage(): Page {
+  const p = extContentPage('fpq-page-debug', '排错挑战 · 规则为什么不触发');
+
+  const grid = gridOverlay('ext26-grid', false);
+  const kick = kicker('ext26-kicker', '高手进阶 · DEBUG CHALLENGE');
+  const title = pageTitle('ext26-title', '排错挑战：规则为什么不触发？', 1250);
+  const num = pageNum('ext26-num', '25 / 30');
+  const lead = leadText('ext26-lead', '一条 P0 超时升级规则「没动静」。别急着重写，先读运行日志：触发、条件、动作三段逐段核对。', 1150);
+  const tip = hintTip(
+    'ext26-tip',
+    '排错挑战快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const debugLog = codeBlock({
+    id: 'ext26-log',
+    name: 'P0 超时升级规则运行日志',
+    x: 120,
+    y: 232,
+    width: 760,
+    height: 380,
+    language: 'json',
+    filename: '运行日志.json',
+    showHeader: true,
+    showLineNumbers: true,
+    wrap: false,
+    highlightLines: [4, 6, 7, 8, 9],
+    code: [
+      '{',
+      '  "rule": "P0 超时升级",',
+      '  "runAt": "2026-07-14 10:00",',
+      '  "trigger": { "fired": true, "event": "每小时检查", "task": "T-1024" },',
+      '  "condition": {',
+      '    "priority": "P0",',
+      '    "idleHours": 2,',
+      '    "threshold": 4,',
+      '    "matched": false',
+      '  },',
+      '  "actions": [],',
+      '  "durationMs": 12',
+      '}',
+    ].join('\n'),
+    style: {
+      background: C.ink,
+      headerBg: '#15373F',
+      headerColor: C.mint,
+      textColor: '#E2F1EE',
+      lineNumberColor: '#5F8B86',
+      accent: C.gold,
+      fontSize: 16,
+      lineHeight: 1.55,
+      radius: 18,
+      padding: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const stepDefs = [
+    { key: 'trigger', label: '① 看触发', text: '触发段：fired = true —— 规则确实被每小时检查触发了，问题不在触发。' },
+    {
+      key: 'condition',
+      label: '② 看条件',
+      text: '条件段：idleHours = 2 小于 threshold = 4，matched = false —— 任务只空闲 2 小时，没到 4 小时阈值，条件未命中。',
+    },
+    { key: 'action', label: '③ 看动作', text: '动作段：actions 为空是因为前面条件没通过；规则本身配置的动作是「通知负责人 + 创建子任务」。' },
+  ];
+  const stepButtons: ButtonNode[] = [];
+  const stepTexts: TextNode[] = [];
+  stepDefs.forEach((step) => {
+    const button = actionBtn({
+      id: `ext26-step-${step.key}`,
+      name: `排查按钮 · ${step.label}`,
+      label: step.label,
+      x: 24 + stepButtons.length * 244,
+      y: 56,
+      width: 224,
+      height: 52,
+      icon: 'search',
+      iconPosition: 'left',
+      tone: 'ghost',
+      fontSize: 18,
+    });
+    const text = t({
+      id: `ext26-step-text-${step.key}`,
+      name: `排查说明 · ${step.key}`,
+      x: 24,
+      y: 124,
+      width: 712,
+      height: 100,
+      visible: false,
+      text: step.text,
+      background: { type: 'solid', color: C.mintSoft },
+      radius: 14,
+      padding: 12,
+      style: { fontSize: 17, fontWeight: 600, color: C.mintDeep, lineHeight: 1.55, wrap: true, valign: 'middle' },
+    });
+    stepButtons.push(button);
+    stepTexts.push(text);
+  });
+  stepButtons.forEach((button, i) => {
+    interact(button, 'click', [
+      act.audio('fpq-chime-click', false),
+      ...stepTexts.map((text, j) => (i === j ? act.show(text.id, 'rise') : act.hide(text.id, 'fade'))),
+    ]);
+    addPressFeedback(button);
+    withTip(button, 'ext26-tip');
+  });
+
+  const stepsCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext26-steps-bg',
+        name: '排查三步卡片底板',
+        x: 0,
+        y: 0,
+        width: 760,
+        height: 240,
+        radius: 22,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext26-steps-title',
+        name: '排查三步标题',
+        x: 24,
+        y: 12,
+        width: 712,
+        height: 34,
+        text: '排查三步 · 点按钮逐段核对日志',
+        style: { fontSize: 21, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      ...stepButtons,
+      ...stepTexts,
+    ],
+    { id: 'ext26-steps', name: '排查三步卡片', x: 120, y: 632, width: 760, height: 240 },
+  );
+
+  const debugQuiz = quiz({
+    id: 'ext26-quiz',
+    name: '规则不触发排错选择题',
+    x: 920,
+    y: 232,
+    width: 880,
+    height: 460,
+    prefix: '排错小测',
+    question: '日志显示 trigger.fired = true、condition.matched = false。最可能的原因是？',
+    options: [
+      { id: 'ext26-quiz-a', text: '触发器没有配置，规则根本没启动', correct: false },
+      { id: 'ext26-quiz-b', text: '任务空闲 2 小时，没达到 4 小时阈值', correct: true },
+      { id: 'ext26-quiz-c', text: '动作列表为空，所以没有通知', correct: false },
+      { id: 'ext26-quiz-d', text: '运行日志功能被关闭了', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    explanation: 'trigger.fired = true 说明触发正常；condition.idleHours = 2 小于 threshold = 4，条件未命中，所以 actions 为空。不是动作缺失，也不是触发器故障。',
+    correctText: '答对了！先看触发是否 fired，再看条件是否 matched。',
+    wrongText: '再看日志：fired = true 说明触发没问题，问题出在 condition 里的数字。',
+    variableName: 'fpq_debug_quiz',
+    style: extQuizStyle,
+    shadow: cardShadow,
+  });
+
+  const debugCard = extCard({
+    id: 'ext26-mnemonic',
+    x: 920,
+    y: 716,
+    width: 880,
+    height: 170,
+    title: '排错口诀',
+    body: '先看触发 fired，再看条件 matched，最后看动作 actions —— 三段逐段核对，别一上来就重写规则。',
+    icon: 'search',
+    accent: C.mintDeep,
+    tint: C.mintSoft,
+    titleSize: 21,
+    bodySize: 16,
+  });
+
+  const trapHotspot = hotspot({
+    id: 'ext26-hotspot',
+    name: '热点 · 日志小贴士',
+    x: 1732,
+    y: 724,
+    width: 44,
+    height: 44,
+    label: '日志小贴士',
+    tip: '日志字段小贴士：fired 表示触发了没有，matched 表示条件命中没有；actions 为空通常是条件没通过，而不是动作配置丢失。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const nav = navNodes('ext26', '排错挑战 · 先读日志，再点「排查三步」逐段核对，最后完成右侧小测。', 'ext26-tip');
+  const footer = footerText('ext26-footer', '高手进阶 · 排错挑战 · 运行日志为教学示例，真实字段名以运行环境为准');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    debugLog,
+    stepsCard,
+    debugQuiz,
+    debugCard,
+    trapHotspot,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(debugLog, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(stepsCard, 'riseIn', { startMode: 'delay', delay: 320 });
+  animate(debugQuiz, 'slideInRight', { startMode: 'delay', delay: 280, duration: 560 });
+  animate(debugCard, 'riseIn', { startMode: 'delay', delay: 440 });
+  animate(trapHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(stepButtons[0], 'riseIn', { startMode: 'delay', delay: 480 });
+  animate(stepButtons[1], 'riseIn', { startMode: 'delay', delay: 520 });
+  animate(stepButtons[2], 'riseIn', { startMode: 'delay', delay: 560 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 640 });
+
+  extPageKeys(p, 'ext26-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页练排错：一条 P0 超时升级规则「没动静」，日志里写着「条件未命中」。先别急着重写，按顺序读日志：trigger.fired = true，说明规则确实被每小时检查触发了，问题不在触发；condition 里 priority 是 P0，但 idleHours = 2、threshold = 4、matched = false——任务只空闲 2 小时，没到 4 小时阈值，条件没通过，所以 actions 是空的。这不是动作配置丢失，也不是触发器故障。请学员点左侧三个按钮「看触发 / 看条件 / 看动作」，逐段核对；然后完成右侧小测：最可能的原因是「任务空闲 2 小时，没达到 4 小时阈值」。记住排错口诀：先 fired、再 matched、最后 actions。',
+    goal: '能读懂运行日志的触发、条件、动作三段，并准确定位规则不触发的原因。',
+    points: [
+      '日志三段：trigger（fired 是否触发）、condition（字段是否达到阈值、matched 是否命中）、actions（命中后执行了什么）。',
+      '本题原因：idleHours = 2 < threshold = 4，条件未命中 → actions 为空，并非触发器故障或动作丢失。',
+      '三个排查按钮可逐段查看解释；右侧小测的正确答案是「任务空闲 2 小时，没达到 4 小时阈值」。',
+      '排错顺序：先确认 fired，再看 matched，最后看 actions，避免一上来就重写规则。',
+    ],
+    question: '如果日志里 fired = false，你会先检查什么？',
+    answer: '先检查触发器：事件是否真的发生（如任务确实更新过）、定时检查是否被停用、规则是否处于启用状态；fired = false 时不用去看条件和动作。',
+    operation:
+      '阅读左侧 JSON 日志的高亮行；依次点击「① 看触发」「② 看条件」「③ 看动作」查看逐段解释；完成右侧排错小测；点击「日志小贴士」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '规则排错会了，下一页把视野放大：看看怎么让 FlowPilot 连上你的其他工具。',
+    board: '排错口诀：先 fired、再 matched、后 actions。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 27 集成地图 · 让 FlowPilot 连上你的工具
+function buildIntegratePage(): Page {
+  const p = extContentPage('fpq-page-integrate', '高手进阶 · 集成地图');
+
+  const grid = gridOverlay('ext27-grid', false);
+  const kick = kicker('ext27-kicker', '高手进阶 · INTEGRATION MAP');
+  const title = pageTitle('ext27-title', '集成地图：让 FlowPilot 连上你的工具', 1300);
+  const num = pageNum('ext27-num', '26 / 30');
+  const lead = leadText('ext27-lead', 'FlowPilot 不替代你的工具，而是把它们连起来：点击热点看四类常见集成，点「测试连接」体验一次模拟联调。', 1150);
+  const tip = hintTip(
+    'ext27-tip',
+    '集成地图快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const satDefs = [
+    {
+      id: 'ext27-sat-im',
+      x: 40,
+      y: 40,
+      title: '即时消息 IM',
+      sub: '群机器人 · 审批卡片',
+      icon: 'message',
+      accent: C.mint,
+      tip: '即时消息：把规则通知发到对应群聊或频道；审批卡片可以直接在群里点「通过 / 驳回」，结果自动回写任务卡。',
+    },
+    {
+      id: 'ext27-sat-dev',
+      x: 670,
+      y: 40,
+      title: '代码与研发',
+      sub: '代码托管 · CI 通知',
+      icon: 'monitor',
+      accent: C.gold,
+      tip: '代码与研发：PR 合并或流水线失败时自动创建任务；提测通过后自动把看板卡片推进到「待验收」。',
+    },
+    {
+      id: 'ext27-sat-data',
+      x: 40,
+      y: 400,
+      title: '数据与报表',
+      sub: '表格 · 数据仓库',
+      icon: 'chartBar',
+      accent: C.goldLight,
+      tip: '数据与报表：定时把看板指标写入数据仓库或在线表格，周报模板自动填数并推送给订阅人。',
+    },
+    {
+      id: 'ext27-sat-doc',
+      x: 670,
+      y: 400,
+      title: '文档与存储',
+      sub: '云文档 · 网盘',
+      icon: 'folder',
+      accent: C.mintLight,
+      tip: '文档与存储：任务完成后自动把交付物归档到指定文件夹，按项目 / 日期建子目录，并回写链接到任务卡。',
+    },
+  ];
+  const satellites = satDefs.map((sat) =>
+    group(
+      [
+        shape('roundRect', {
+          id: `${sat.id}-bg`,
+          name: `${sat.title}集成卡片底板`,
+          x: 0,
+          y: 0,
+          width: 250,
+          height: 120,
+          radius: 18,
+          fill: { type: 'solid', color: C.ink3 },
+          stroke: { color: C.line, width: 2 },
+        }),
+        icon({
+          id: `${sat.id}-icon`,
+          name: '集成图标',
+          x: 16,
+          y: 14,
+          width: 36,
+          height: 36,
+          icon: sat.icon,
+          color: sat.accent,
+          strokeWidth: 2,
+        }),
+        t({
+          id: `${sat.id}-title`,
+          name: '集成名称',
+          x: 62,
+          y: 12,
+          width: 176,
+          height: 38,
+          text: sat.title,
+          style: { fontSize: 20, fontWeight: 800, color: C.cream, valign: 'middle', wrap: false, lineHeight: 1.25 },
+        }),
+        t({
+          id: `${sat.id}-sub`,
+          name: '集成说明',
+          x: 16,
+          y: 62,
+          width: 218,
+          height: 32,
+          text: sat.sub,
+          style: { fontSize: 15, fontWeight: 500, color: '#9CC2BC', valign: 'middle', wrap: false, lineHeight: 1.3 },
+        }),
+        hotspot({
+          id: `${sat.id}-hs`,
+          name: `热点 · ${sat.title}`,
+          x: 206,
+          y: 10,
+          width: 36,
+          height: 36,
+          label: '',
+          tip: sat.tip,
+          color: sat.accent,
+          labelColor: C.cream,
+          labelPosition: 'left',
+          pulse: true,
+          tipWidth: 300,
+        }),
+      ],
+      { id: sat.id, name: `${sat.title}集成卡片`, x: 120 + sat.x, y: 232 + sat.y, width: 250, height: 120 },
+    ),
+  );
+
+  const hubEllipse = shape('ellipse', {
+    id: 'ext27-hub-bg',
+    name: 'FlowPilot 中心圆',
+    x: 510,
+    y: 392,
+    width: 180,
+    height: 180,
+    fill: { type: 'linear', color: C.mintDeep, color2: C.mintDark, angle: 140, opacity: 1 },
+    stroke: { color: C.mint, width: 3 },
+    shadow: darkShadow,
+  });
+  const hubIcon = icon({
+    id: 'ext27-hub-icon',
+    name: 'FlowPilot 中心图标',
+    x: 570,
+    y: 432,
+    width: 60,
+    height: 60,
+    icon: 'rocket',
+    color: C.mint,
+    strokeWidth: 2.2,
+  });
+  const hubText = t({
+    id: 'ext27-hub-text',
+    name: 'FlowPilot 中心文字',
+    x: 500,
+    y: 500,
+    width: 200,
+    height: 40,
+    text: 'FlowPilot',
+    style: { fontSize: 26, fontWeight: 800, color: C.cream, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.2 },
+  });
+  const hubNote = t({
+    id: 'ext27-hub-note',
+    name: '中心说明',
+    x: 430,
+    y: 590,
+    width: 340,
+    height: 30,
+    text: '规则引擎 · 任务看板 · 运行日志',
+    style: { fontSize: 15, fontWeight: 600, color: C.mutedDark, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const diagramBg = shape('roundRect', {
+    id: 'ext27-diagram-bg',
+    name: '集成地图底板',
+    x: 120,
+    y: 232,
+    width: 960,
+    height: 560,
+    radius: 24,
+    fill: { type: 'linear', color: C.ink, color2: C.ink2, angle: 140, opacity: 1 },
+    stroke: { color: C.line, width: 2 },
+    shadow: darkShadow,
+  });
+
+  const statusText = t({
+    id: 'ext27-status',
+    name: '连接状态（动态文本）',
+    x: 24,
+    y: 110,
+    width: 632,
+    height: 64,
+    text: '连接状态：{{fpq_integ_status}}',
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 14,
+    padding: 4,
+    style: { fontSize: 24, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const testBtn = actionBtn({
+    id: 'ext27-test',
+    name: '测试连接按钮',
+    label: '测试连接',
+    x: 24,
+    y: 190,
+    width: 300,
+    height: 56,
+    icon: 'link',
+    iconPosition: 'left',
+    tone: 'mint',
+    fontSize: 21,
+  });
+  interact(testBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.setVar('fpq_integ_status', '测试中…'),
+    act.hide('ext27-ok', 'fade'),
+    act.hide('ext27-spark', 'none'),
+    act.wait(1100),
+    act.branch(
+      when('fpq_integ_status', 'eq', '测试中…'),
+      [
+        act.setVar('fpq_integ_status', '已连接 · 延迟 120ms'),
+        act.show('ext27-ok', 'pop'),
+        act.show('ext27-spark', 'none'),
+        act.audio('fpq-chime-success', false),
+      ],
+      [],
+    ),
+  ]);
+  addPressFeedback(testBtn);
+  withTip(testBtn, 'ext27-tip');
+  const resetTestBtn = actionBtn({
+    id: 'ext27-reset',
+    name: '重置连接状态按钮',
+    label: '重置状态',
+    x: 340,
+    y: 190,
+    width: 300,
+    height: 56,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 19,
+  });
+  interact(resetTestBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.setVar('fpq_integ_status', '待测试'),
+    act.hide('ext27-ok', 'fade'),
+    act.hide('ext27-spark', 'none'),
+  ]);
+  addPressFeedback(resetTestBtn);
+  withTip(resetTestBtn, 'ext27-tip');
+
+  const okBadge = t({
+    id: 'ext27-ok',
+    name: '连接成功徽章（初始隐藏）',
+    x: 24,
+    y: 254,
+    width: 632,
+    height: 40,
+    visible: false,
+    text: '✓ 连接成功：模拟 IM 群机器人握手完成，已写入运行日志',
+    background: { type: 'solid', color: C.okSoft },
+    radius: 12,
+    padding: 4,
+    style: { fontSize: 17, fontWeight: 700, color: C.okDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const testCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext27-test-bg',
+        name: '连接测试卡片底板',
+        x: 0,
+        y: 0,
+        width: 680,
+        height: 300,
+        radius: 22,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext27-test-title',
+        name: '连接测试标题',
+        x: 24,
+        y: 14,
+        width: 632,
+        height: 38,
+        text: '连接测试 · 模拟 IM 群机器人',
+        style: { fontSize: 23, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext27-test-desc',
+        name: '连接测试说明',
+        x: 24,
+        y: 56,
+        width: 632,
+        height: 44,
+        text: '点击「测试连接」模拟一次握手：先显示「测试中…」，约 1 秒后返回结果；中途点「重置状态」可取消等待。',
+        style: { fontSize: 15, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+      }),
+      statusText,
+      testBtn,
+      resetTestBtn,
+      okBadge,
+    ],
+    { id: 'ext27-testcard', name: '连接测试卡片', x: 1120, y: 232, width: 680, height: 300 },
+  );
+
+  const integTabs = tabs({
+    id: 'ext27-tabs',
+    name: '四类集成标签页',
+    x: 1120,
+    y: 552,
+    width: 680,
+    height: 330,
+    activeIndex: 0,
+    layout: 'top',
+    items: [
+      {
+        id: 'ext27-tab-im',
+        label: 'IM 机器人',
+        title: 'IM 群机器人 · 把提醒送到群里',
+        body: '在群聊里加一个机器人，把规则通知发到对应频道；\n审批卡片可以直接在群里点「通过 / 驳回」。',
+        icon: 'message',
+      },
+      {
+        id: 'ext27-tab-dev',
+        label: '代码与 CI',
+        title: '代码托管与 CI · 提测自动流转',
+        body: 'PR 合并或流水线失败时自动创建任务；\n提测通过后自动把看板卡片推进到「待验收」。',
+        icon: 'monitor',
+      },
+      {
+        id: 'ext27-tab-data',
+        label: '数据仓库',
+        title: '数据仓库与表格 · 数据自动汇总',
+        body: '定时把看板指标写入数据仓库或在线表格；\n周报模板自动填数，并推送给订阅人。',
+        icon: 'database',
+      },
+      {
+        id: 'ext27-tab-doc',
+        label: '云文档',
+        title: '云文档与网盘 · 附件自动归档',
+        body: '任务完成后自动把交付物归档到指定文件夹；\n按项目 / 日期建子目录，并回写链接到任务卡。',
+        icon: 'folder',
+      },
+    ],
+    style: {
+      accent: C.mintDeep,
+      cardBg: C.card,
+      cardBorder: C.rule,
+      tabBg: '#E5EEEC',
+      activeTabColor: C.mintDeep,
+      tabColor: C.body,
+      titleColor: C.inkText,
+      bodyColor: C.body,
+      tabRadius: 12,
+      cardRadius: 20,
+      fontSize: 16,
+      titleSize: 21,
+      tabSize: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const spark = effect({
+    id: 'ext27-spark',
+    name: '连接成功星光特效',
+    x: 1120,
+    y: 232,
+    width: 680,
+    height: 300,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, C.coral],
+    count: 14,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  const nav = navNodes('ext27', '集成地图 · 点图上 4 个「详情」热点看四类集成，点「测试连接」体验模拟联调，再切换下方标签页。', 'ext27-tip');
+  const footer = footerText('ext27-footer', '高手进阶 · 集成地图与连接测试 · 连接过程为本地模拟演示，不会访问任何外部服务');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    diagramBg,
+    ...satellites,
+    hubEllipse,
+    hubIcon,
+    hubText,
+    hubNote,
+    testCard,
+    integTabs,
+    spark,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(diagramBg, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(hubEllipse, 'zoomIn', { startMode: 'delay', delay: 400 });
+  animate(hubIcon, 'pop', { startMode: 'delay', delay: 480 });
+  animate(hubText, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(hubNote, 'fadeIn', { startMode: 'delay', delay: 540 });
+  satellites.forEach((sat, i) => animate(sat, 'riseIn', { startMode: 'delay', delay: 440 + i * 70 }));
+  animate(testCard, 'slideInRight', { startMode: 'delay', delay: 320, duration: 560 });
+  animate(integTabs, 'riseIn', { startMode: 'delay', delay: 440 });
+  animate(testBtn, 'riseIn', { startMode: 'delay', delay: 520 });
+  animate(resetTestBtn, 'riseIn', { startMode: 'delay', delay: 560 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 640 });
+
+  interact(p, 'pageEnter', [
+    act.setVar('fpq_integ_status', '待测试'),
+    act.hide('ext27-ok', 'none'),
+    act.hide('ext27-spark', 'none'),
+  ]);
+  extPageKeys(p, 'ext27-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页是「集成地图」。FlowPilot 不替代你的工具，而是把工具连起来。看左边的图：中间是 FlowPilot 的规则引擎、任务看板与运行日志，四周连四类常见集成——即时消息（IM 群机器人、审批卡片）、代码与研发（代码托管、CI 通知）、数据与报表（表格、数据仓库）、文档与存储（云文档、网盘）。点每个卡片上的「详情」热点可以看到具体用法。右边「连接测试」模拟一次 IM 群机器人的握手：点「测试连接」先显示「测试中…」，约 1 秒后变成「已连接 · 延迟 120ms」并出现成功徽章；中途点「重置状态」可以取消。下面四个标签页分别介绍四类集成的典型用法，请学员切换看看。',
+    goal: '能说出四类常见集成各自连什么、解决什么问题，并理解连接测试「先握手、再确认」的流程。',
+    points: [
+      '四类集成：即时消息 IM（群机器人、审批卡片）、代码与研发（代码托管、CI）、数据与报表（表格、数据仓库）、文档与存储（云文档、网盘）。',
+      '每个集成卡片右上都有「详情」热点，点击查看该类集成的具体用法。',
+      '连接测试：点「测试连接」→ 显示「测试中…」→ 等待约 1 秒 → 「已连接 · 延迟 120ms」+ 成功徽章 + 星光特效；中途点「重置状态」可取消。',
+      '集成前先确认三件事：地址与访问令牌、触发时机、失败后的重试与告警。',
+    ],
+    question: '为什么「连接测试」要先握手再真正发通知？',
+    answer: '先握手能确认地址、令牌与权限都正确，并且不打扰真实用户；等连接测试通过后再启用规则，可以避免规则一上线就往群里发错误消息。',
+    operation:
+      '点击图上 4 个「详情」热点查看四类集成；点「测试连接」观察状态从「测试中…」变为「已连接 · 延迟 120ms」；点「重置状态」恢复「待测试」；切换下方 4 个集成标签页；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '工具连上了，最后一道关是安全与合规：自动化不能踩哪些红线？',
+    board: '集成口诀：先握手、再放开；先试运行、再发通知。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 28 安全与合规 · 自动化不能踩的红线
+function buildSecurityPage(): Page {
+  const p = extContentPage('fpq-page-security', '高手进阶 · 安全与合规');
+
+  const grid = gridOverlay('ext28-grid', false);
+  const kick = kicker('ext28-kicker', '高手进阶 · SECURITY & COMPLIANCE');
+  const title = pageTitle('ext28-title', '安全与合规：自动化不能踩的红线', 1300);
+  const num = pageNum('ext28-num', '27 / 30');
+  const lead = leadText('ext28-lead', '自动化越省事，越要守住边界：权限最小化、数据脱敏、操作可追溯、失败有兜底。翻一翻四张风险卡，再完成合规自查。', 1150);
+  const tip = hintTip(
+    'ext28-tip',
+    '安全合规快捷键提示',
+    'F 全屏 · R 重新自查 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const riskDefs = [
+    {
+      front: '权限最小化',
+      frontBody: '自动化账号该给多大权限？',
+      back: '只给规则用到的权限',
+      backBody: '能读任务、能发通知就够了，不要给删除项目或修改成员的权限。',
+      accent: C.mintDeep,
+    },
+    {
+      front: '数据脱敏',
+      frontBody: '规则里能不能写客户手机号？',
+      back: '不写真实个人信息',
+      backBody: '用 @负责人 或字段引用代替；日志里手机号、身份证号一律脱敏。',
+      accent: C.goldDeep,
+    },
+    {
+      front: '审计留痕',
+      frontBody: '规则改动了什么，怎么查？',
+      back: '每次运行都写日志',
+      backBody: '记录谁改的、何时改、改了哪些字段；日志按制度保留，不可随意删除。',
+      accent: C.coralDeep,
+    },
+    {
+      front: '失败兜底',
+      frontBody: '自动化出错会怎样？',
+      back: '重试 + 告警 + 人工确认',
+      backBody: '设置重试次数与失败告警；涉及删除、打款等关键动作必须加人工确认。',
+      accent: C.mintDeep,
+    },
+  ];
+  const riskCards = riskDefs.map((risk, i) =>
+    flip({
+      id: `ext28-risk-${i + 1}`,
+      name: `风险卡 · ${risk.front}`,
+      x: 120 + (i % 2) * 440,
+      y: 232 + Math.floor(i / 2) * 260,
+      width: 420,
+      height: 240,
+      radius: 20,
+      titleSize: 28,
+      bodySize: 16,
+      hint: '点击翻面看红线',
+      front: { title: risk.front, body: risk.frontBody, background: C.card, color: C.inkText, accent: risk.accent },
+      back: { title: risk.back, body: risk.backBody, background: C.ink, color: C.cream, accent: C.mintLight },
+      shadow: cardShadow,
+    }),
+  );
+
+  const riskStrip = group(
+    [
+      shape('roundRect', {
+        id: 'ext28-strip-bg',
+        name: '高风险动作提示条底板',
+        x: 0,
+        y: 0,
+        width: 860,
+        height: 104,
+        radius: 18,
+        fill: { type: 'solid', color: C.coralSoft },
+        stroke: { color: C.coral, width: 2 },
+      }),
+      icon({
+        id: 'ext28-strip-icon',
+        name: '警示图标',
+        x: 18,
+        y: 28,
+        width: 48,
+        height: 48,
+        icon: 'warning',
+        color: C.coralDeep,
+        strokeWidth: 2,
+      }),
+      t({
+        id: 'ext28-strip-text',
+        name: '高风险动作清单',
+        x: 82,
+        y: 14,
+        width: 760,
+        height: 78,
+        text: '高风险动作，必须加人工确认：批量删除 · 资金划转 · 外发客户数据 · 修改成员权限。关键动作先「提醒人」，由人按下确认键再执行。',
+        style: { fontSize: 18, fontWeight: 700, color: C.coralDeep, lineHeight: 1.5, wrap: true, valign: 'middle' },
+      }),
+    ],
+    { id: 'ext28-strip', name: '高风险动作提示条', x: 120, y: 752, width: 860, height: 104 },
+  );
+
+  const checkDefs = [
+    { key: 'perm', label: '确认 1：自动化账号只授予规则用到的最小权限', done: '✓ 已确认 · 最小权限' },
+    { key: 'mask', label: '确认 2：规则与日志中不出现未脱敏的个人信息', done: '✓ 已确认 · 数据脱敏' },
+    { key: 'audit', label: '确认 3：每次运行都有日志，关键动作有人工确认', done: '✓ 已确认 · 审计与兜底' },
+  ];
+  const checkButtons: ButtonNode[] = [];
+  const checkBadges: TextNode[] = [];
+  checkDefs.forEach((def, i) => {
+    checkButtons.push(
+      actionBtn({
+        id: `ext28-check-${def.key}`,
+        name: `自查按钮 · ${def.key}`,
+        label: def.label,
+        x: 24,
+        y: 94 + i * 66,
+        width: 752,
+        height: 56,
+        icon: 'check',
+        iconPosition: 'left',
+        tone: 'ghost',
+        fontSize: 18,
+      }),
+    );
+    checkBadges.push(
+      t({
+        id: `ext28-done-${def.key}`,
+        name: `自查确认徽章 · ${def.key}`,
+        x: 24,
+        y: 94 + i * 66,
+        width: 752,
+        height: 56,
+        visible: false,
+        text: def.done,
+        background: { type: 'solid', color: C.okSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 19, fontWeight: 800, color: C.okDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+    );
+  });
+
+  const checkCounter = t({
+    id: 'ext28-counter',
+    name: '已确认计数（动态文本）',
+    x: 24,
+    y: 298,
+    width: 752,
+    height: 56,
+    text: '已确认 {{fpq_sec_checks}} / 3 条红线',
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 14,
+    padding: 4,
+    style: { fontSize: 22, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  checkButtons.forEach((button, i) => {
+    interact(button, 'click', [
+      act.audio('fpq-chime-click', false),
+      act.hide(button.id, 'pop'),
+      act.show(checkBadges[i].id, 'pop'),
+      act.addVar('fpq_sec_checks', '1'),
+      act.branch(
+        when('fpq_sec_checks', 'gte', '3'),
+        [act.show('ext28-win', 'pop'), act.show('ext28-spark', 'none'), act.audio('fpq-chime-success', false)],
+        [],
+      ),
+    ]);
+    addPressFeedback(button);
+    withTip(button, 'ext28-tip');
+  });
+
+  const selfCheckCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext28-self-bg',
+        name: '合规自查卡片底板',
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 380,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext28-self-title',
+        name: '合规自查标题',
+        x: 24,
+        y: 14,
+        width: 752,
+        height: 38,
+        text: '合规自查 · 上线前逐条确认',
+        style: { fontSize: 23, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext28-self-sub',
+        name: '合规自查说明',
+        x: 24,
+        y: 54,
+        width: 752,
+        height: 28,
+        text: '逐条点击「确认」，全部确认后出现合规通过提示。',
+        style: { fontSize: 15, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      ...checkButtons,
+      ...checkBadges,
+      checkCounter,
+    ],
+    { id: 'ext28-selfcard', name: '合规自查卡片', x: 1000, y: 232, width: 800, height: 380 },
+  );
+
+  const winBanner = extBanner({
+    id: 'ext28-win',
+    x: 1000,
+    y: 628,
+    width: 800,
+    height: 120,
+    title: '合规自查通过！',
+    body: '三条红线都确认了：最小权限、数据脱敏、审计与兜底。可以安全上线这条自动化规则。',
+    icon: 'shield',
+  });
+
+  const resetBtn = actionBtn({
+    id: 'ext28-reset',
+    name: '重新自查按钮',
+    label: '重新自查',
+    x: 1000,
+    y: 764,
+    width: 220,
+    height: 52,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'dark',
+    fontSize: 19,
+  });
+  const resetNote = t({
+    id: 'ext28-resetnote',
+    name: '重新自查说明',
+    x: 1244,
+    y: 770,
+    width: 556,
+    height: 40,
+    text: '按 R 也可以重新自查；建议先翻完左侧 4 张风险卡，再逐条确认。',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const redlineHotspot = hotspot({
+    id: 'ext28-hotspot',
+    name: '热点 · 红线清单',
+    x: 1712,
+    y: 838,
+    width: 44,
+    height: 44,
+    label: '红线清单',
+    tip: '红线清单：批量删除、资金划转、外发客户数据、修改成员权限——这四类动作必须人工确认后再执行，并在运行日志里留痕。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const spark = effect({
+    id: 'ext28-spark',
+    name: '合规通过星光特效',
+    x: 1000,
+    y: 232,
+    width: 800,
+    height: 380,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, C.coral],
+    count: 14,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  const resetChecks = (withAudio: boolean): Action[] => [
+    ...(withAudio ? [act.audio('fpq-chime-click', false)] : []),
+    act.setVar('fpq_sec_checks', '0'),
+    act.hide('ext28-win', 'none'),
+    act.hide('ext28-spark', 'none'),
+    ...checkButtons.flatMap((button, i) => [act.show(button.id, 'none'), act.hide(checkBadges[i].id, 'none')]),
+  ];
+  interact(resetBtn, 'click', resetChecks(true));
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext28-tip');
+
+  const nav = navNodes('ext28', '安全与合规 · 翻完 4 张风险卡，再在右侧逐条确认 3 条红线；全部确认出现通过提示，可点「重新自查」或按 R。', 'ext28-tip');
+  const footer = footerText('ext28-footer', '高手进阶 · 自动化安全与合规 · 红线清单为通用建议，请结合公司安全制度与数据规范执行');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    ...riskCards,
+    riskStrip,
+    selfCheckCard,
+    winBanner,
+    resetBtn,
+    resetNote,
+    redlineHotspot,
+    spark,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  riskCards.forEach((card, i) => animate(card, 'flipIn', { startMode: 'delay', delay: 240 + i * 70, duration: 560 }));
+  animate(riskStrip, 'riseIn', { startMode: 'delay', delay: 520 });
+  animate(selfCheckCard, 'slideInRight', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 600 });
+  animate(resetNote, 'fadeIn', { startMode: 'delay', delay: 640 });
+  animate(redlineHotspot, 'fadeIn', { startMode: 'delay', delay: 680 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 720 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 740 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 760 });
+
+  interact(p, 'pageEnter', resetChecks(false));
+  interact(p, 'keyDown', resetChecks(true), { key: 'r' });
+  extPageKeys(p, 'ext28-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页讲安全与合规：自动化越省事，越要守住边界。请学员先翻左侧 4 张风险卡：第一张「权限最小化」——自动化账号只给规则用到的权限，能读任务、能发通知就够了，别给删除项目和改成员的权限；第二张「数据脱敏」——规则和日志里不写真实手机号、身份证号；第三张「审计留痕」——每次运行都写日志，谁改的、何时改、改了哪些字段都要能查；第四张「失败兜底」——设置重试与失败告警，删除、打款这类关键动作必须人工确认。然后到右侧做合规自查，逐条点「确认」，三条全部确认后出现「合规自查通过」横幅并响成功音。下方红色提示条列出了必须人工确认的四类高风险动作：批量删除、资金划转、外发客户数据、修改成员权限。',
+    goal: '能说出自动化安全四条红线（最小权限、数据脱敏、审计留痕、失败兜底）与四类必须人工确认的高风险动作。',
+    points: [
+      '四条红线：权限最小化、数据脱敏、审计留痕、失败兜底（重试 + 告警 + 人工确认）。',
+      '四类必须人工确认的高风险动作：批量删除、资金划转、外发客户数据、修改成员权限。',
+      '右侧合规自查逐条点「确认」：按钮变为「已确认」徽章、「已确认 x / 3 条红线」计数 +1；三条全确认出现通过横幅与星光特效。',
+      '「重新自查」或按 R 会清空确认并恢复三条按钮，可以反复演练。',
+    ],
+    question: '如果业务方说「这些审批太麻烦了，让自动化直接把款打了吧」，你会怎么回答？',
+    answer: '可以自动化「打款前的校验、通知与记账」，但资金划转本身必须保留人工确认与审批留痕；这是内控与审计要求，出问题时能追溯到人。把最繁琐的部分自动化，把关键决定留给人。',
+    operation:
+      '依次点击左侧 4 张风险卡翻面查看红线；在右侧逐条点击 3 个「确认」按钮，观察徽章与计数变化；三条全确认后查看通过横幅与星光特效；点「重新自查」或按 R 重来；点击右下「红线清单」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '红线都记住了，下一页把学到的东西拼成一条自己的规则；投完票就进入第 30 页结课挑战。',
+    board: '安全口诀：最小权限、数据脱敏、全程留痕、失败兜底。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 28 综合演练 · 拼装一条「催周报」规则
+function buildWritePage(): Page {
+  const p = extContentPage('fpq-page-write', '综合演练 · 拼装催周报规则');
+
+  const grid = gridOverlay('ext28w-grid', false);
+  const kick = kicker('ext28w-kicker', '综合演练 · RULE BUILDER');
+  const title = pageTitle('ext28w-title', '实战演练：拼装一条「催周报」规则', 1300);
+  const num = pageNum('ext28w-num', '28 / 30');
+  const lead = leadText('ext28w-lead', '周五下午总有人忘交周报？从选项里挑出正确的条件与动作，拼成一条能跑的规则，再点「试运行」看它是否合理。', 1150);
+  const tip = hintTip(
+    'ext28w-tip',
+    '规则拼装快捷键提示',
+    'F 全屏 · R 重新拼装 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const previewText = t({
+    id: 'ext28w-preview',
+    name: '规则预览（动态文本）',
+    x: 26,
+    y: 366,
+    width: 848,
+    height: 84,
+    text: "规则预览：每周五 16:00 → {{fpq_write_cond == 'C1' ? '成员本周未提交周报' : fpq_write_cond == 'C2' ? '成员本周已提交周报' : fpq_write_cond == 'C3' ? '项目已归档' : '（未选条件）'}} → {{fpq_write_act == 'A1' ? '提醒成员并汇总给负责人' : fpq_write_act == 'A2' ? '自动删除项目' : fpq_write_act == 'A3' ? '停用全部规则' : '（未选动作）'}}",
+    background: { type: 'solid', color: '#F1F7F5' },
+    radius: 14,
+    padding: 10,
+    style: { fontSize: 17, fontWeight: 600, color: C.body, lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+  const previewClip = animate(previewText, 'pop', { trigger: 'manual', duration: 360, name: '预览弹跳' });
+
+  const condDefs = [
+    { key: 'C1', label: '未提交周报' },
+    { key: 'C2', label: '已提交周报' },
+    { key: 'C3', label: '项目已归档' },
+  ];
+  const condButtons = condDefs.map((def, i) => {
+    const button = actionBtn({
+      id: `ext28w-cond-${def.key}`,
+      name: `条件选项 · ${def.label}`,
+      label: def.label,
+      x: 26 + i * 284,
+      y: 172,
+      width: 270,
+      height: 60,
+      icon: 'target',
+      iconPosition: 'left',
+      tone: 'ghost',
+      fontSize: 19,
+    });
+    interact(button, 'click', [
+      act.audio('fpq-chime-click', false),
+      act.setVar('fpq_write_cond', def.key),
+      act.setVar('fpq_write_msg', `已选条件：${def.label}，继续选动作`),
+      act.play('ext28w-preview', previewClip.id),
+    ]);
+    addPressFeedback(button);
+    withTip(button, 'ext28w-tip');
+    return button;
+  });
+
+  const actDefs = [
+    { key: 'A1', label: '提醒并汇总给负责人' },
+    { key: 'A2', label: '自动删除项目' },
+    { key: 'A3', label: '停用全部规则' },
+  ];
+  const actButtons = actDefs.map((def, i) => {
+    const button = actionBtn({
+      id: `ext28w-act-${def.key}`,
+      name: `动作选项 · ${def.label}`,
+      label: def.label,
+      x: 26 + i * 284,
+      y: 286,
+      width: 270,
+      height: 60,
+      icon: 'zap',
+      iconPosition: 'left',
+      tone: 'ghost',
+      fontSize: 18,
+    });
+    interact(button, 'click', [
+      act.audio('fpq-chime-click', false),
+      act.setVar('fpq_write_act', def.key),
+      act.setVar('fpq_write_msg', `已选动作：${def.label}，可以点「试运行」了`),
+      act.play('ext28w-preview', previewClip.id),
+    ]);
+    addPressFeedback(button);
+    withTip(button, 'ext28w-tip');
+    return button;
+  });
+
+  const trialBtn = actionBtn({
+    id: 'ext28w-trial',
+    name: '试运行按钮',
+    label: '试运行',
+    x: 26,
+    y: 468,
+    width: 300,
+    height: 56,
+    icon: 'play',
+    iconPosition: 'left',
+    tone: 'mint',
+    fontSize: 22,
+  });
+  interact(trialBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.branch(
+      when('fpq_write_cond', 'eq', ''),
+      [act.setVar('fpq_write_msg', '还没选条件：先选「未提交周报」再试运行'), act.hide('ext28w-win', 'fade'), act.hide('ext28w-spark', 'none'), act.hide('ext28w-confetti', 'none')],
+      [
+        act.branch(
+          when('fpq_write_act', 'eq', ''),
+          [act.setVar('fpq_write_msg', '还没选动作：补全条件与动作后再试运行'), act.hide('ext28w-win', 'fade'), act.hide('ext28w-spark', 'none'), act.hide('ext28w-confetti', 'none')],
+          [
+            act.branch(
+              when('fpq_write_cond', 'eq', 'C1'),
+              [
+                act.branch(
+                  when('fpq_write_act', 'eq', 'A1'),
+                  [
+                    act.setVar('fpq_write_msg', '通过：条件与动作合理，规则已写入试运行日志'),
+                    act.show('ext28w-win', 'pop'),
+                    act.show('ext28w-spark', 'none'),
+                    act.show('ext28w-confetti', 'none'),
+                    act.audio('fpq-chime-success', false),
+                  ],
+                  [
+                    act.setVar('fpq_write_msg', '未通过：动作选得不对——催周报不该删除项目或停用规则'),
+                    act.hide('ext28w-win', 'fade'),
+                    act.hide('ext28w-spark', 'none'),
+                    act.hide('ext28w-confetti', 'none'),
+                    act.audio('fpq-chime-alert', false),
+                  ],
+                ),
+              ],
+              [
+                act.setVar('fpq_write_msg', '未通过：条件选反了——已提交周报会漏掉该催的人，项目已归档与周报无关'),
+                act.hide('ext28w-win', 'fade'),
+                act.hide('ext28w-spark', 'none'),
+                act.hide('ext28w-confetti', 'none'),
+                act.audio('fpq-chime-alert', false),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+  ]);
+  addPressFeedback(trialBtn);
+  withTip(trialBtn, 'ext28w-tip');
+
+  const resetBtn = actionBtn({
+    id: 'ext28w-reset',
+    name: '重新拼装按钮',
+    label: '重新拼装',
+    x: 340,
+    y: 468,
+    width: 240,
+    height: 56,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 19,
+  });
+  interact(resetBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.setVar('fpq_write_cond', ''),
+    act.setVar('fpq_write_act', ''),
+    act.setVar('fpq_write_msg', '尚未试运行'),
+    act.hide('ext28w-win', 'none'),
+    act.hide('ext28w-spark', 'none'),
+    act.hide('ext28w-confetti', 'none'),
+  ]);
+  addPressFeedback(resetBtn);
+  withTip(resetBtn, 'ext28w-tip');
+
+  const feedbackText = t({
+    id: 'ext28w-feedback',
+    name: '试运行结果（动态文本）',
+    x: 26,
+    y: 544,
+    width: 848,
+    height: 54,
+    text: '试运行结果：{{fpq_write_msg}}',
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 12,
+    padding: 4,
+    style: { fontSize: 17, fontWeight: 700, color: C.goldDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const builderCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext28w-builder-bg',
+        name: '规则拼装台底板',
+        x: 0,
+        y: 0,
+        width: 900,
+        height: 620,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext28w-builder-title',
+        name: '拼装台标题',
+        x: 26,
+        y: 14,
+        width: 848,
+        height: 38,
+        text: '规则拼装台 · 催周报',
+        style: { fontSize: 23, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext28w-trigger',
+        name: '固定触发说明',
+        x: 26,
+        y: 66,
+        width: 848,
+        height: 56,
+        text: '① 触发（已固定）：每周五 16:00 定时触发',
+        background: { type: 'solid', color: C.mintSoft },
+        radius: 14,
+        padding: 4,
+        style: { fontSize: 20, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      t({
+        id: 'ext28w-cond-label',
+        name: '条件标题',
+        x: 26,
+        y: 136,
+        width: 848,
+        height: 30,
+        text: '② 条件：满足哪一条才继续？',
+        style: { fontSize: 18, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      ...condButtons,
+      t({
+        id: 'ext28w-act-label',
+        name: '动作标题',
+        x: 26,
+        y: 250,
+        width: 848,
+        height: 30,
+        text: '③ 动作：条件通过后做什么？',
+        style: { fontSize: 18, fontWeight: 700, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      ...actButtons,
+      previewText,
+      trialBtn,
+      resetBtn,
+      feedbackText,
+    ],
+    { id: 'ext28w-builder', name: '规则拼装台卡片', x: 120, y: 232, width: 900, height: 620 },
+  );
+
+  const winBanner = extBanner({
+    id: 'ext28w-win',
+    x: 1060,
+    y: 232,
+    width: 740,
+    height: 150,
+    title: '试运行通过！规则合理',
+    body: '每周五 16:00 定时触发 → 检查成员本周是否未提交周报 → 提醒成员并把名单汇总给负责人。这三段缺一不可。',
+    icon: 'trophy',
+  });
+
+  const whyCard = extCard({
+    id: 'ext28w-why',
+    x: 1060,
+    y: 400,
+    width: 740,
+    height: 200,
+    title: '为什么要先试运行？',
+    body: '试运行不改真实数据、不发真实通知，只把每一步写进日志；确认触发、条件、动作都符合预期后，再正式开启这条规则。',
+    icon: 'play',
+    accent: C.mintDeep,
+    tint: C.mintSoft,
+    titleSize: 21,
+    bodySize: 16,
+  });
+
+  const wrongCard = extCard({
+    id: 'ext28w-wrong',
+    x: 1060,
+    y: 618,
+    width: 740,
+    height: 200,
+    title: '常见错误搭配',
+    body: '把「已提交周报」当条件会催错人；把「自动删除项目」「停用全部规则」当动作太危险，关键动作必须人工确认。',
+    icon: 'warning',
+    accent: C.coralDeep,
+    tint: C.coralSoft,
+    titleSize: 21,
+    bodySize: 16,
+  });
+
+  const trialHotspot = hotspot({
+    id: 'ext28w-hotspot',
+    name: '热点 · 试运行小贴士',
+    x: 1712,
+    y: 630,
+    width: 44,
+    height: 44,
+    label: '试运行小贴士',
+    tip: '试运行小贴士：正式开启前至少试运行一次，看日志里触发是否 fired、条件是否 matched、动作是否按预期执行，再决定是否上线。',
+    color: C.coral,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const spark = effect({
+    id: 'ext28w-spark',
+    name: '试运行通过星光特效',
+    x: 120,
+    y: 232,
+    width: 900,
+    height: 620,
+    kind: 'sparkles',
+    colors: [C.mint, C.gold, C.coral],
+    count: 16,
+    speed: 1.1,
+    size: 0.9,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  const confetti = effect({
+    id: 'ext28w-confetti',
+    name: '试运行通过彩带',
+    x: 1060,
+    y: 232,
+    width: 740,
+    height: 180,
+    kind: 'confetti',
+    colors: [C.mint, C.gold, C.coral, '#7AA7FF', '#FFFFFF'],
+    count: 40,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  const resetBuild = (withAudio: boolean): Action[] => [
+    ...(withAudio ? [act.audio('fpq-chime-click', false)] : []),
+    act.setVar('fpq_write_cond', ''),
+    act.setVar('fpq_write_act', ''),
+    act.setVar('fpq_write_msg', '尚未试运行'),
+    act.hide('ext28w-win', 'none'),
+    act.hide('ext28w-spark', 'none'),
+    act.hide('ext28w-confetti', 'none'),
+  ];
+
+  const nav = navNodes('ext28w', '综合演练 · 先选条件，再选动作，点「试运行」看规则是否合理；可点「重新拼装」或按 R 重来。', 'ext28w-tip');
+  const footer = footerText('ext28w-footer', '综合演练 · 规则拼装台「催周报」· 选项与试运行结果均为教学示例');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    builderCard,
+    winBanner,
+    whyCard,
+    wrongCard,
+    trialHotspot,
+    spark,
+    confetti,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(builderCard, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  condButtons.forEach((button, i) => animate(button, 'riseIn', { startMode: 'delay', delay: 360 + i * 50 }));
+  actButtons.forEach((button, i) => animate(button, 'riseIn', { startMode: 'delay', delay: 420 + i * 50 }));
+  animate(trialBtn, 'pop', { startMode: 'delay', delay: 560 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 600 });
+  animate(feedbackText, 'fadeIn', { startMode: 'delay', delay: 560 });
+  animate(whyCard, 'slideInRight', { startMode: 'delay', delay: 320, duration: 560 });
+  animate(wrongCard, 'riseIn', { startMode: 'delay', delay: 440 });
+  animate(trialHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 640 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 660 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 680 });
+
+  interact(p, 'pageEnter', resetBuild(false));
+  interact(p, 'keyDown', resetBuild(true), { key: 'r' });
+  extPageKeys(p, 'ext28w-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一页做一次综合演练：把「催周报」这件事写成一条规则。触发已经固定：每周五 16:00 定时触发。现在请你选条件：A「未提交周报」、B「已提交周报」、C「项目已归档」——正确选项是「未提交周报」，因为我们要催的是还没交的人。再选动作：A「提醒并汇总给负责人」、B「自动删除项目」、C「停用全部规则」——正确选项是「提醒并汇总给负责人」。选完后点「试运行」：条件与动作都正确时出现「试运行通过」横幅和彩带；选错会提示未通过的原因（比如条件选反了会漏掉该催的人，动作选得太危险）。试运行不改真实数据，只写日志，确认无误后再正式开启。点「重新拼装」或按 R 可以清空重选。',
+    goal: '能从选项中选出合理的条件与动作，拼装出一条可试运行的「催周报」规则，并说出选错搭配的后果。',
+    points: [
+      '触发固定为「每周五 16:00 定时触发」；条件选「未提交周报」；动作选「提醒并汇总给负责人」。',
+      '选错条件（已提交周报 / 项目已归档）会漏掉该催的人或与周报无关；选错动作（自动删除项目 / 停用全部规则）过于危险。',
+      '「试运行」会给出通过或未通过的原因：通过出现成功横幅、星光与彩带；未通过响警示音并说明原因。',
+      '试运行只写日志、不改真实数据；确认符合预期后再正式开启规则。',
+    ],
+    question: '如果把触发改成「每周一 9:00」，条件与动作要怎么跟着调整？',
+    answer: '可以改成「每周一 9:00 检查上周周报是否已提交 → 未提交 → 提醒并汇总给负责人」；触发时间跟着「什么时候检查最合适」走，条件与动作不变。',
+    operation:
+      '在左侧拼装台选择 1 个条件与 1 个动作，观察「规则预览」动态文本；点「试运行」查看通过 / 未通过提示与横幅、彩带；故意选错条件或动作看原因提示；点「重新拼装」或按 R 重来；点击「试运行小贴士」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入下一关，按 2 返回上一页。',
+    transition: '规则会拼了，最后一步：投票选出你最想先自动化的流程，带着 30 天计划进入结课挑战。',
+    board: '拼装口诀：触发定时间、条件选对人、动作要安全。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 29 投票与复盘 · 你最想先自动化哪件事
+function buildPollPage(): Page {
+  const p = extContentPage('fpq-page-poll', '结课复盘 · 投票与 30 天计划');
+
+  const grid = gridOverlay('ext29-grid', false);
+  const kick = kicker('ext29-kicker', '结课复盘 · VOTE & REVIEW');
+  const title = pageTitle('ext29-title', '投票与复盘：你最想先自动化哪件事？', 1300);
+  const num = pageNum('ext29-num', '29 / 30');
+  const lead = leadText('ext29-lead', '选一个你最想交给 FlowPilot 的日常流程，看看它适合用哪种规则；再对照 30 天巩固计划，把今天学的用起来。', 1150);
+  const tip = hintTip(
+    'ext29-tip',
+    '投票复盘快捷键提示',
+    'F 全屏 · 1 下一关 · 2 上一页 · H 提示 · 点击空白收起',
+    1260,
+    186,
+    540,
+    30,
+    'right',
+  );
+
+  const votedText = t({
+    id: 'ext29-voted',
+    name: '投票结果（动态文本）',
+    x: 26,
+    y: 356,
+    width: 828,
+    height: 56,
+    text: "你的选择：{{fpq_poll_pick == 'A' ? 'A. 每日进度汇报与催办' : fpq_poll_pick == 'B' ? 'B. 周报数据汇总与推送' : fpq_poll_pick == 'C' ? 'C. 客户 / 学员跟进提醒' : fpq_poll_pick == 'D' ? 'D. 审批与报销流转' : '尚未投票'}}",
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 14,
+    padding: 4,
+    style: { fontSize: 20, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const recText = t({
+    id: 'ext29-rec',
+    name: '规则建议（动态文本）',
+    x: 26,
+    y: 422,
+    width: 828,
+    height: 92,
+    text: "推荐规则：{{fpq_poll_pick == 'A' ? '每天早上 9:00 → 查看未更新任务 → 提醒负责人并汇总进度' : fpq_poll_pick == 'B' ? '每周一 9:00 → 汇总本周完成数与按时率 → 推送周报到群' : fpq_poll_pick == 'C' ? '跟进任务到期前 1 天 → 提醒负责人 → 未跟进自动升级主管' : fpq_poll_pick == 'D' ? '提交审批 → 按金额匹配审批链 → 超时未审批自动催办' : '投票后显示：规则 = 触发 + 条件 + 动作，从你最想省时间的那件事开始。'}}",
+    background: { type: 'solid', color: C.goldSoft },
+    radius: 14,
+    padding: 10,
+    style: { fontSize: 17, fontWeight: 600, color: C.goldDeep, lineHeight: 1.55, wrap: true, valign: 'middle' },
+  });
+  const voteClip = animate(votedText, 'pop', { trigger: 'manual', duration: 360, name: '投票反馈' });
+  const recClip = animate(recText, 'pop', { trigger: 'manual', duration: 360, name: '建议弹跳' });
+
+  const pollDefs = [
+    { key: 'A', label: 'A. 每日进度汇报与催办' },
+    { key: 'B', label: 'B. 周报数据汇总与推送' },
+    { key: 'C', label: 'C. 客户 / 学员跟进提醒' },
+    { key: 'D', label: 'D. 审批与报销流转' },
+  ];
+  const pollButtons = pollDefs.map((def, i) => {
+    const button = actionBtn({
+      id: `ext29-vote-${def.key}`,
+      name: `投票选项 ${def.key}`,
+      label: def.label,
+      x: 26,
+      y: 94 + i * 64,
+      width: 828,
+      height: 56,
+      icon: 'check',
+      iconPosition: 'left',
+      tone: 'ghost',
+      fontSize: 21,
+    });
+    interact(button, 'click', [
+      act.audio('fpq-chime-sparkle', false),
+      act.setVar('fpq_poll_pick', def.key),
+      act.play('ext29-voted', voteClip.id),
+      act.play('ext29-rec', recClip.id),
+    ]);
+    addPressFeedback(button);
+    withTip(button, 'ext29-tip');
+    return button;
+  });
+
+  const resetVoteBtn = actionBtn({
+    id: 'ext29-reset',
+    name: '重新投票按钮',
+    label: '重新投票',
+    x: 26,
+    y: 528,
+    width: 240,
+    height: 50,
+    icon: 'refresh',
+    iconPosition: 'left',
+    tone: 'ghost',
+    fontSize: 19,
+  });
+  interact(resetVoteBtn, 'click', [
+    act.audio('fpq-chime-click', false),
+    act.setVar('fpq_poll_pick', ''),
+    act.play('ext29-voted', voteClip.id),
+  ]);
+  addPressFeedback(resetVoteBtn);
+  withTip(resetVoteBtn, 'ext29-tip');
+
+  const pollCard = group(
+    [
+      shape('roundRect', {
+        id: 'ext29-poll-bg',
+        name: '投票卡片底板',
+        x: 0,
+        y: 0,
+        width: 880,
+        height: 600,
+        radius: 24,
+        fill: { type: 'solid', color: C.card },
+        stroke: { color: C.rule, width: 2 },
+        shadow: cardShadow,
+      }),
+      t({
+        id: 'ext29-poll-title',
+        name: '投票标题',
+        x: 26,
+        y: 14,
+        width: 828,
+        height: 40,
+        text: '投票 · 你最想先自动化哪件事？',
+        style: { fontSize: 23, fontWeight: 800, color: C.inkText, valign: 'middle', wrap: false, lineHeight: 1.25 },
+      }),
+      t({
+        id: 'ext29-poll-sub',
+        name: '投票说明',
+        x: 26,
+        y: 56,
+        width: 828,
+        height: 28,
+        text: '选一项（可以重新投票），右侧会给出对应的规则建议。',
+        style: { fontSize: 15, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+      ...pollButtons,
+      votedText,
+      recText,
+      resetVoteBtn,
+      t({
+        id: 'ext29-poll-note',
+        name: '投票补充说明',
+        x: 290,
+        y: 538,
+        width: 566,
+        height: 34,
+        text: '投票结果仅用于课堂讨论，不会上传到任何服务器。',
+        style: { fontSize: 14, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+    ],
+    { id: 'ext29-poll', name: '投票卡片', x: 120, y: 232, width: 880, height: 600 },
+  );
+
+  const pollStepper = stepper({
+    id: 'ext29-stepper',
+    name: '30 天巩固计划步骤条',
+    x: 1020,
+    y: 232,
+    width: 780,
+    height: 380,
+    orientation: 'vertical',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'fpq_poll_week',
+    steps: [
+      { id: 'ext29-week-1', title: '第 1 周 · 先让数据进来', desc: '把 10 条重复任务导进看板，每天看 5 分钟', icon: 'download' },
+      { id: 'ext29-week-2', title: '第 2 周 · 搭第一条规则', desc: '挑最痛的一件事，写清触发 → 条件 → 动作', icon: 'zap' },
+      { id: 'ext29-week-3', title: '第 3 周 · 用数据调阈值', desc: '看周报与运行日志，调整阈值和责任人', icon: 'chartBar' },
+      { id: 'ext29-week-4', title: '第 4 周 · 沉淀团队模板', desc: '把跑通的流程存成模板，分享给同事复制', icon: 'layers' },
+    ],
+    style: {
+      accent: C.mintDeep,
+      doneColor: C.ok,
+      lineColor: '#BFD0CC',
+      titleColor: C.inkText,
+      descColor: C.body,
+      cardBg: C.card,
+      borderColor: C.rule,
+      titleSize: 20,
+      descSize: 15,
+      radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const weekText = t({
+    id: 'ext29-weektext',
+    name: '本周任务（动态文本）',
+    x: 1020,
+    y: 628,
+    width: 780,
+    height: 100,
+    text: "本周任务：{{fpq_poll_week == '0' ? '第 1 周 · 先让数据进来：把 10 条重复任务导进看板，每天花 5 分钟看一次。' : fpq_poll_week == '1' ? '第 2 周 · 搭第一条规则：挑最痛的一件事，写清触发 → 条件 → 动作，先试运行。' : fpq_poll_week == '2' ? '第 3 周 · 用数据调阈值：看周报与运行日志，调整阈值和责任人。' : '第 4 周 · 沉淀团队模板：把跑通的流程存成模板，分享给同事复制。'}}",
+    background: { type: 'solid', color: C.mintSoft },
+    radius: 16,
+    padding: 12,
+    style: { fontSize: 18, fontWeight: 600, color: C.mintDeep, lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+
+  const threeCard = extCard({
+    id: 'ext29-three',
+    x: 1020,
+    y: 744,
+    width: 780,
+    height: 130,
+    title: '结课三问',
+    body: '① 五步里哪一步最花时间？② 你最想自动化哪件事？③ 明天第一件事做什么？',
+    icon: 'help',
+    accent: C.goldDeep,
+    tint: C.goldSoft,
+    titleSize: 20,
+    bodySize: 15,
+  });
+
+  const checkinHotspot = hotspot({
+    id: 'ext29-hotspot',
+    name: '热点 · 打卡建议',
+    x: 1730,
+    y: 750,
+    width: 44,
+    height: 44,
+    label: '打卡建议',
+    tip: '打卡建议：把 30 天计划写进你的看板，每周五花 5 分钟回看一次；完成四周后，你就有了一条真正在跑的自动化规则。',
+    color: C.gold,
+    labelColor: C.inkText,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  const nav = navNodes('ext29', '投票与复盘 · 选一个你最想自动化的流程看规则建议，再点步骤条查看 30 天巩固计划。', 'ext29-tip');
+  const footer = footerText('ext29-footer', '结课复盘 · 投票与 30 天巩固计划 · 投票仅用于课堂讨论，计划内容为教学建议');
+
+  add(
+    p,
+    grid,
+    kick,
+    title,
+    num,
+    lead,
+    tip,
+    pollCard,
+    pollStepper,
+    weekText,
+    threeCard,
+    checkinHotspot,
+    ...nav,
+    footer,
+  );
+
+  animate(kick, 'fadeIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(title, 'riseIn');
+  animate(num, 'fadeIn');
+  animate(lead, 'fadeIn');
+  animate(tip, 'fadeIn');
+  animate(pollCard, 'slideInLeft', { startMode: 'delay', delay: 240, duration: 560 });
+  animate(pollStepper, 'slideInRight', { startMode: 'delay', delay: 300, duration: 560 });
+  animate(weekText, 'fadeIn', { startMode: 'delay', delay: 400 });
+  animate(threeCard, 'riseIn', { startMode: 'delay', delay: 460 });
+  animate(checkinHotspot, 'fadeIn', { startMode: 'delay', delay: 520 });
+  animate(resetVoteBtn, 'riseIn', { startMode: 'delay', delay: 560 });
+  pollButtons.forEach((button, i) => animate(button, 'riseIn', { startMode: 'delay', delay: 300 + i * 60 }));
+  animate(nav[0], 'fadeIn', { startMode: 'delay', delay: 600 });
+  animate(nav[1], 'fadeIn', { startMode: 'delay', delay: 620 });
+  animate(footer, 'fadeIn', { startMode: 'delay', delay: 640 });
+
+  interact(p, 'pageEnter', [act.setVar('fpq_poll_pick', ''), act.setVar('fpq_poll_week', '0')]);
+  extPageKeys(p, 'ext29-tip');
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '最后一页先投票再复盘。左边投票：「你最想先自动化哪件事？」四个选项：A 每日进度汇报与催办、B 周报数据汇总与推送、C 客户或学员跟进提醒、D 审批与报销流转。点一个选项，下方会给出你的选择和对应的规则建议——比如选 A，规则就是「每天早上 9:00 → 查看未更新任务 → 提醒负责人并汇总进度」；选错了或想改，点「重新投票」就行。右边是 30 天巩固计划，点步骤条切换四周：第 1 周先让数据进来，把 10 条重复任务导进看板；第 2 周搭第一条规则；第 3 周用数据调阈值；第 4 周沉淀团队模板。下方「结课三问」请学员各自写下答案。下一页是结课挑战。',
+    goal: '能选出一个最想自动化的流程并说出对应的规则结构，同时了解 30 天巩固计划的四步安排。',
+    points: [
+      '四类投票选项与对应规则：进度催办、周报推送、跟进提醒、审批流转；投票后显示你的选择与推荐规则。',
+      '「重新投票」可以清空选择重新投；点选项与重置都有弹跳与星光音反馈。',
+      '30 天计划四步：第 1 周让数据进来 → 第 2 周搭第一条规则 → 第 3 周调阈值 → 第 4 周沉淀模板。',
+      '结课三问：哪一步最花时间、最想自动化哪件事、明天第一件事做什么。',
+    ],
+    question: '为什么建议「第 1 周先让数据进来」，而不是第一天就搭一堆规则？',
+    answer: '没有真实数据，规则触发不了也验证不了效果；先把重复任务导进看板，看几天真实流转，再搭最痛的那条规则，成功率最高。',
+    operation:
+      '在左侧投票卡片中点击 A / B / C / D 之一，观察「你的选择」与「推荐规则」动态文本与弹跳反馈；点「重新投票」清空；点击右侧步骤条切换第 1–4 周，观察「本周任务」动态文本变化；点击「打卡建议」热点；按 F 全屏、按 H 显示提示、点击空白收起提示；按 1 进入第 30 页，按 2 返回上一页。',
+    transition: '投票结束了，带上你的选择进入第 30 页：结课总结与 30 分钟挑战。',
+    board: '复盘口诀：先让数据进来，再搭最痛的规则，用数据调阈值，沉淀成模板。',
+  });
+  return p;
+}
+
 // __PAGE_BUILDERS__
 
 /** 创建「FlowPilot 快速上手：30 分钟落地第一个项目」内置模板项目 */
@@ -5180,7 +11848,7 @@ export function createFlowpilotQuickstartTemplate(): Project {
   const project = makeProject({
     name: 'FlowPilot 快速上手：30 分钟落地第一个项目',
     description:
-      '面向 FlowPilot 新用户的产品上手与培训演示模板：深色控制台底配电光薄荷与纸白卡片，按“创建项目 → 拆解任务 → 搭建自动化 → 查看数据看板 → 发布与复盘”五步路径展开，共 10 页，覆盖全部 21 类节点、四种节点事件与页面事件、15 种交互动作、动态文本、条件分支与内嵌 SVG / WAV 素材；全部数据与规则均为教学示例。',
+      '面向 FlowPilot 新用户的产品上手与培训演示模板：深色控制台底配电光薄荷与纸白卡片，按“创建项目 → 拆解任务 → 搭建自动化 → 查看数据看板 → 发布与复盘”五步路径展开，共 30 页：10–16 页玩法工坊（打地鼠、翻牌、寻宝、排序、配对、分支），17–22 页行业实战（电商、商业汇报、教育、制造、财务），23–29 页高手进阶（模板 DIY、排错、集成、安全合规、规则拼装、投票复盘），第 30 页结课挑战；覆盖全部 21 类节点、四种节点事件与页面事件、15 种交互动作、动态文本、条件分支与内嵌 SVG / WAV 素材；全部数据与规则均为教学示例。',
     templateId: 'flowpilot-quickstart',
     pages: [
       buildCoverPage(),
@@ -5192,6 +11860,26 @@ export function createFlowpilotQuickstartTemplate(): Project {
       buildStep4Page(),
       buildStep5Page(),
       buildEcoPage(),
+      buildCh5Page(),
+      buildWhackPage(),
+      buildFlipPage(),
+      buildHuntPage(),
+      buildBuildPage(),
+      buildMatchPage(),
+      buildBranchPage(),
+      buildCh6Page(),
+      buildEcomPage(),
+      buildRoiPage(),
+      buildEduPage(),
+      buildMfgPage(),
+      buildFinPage(),
+      buildCh7Page(),
+      buildTemplatePage(),
+      buildDebugPage(),
+      buildIntegratePage(),
+      buildSecurityPage(),
+      buildWritePage(),
+      buildPollPage(),
       buildSummaryPage(),
     ],
     variables: vars(
@@ -5217,6 +11905,35 @@ export function createFlowpilotQuickstartTemplate(): Project {
       ['fpq_recap_blank', ''],
       ['fpq_action_order', ''],
       ['fpq_challenge', '待开始'],
+      // 第 5–7 章扩展玩法与行业实战变量
+      ['fpq_whack_hits', '0'],
+      ['fpq_flip_quiz', ''],
+      ['fpq_hunt_found', '0'],
+      ['fpq_build_order', ''],
+      ['fpq_term_match', ''],
+      ['fpq_branch_round', '1'],
+      ['fpq_branch_score', '0'],
+      ['fpq_branch_feedback', '等待第 1 幕选择'],
+      ['fpq_ecom_quiz', ''],
+      ['fpq_ecom_sim', '0'],
+      ['fpq_roi_rules', '4'],
+      ['fpq_roi_min', '6'],
+      ['fpq_edu_quiz', ''],
+      ['fpq_edu_stage', '0'],
+      ['fpq_mfg_step', '0'],
+      ['fpq_mfg_msg', '按顺序点击三张卡片：触发 → 条件 → 动作'],
+      ['fpq_fin_amt', '1200'],
+      ['fpq_fin_status', '未提交'],
+      ['fpq_fin_stage', '0'],
+      ['fpq_tpl_blank', ''],
+      ['fpq_debug_quiz', ''],
+      ['fpq_integ_status', '待测试'],
+      ['fpq_sec_checks', '0'],
+      ['fpq_write_cond', ''],
+      ['fpq_write_act', ''],
+      ['fpq_write_msg', '尚未试运行'],
+      ['fpq_poll_pick', ''],
+      ['fpq_poll_week', '0'],
     ),
     assets: buildFlowpilotAssets(),
   });
@@ -5243,23 +11960,43 @@ export function createFlowpilotQuickstartTemplate(): Project {
       pathNode('lp-fpq-7', '发布复盘', 'fpq-page-step5'),
     ],
     chapters: {
-      'fpq-page-overview': { index: '01', total: '05', title: '简报导览', subtitle: '5 分钟认识 FlowPilot' },
-      'fpq-page-step1': { index: '02', total: '05', title: '任务舱 01', subtitle: '创建项目与导入任务' },
-      'fpq-page-step2': { index: '03', total: '05', title: '任务舱 02', subtitle: '拆解任务与分配角色' },
-      'fpq-page-step3': { index: '04', total: '05', title: '任务舱 03', subtitle: '搭建自动化规则' },
-      'fpq-page-summary': { index: '05', total: '05', title: '终局挑战', subtitle: '30 分钟挑战与总结' },
+      'fpq-page-overview': { index: '01', total: '08', title: '简报导览', subtitle: '5 分钟认识 FlowPilot' },
+      'fpq-page-step1': { index: '02', total: '08', title: '任务舱 01', subtitle: '创建项目与导入任务' },
+      'fpq-page-step2': { index: '03', total: '08', title: '任务舱 02', subtitle: '拆解任务与分配角色' },
+      'fpq-page-step3': { index: '04', total: '08', title: '任务舱 03', subtitle: '搭建自动化规则' },
+      'fpq-page-ch5': { index: '05', total: '08', title: '玩法工坊', subtitle: '6 个闯关小游戏练熟五步' },
+      'fpq-page-ch6': { index: '06', total: '08', title: '行业实战', subtitle: '8 个行业的自动化场景' },
+      'fpq-page-ch7': { index: '07', total: '08', title: '高手进阶', subtitle: '把 FlowPilot 用成团队习惯' },
+      'fpq-page-summary': { index: '08', total: '08', title: '终局挑战', subtitle: '30 分钟挑战与总结' },
     },
     transitions: {
       'fpq-page-tour': 'slideLeft',
       'fpq-page-step4': 'zoom',
       'fpq-page-step5': 'flip',
       'fpq-page-eco': 'blinds',
+      'fpq-page-whack': 'zoom',
+      'fpq-page-flip': 'flip',
+      'fpq-page-hunt': 'wipe',
+      'fpq-page-build': 'slideUp',
+      'fpq-page-match': 'push',
+      'fpq-page-branch': 'circle',
+      'fpq-page-ecom': 'slideLeft',
+      'fpq-page-roi': 'slideDown',
+      'fpq-page-edu': 'slideRight',
+      'fpq-page-mfg': 'cube',
+      'fpq-page-fin': 'zoom',
+      'fpq-page-template': 'blinds',
+      'fpq-page-debug': 'flip',
+      'fpq-page-integrate': 'slideUp',
+      'fpq-page-security': 'wipe',
+      'fpq-page-write': 'slideDown',
+      'fpq-page-poll': 'slideLeft',
     },
     practice: ['fpq-eco-quiz'],
     goalCard: {
-      title: '目标：30 分钟上线首个项目',
-      points: ['走完五步上手路径', '搭出一条自动化规则', '通过 30 分钟挑战'],
-      minutes: 30,
+      title: '目标：70 分钟从上手到实战',
+      points: ['走完五步上手路径', '通过 6 个闯关小游戏', '完成 1 个行业场景演练'],
+      minutes: 70,
       rewardPreview: '首个项目上线徽章',
     },
     hook: { text: '30 分钟上线第一个项目，从哪一步开始？', x: 1180, y: 606, width: 620, height: 64 },

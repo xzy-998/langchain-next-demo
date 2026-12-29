@@ -3521,3 +3521,173 @@ node scripts/task-watchdog.mjs status
 - e2e 分批全部通过（每批带 `NODE_OPTIONS=--max-old-space-size=4096 node node_modules/@playwright/test/cli.js test ...`）：settings 3/3、editor 5/5、content+export 7/7、a11y+resilience+storage 8/8、runtime+guide 5/5、gameplay 5/6 + 单跑 `:185` 通过（该条计时用例在批次中偶发 129.2ms > 100ms，复跑 4.6s 通过，属环境负载抖动）、template-gameplay 1/2 + 单跑 `:177` 通过（首次 worker `0xC0000409` 崩溃，复跑 57.7s 通过）。
 - 界面走查：桌面 1440×900 截图（主界面、设置弹窗各分区、章节预览、答题行为折叠/展开、导出弹窗两种状态）与 390×844 移动端两张（编辑器、设置弹窗）全部无 page error / console error，390 宽下 `scrollWidth = 390` 无横向溢出，设置弹窗 `x=12 w=366` 且侧栏导航隐藏。
 - CSS 约束复检：本轮改动 `git diff -U0 -- src/components src/styles src/views` 中无新增 `gap` / `row-gap` / `column-gap`、无新增 `http://` / `https://` / `url(`。
+
+### 11.8 内置模板扩页、控制条默认收起与导出阈值调整（2026-12-28）
+
+> 本节记录在 §11.7 之后按用户要求做的三项改造：全部内置模板扩到 30 页、底部控制条默认收起改为角落小图标展开、导出体积告警阈值上调；同样尚未 git 提交/推送。
+
+**全部内置模板扩页（12 套原有模板 10/11 页 → 30 页，其余新模板自始 30 页）**
+
+- 新增页面统一采用「章节页 + 互动玩法页 + 复盘/测验页」结构，玩法页不再停留于幻灯片式翻页，加入打地鼠算术（敲出算式得数对应数量的地鼠）、记忆翻牌、顺序连点、拖拽排序、限时快问快答、现场投票、滑块探究、数据图表等可直接上手的交互。
+- `meta.ts` 同步：20 套原有模板 `pages` 统一改为 30，`durationMin` 按新增页备注分钟数更新（光合作用 73、FlowPilot 69、年度复盘 76、勾股 76、山居秋暝 82、机场英语 83、光路透镜 71、丝路 65、水循环 76、交付 SOP 78、Pulse 69、茶饮洞察 75、酸碱中和 77、分数 69、火场逃生 78、FlowPilot 快速上手 70、BP 路演 60、Python 72、编辑器导览 58、组件奇境 73）；光合作用补充 `标签页` 标签并与页面 `tabs` 节点保持一致。
+- 模板单测同步：`tests/templates.test.ts` 断言 33 套、每套 30 页、页/节点 ID 唯一、引用可解析、题型行为、备注分钟与 `meta.durationMin` 误差 ±1、徽章/路径/目标卡/四幕结算等批次约束；勾股专项用例放宽为「变量/素材子集 + 前 9 页内容保持不变 + 末页为原挑战页」。
+
+**底部控制条默认收起（播放运行时与导出 HTML 通用）**
+
+- `src/runtime/player.ts`：新增 `controlsOpen` 状态与模板 `<button class="plc-controls-toggle" aria-expanded aria-controls="plc-controls">`（`playerIcon('more')` 24px 点状图标，命中区 44×44）；控制条容器默认带 `is-collapsed`，展开/收起带过渡与 `setControlsOpen()` 状态方法。
+- `src/runtime/styles.ts`：新增 `.plc-controls.is-collapsed` 收起态与 `.plc-controls-toggle` 样式（空闲自动淡出、hover/focus 可见、≤760px 上移避让、`prefers-reduced-motion` 关闭过渡）；`PLAYER_ICONS.more` 图标路径。
+- 运行时产物重新构建：`node scripts/build-runtime.mjs` → JS 840,955 B / CSS 56,646 B。
+- e2e 适配：`e2e/helpers.ts` 新增 `expandControls(page, hostSelector)` 并在 `openPreview` 中调用；`runtime.spec.ts` 新增「底部控制条默认收起，点击角落小图标展开与收起」；`a11y.spec.ts` 增加收起态、toggle 键盘可达性，并在测量按钮命中区前 `expect.poll` 等待展开过渡结束；`template-gameplay.spec.ts` / `export.spec.ts` 在挂载或打开导出页后先点 `.plc-controls-toggle`。
+
+**导出体积告警阈值**
+
+- `src/lib/exportExtras.ts`：`EXPORT_TOTAL_WARN_BYTES` 由 2 MB 调为 4 MB；`ExportDialog.vue` 的提示文案改为按阈值动态显示；`tests/exportExtras.test.ts`、`tests/exportHtml.test.ts` 同步为 4.0 MB 与对应断言。
+
+**测试与验证**
+
+- `npx vue-tsc --noEmit` 0 错误；`npm test` 422 通过 / 0 失败；`npx vite build` 成功（仅 chunk 体积提示）。
+- 浏览器走查（导出 HTML + Playwright 截图）：光合作用 p14 打地鼠、p15/p20/p24/p26，酸碱中和 p11/p14，分数 p11，JavaScript DOM p07/p24，季度复盘 p03/p04/p10 等页面均无 console / page error。
+- e2e 分批结果：content + runtime + guide 通过、a11y 4/4（修正测量时机后）、settings 通过、export 3/3（含 PDF/PNG 30 页，27.7s）；`gameplay.spec.ts:185` 计时用例在本机高负载批次中偶发 `visualAt - clickAt` >100ms，插桩实测内部 `lastFeedback.visualMs` 仅 1–3.8ms、`soundMs` 0.1–0.3ms，差值来自指针按下到抬起的环境输入延迟（通过时约 62ms、失败时约 110–145ms），判定为环境抖动（调试改动已完全回滚）。
+- 收尾复跑（皮肤改造与文案修订之后）：全部 11 个 spec 37 条用例通过——a11y 4、content 4、editor 5、export 3、gameplay 6（含 `:185`，2.6s）、guide 1、resilience 2、runtime 5、settings 3、storage 2、template-gameplay 2（含 33 套模板逐套挂载翻页 1.8 分钟）；其中 `editor.spec.ts:217` 原断言备份页数 11 改为 30（扩页后的正确值）。
+
+### 11.9 新增 13 套行业模板（2026-12-28）
+
+> 按用户要求补充商业汇报、代码教学、电商教学、医疗、财务、法律、制造、旅游等行业模板，全部 30 页并带完整游戏化与互动玩法；尚未 git 提交/推送。
+
+- 内容汇报 3 套：`quarterly-review` 季度经营分析：Q3 复盘与 Q4 冲刺、`ev-charging-research` 新能源汽车充电服务市场调研、`investment-promotion` 智造产业园招商推介：与城市共成长。
+- 教学课件 10 套：`javascript-dom` JavaScript 入门：DOM 与事件、`sql-queries` SQL 查询入门：从 SELECT 到 JOIN、`sorting-algorithms` 排序算法：冒泡、选择与快速排序、`live-commerce` 直播带货运营实战：从话术到复盘、`ecommerce-service` 电商客服实战：沟通、售后与投诉处理、`first-aid-cpr` 急救第一课：心肺复苏与 AED 使用、`financial-statements` 读懂财务报表：三大报表与财务指标、`contract-review` 合同风险审查：签字前的关键一关、`lean-manufacturing` 精益生产与 5S 现场管理、`tour-guide` 金牌导游实务：带团全流程与应急处理。
+- 每套均含章节页、可计分题、目标卡、徽章与学习路径、末页四幕结算，并至少安排一页打地鼠算术 + 多种本行业互动（代码输出预测、SQL 子句排序、复杂度图表、直播间货盘滑块、投诉情景分支、按压节拍连点、科目归位、条款风险识别、车间找茬热点、应急处理分支等）。
+- 注册与文案：`src/templates/meta.ts` / `index.ts` / `loaders.ts` 登记 13 套（累计 33 套：教学课件 21、功能演示 5、内容汇报 7，每套 30 页）；`HelpDialog.vue`、`HomeView.vue`、`README.md` 的套数与行业说明同步为 33 套；`tests/templates.test.ts`、`tests/exportHtml.test.ts`、`e2e/content.spec.ts`、`e2e/template-gameplay.spec.ts`、`e2e/export.spec.ts` 等同步到 33 套 / 30 页。
+- 校验：33 套统一通过模板检查脚本（ID/引用/题型/节奏/转场/章节/徽章/路径/目标卡/结算等），13 套通过批次 B 前置校验；修正了 3 处类型错误（填充类型 `gradient` → `linear`、文本样式字段归位、`GroupNode` 补导入）与 2 处规范化/目标卡问题（`investment-promotion` 分支复用同一动作数组导致动作 ID 重复 → 改为每次生成新数组；`pulse-3-dashboard`、`tea-consumer-insight` 目标卡条目由 4 条精简为 3 条）。
+
+### 11.10 写实打地鼠皮肤统一改造（2026-12-28）
+
+> 针对用户反馈「打地鼠做真实好看点」「所有类似的画风都走偏真实」「洞口怎么跟地鼠是分开的」，把全部 33 套模板、37 个打地鼠页、322 只地鼠统一替换为同场景坐标系的写实洞口 + 地鼠图片节点；尚未 git 提交/推送。
+
+- 新增 `src/templates/whackSkin.ts`：
+  - 两张内嵌 SVG 素材：`WHACK_BURROW_SVG`（写实地鼠洞口：阴影、草叶、带高光与石子的土堆、土沿、深洞、前排土唇与草丛）与 `WHACK_MOLE_SVG`（写实地鼠：毛色径向渐变与底缘暗部、可见耳朵与耳廓高光、带高光的眼睛、腮红、吻部、鼻子高光与鼻孔、嘴与门牙、胡须、带爪前爪、毛发笔触与轮廓光）。
+  - 两图层共用 600×300 场景坐标系（2:1）：地鼠图层通过 `clipPath` 按洞口下弧 `M 0 0 H 600 V 226 H 452 A 152 36 0 0 1 148 226 H 0 Z` 裁剪，叠在洞口图层上方时前排土唇自然挡住地鼠下半身，两图层放在同一矩形内严丝合缝，不会出现洞口与地鼠分离或错位。
+  - `applyRealisticWhackSkin(project)` 在 `applyTemplateGameFeel()` 末尾统一调用（`src/templates/helpers.ts`），因此全部内置模板自动生效。
+- 替换规则：
+  - 识别标准：按钮 ID/名称/文案含地鼠类词条（地鼠/沙鼠/土拨鼠/鼹鼠）、排除入口/提示/重置/导航类按钮、点击动作含条件分支或隐藏自身且不跳页。
+  - 单页统一场景尺寸：按地鼠中心推算列距 `dx` 与行距 `dy`，`W = min(dx, 1.88 × dy)`、`H = W / 2`，同页所有洞口场景等大；场景中心对齐地鼠中心，且互不重叠，保证相邻地鼠的点击热区不会串。
+  - 两类结构统一处理：① 顶层或共享盘面分组内的地鼠按钮（如光合作用、化学、Python、FlowPilot、离线图表、SQL 等）——原地替换为 [洞口图层, 地鼠图层] 两张图片节点，地鼠图层沿用原按钮 ID、名称、交互、动画与可见性；② 单地鼠分组（如年度复盘、BP 路演、山居秋暝、机场英语、光路透镜、交付 SOP、火场逃生、财务报表 8 套的「简笔拼装地鼠」分组，组内含耳朵/身体/眼睛/鼻子/门牙/影子/洞口等 shape 子节点）——分组整体替换为两张图片节点，地鼠图层继承分组 ID（原「隐藏分组 / 重置显示分组 / 下一题显示分组」无需改动），按钮 ID 的引用（含 `playAnimation` 与 `hide` 自身）在整页范围内重映射到分组 ID，分组与按钮的动画片段合并保留。
+  - 敲击后只隐藏地鼠图层露出空洞口；重置或下一题重新显示地鼠；旧版扁平椭圆洞口/土堆（按名称/ID 匹配 `地鼠洞/沙鼠洞口/地洞/土堆/洞口/mound/burrow/hole` 且未被交互引用）一并移除，避免与新土堆叠影。
+  - 素材库补充 `写实地鼠洞口.svg` 与 `写实地鼠.svg`（`svgAsset` 内嵌 data URL；源文本约 7 KB / 10 KB），导出体积每套约 +20–30 KB。
+  - 文案同步：`englishAirport.ts`、`fireSafety.ts`、`deliverySop.ts` 中指向旧「敲它」按钮的页面提示与讲稿改为「点一下地鼠 / 点每只地鼠即可计数」，`componentGallery.ts` 讲稿去掉「鼠标移上去会抬起来」的旧按钮描述。
+- 验证结果：
+  - 替换校验脚本：33 套模板 / 37 页 / 322 只地鼠全部替换，0 只残留地鼠按钮、0 个残留旧洞口椭圆、洞口与地鼠图层成对紧邻且矩形/宽高比完全一致、100% 保留点击交互。
+  - `npx vue-tsc --noEmit` 0 错误；`npm test` 424 通过 / 0 失败（含新增 `tests/whackSkin.test.ts` 2 条：全部模板 37 页 322 只地鼠成对同矩形且无旧按钮/旧椭圆残留、重复执行幂等）；`npx vite build` 成功；e2e 37/37 通过（见 §11.8 收尾复跑）。
+  - 代表模板导出实测（18 套，最大 2,433,351 B 仍远低于 4 MB 告警线）；Playwright 走查季度复盘、光合作用、年度复盘、机场英语、交付 SOP、山居秋暝、酸碱中和、FlowPilot、财务报表、导游、丝路、水循环、合同审查、精益生产、Pulse、光路透镜、火场逃生、勾股、种子路演、组件奇境、直播电商、SQL、分数等 20+ 页截图，无 error。
+  - 导出 HTML 点击交互实测：季度复盘点击 3 只 → 计数 0/7 → 3/7，三只地鼠缩回洞口露出空洞口、其余保留；光合作用敲 2 只后点「重新开始」→ 计数归 0 且 9 只地鼠全部弹回；机场英语与交付 SOP（分组型）点击同样只隐藏对应地鼠、计数 +1。
+- **未纳入**：除打地鼠外的其它纯色玩法块（记忆翻牌、顺序连点、排序卡片等）本轮未改写实画风，如需要可按同一思路继续扩展。
+
+### 11.11 记忆翻牌、顺序连点与按钮写实皮肤、调色克制化与 HUD 音量坞（2026-12-29）
+
+> 按用户「落地这套画风」把翻牌 / 连点写实提案落到运行时与模板；随后按用户对导出页 HUD 截图的反馈「做隐蔽点」「这个静音的做成一个小喇叭的图标，放右下角，鼠标悬浮打开音量调整」，做了两项调整：① 静音与音量滑块移出顶栏 HUD 胶囊，改为右下角低干扰小喇叭音量坞（顶栏只保留「结算」）；② 写实皮肤整体克制化——降低胡桃木饱和度与对比度、减弱黄铜描边与金章 / 珐琅高光亮度，让材质退为背景衬托。同样尚未 git 提交/推送。
+
+**记忆翻牌写实皮肤（`src/runtime/flipSkin.ts` + `src/runtime/basicViews.ts`）**
+
+- 按页面背景明暗选择材质：浅色页「羊皮纸」（暖纸面渐变 + 纸纤维噪声 + 叶脉水印 + 烫金双线框 + 角花），深色页「深色皮革」（斜向柔光 + 皮革噪点 + 暗角 + 黄铜双线框 + 角花，正面紫 / 背面墨绿）。
+- 火漆印（正面红蜡 Q / 背面绿蜡 答）、正面右上角丝带书签、底部提示吊牌、背面右下角「已核对」圆形印章均按卡片尺寸自适应；`buildFlipSkinLayout` 先算丝带与提示牌位置，再收紧标题折行宽度与正文可用高度，长文案自动缩字号、极端宽高比（超宽、超扁、竖版、深色小卡）下不溢出、印章与提示牌不重叠。
+- 底图经 `getSvgTexture` 渲染为 CanvasSource 纹理并缓存，纹理就绪前用与皮肤主色一致的兜底底色；克制造色后的取值：羊皮纸 `#fffdf6 / #f9efd9 / #f0e2c4`，皮革正面 `#3f3a68 / #2c2852 / #1d1a3c`、背面 `#2e5a4e / #1c4238 / #112b25`，火漆印红 `#b5524a`、绿 `#427f66`，烫金 / 角花 / 边框统一降饱和到暖灰金 `#a0865c`、`#bda67c`。
+
+**按钮写实皮肤（`src/shared/types.ts`、`src/shared/validation.ts`、`src/runtime/buttonSkin.ts`、`src/runtime/basicViews.ts`）**
+
+- `ButtonNode` 新增可选 `skin?: 'enamel' | 'brass' | 'brass-outline'`；`normalizeNode` 的 button 分支只保留三个合法值，未设置时不新增字段（保持 `normalizeProject` 往返幂等）。
+- 三种材质：象牙珐琅牌（`enamel`：象牙渐变 + 高光 + 黄铜包边 + 左侧黄铜圆徽图标槽位 + 左对齐文字，字号随牌高放大并在超宽时自动缩字号）、黄铜按键（`brass`：拉丝黄铜渐变 + 斜向高光 + 深色描边，图标与文字整体居中）、深色铜边按键（`brass-outline`：深紫底 + 细铜边描边 + 米白文字）。
+- `createButtonView` 接入：底图走 `getSvgTexture` 缓存 + 兜底圆角 Graphics，叠加 hover / press 遮罩；文字与图标颜色、字号、圆徽位置由 `buildButtonSkinLayout` 统一给出。克制造色后：珐琅 `#f7f4ec / #efe7d8 / #e3d6be`，黄铜 `#d9c49a / #c4a978 / #a68c60`，圆徽 `#ecdfc2 / #c9ab74 / #9c7f50`，铜边 `#a3875d / #88704c / #6b573b`。
+
+**顺序连点模板写实皮肤（`src/templates/clickSkin.ts` + `src/templates/helpers.ts`）**
+
+- 在 `applyTemplateGameFeel()` 末尾（写实打地鼠之后）调用 `applyRealisticClickSkin(project)`，扫描内置模板的顺序连点页并按下述三种结构模式替换；全部内置模板中仅 3 页命中，其余 15 个候选结构不符被跳过，重复执行幂等（二次调用返回 0）。
+  - 模式 A 步骤牌覆盖（`first-aid-cpr / fa-cprorder`）：胡桃木控制台底板 + 黄铜圆徽的象牙珐琅步骤牌（`skin='enamel'`），点对后原隐藏完成文本换成同 ID 分组（翡翠绿完成牌 + 标题 + 「第 N 步 · 已锁定」+ 右上金章对勾）。
+  - 模式 B 卡片链（`component-gallery / gal-chain`）：黑胡桃木控制台（含黄铜尖角连线）+ 5 张黑胡桃木步骤卡（珐琅编号徽章底环、标题、说明）+ 黄铜按键（`skin='brass'`）；点亮牌分组与卡片右上角金章对勾叠放在按钮之后（上方），底部进度面板换成胡桃木铜边面板、重置按钮 `skin='brass-outline'`。
+  - 模式 C 徽章点亮（`javascript-dom / js30-sequence`）：胡桃木控制台 + 4 张象牙珐琅步骤牌（`skin='enamel'`），隐藏图标徽章替换为共用金章对勾素材；右侧进度文本加胡桃木铭牌。
+- 素材登记：`click-skin-walnut-*`、`click-skin-card-*`、`click-skin-lit-*`、`click-skin-done-*`、`click-skin-gold-check`（共用 64×64 金章对勾），全部写入 `project.assets` 并带中文名称；替换保留原节点 ID、点击条件分支交互、动画片段与初始显隐，分组内节点 ID 唯一。
+- 克制造色：胡桃木渐变由 `#6b4526 / #58371f / #3b2211` 收敛为 `#5c4735 / #4b3a2b / #34281e`，黑胡桃木卡 `#4f3d2d / #402f23 / #2d2219`；木纹噪声与纹理线幅度降低；黄铜双线框由 `#a9782f / #e6c079` 降为 `#8a6b40 / #b69d72` 且线宽 2.2 → 1.8、透明度 0.92 → 0.68；金章由 `#fff2c0 / #f0c765` 降为 `#efe3c6 / #cfb382`；翡翠绿牌由 `#3aa37a / #23845c` 降为 `#478a70 / #2e6e58`，高光 0.34 → 0.22；珐琅编号徽章底色向灰调混入 22%；标题 / 副标题 / 提示文字同步降亮为暖白与暖灰。
+
+**HUD 音量坞（`src/runtime/hud.ts` + `src/runtime/styles.ts`）**
+
+- 顶栏 `.plc-hud-settings` 只保留「结算」按钮；音量滑块与静音按钮移入独立的 `.plc-sound-dock`（挂在播放器根元素，显隐与 HUD 同步、`dispose()` 一并移除），位于右下角控制条「更多」圆钮左侧（`right: 52px; bottom: 4px`，与角落圆钮同款 44×44 半透明圆形命中区；`z-index: 31`）。
+- 交互：默认只显示 17px 小喇叭图标，滑块收起（`width: 0` + `visibility: hidden`）；鼠标悬浮音量坞或键盘 `:focus-visible` 时滑块向左展开到 88px（`flex-direction: row-reverse`）；鼠标点击后不留焦点展开（由 `:has(:focus-visible)` 限定）；静音时图标切换 `mute` 且高亮主题强调色，`aria-pressed` 与 `.plc-sr-only` 文案在「静音 / 已静音」间同步，`title` 提示同步为「取消静音」。
+- 响应式与降级：≤760px 上移到 `right: 12px; bottom: 84px` 避让底部控制条；≤600px 不再隐藏音量滑块（原顶栏宽度压力已消除）；`@media (hover: none)` 触屏设备直接显示 84px 滑块；calm / off 动效档位关闭过渡，投影模式提高图标对比度。
+- `e2e/a11y.spec.ts` 同步：校验顶栏不再包含「静音」、滑块默认隐藏、悬浮小喇叭后展开 ≥44px；触控目标列表加入 `.plc-sound-btn` 并在测量前展开滑块；M 键静音仍断言 `.plc-hud-mute` 的 `aria-pressed` 与「已静音」可访问文本。
+
+**单测与验证**
+
+- 新增 `tests/realisticSkins.test.ts` 3 条：按钮三种材质底图与排版参数、skin 规范化仅保留合法值且未设置不写入字段；翻牌羊皮纸 / 皮革判定与极端尺寸排版；三套模板连点页三种模式替换、素材登记、交互保留、节点 ID 唯一与重复执行幂等。
+- `npx vue-tsc --noEmit` 0 错误；`npm test` 427 通过 / 0 失败（新增 3 条）；`node scripts/build-runtime.mjs` 重建产物：JS 869,085 B（gzip9 261,214 B）、CSS 58,377 B（gzip9 10,046 B）；代表模板导出 first-aid-cpr 2,033,263 B、javascript-dom 2,023,505 B、photosynthesis 2,153,769 B、component-gallery 2,728,376 B（均远低于 4 MB 告警线）。
+- Playwright 导出 HTML 走查（无 page error / console error）：急救 CPR 页未点 / 点满 4 步完成态、组件奇境页未点 / 点亮 01、JavaScript DOM 页未点 / 点亮 1 步、光合作用翻牌页正面 / 翻转背面；音量坞收起 / 悬浮展开 / 静音 / 移出后收起四态实测（滑块 0 → 88px，静音图标与文案同步）；`demo-export/光合作用示例课件.html` 已用新运行时刷新（2,152,901 B）。
+- e2e：分三批执行 37 条全部通过——批 1（a11y 4、content 4、runtime 5、guide 1，共 14 条）首次运行时 `runtime.spec.ts:5` 在批内负载下偶发失败，单跑 12.9s 通过，批 1 整批复跑 14 条全通过（1.4 分钟）；批 2（export、gameplay、settings、storage、resilience、editor，共 21 条）与批 3（template-gameplay 2 条）一次通过。a11y 键盘全流程用例覆盖顶栏仅剩「结算」、滑块默认隐藏、悬浮小喇叭后展开 ≥44px、触控目标加入 `.plc-sound-btn`、M 键静音同步「已静音」读屏文案与对比度断言。
+- **未纳入**：排序卡片、连线配对、选择题与步骤条等其它纯色玩法块的写实化改造（保留为后续可选项）。
+
+### 11.12 排序卡片、连线配对、选择题与步骤条写实皮肤（2026-12-29）
+
+> 按用户「继续扩展」对上一轮列出的可选项落地：为拖拽排序（sortable）、连线配对（matching）、选择题（quizChoice）与步骤条（stepper）四类纯色玩法块统一切换为克制写实材质皮肤。不新增节点字段、不改模板与默认样式、不改任何命中区 / 交互 / 文本 / 无障碍逻辑，编辑器与运行时（含离屏栅格缩略图与独立导出）同显。同样尚未 git 提交/推送。
+
+**模板覆盖面（只读统计 33 套模板 × 990 页）**
+
+- 四类节点合计 525 个，分布在 392 / 990 页；33 套模板每套每类至少 1 个：sortable 79 个（浅色页 61 / 深色页 18）、matching 86 个（70 / 16）、quizChoice 251 个（202 / 49，另有 14 页 2 个、3 页 3 个）、stepper 109 个（83 / 26）。
+- 节点配色全部来自 `node.style`（检查器可改）：`itemBg / cardBg / optionBg` 有纯白、暖白 `#FFFDF7`、浅绿 `#FBFCF7` 等浅底，也有深紫 `#2A2158 / #221B4A`、深青 `#11292F / #0D2340` 等深底（约占两成页面），因此材质明暗按卡片底色 `isDarkColor(base)` 自动派生，不按页面背景判断。
+
+**共享皮肤模块（`src/runtime/playSkin.ts` + `src/runtime/skinSlot.ts`，纯逻辑可单测）**
+
+- `buildPlayCardSkinSvg(input)`：圆角渐变底面（`pg`，高光色 / 底色 / 暗部色由底色派生）、上半光泽带（`pgloss`）、低幅纤维噪点（`pgrain`，`feTurbulence` + `feColorMatrix` 派生 alpha，浅底暖褐噪点 / 深底暖白噪点）、底部厚度暗带（`pshade`）、内沿高光（浅底 0.72 / 深底 0.14）与细描边沿（纸签 1px、珐琅 1.3px）。两种材质：`paper`（排序条目、连线配对卡片、步骤卡，暖象牙高光 + 暖褐暗部，更克制）与 `enamel`（选择题选项牌，高光更白、对比更利落）。深浅底派生：纸签浅底高光 `mix(base, #FFF8EC, 0.55)` / 暗部 `mix(base, #2A2118, 0.1)`，深底高光 `mix(base, #FFF6E4, 0.07)` / 暗部 `mix(base, #1E1710, 0.36)`；珐琅浅底高光 `mix(base, #FFFFFF, 0.58)` / 暗部 0.12，深底 0.14 / 0.28。几何规范化：宽高取整且 ≥4px、圆角钳到 `floor(短边/2)`、半径 0 不画内沿高光、非法尺寸兜底 4px。
+- 连线配对穿线孔（`eyelet: 'left' | 'right'`）：在卡片靠列间距一侧绘制黄铜穿线孔（深孔 + 强调色混底外环 + 外圈细环 + 左上高光弧），孔半径 `clamp(round(min(卡高 × 0.17, 6)), 3, 6)`，左右孔心分别位于 `er + 0.6` 与 `w − er − 0.6`；视图里连线端点与孔心同心。
+- `playCardSkinKey(input)`：键包含材质、取整尺寸、圆角、规范化底色 / 边框 / 强调色、孔位与种子，颜色与尺寸变化即换纹理；`cordEndpointColors(color)` 由线条颜色派生黄铜端子三色。
+- `createSkinSlot(ctx)`：视图级纹理槽，`get(spec, onReady)` 已就绪同步返回纹理，未就绪时登记回调并订阅一次 `TextureStore`（`flush` 在纹理完成通知后重取，拿到则删登记并调用最新回调、`requestRender()`）；失败纹理最多驱动重试 3 次后放弃（保留纯色兜底）；`dispose()` 清登记并退订；逻辑面积超过 `1600 × 1200` 或非法尺寸时跳过材质（编辑器把节点拉到数千像素时退回纯色，避免超大画布）；`bindSkinSprite(sprite, texture, w, h)` 统一设纹理、逻辑宽高与 `eventMode='none'`。
+
+**四类视图接入**
+
+- 拖拽排序（`src/runtime/sortableView.ts`）：`rebuildItems()` 按横向卡片 `cardW × cardH` / 纵向行 `innerW × itemH` 各取一张纸签纹理（种子 37 / 43），Sprite 置于条目背景 Graphics 之前；有纹理时背景只叠低透明度状态色（选中 / 拖动淡叠 `activeBg` α 0.6，判题正确 / 错误分别淡叠 `correctColor / wrongColor` α 0.12）并保留原状态描边；无纹理时保持原纯色填充。编号徽章增加外压边环、判题态内白环与高光点。
+- 连线配对（`src/runtime/matchingView.ts`）：`buildCardNode` 按左右列取带穿线孔的纸签纹理（左列孔在右缘、右列孔在左缘，种子 41），文字在孔位一侧内缩 5px；选中加重色条改到远离穿线孔的外侧边（右列卡片移右侧）；有纹理时默认态不叠色、选中淡叠 `activeColor` α 0.52、已连线淡叠边框色 α 0.1；连线改为三遍描边（暗色底影 4px α 0.28 + 主色细绳 2.4px + 上缘高光 1px α 0.45），两端画黄铜穿线端子（与外圈 + 高光点），起点 / 终点改为孔心坐标（`leftX + colW − er − 0.6` → `rightX + er + 0.6`），贝塞尔控制偏移相应减孔内缩。
+- 选择题（`src/runtime/quizView.ts`）：`buildOptions()` 按选项行 `innerW × rowHeight` 取珐琅牌纹理（种子 23）；有纹理时未选 / 未判定行不填充、选中态淡叠 `bgColor` α 0.42，对错判定保持原 0.14 状态叠色；选项徽章增加外压边环、内亮环与左上光泽点，锁定降透明度同步。
+- 步骤条（`src/runtime/stepperView.ts`）：`render()` 按横 / 纵向卡片 `cardW × cardH` 取纸签纹理（种子 31），每步 Sprite 位于卡片 Graphics 之后、连接线之前；有纹理时卡片只保留状态描边（当前步 `accent` 2px、其余 `borderColor` 1.2px）；连接线三遍描边（同为上面细绳画法）；步骤圆标增加珐琅高光（当前 / 已完成内亮环 + 左上光泽点，未开始空心圆增加内圈淡压边）；原无 `view.dispose`，本轮补上仅释放纹理槽。
+- 清理与销毁：四个视图都在自身 `view.dispose` 末尾调用 `skinSlot.dispose()`（覆盖原先的整体赋值）；重建前清空节点时 Sprite 随 `clearContainer` 销毁但不销毁共享纹理；纹理异步就绪后回调重建并 `ctx.requestRender()`。
+
+**单测与验证**
+
+- 新增 `tests/playSkin.test.ts` 9 条：SVG 自包含（仅 xmlns 外链、无 `<text>` / `<image>`、渐变 / 滤镜 / 裁切齐全、纸签与珐琅描边差异）；几何规范化（小数取整、圆角钳制、半径 0、0 / 负数 / NaN / Infinity 兜底）；浅底与深底派生色及噪点色；穿线孔左右位置与半径收敛；缓存键稳定与各输入敏感；端子配色；`skinSlot` 未就绪登记与就绪回调（含回调更新）、重试 3 次上限放弃、销毁退订与超大 / 零尺寸跳过。
+- `npx vue-tsc --noEmit` 0 错误；`npm test` 436 通过 / 0 失败（新增 9 条）；`node scripts/build-runtime.mjs` 重建产物：JS 878,967 B（gzip9 264,353 B）、CSS 58,377 B（gzip9 10,046 B）；`demo-export/光合作用示例课件.html` 已用新运行时刷新（2,162,827 B）。
+- Playwright 导出 HTML 走查（光合作用浅色页 5 / 8 / 9、组件奇境深色页 5、FlowPilot 深色纵向步骤条页 9，以及把光合作用排序节点临时改为横向的对照导出；均无 page error / console error）：步骤条初始与点击切到第 2 步（已完成圆对勾、当前圆高光、连线完成色与暗影）、连线未连 / 选中连线（浅绿绳 + 孔心对齐、深色金绳）、排序选中、排序判题对错叠加（对勾 / 叉号与淡色底）、选择题答对 / 答错（绿 / 红状态同时呈现）、深色页四类玩法初始与连线高亮，均清晰可读且未抢模板配色。
+- e2e：分三批执行 37 条全部通过（批 1 a11y / content / runtime / guide 14 条 1.5 分钟；批 2 export / gameplay / settings / storage / resilience / editor 21 条 2.9 分钟，含「填空、排序、连线三类题型接入统一判题行为」；批 3 template-gameplay 2 条 2.6 分钟，含全部 33 套模板挂载与光合作用全流程）；过程中临时导出与截图脚本位于 `.tmp-play/`，已删除。
+- **未纳入**：四类视图的滤镜 / 自定义 shader 材质（仅 SVG 位图叠加），以及节点级「关闭皮肤」开关（当前按样式自动派生，始终启用）。
+
+### 11.13 模板库一键运行时试看（2026-12-29）
+
+> 用户在 Electron 开发窗口点击模板卡片后看不到实际运行效果（封面右上角箭头只是装饰、无点击行为，「预览详情」只展示静态缩略图）。本轮把模板卡片封面改为可点击的运行时试看入口，并在模板详情弹窗增加「运行试看」，直接挂载与导出 HTML 完全一致的播放运行时，不改动模板库数据与「使用此模板」流程。
+
+- `PreviewModal.vue` 扩展可选属性：`project?: Project | null`（不传时仍取编辑器 store 快照，编辑器预览行为不变）、`title`（顶栏标题，默认「演示预览」）、`actionLabel`（顶栏金色操作按钮，空字符串不显示）；新增 `action` 事件。页码文案改为依据实际预览的项目页数生成，不再依赖编辑器 store。顶栏按钮组新增 `.preview-chrome-actions`，长标题单行省略。
+- `HomeView.vue`：
+  - 模板封面由 `div[role=img]` 改为原生 `<button class="tpl-cover">`，整块封面可点击、可键盘聚焦（`:focus-visible` 白色内描边），右下角 `.tpl-cover-cta` 由圆形箭头改为「▶ 试看」胶囊（加载中显示 spinner + 「加载中」）；`font: inherit` 等按钮重置保持原视觉不变。
+  - `previewTemplate(template)` 按需调用 `createProjectFromTemplateId` 取得模板项目后打开 `PreviewModal`，不写入「我的项目」；若模板详情弹窗已加载同一模板则直接复用 `detailProject`，不重复构建。`previewingId` 防重复点击；`closeTemplatePreview` 关闭并释放项目；`usePreviewTemplate` 处理试看顶栏「使用此模板」：关闭试看后调用原 `useTemplate` 创建项目并进入编辑器。
+  - `PreviewModal` 通过 `defineAsyncComponent(() => import('@/components/PreviewModal.vue'))` 按需加载，配合 `<Suspense>` 显示与预览弹窗同底色的 `.tpl-preview-fallback` 占位，首页初始包不引入 PixiJS 播放运行时。
+  - 模板详情弹窗底部在「关闭」与「使用此模板」之间新增「运行试看」按钮（`.btn` + `play` 图标）。
+- 验证：`npx vue-tsc --noEmit` 0 错误、`npm test` 436 通过 / 0 失败；新增 e2e 用例 `e2e/content.spec.ts`「模板试看：点击封面直接播放真实运行时，详情弹窗可试看并可直达编辑器」，覆盖封面点击 → 播放器挂载 → 展开控制条翻到第 2 页 → 退出；详情弹窗「运行试看」→ 关闭详情并打开试看 → 顶栏「使用此模板」进入编辑器；content 5 条全通过（50.1s），runtime + resilience 7 条全通过（1.4m，编辑器预览弹窗回归）。通过临时配置在 33190 端口起独立 e2e 开发服务器，未打断 Electron 开发窗口；运行中版本走查无 page error / console error，`.tmp-verify/` 已删除。
+
+### 11.14 模板专属音色与内容差异化（2026-12-29）
+
+> 按用户「重新给每个模板设计下音效，再把内容完善下，我觉得现在内容重复度有点高」落地：33 套模板各配一套可辨识的合成音色，501 道计分题全部换成逐题专属提示并补齐缺失解析，跨模板重复的玩法脚手架文案、页名与首页简介逐套重写。所有改动仍在工作区，尚未 git 提交/推送。
+
+**逐模板合成音色（`src/shared/templateSfx.ts` + `src/runtime/audioEngine.ts`）**
+
+- `TEMPLATE_SFX_PROFILES` 为 33 套模板各定义一份 `TemplateSfxProfile`：音色名称（4–6 字，如光合作用「林间露光」、古诗词「松风古琴」、Python「像素复古」、消防「火警低鸣」、导游「远山铜铃」）、一句听感说明、主音音级（0–11）、10 种调式音阶（大调 / 宫五声 / 羽五声 / 多利亚 / 弗里吉亚 / 弗里吉亚属 / 利底亚 / 混合利底亚 / 和声小调 / 全音音阶）、可选八度与半音移位、按原波形映射的波形替换表、整体音色滤波（`lowpass` / `highpass`）以及时值 / 增益 / 随机抖动倍率。
+- `transformTemplateSfxCue(base, profile)` 把通用 21 条 cue 重调音：按主音与音阶把每个频率量化到最近音级（如 C 宫重调为 D 宫五声），叠加八度 / 半音移位并钳制在 40–4000Hz；波形按映射替换；音符 / 噪声时值按倍率缩放并保持总时长覆盖且落在 60–900ms；增益与抖动同步缩放；结果按 `presetId:cue` 缓存复用。`validateCueSpec` 校验 33 × 21 = 693 条变换后参数全部合法；任意两套模板至少有 16 条 cue 的音符参数不同（最低 annual-review 与 tour-guide 的 16 条差异），33 套全量签名互不重复。
+- `AudioEngine.play()` 读取 `settings.sound.preset`：命中模板音色时用变换后的 cue 参数；在 cue 级滤波之外再串联一条 `tone` 滤波总线（音符与噪声经 cue 滤波 → 音色滤波 → 总线），抖动以主题 / 基线抖动乘 `jitterScale` 后钳制 0–2。主题增益、单条 cue 覆盖、投影模式衰减、复音偷声、同 cue 节流与持久化均保持原行为。
+- `SoundSettings` 新增可选 `preset?: string`：`normalizeGameSettings` 只在值属于 33 套模板音色时写入，未知值丢弃，缺省不新增键（保持默认设置深度相等）；`applyTemplateGameFeel` 默认以 `project.templateId` 写入模板音色，`TemplateGameOptions.soundPreset` 可指定其它音色或传 `null` 关闭，且不再覆盖项目已有声音设置。
+- 编辑器「项目设置 › 节奏与反馈 › 声音」新增「模板音色」下拉（首项跟随主题 + 33 套音色），并显示当前音色名称与说明；首页模板详情新增「专属音色 · 名称」区块展示听感说明。
+
+**内容差异化（`src/templates/quizHints.ts`、`src/templates/helpers.ts`、33 套模板与 `meta.ts`）**
+
+- 逐题三级提示：原 501 道计分题中 404 道沿用 `autoQuizHints` 的通用提示（22 套模板完全没有自定义提示）。现按模板审读题干、选项、答案与解析，新增 `TEMPLATE_QUIZ_HINTS` 共 404 题 × 3 条 = 1,212 条专属提示（单条 ≤60 字、三级递进：定位审题 → 方法思路 → 关键线索，全部结合本题具体概念、数据与选项差异），`applyTemplateGameFeel` 在无显式 `options.hints` 时自动套用。最终 501/501 道计分题均为专属提示，1,503 条提示仅 2 条完全重复（去重率 >99.8%）。
+- 补充解析：为光合作用（6）、消防安全（12）、合同审查（6）、精益生产（4）共 28 道缺失解析的计分题补充 1–2 句解析（`TEMPLATE_QUIZ_EXPLANATIONS`），`applyTemplateGameFeel` 只填补原本留空的 `explanation`；同时顺手补全合同审查、精益生产既有自定义提示对应解析。501 道计分题解析覆盖率达 100%。
+- 玩法脚手架文案：逐模板提出 194 处替换（涉及 71 条跨模板重复的通用规则、通关反馈、标题与操作提示），并手工补改 `记忆翻牌 · FLIP & RECALL`、`已收起提示卡片…`、`达标！通关成功，太棒了` / `继续敲，别敲多了` 等 20 处带符号或嵌在动态文本表达式中的重复句；单条改写均保留原语义、计数与操作提示且不超原文长度上限（如光合作用「答案是几，就敲几只地鼠」→「生成几分子，就敲几只地鼠」、「课堂小结 · TAKEAWAYS」→「光合复盘 · LEAF NOTES」、「玩法闯关 · WHACK-A-MOLE」→「光合敲击 · O₂ COUNT」；Python「结果是几，就敲几只地鼠」→「算出商是几，就敲几只地鼠」；消防安全「打地鼠算术」→「火场敲击算」）。跨模板逐字重复句子由 96 条降至 31 条，剩余为键盘快捷键提示（按 F / 按 R / 按 H / 数字键）、章节编号、学科专有名词与数值事实。
+- 页名与简介：删除跨模板共用页名（原 27 套共用「封面」、7 套共用「课堂小结」、4 套共用「随堂检测」等），按模板主题重命名（光合作用：阳光入叶 / 光合速测 / 光合复盘；Python：条件循环开场 / 六关代码闯关 / 复盘与分层作业；毕达哥拉斯前 9 页名称按既有回归用例保留），33 套 990 页最终无跨模板重名；33 条首页模板详情简介全部重写为 96–165 字的差异化开场（不再统一「xxx（30 页）：……」句式），保留标签一致性等既有硬约束。
+- 新增单测：`tests/templateSfx.test.ts` 7 条（33 套模板覆盖与字段校验、693 条变换后 cue 合法性、签名去重与至少 10 条 cue 听感差异、代表性音色特征、未知音色回退、全部模板写入音色预设与 JSON 往返、规范化保留 / 丢弃与默认设置不变）；`tests/templateContent.test.ts` 3 条（计分题专属提示与解析全覆盖、已改写脚手架句子不再跨模板共用、页名与简介不撞车）。
+
+**验证**
+
+- `npx vue-tsc --noEmit` 0 错误；`npm test` 446 通过 / 0 失败（新增 10 条）；`node scripts/build-runtime.mjs` 重建产物：JS 893,387 B（gzip9 267,453 B）、CSS 58,377 B（gzip9 10,078 B）；`demo-export/光合作用示例课件.html` 已刷新（2,180,528 B）；代表模板导出：光合作用 2,180,486 B、消防安全 2,289,582 B、Python 2,335,624 B（均低于 4 MB 告警线）。
+- 导出 HTML 运行时音色实测（Playwright + Chrome，无 page error）：光合作用点击音为 `sine` 659.26Hz（转场 `sine` 329.63Hz），Python 为 `square` 664.62Hz / 392Hz / 523.25Hz，消防安全为 `square` 622.25Hz / 311.13Hz 且点击封面直达第 2 页，三套导出均按各自调式与波形播放；编辑器设置面板模板音色下拉选中「林间露光」，首页模板详情「专属音色」区块与弹窗布局无溢出（弹窗 820px 内，页面滚动高度 818px）。
+- e2e 38 条全部通过：批 1 content 5 + settings 3 + template-gameplay 2（9 条通过，33 套模板全挂载用例在同 worker 内发生一次 worker 退出码 3221226505，单独重跑 1.6 分钟通过）；批 2 export 3 + gameplay 6 + runtime 5 共 14 条 1.8 分钟通过；批 3 a11y 4 + editor 5 + guide 1 + resilience 2 + storage 2 共 14 条 1.5 分钟通过。临时分析目录 `.tmp-analysis/` 已清理。

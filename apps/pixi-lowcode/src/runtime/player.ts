@@ -87,6 +87,8 @@ interface PlayerUi {
   inputLayer: HTMLDivElement | null;
   progressBar: HTMLDivElement | null;
   controls: HTMLDivElement | null;
+  /** 角落控制条切换小按钮（默认收起时唯一可见的入口） */
+  controlsToggle: HTMLButtonElement | null;
   prevBtn: HTMLButtonElement | null;
   nextBtn: HTMLButtonElement | null;
   pageBtn: HTMLButtonElement | null;
@@ -186,6 +188,8 @@ export class PresentationPlayer {
   private idleTimer: number | null = null;
   private directoryOpen = false;
   private notesVisible = false;
+  /** 底部控制条是否处于展开状态：默认收起，仅显示角落小图标 */
+  private controlsOpen = false;
   private destroyed = false;
 
   private activeTipNodeId: string | null = null;
@@ -468,7 +472,8 @@ export class PresentationPlayer {
       </div>
       ${
         hasControls
-          ? `<div class="plc-controls">
+          ? `<button type="button" class="plc-controls-toggle" aria-label="展开控制条" title="展开控制条" aria-expanded="false" aria-controls="plc-controls">${playerIcon('more', 14)}</button>
+      <div class="plc-controls is-collapsed" id="plc-controls">
         <button type="button" class="plc-btn plc-prev" aria-label="上一页" title="上一页 (←)">${playerIcon('prev', 18)}</button>
         <button type="button" class="plc-page-btn" aria-label="打开演示目录" title="打开演示目录">1 / 1</button>
         <button type="button" class="plc-btn plc-btn-primary plc-next" aria-label="下一页" title="下一页 (→)">${playerIcon('next', 18)}</button>
@@ -509,6 +514,7 @@ export class PresentationPlayer {
       inputLayer: q<HTMLDivElement>('.plc-input-layer'),
       progressBar: q<HTMLDivElement>('.plc-progress-bar'),
       controls: q<HTMLDivElement>('.plc-controls'),
+      controlsToggle: q<HTMLButtonElement>('.plc-controls-toggle'),
       prevBtn: q<HTMLButtonElement>('.plc-prev'),
       nextBtn: q<HTMLButtonElement>('.plc-next'),
       pageBtn: q<HTMLButtonElement>('.plc-page-btn'),
@@ -543,6 +549,10 @@ export class PresentationPlayer {
   private bindUiEvents(): void {
     const ui = this.ui;
     ui.prevBtn?.addEventListener('click', () => this.step(-1));
+    ui.controlsToggle?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.toggleControls();
+    });
     ui.nextBtn?.addEventListener('click', () => this.step(1));
     ui.pageBtn?.addEventListener('click', () => this.toggleDirectory());
     ui.dirBtn?.addEventListener('click', () => this.toggleDirectory());
@@ -616,6 +626,26 @@ export class PresentationPlayer {
         this.ui.root.classList.add('plc-idle');
       }
     }, 2800);
+  }
+
+  /** 切换底部控制条展开状态：默认收起，点击角落小图标后展开 */
+  private toggleControls(): void {
+    this.setControlsOpen(!this.controlsOpen);
+  }
+
+  /** 设置控制条展开状态并同步类名与无障碍属性，展开时重置静止计时以便操作 */
+  private setControlsOpen(open: boolean): void {
+    this.controlsOpen = open;
+    this.ui.controls?.classList.toggle('is-collapsed', !open);
+    if (this.ui.controlsToggle) {
+      const toggle = this.ui.controlsToggle;
+      toggle.classList.toggle('is-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      const label = open ? '收起控制条' : '展开控制条';
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('title', label);
+    }
+    if (open) this.showUi();
   }
 
   private updateControls(): void {

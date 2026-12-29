@@ -214,7 +214,7 @@ test.describe('编辑器新增功能', () => {
     expect(download.suggestedFilename()).toMatch(/\.json$/);
     const backup = JSON.parse(readFileSync(backupPath, 'utf-8'));
     expect(Array.isArray(backup.pages)).toBe(true);
-    expect(backup.pages.length).toBe(11);
+    expect(backup.pages.length).toBe(30);
     expect(backup.pages[0].name).toBe('封面初版改版');
     await dialog.locator('.modal-foot .btn').click();
     await expect(dialog).toHaveCount(0);

@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
             <UiIcon name="sparkles" :size="14" />
             <div class="export-game-note-text">
               <strong>已启用游戏化</strong>
-              <span>声音由运行时实时合成，不占素材体积；导出 HTML 会内含 HUD、结算、章节卡与引导样式，离线独立打开即可使用。单文件建议不超过 {{ formatExportSize(EXPORT_TOTAL_WARN_BYTES) }}（2.0MB）。</span>
+              <span>声音由运行时实时合成，不占素材体积；导出 HTML 会内含 HUD、结算、章节卡与引导样式，离线独立打开即可使用。单文件建议不超过 {{ formatExportSize(EXPORT_TOTAL_WARN_BYTES) }}。</span>
               <em v-if="gameIssues.length > 0">配置检查发现 {{ gameIssues.length }} 条提示（其中错误 {{ gameErrorCount }} 条），可在「项目设置 › 配置检查」中查看并修正。</em>
             </div>
           </div>
@@ -530,7 +530,7 @@ onBeforeUnmount(() => {
               </ul>
               <div class="export-limit-note">
                 <span>单文件上限</span>
-                <em>{{ formatExportSize(EXPORT_TOTAL_WARN_BYTES) }}（2.0MB）</em>
+                <em>{{ formatExportSize(EXPORT_TOTAL_WARN_BYTES) }}</em>
               </div>
               <!-- 上限用量条：接近 70% 变金色，达到或超过 100% 变珊瑚色 -->
               <div class="export-limit-meter" :class="{ 'is-warn': sizeUsagePercent >= 70 && sizeUsagePercent < 100, 'is-over': sizeUsagePercent >= 100 }" aria-hidden="true">

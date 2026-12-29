@@ -6,6 +6,7 @@
 
 import { ease } from '@/shared/animation';
 import { qs } from './dom';
+import { playerIcon } from './styles';
 import { comboMultiplier, levelForXp, xpRollDurationMs } from '@/shared/gameRules';
 import { contrastRatio, resolveThemeTokens, themeRootVars } from '@/shared/themePresets';
 import type { GameSettings, HudSettings, Page, ThemeSettings } from '@/shared/types';
@@ -33,6 +34,8 @@ export class ProgressHUD {
   private settings: HudSettings;
   private game: GameSettings;
   private root: HTMLDivElement;
+  /** 右下角音量坞（小喇叭图标 + 悬浮展开的音量滑块），显隐与 HUD 同步 */
+  private dock: HTMLDivElement;
   private srHud: HTMLDivElement;
   /** 全屏边缘光脉冲层（答错红色 / 升级与连击金色），位于画布之上、HUD 之下 */
   private edgeEl: HTMLDivElement | null = null;
@@ -98,8 +101,6 @@ export class ProgressHUD {
       (showPath ? '<div class="plc-hud-path plc-hidden" aria-hidden="true"></div>' : '') +
       '<div class="plc-hud-toast plc-hidden" aria-hidden="true"></div>' +
       '<div class="plc-hud-settings">' +
-      '<input type="range" class="plc-hud-vol" min="0" max="100" step="5" aria-label="音量">' +
-      '<button type="button" class="plc-hud-btn plc-hud-mute" aria-label="静音切换" aria-pressed="false">静音</button>' +
       '<button type="button" class="plc-hud-btn plc-hud-results" aria-label="打开结算">结算</button>' +
       '</div>' +
       (this.settings.goalCard.enabled
@@ -115,9 +116,20 @@ export class ProgressHUD {
     this.scoreEl = detached('.plc-hud-score');
     this.pathEl = detached('.plc-hud-path');
     this.toastEl = qs(root, '.plc-hud-toast');
-    this.volumeInput = qs(root, '.plc-hud-vol');
-    this.muteBtn = qs(root, '.plc-hud-mute');
     const resultsBtn = qs<HTMLButtonElement>(root, '.plc-hud-results');
+
+    // 右下角音量坞：默认只显示一枚小喇叭图标，鼠标悬浮或键盘聚焦时向左展开音量滑块（鼠标点击后的焦点不保持展开）
+    const dock = document.createElement('div');
+    dock.className = 'plc-sound-dock plc-hidden';
+    dock.innerHTML =
+      '<button type="button" class="plc-sound-btn plc-hud-mute" aria-label="静音切换" aria-pressed="false" title="静音切换">' +
+      `<span class="plc-sound-icon" aria-hidden="true">${playerIcon('volume', 17)}</span>` +
+      '<span class="plc-sound-label plc-sr-only">静音</span>' +
+      '</button>' +
+      '<input type="range" class="plc-hud-vol" min="0" max="100" step="5" aria-label="音量">';
+    this.dock = dock;
+    this.volumeInput = qs<HTMLInputElement>(dock, '.plc-hud-vol');
+    this.muteBtn = qs<HTMLButtonElement>(dock, '.plc-hud-mute');
 
     if (showPath) this.buildPath();
     // 数值跳动动画结束后移除类名，保证 calm / off 无动画时也不会残留类
@@ -168,6 +180,7 @@ export class ProgressHUD {
     this.edgeEl = edgeEl;
     deps.host.appendChild(edgeEl);
     deps.host.appendChild(root);
+    deps.host.appendChild(dock);
     deps.host.appendChild(srHud);
   }
 
@@ -335,6 +348,7 @@ export class ProgressHUD {
       (this.settings.hideOnCover && pageIndex === 0) ||
       this.settings.hidePages.includes(page.id);
     this.root.classList.toggle('plc-hidden', hidden);
+    this.dock.classList.toggle('plc-hidden', hidden);
     if (hidden) {
       this.hideToast();
       if (this.goalVisible) this.dismissGoal();
@@ -459,12 +473,16 @@ export class ProgressHUD {
     this.volumeInput.setAttribute('aria-valuetext', `${percent}%`);
   }
 
-  /** 同步静音按钮的按下状态与文案 */
+  /** 同步静音按钮的图标、按下状态与读屏文案 */
   private syncMuteButton(): void {
     const muted = this.deps.isMuted();
     this.muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
-    this.muteBtn.textContent = muted ? '已静音' : '静音';
-    this.muteBtn.classList.toggle('plc-btn-active', muted);
+    this.muteBtn.setAttribute('title', muted ? '取消静音' : '静音');
+    this.muteBtn.classList.toggle('is-muted', muted);
+    const icon = this.muteBtn.querySelector<HTMLElement>('.plc-sound-icon');
+    if (icon) icon.innerHTML = playerIcon(muted ? 'mute' : 'volume', 17);
+    const label = this.muteBtn.querySelector<HTMLElement>('.plc-sound-label');
+    if (label) label.textContent = muted ? '已静音' : '静音';
   }
 
   /** 外部静音切换后刷新按钮状态（播放器 toggleMute 调用） */
@@ -483,6 +501,7 @@ export class ProgressHUD {
     this.disposed = true;
     try {
       this.root.remove();
+      this.dock.remove();
       this.srHud.remove();
       this.edgeEl?.remove();
       this.edgeEl = null;

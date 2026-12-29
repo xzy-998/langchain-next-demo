@@ -7,8 +7,8 @@ import { escapeHtml, utf8ByteLength } from '@/shared/exportHtml';
 import { safeFileName } from '@/shared/format';
 import type { Action, Asset, Page, Project, SceneNode } from '@/shared/types';
 
-/** 导出文件总大小提醒阈值：2 MB */
-export const EXPORT_TOTAL_WARN_BYTES = 2 * 1024 * 1024;
+/** 导出文件总大小提醒阈值：4 MB（30 页长课件含大量交互动画，体积较 2 MB 基准上浮） */
+export const EXPORT_TOTAL_WARN_BYTES = 4 * 1024 * 1024;
 /** 单个素材大小提醒阈值：300 KB */
 export const EXPORT_ASSET_WARN_BYTES = 300 * 1024;
 /** 音频素材合计大小提醒阈值：1 MB */
@@ -163,7 +163,7 @@ export function analyzeExportSize(project: Project, totalBytes: number, runtimeC
 
   if (safeTotal > EXPORT_TOTAL_WARN_BYTES) {
     warnings.push(
-      `导出文件约 ${formatBytes(safeTotal)}，超过 2 MB，首次打开和分享时加载会变慢，建议压缩图片素材或删除未使用素材。`,
+      `导出文件约 ${formatBytes(safeTotal)}，超过 ${formatBytes(EXPORT_TOTAL_WARN_BYTES)}，首次打开和分享时加载会变慢，建议压缩图片素材或删除未使用素材。`,
     );
   }
 

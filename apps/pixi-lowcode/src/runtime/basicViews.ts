@@ -13,7 +13,7 @@ import {
 } from 'pixi.js';
 import type { ComposedNodeState } from '@/shared/animation';
 import { ICONS } from '@/shared/icons';
-import { isDarkColor, mixHex } from '@/shared/palette';
+import { hexToRgba, isDarkColor } from '@/shared/palette';
 import type {
   ButtonNode,
   FlipCardNode,
@@ -24,6 +24,8 @@ import type {
   ProgressNode,
 } from '@/shared/types';
 import { createText, drawDashedRect, paintFill, paintStroke, roundRectPath } from './draw';
+import { buildFlipSkinLayout, resolveFlipSkinKind } from './flipSkin';
+import { buildButtonSkinLayout, isButtonSkin } from './buttonSkin';
 import { createBlockShadow, createShell, hitAreaFor, textShadowOf } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -214,6 +216,19 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
   const { width, height, style } = node;
+  const iconName = node.icon && ICONS[node.icon] ? node.icon : '';
+  const skin = isButtonSkin(node.skin)
+    ? buildButtonSkinLayout({
+        kind: node.skin,
+        width,
+        height,
+        radius: style.radius,
+        hasIcon: !!iconName,
+        iconPosition: node.iconPosition,
+        baseFontSize: style.fontSize,
+        baseFontWeight: style.fontWeight,
+      })
+    : null;
 
   // 内容容器围绕中心缩放与上浮，保证悬停动效不改变布局原点
   content.pivot.set(width / 2, height / 2);
@@ -225,22 +240,53 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
   const bg = new Graphics();
   content.addChild(bg);
 
-  const iconName = node.icon && ICONS[node.icon] ? node.icon : '';
-  const iconSize = style.fontSize * 1.2;
-  const gap = 10;
+  // 皮肤底图：SVG 纹理就绪后覆盖兜底底板；悬停 / 按压用一层半透明遮罩表现提亮与压暗
+  const skinSprite = new Sprite();
+  skinSprite.visible = false;
+  const skinOverlay = new Graphics();
+  if (skin) {
+    content.addChild(skinSprite);
+    content.addChild(skinOverlay);
+    const cacheKey = `btn:${skin.kind}:${Math.round(width)}x${Math.round(height)}:r${Math.round(style.radius)}:m${skin.medallion ? Math.round(skin.medallion.r) : 0}`;
+    watchTexture(
+      ctx,
+      view,
+      () => ctx.textures.getSvgTexture(cacheKey, skin.svg, width, height),
+      (texture) => {
+        skinSprite.texture = texture;
+        skinSprite.width = width;
+        skinSprite.height = height;
+        skinSprite.visible = true;
+      },
+    );
+  }
+
+  const iconSize = skin ? skin.iconSize : style.fontSize * 1.2;
+  const gap = skin ? Math.max(6, Math.round(skin.fontSize * 0.42)) : 10;
   const label = createText(node.label || ' ', {
-    color: style.textColor,
-    fontSize: style.fontSize,
-    fontWeight: style.fontWeight,
+    color: skin ? skin.textColor : style.textColor,
+    fontSize: skin ? skin.fontSize : style.fontSize,
+    fontWeight: skin ? skin.fontWeight : style.fontWeight,
     align: 'left',
-    dropShadow: textShadowOf(node),
+    dropShadow: skin ? undefined : textShadowOf(node),
     resolution: 2,
   });
+  // 皮肤文字过长时逐级缩小字号，避免溢出牌面
+  if (skin && node.label) {
+    const available = skin.centered
+      ? Math.max(20, width - 24 - (iconName ? iconSize + gap : 0))
+      : skin.textMaxWidth;
+    let fontSize = skin.fontSize;
+    while (label.width > available && fontSize > 11) {
+      fontSize -= 1;
+      label.style.fontSize = fontSize;
+    }
+  }
   const labelWidth = node.label ? label.width : 0;
   const iconReserve = iconName ? iconSize + (node.label ? gap : 0) : 0;
   const totalWidth = labelWidth + iconReserve;
-  let startX = (width - totalWidth) / 2;
-  const centerY = height / 2;
+  const startX = (width - totalWidth) / 2;
+  const centerY = skin ? skin.centerY : height / 2;
   const iconSprite = new Sprite();
   iconSprite.anchor.set(0);
   iconSprite.position.set(startX, centerY - iconSize / 2);
@@ -249,10 +295,11 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
 
   if (iconName) {
     const pixelSize = Math.min(256, Math.max(48, Math.ceil((iconSize * 2) / 16) * 16));
+    const iconColor = skin ? skin.iconColor : style.textColor;
     watchTexture(
       ctx,
       view,
-      () => ctx.textures.getIconTexture(iconName, style.textColor, 2.1, pixelSize),
+      () => ctx.textures.getIconTexture(iconName, iconColor, skin ? 2.2 : 2.1, pixelSize),
       (texture) => {
         iconSprite.texture = texture;
         iconSprite.width = iconSize;
@@ -262,13 +309,21 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
     );
   }
 
-  if (node.label) {
-    const labelX = node.iconPosition === 'right' ? startX : startX + iconReserve;
-    label.position.set(labelX, centerY - label.height / 2);
-    content.addChild(label);
-  }
-  if (node.iconPosition === 'right' && iconName) {
+  let labelX = node.iconPosition === 'right' ? startX : startX + iconReserve;
+  const labelY = centerY - label.height / 2;
+  if (skin && skin.medallion) {
+    // 珐琅牌：图标居中放进黄铜圆徽，文字排在圆徽右侧
+    iconSprite.position.set(skin.medallion.cx - iconSize / 2, skin.medallion.cy - iconSize / 2);
+    labelX = skin.textLeft;
+  } else if (node.iconPosition === 'right' && iconName) {
     iconSprite.position.set(startX + labelWidth + gap, centerY - iconSize / 2);
+  } else if (skin) {
+    iconSprite.position.set(startX, centerY - iconSize / 2);
+  }
+
+  if (node.label) {
+    label.position.set(labelX, labelY);
+    content.addChild(label);
   }
 
   let hovered = false;
@@ -277,6 +332,13 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
 
   const drawBackground = (): void => {
     bg.clear();
+    if (skin) {
+      // 兜底底板：与皮肤主色一致的圆角牌面，纹理加载完成前使用
+      roundRectPath(bg, 2, 2, Math.max(1, width - 4), Math.max(1, height - 10), skin.fallbackRadius);
+      bg.fill({ color: skin.fallbackFill });
+      bg.stroke({ color: skin.fallbackBorder, width: skin.fallbackStrokeWidth, alignment: 0.5, join: 'round' });
+      return;
+    }
     roundRectPath(bg, 0, 0, width, height, style.radius);
     bg.fill({ color: currentBackground });
     if (style.borderWidth > 0) {
@@ -284,6 +346,18 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
     }
   };
   drawBackground();
+
+  const drawSkinOverlay = (): void => {
+    if (!skin) return;
+    skinOverlay.clear();
+    if (pressed) {
+      roundRectPath(skinOverlay, 2, 2, Math.max(1, width - 4), Math.max(1, height - 10), skin.fallbackRadius);
+      skinOverlay.fill({ color: '#000000', alpha: skin.pressAlpha });
+    } else if (hovered) {
+      roundRectPath(skinOverlay, 2, 2, Math.max(1, width - 4), Math.max(1, height - 10), skin.fallbackRadius);
+      skinOverlay.fill({ color: '#ffffff', alpha: skin.hoverAlpha });
+    }
+  };
 
   const refreshVisual = (): void => {
     let offsetY = 0;
@@ -298,10 +372,14 @@ export function createButtonView(node: ButtonNode, ctx: SceneBuildContext): Node
     }
     content.position.set(width / 2, height / 2 + offsetY);
     content.scale.set(scale, scale);
-    const nextBackground = hovered ? style.hoverBackground || style.background : style.background;
-    if (nextBackground !== currentBackground) {
-      currentBackground = nextBackground;
-      drawBackground();
+    if (skin) {
+      drawSkinOverlay();
+    } else {
+      const nextBackground = hovered ? style.hoverBackground || style.background : style.background;
+      if (nextBackground !== currentBackground) {
+        currentBackground = nextBackground;
+        drawBackground();
+      }
     }
     // 悬停与按压会改变内容偏移、缩放或底色，渲染循环可能已静止，需主动请求重绘
     ctx.requestRender();
@@ -557,69 +635,145 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
 
 // ---------------- 翻转卡片 ----------------
 
-function buildFlipFace(face: FlipFace, node: FlipCardNode, hintText: string): Container {
+/** 对皮肤底图做轻量哈希，作为纹理缓存键的一部分（尺寸、配色与标签宽度不同则各自缓存） */
+function hashSkinSvg(svg: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < svg.length; index += 1) {
+    hash ^= svg.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function buildFlipFace(
+  face: FlipFace,
+  node: FlipCardNode,
+  hintText: string,
+  ctx: SceneBuildContext,
+  side: 'front' | 'back',
+  view: NodeView,
+): Container {
   const container = new Container();
   const width = node.width;
   const height = node.height;
-  const pad = Math.max(22, Math.min(36, width * 0.085));
+  // 浅色页面统一用羊皮纸、深色页面统一用皮革材质；同一页正反面保持同一材质语言
+  const kind = resolveFlipSkinKind(ctx.page, face);
+  const layout = buildFlipSkinLayout({
+    node,
+    face,
+    side,
+    hintText,
+    kind,
+    measure: (spec) => {
+      const probe = createText(spec.text || ' ', {
+        color: '#000000',
+        fontSize: spec.fontSize,
+        fontFamily: spec.fontFamily,
+        fontWeight: spec.fontWeight,
+        wrap: spec.wrap,
+        wrapWidth: spec.wrapWidth,
+        lineHeight: spec.lineHeight,
+        resolution: 2,
+      });
+      const size = { width: probe.width, height: probe.height };
+      probe.destroy();
+      return size;
+    },
+  });
 
-  const bg = new Graphics();
-  roundRectPath(bg, 0, 0, width, height, node.radius);
-  bg.fill({ color: face.background });
-  // 内描边增强边界清晰度，深色背景上更稳定
-  bg.stroke({ color: mixHex(face.background, isDarkColor(face.background) ? '#FFFFFF' : '#000000', 0.12), width: 1.5, alignment: 0.5 });
-  container.addChild(bg);
+  // 兜底底板：与皮肤主色一致的圆角矩形，纹理就绪后由 SVG 装饰底图覆盖
+  const fallback = new Graphics();
+  roundRectPath(fallback, 3, 2, Math.max(1, width - 6), Math.max(1, height - 10), layout.fallbackRadius);
+  fallback.fill({ color: layout.fallbackColor });
+  fallback.stroke({ color: layout.fallbackBorder, width: 1.2, alpha: 0.7, alignment: 0.5 });
+  container.addChild(fallback);
 
-  const accentBar = new Graphics();
-  roundRectPath(accentBar, pad, pad, 46, 5, 2.5);
-  accentBar.fill({ color: face.accent });
-  container.addChild(accentBar);
+  const skin = new Sprite();
+  skin.visible = false;
+  container.addChild(skin);
+  const cacheKey = `flip:${kind}:${side}:${Math.round(width)}x${Math.round(height)}:${hashSkinSvg(layout.svg)}`;
+  watchTexture(
+    ctx,
+    view,
+    () => ctx.textures.getSvgTexture(cacheKey, layout.svg, width, height),
+    (texture) => {
+      skin.texture = texture;
+      skin.width = width;
+      skin.height = height;
+      skin.visible = true;
+    },
+  );
 
-  const title = createText(face.title || ' ', {
-    color: face.color,
-    fontSize: node.titleSize,
-    fontWeight: 700,
+  // 装饰细线：羊皮纸 / 皮革背面的通栏金线，或正面的强调色短烫金线
+  const rule = layout.rule;
+  const lineWidth = Math.max(0.5, rule.x2 - rule.x1);
+  const ruleStops = rule.mode === 'accent'
+    ? [
+        { offset: 0, color: hexToRgba(rule.color, 0.95) },
+        { offset: 0.65, color: hexToRgba(rule.color, 0.55) },
+        { offset: 1, color: hexToRgba(rule.color, 0) },
+      ]
+    : side === 'front'
+      ? [
+          { offset: 0, color: hexToRgba(rule.color, 0.8) },
+          { offset: 0.7, color: hexToRgba(rule.color, 0.25) },
+          { offset: 1, color: hexToRgba(rule.color, 0) },
+        ]
+      : [
+          { offset: 0, color: hexToRgba(rule.color, 0) },
+          { offset: 0.1, color: hexToRgba(rule.color, 0.72) },
+          { offset: 0.9, color: hexToRgba(rule.color, 0.72) },
+          { offset: 1, color: hexToRgba(rule.color, 0) },
+        ];
+  const ruleGfx = new Graphics();
+  roundRectPath(ruleGfx, rule.x1, rule.y - rule.width / 2, lineWidth, rule.width, rule.width / 2);
+  ruleGfx.fill(
+    new FillGradient({
+      type: 'linear',
+      start: { x: 0, y: 0.5 },
+      end: { x: 1, y: 0.5 },
+      colorStops: ruleStops,
+      textureSpace: 'local',
+    }),
+  );
+  container.addChild(ruleGfx);
+
+  const title = createText(layout.title.text, {
+    color: layout.title.color,
+    fontSize: layout.title.fontSize,
+    fontFamily: layout.title.fontFamily,
+    fontWeight: layout.title.fontWeight,
     wrap: true,
-    wrapWidth: Math.max(40, width - pad * 2),
-    lineHeight: node.titleSize * 1.25,
+    wrapWidth: layout.title.wrapWidth,
+    lineHeight: layout.title.lineHeight,
     resolution: 2,
   });
-  title.position.set(pad, pad + 24);
+  title.position.set(layout.title.x, layout.title.y);
   container.addChild(title);
 
-  const body = createText(face.body || ' ', {
-    color: face.color,
-    fontSize: node.bodySize,
-    fontWeight: 400,
+  const body = createText(layout.body.text, {
+    color: layout.body.color,
+    fontSize: layout.body.fontSize,
+    fontFamily: layout.body.fontFamily,
+    fontWeight: layout.body.fontWeight,
     wrap: true,
-    wrapWidth: Math.max(40, width - pad * 2),
-    lineHeight: node.bodySize * 1.55,
+    wrapWidth: layout.body.wrapWidth,
+    lineHeight: layout.body.lineHeight,
     resolution: 2,
   });
-  body.position.set(pad, pad + 24 + title.height + 14);
+  body.position.set(layout.body.x, layout.body.y);
   container.addChild(body);
 
-  if (hintText) {
-    const hintSize = Math.max(13, Math.round(node.bodySize * 0.72));
-    const hint = createText(hintText, {
-      color: face.color,
-      fontSize: hintSize,
-      fontWeight: 500,
+  if (layout.hint) {
+    const hint = createText(layout.hint.text, {
+      color: layout.hint.color,
+      fontSize: layout.hint.fontSize,
+      fontWeight: 600,
       align: 'left',
       resolution: 2,
     });
-    const pillPadX = 10;
-    const pillPadY = 5;
-    const pillW = hint.width + pillPadX * 2;
-    const pillH = hint.height + pillPadY * 2;
-    const pill = new Graphics();
-    roundRectPath(pill, 0, 0, pillW, pillH, pillH / 2);
-    pill.fill({ color: face.color, alpha: isDarkColor(face.color) ? 0.14 : 0.12 });
-    const hintLayer = new Container();
-    hint.position.set(pillPadX, pillPadY - 1);
-    hintLayer.addChild(pill, hint);
-    hintLayer.position.set(width - pad - pillW, height - pad - pillH);
-    container.addChild(hintLayer);
+    hint.position.set(layout.hint.x, layout.hint.y);
+    container.addChild(hint);
   }
   return container;
 }
@@ -639,8 +793,8 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
   flipper.position.set(width / 2, height / 2);
   content.addChild(flipper);
 
-  const front = buildFlipFace(node.front, node, node.hint);
-  const back = buildFlipFace(node.back, node, node.hint ? '点击翻回' : '');
+  const front = buildFlipFace(node.front, node, node.hint, ctx, 'front', view);
+  const back = buildFlipFace(node.back, node, node.hint ? '点击翻回' : '', ctx, 'back', view);
   back.visible = false;
   flipper.addChild(front, back);
 

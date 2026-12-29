@@ -12,7 +12,11 @@ import { createDefaultGameSettings, createNode, createPage, createProject } from
 import type { OverrideOf } from '@/shared/defaults';
 import { createId } from '@/shared/ids';
 import { THEME_PRESETS } from '@/shared/themePresets';
+import { isTemplateSfxPresetId } from '@/shared/templateSfx';
 import { TRANSITION_SPECS } from '@/shared/transitionOptions';
+import { applyRealisticWhackSkin } from './whackSkin';
+import { applyRealisticClickSkin } from './clickSkin';
+import { TEMPLATE_QUIZ_EXPLANATIONS, TEMPLATE_QUIZ_HINTS } from './quizHints';
 import type {
   Action,
   AnimationClip,
@@ -613,6 +617,8 @@ export interface TemplateGameOptions {
   beats?: Record<string, Partial<PageBeat>>;
   /** 结算设置覆盖 */
   results?: Partial<ResultsSettings>;
+  /** 模板专属音色 ID（见 shared/templateSfx）；缺省自动采用与 project.templateId 同名的音色，传 null 关闭 */
+  soundPreset?: string | null;
   /** 其它游戏化覆盖字段（如 hud / xp / motion / sound） */
   game?: Partial<GameSettings>;
 }
@@ -673,7 +679,8 @@ function appendCoverHook(pageRef: Page, spec: TemplateHookSpec): void {
  * 模板游戏化统一后处理（就地修改并返回同一项目）：
  * 开启 settings.game 并写入主题/徽章/学习路径/目标卡/结算；
  * 每页写入 Page.beat、按语义设置转场、章节页写 Page.chapter；
- * 四类判题节点补 behavior（尝试 3 次、三级提示、答错自动提示、揭示答案、必答可重做）；
+ * 四类判题节点补 behavior（尝试 3 次、三级提示、答错自动提示、揭示答案、必答可重做），
+ * 优先采用调用方 hints，其次模板专属提示表与补充解析，最后才回退通用提示；
  * 每页循环片段超过 3 个时，多出的循环降为有限重复；封面追加钩子文案。
  */
 export function applyTemplateGameFeel(project: Project, options: TemplateGameOptions): Project {
@@ -688,12 +695,23 @@ export function applyTemplateGameFeel(project: Project, options: TemplateGameOpt
     ...(options.goalCard ?? {}),
   };
   const results: ResultsSettings = { ...base.results, trigger: 'end', enabled: true, ...(options.results ?? {}) };
+  // 模板专属音色：默认跟随模板 ID，可显式指定其它音色或传 null 关闭
+  const rawSoundPreset = options.soundPreset === undefined ? project.templateId : options.soundPreset;
+  const soundPreset = isTemplateSfxPresetId(rawSoundPreset) ? rawSoundPreset : undefined;
+  const mergedSound: GameSettings['sound'] = {
+    ...base.sound,
+    ...(project.settings.game?.sound ?? {}),
+    ...(options.game?.sound ?? {}),
+  };
+  if (rawSoundPreset === null) delete mergedSound.preset;
+  else if (soundPreset) mergedSound.preset = soundPreset;
 
   withGame(project, {
     ...gamePreset(options.theme),
     ...(options.game ?? {}),
     enabled: true,
     theme,
+    sound: mergedSound,
     badges: { ...base.badges, ...(options.game?.badges ?? {}), enabled: badgesItems.length > 0, items: badgesItems },
     learningPath: {
       ...base.learningPath,
@@ -709,6 +727,8 @@ export function applyTemplateGameFeel(project: Project, options: TemplateGameOpt
 
   const practiceSet = new Set(options.practice ?? []);
   const optionalSet = new Set(options.optional ?? []);
+  const templateQuizHints = project.templateId ? TEMPLATE_QUIZ_HINTS[project.templateId] : undefined;
+  const templateQuizExplanations = project.templateId ? TEMPLATE_QUIZ_EXPLANATIONS[project.templateId] : undefined;
   const lastIndex = project.pages.length - 1;
 
   project.pages.forEach((pg, index) => {
@@ -739,11 +759,18 @@ export function applyTemplateGameFeel(project: Project, options: TemplateGameOpt
         }
       }
       if (!isQuestionSceneNode(node)) continue;
+      // 模板专属补充解析：只填补原本留空的 explanation，不覆盖模板已写好的解析
+      if (templateQuizExplanations) {
+        const extraExplanation = templateQuizExplanations[node.id];
+        if (extraExplanation && !(node.explanation ?? '').trim()) node.explanation = extraExplanation;
+      }
       if (practiceSet.has(node.id)) {
         node.behavior = quizBehavior([], { attempts: 1, scored: false, required: false, revealAnswer: false });
       } else {
         const custom = options.hints?.[node.id];
-        node.behavior = quizBehavior(custom && custom.length > 0 ? custom : autoQuizHints(node), optionalSet.has(node.id) ? { required: false } : {});
+        const builtIn = templateQuizHints?.[node.id];
+        const finalHints = custom && custom.length > 0 ? custom : builtIn && builtIn.length > 0 ? builtIn : autoQuizHints(node);
+        node.behavior = quizBehavior(finalHints, optionalSet.has(node.id) ? { required: false } : {});
       }
     }
   });
@@ -751,6 +778,12 @@ export function applyTemplateGameFeel(project: Project, options: TemplateGameOpt
   // 4) 封面钩子：追加一句情境提问文案（首个可操作入口由封面既有「开始」按钮提供）
   const cover = project.pages[0];
   if (cover && options.hook) appendCoverHook(cover, options.hook);
+
+  // 5) 写实打地鼠皮肤：统一替换全部地鼠按钮/拼装地鼠为同坐标系叠放的写实洞口与地鼠图层
+  applyRealisticWhackSkin(project);
+
+  // 6) 写实顺序连点皮肤：盘面、步骤牌与点亮态统一为胡桃木 + 珐琅 + 黄铜材质
+  applyRealisticClickSkin(project);
 
   return project;
 }

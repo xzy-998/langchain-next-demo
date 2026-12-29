@@ -1,7 +1,7 @@
 /**
  * 步骤 6 编辑器配置端到端用例：项目设置中的游戏化三分区（计分/徽章与路径/节奏反馈/引导角色）可查看与修改撤销，
  * 页面属性中的退出占比、节奏编排、章节过场、本页引导与游戏化钩子可配置，题型答题行为折叠区可编辑，
- * 导出弹窗在启用游戏化时展示只读说明与 2.0MB 上限且不新增导出选项。
+ * 导出弹窗在启用游戏化时展示只读说明与 4.0MB 上限且不新增导出选项。
  */
 
 import { expect, test, type Page as PlaywrightPage } from '@playwright/test';
@@ -157,7 +157,7 @@ test.describe('编辑器游戏化配置与导出适配', () => {
     await chapterFields.scrollIntoViewIfNeeded();
     await expect(chapterFields).toBeVisible();
     await expect(chapterFields.locator('.field', { hasText: '章节序号' }).locator('input')).toHaveValue('01');
-    await expect(chapterFields.locator('.field', { hasText: '总章节数' }).locator('input')).toHaveValue('04');
+    await expect(chapterFields.locator('.field', { hasText: '总章节数' }).locator('input')).toHaveValue('07');
     await expect(chapterFields.locator('.field', { hasText: '章节标题' }).locator('input')).toHaveValue('入职简报');
     await expect(chapterFields.locator('.field', { hasText: '副标题' }).locator('input')).toHaveValue('明确任务与能量工厂总览');
     await page.locator('.inspector .field', { hasText: '进入本页的过渡效果' }).first().locator('select').selectOption('fade');
@@ -217,7 +217,7 @@ test.describe('编辑器游戏化配置与导出适配', () => {
     expect(errors).toEqual([]);
   });
 
-  test('导出弹窗：启用游戏化时显示只读说明与 2.0MB 上限，不新增导出选项', async ({ page }) => {
+  test('导出弹窗：启用游戏化时显示只读说明与 4.0MB 上限，不新增导出选项', async ({ page }) => {
     const errors = trackPageErrors(page);
     await openTemplateEditor(page);
     await page.locator('.header-export').click();
@@ -230,13 +230,13 @@ test.describe('编辑器游戏化配置与导出适配', () => {
     await expect(gameNote).toContainText('已启用游戏化');
     await expect(gameNote).toContainText('声音由运行时实时合成，不占素材体积');
     await expect(gameNote).toContainText('HUD、结算、章节卡与引导样式');
-    await expect(gameNote).toContainText('2.0MB');
+    await expect(gameNote).toContainText('4.0 MB');
     await expect(gameNote.locator('em')).toHaveCount(0);
 
     const limitNote = modal.locator('.export-limit-note');
     await expect(limitNote).toBeVisible();
     await expect(limitNote).toContainText('单文件上限');
-    await expect(limitNote).toContainText('2.0MB');
+    await expect(limitNote).toContainText('4.0 MB');
 
     // 导出选项保持原有 5 项（显示控制条 / 键盘操作 / 进度条 / 循环翻页 / 包含备注）
     await expect(modal.locator('.export-toggle')).toHaveCount(5);

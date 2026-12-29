@@ -215,7 +215,9 @@ test.describe('引导角色气泡', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.plc-guide')).toHaveCount(0);
 
-    // 6) 下一页：不可跳过步骤按 Esc 不关闭，约 1.9 秒后自动推进关闭
+    // 6) 展开默认收起的底部控制条（点击角落小图标），再下一页：不可跳过步骤按 Esc 不关闭，约 1.9 秒后自动推进关闭
+    await page.locator('.plc-controls-toggle').click();
+    await expect(page.locator('.plc-controls')).not.toHaveClass(/is-collapsed/);
     await page.locator('.plc-next').click();
     await expect(page.locator('.plc-page-btn')).toHaveText('2 / 3');
     await expect(guide.locator('.plc-guide-text')).toHaveText('自动推进');

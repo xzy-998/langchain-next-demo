@@ -1,9 +1,12 @@
 /**
  * 内置模板：Pulse 3.0 产品更新与运营数据大屏
  * 深空指挥中心 / 运营数据大屏视觉：深蓝渐变底、霓虹青紫绿琥珀高亮、
- * 网格与扫描线装饰、等宽数字，共 11 页：
+ * 网格与扫描线装饰、等宽数字，共 30 页：
  * 封面、What's New、核心 KPI、增长分析、用户结构、版本发布与稳定性、
- * 用户之声、增长模拟与用户声音、下阶段路线图、现场问答与数据口径、总结与行动号召。
+ * 用户之声、增长模拟与用户声音、下阶段路线图、现场问答与数据口径，
+ * 再进入「汇报舱」「实战舱」「拓展舱」三个扩展章节（商业汇报方法、电商与行业实战、
+ * 代码教学与跨学科复盘，含打地鼠算术、顺序连点、漏斗模拟、限时寻宝与现场投票等互动玩法），
+ * 最后落到总结与行动号召。
  * 互动加满：滑块动态文本与条件分支、图表对比、连线配对、填空、投票选择题、
  * 数据口径表格、发布迁移拖拽排序、限时问答、三张 Q&A 翻转卡、迁移代码块，
  * 以及提示音、全屏、重置、快捷键与页面级交互；内嵌原创 SVG 插画与 WAV 提示音。
@@ -235,7 +238,7 @@ function addHeader(
     y: 62,
     width: 210,
     height: 36,
-    text: `${pageNo} / 11`,
+    text: `${pageNo} / 30`,
     style: {
       fontFamily: MONO,
       fontSize: 22,
@@ -448,7 +451,7 @@ function toolSoundBtn(id: string, name: string, label: string, x: number, width:
 function buildCoverPage(): Page {
   const p = page(
     'pd-cover',
-    '封面',
+    'Pulse 开场',
     { type: 'gradient', color: C.bgDeep, color2: '#0B1830', angle: 135 },
     { type: 'circle', duration: 640, easing: 'easeInOutCubic' },
   );
@@ -788,7 +791,7 @@ function buildCoverPage(): Page {
     y: 774,
     width: 420,
     height: 32,
-    text: '点击进入大屏 · 共 11 页 · 按 F 键全屏',
+    text: '点击进入大屏 · 共 30 页 · 按 F 键全屏',
     style: { fontSize: 20, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.3, wrap: false },
   });
   const footer = t({
@@ -798,7 +801,7 @@ function buildCoverPage(): Page {
     y: 962,
     width: 820,
     height: 32,
-    text: 'Pulse 3.0 · 虚构产品发布与运营数据汇报 · 示例数据 · 共 11 页',
+    text: 'Pulse 3.0 · 虚构产品发布与运营数据汇报 · 示例数据 · 共 30 页',
     style: {
       fontSize: 18,
       fontWeight: 500,
@@ -816,7 +819,7 @@ function buildCoverPage(): Page {
     y: 62,
     width: 210,
     height: 36,
-    text: '01 / 11',
+    text: '01 / 30',
     style: {
       fontFamily: MONO,
       fontSize: 22,
@@ -881,7 +884,7 @@ function buildCoverPage(): Page {
     width: 760,
     height: 42,
     visible: false,
-    text: '双击「进入大屏」或「播放提示音」可播放提示音 · 按 F 键切换全屏 · 共 11 页',
+    text: '双击「进入大屏」或「播放提示音」可播放提示音 · 按 F 键切换全屏 · 共 30 页',
     style: { fontSize: 18, fontWeight: 500, color: C.amberSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
   });
   addHoverTip(soundBtn, 'pd-cover-tip');
@@ -996,11 +999,12 @@ function buildCoverPage(): Page {
     minutes: 1,
     opening: true,
     script:
-      '欢迎来到 Pulse 3.0 产品更新与运营数据大屏。先用三组大数字建立整体印象：累计用户 128 万、次月留存 68%、满意度 4.8 / 5；所有数据均为虚构示例。本模板共 11 页，从版本更新、核心 KPI、增长分析、用户结构、发布稳定性、用户之声一路讲到增长模拟与用户声音、下阶段路线图、现场问答与数据口径，最后落到总结与行动号召。点击「进入大屏」开始，或使用右下角按钮按顺序讲解；右侧环形扫描线、sparkles 粒子与右下角「深空指挥中心」品牌插画共同营造指挥中心氛围。',
-    goal: '用三组开场数字与 11 页路线图建立整体预期，让观众知道本次汇报从产品更新讲到运营增长，再进入现场问答与行动号召。',
+      '欢迎来到 Pulse 3.0 产品更新与运营数据大屏。先用三组大数字建立整体印象：累计用户 128 万、次月留存 68%、满意度 4.8 / 5；所有数据均为虚构示例。本模板共 30 页，从版本更新、核心 KPI、增长分析、用户结构、发布稳定性、用户之声一路讲到增长模拟与用户声音、下阶段路线图、现场问答与数据口径，再进入商业汇报、电商实战与代码跨学科三个扩展章节，最后落到总结与行动号召。点击「进入大屏」开始，或使用右下角按钮按顺序讲解；右侧环形扫描线、sparkles 粒子与右下角「深空指挥中心」品牌插画共同营造指挥中心氛围。',
+    goal: '用三组开场数字与 30 页路线图建立整体预期，让观众知道本次汇报从产品更新讲到运营增长，再进入商业汇报、行业实战、代码教学与行动号召。',
     points: [
       '三组开场数字：累计用户 128 万、次月留存 68%、满意度 4.8 / 5，全部为虚构示例数据。',
-      '全模板共 11 页，新增「增长模拟与用户声音」与「现场问答与数据口径」两页高互动内容。',
+      '全模板共 30 页：前 10 页讲产品与数据，第 11–29 页为「汇报舱 · 实战舱 · 拓展舱」三个扩展章节，第 30 页总结与行动号召。',
+      '扩展章节包含商业汇报五步法、图表选型、打地鼠算术、大促顺序连点、电商漏斗模拟、限时热点寻宝、代码教学与现场投票等互动玩法。',
       '右侧环形扫描线、旋转光带与右下角深空指挥中心品牌插画共同构成数据大屏气质。',
       '底部「进入大屏」「全屏演示」「播放提示音」分别对应翻页、全屏与音效反馈。',
     ],
@@ -3409,7 +3413,7 @@ function buildGrowthSimPage(): Page {
     mode: 'click',
     variableName: 'pd_feedback_match',
     explanation: '四条反馈均已进入双周迭代：同步优化、异步导出与通知分级将在下个版本上线。',
-    correctText: '配对全部正确！用户反馈已有明确改进方向。',
+    correctText: '数据配对无误！用户反馈已有明确改进方向。',
     wrongText: '还有配对不正确，再对照第 7 页用户之声想一想。',
     style: {
       promptColor: C.text,
@@ -4638,7 +4642,7 @@ function buildQaPage(): Page {
   interact(p, 'backgroundClick', [act.hide('pd-qa-tip', 'fade')]);
 
   add(p, sourceTable, tableNote, migrationCode, discussCard, flip1, flip2, releaseSort, flip3, soundBtn, hushBtn, fullBtn, resetBtn, backBtn, qaTip);
-  const footer = addFooterNav(p, 'pd-qa', { prevId: 'pd-roadmap', nextId: 'pd-summary', nextLabel: '进入总结', nextHint: '下一节 · 总结与行动' });
+  const footer = addFooterNav(p, 'pd-qa', { prevId: 'pd-roadmap', nextId: 'pd-ext-11', nextLabel: '进入商业汇报舱', nextHint: '下一节 · 商业汇报舱' });
 
   // 入场节奏：页眉 → 状态文本 → 口径表与代码 → 限时问答与翻转卡 → 排序与按钮条 → 页脚
   animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
@@ -4677,7 +4681,7 @@ function buildQaPage(): Page {
     answer: '先核对口径与数据来源：确认是否同一统计时区、同一去重规则、是否都取自数仓 T+1 结果；再让数据团队给出差异拆解，统一口径后同步更新数据字典与看板，最后对内外说明修正后的数字。',
     operation:
       '点击「提示音」听提示音（双击播报更亮的音效），「停止音效」立即停止播放；点击「全屏」切换全屏，双击退出全屏；点击「重置本页」清空排序变量并重建本页；点击「返回大屏」跳回第 3 页核心 KPI；拖动排序后观察右上角校验文本变化；点击翻转卡查看参考答案；启动 90 秒倒计时后组织讨论；按 F 全屏、按 1 返回大屏、按 2 显示或隐藏提示，点击空白处收起提示。',
-    transition: '问答与口径都对齐后，我们进入最后一页总结与行动号召，用三句话带走今天的全部内容。',
+    transition: '问答与口径都对齐后，我们进入第 11 页「商业汇报舱」，用三个新章节把数据讲成能被采纳的商业故事。',
   });
   return p;
 }
@@ -4692,7 +4696,7 @@ function buildSummaryPage(): Page {
     { type: 'zoom', duration: 620, easing: 'easeInOutCubic' },
   );
   addGrid(p, 'pd-summary');
-  const header = addHeader(p, 'pd-summary', 'SUMMARY & CALL TO ACTION · 总结', '总结与行动号召：让 Pulse 3.0 的价值持续放大', '11', 1400);
+  const header = addHeader(p, 'pd-summary', 'SUMMARY & CALL TO ACTION · 总结', '总结与行动号召：让 Pulse 3.0 的价值持续放大', '30', 1400);
 
   // 三个行动项卡片
   const actions = [
@@ -4882,7 +4886,7 @@ function buildSummaryPage(): Page {
     y: 816,
     width: 1700,
     height: 28,
-    text: 'Pulse 3.0 产品更新与运营数据大屏 · 11 页演示覆盖版本更新、运营数据、增长模拟、现场问答与行动号召，所有数据均为虚构示例，可在编辑器中替换为真实业务数据',
+    text: 'Pulse 3.0 产品更新与运营数据大屏 · 30 页演示覆盖版本更新、运营数据、增长模拟、现场问答、商业汇报方法、电商与行业实战、代码教学与行动号召，所有数据均为虚构示例，可在编辑器中替换为真实业务数据',
     style: { fontSize: 18, fontWeight: 500, color: C.textMuted, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
   });
 
@@ -4991,7 +4995,7 @@ function buildSummaryPage(): Page {
     width: 1680,
     height: 36,
     visible: false,
-    text: '提示：双击「通关提示音」播放星光音效 · 点击「重新播放」重置变量并重播 · 按 F 键全屏 · 按 R 键重新播放 · 共 11 页 · 双击「回到封面」播放星光音效 · 点击空白处收起提示',
+    text: '提示：双击「通关提示音」播放星光音效 · 点击「重新播放」重置变量并重播 · 按 F 键全屏 · 按 R 键重新播放 · 共 30 页 · 双击「回到封面」播放星光音效 · 点击空白处收起提示',
     style: { fontSize: 16, fontWeight: 500, color: C.amberSoft, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
   });
   interact(soundBtn, 'click', [act.audio('pulse-sfx-chime', false)]);
@@ -5090,6 +5094,4207 @@ function buildSummaryPage(): Page {
     operation:
       '点击「通关提示音」播放提示音（双击播放星光音效），点击「停止音效」停止播放；点击「重新播放」重置变量并从封面重播，点击「回到封面」跳到第 1 页；悬停任意按钮显示底部隐藏提示，点击空白处收起；按 F 键全屏，按 R 键重新播放。',
     transition: '整套演示到此结束，感谢观看；如需重讲，可点击「重新播放」或从封面重新开始。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 扩展章节 06–08（第 11–29 页）
+
+/** 扩展页胶囊文本：单个文本节点自带底色，适合标签、要点与状态提示 */
+function extPill(
+  id: string,
+  name: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  text: string,
+  color: string,
+  options: { bg?: string; fontSize?: number; align?: 'left' | 'center' | 'right'; weight?: number; radius?: number; wrap?: boolean } = {},
+): TextNode {
+  return t({
+    id,
+    name,
+    x,
+    y,
+    width,
+    height,
+    text,
+    padding: 10,
+    background: { type: 'solid', color: options.bg ?? '#0F2440' },
+    radius: options.radius ?? 14,
+    style: {
+      fontSize: options.fontSize ?? 20,
+      fontWeight: options.weight ?? 600,
+      color,
+      align: options.align ?? 'center',
+      valign: 'middle',
+      lineHeight: 1.35,
+      wrap: options.wrap ?? false,
+    },
+  });
+}
+
+/** 扩展页紧凑按钮：主按钮用强调色填充，次按钮深蓝描边 */
+function extBtn(
+  id: string,
+  name: string,
+  label: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  options: { primary?: boolean; accent?: string; iconName?: string; fontSize?: number } = {},
+): ButtonNode {
+  const accent = options.accent ?? C.cyan;
+  const primary = options.primary ?? true;
+  const radius = Math.round(Math.min(height / 2, 26));
+  return btn({
+    id,
+    name,
+    x,
+    y,
+    width,
+    height,
+    label,
+    icon: options.iconName ?? '',
+    iconPosition: 'left',
+    hoverEffect: primary ? 'glow' : 'lift',
+    style: primary
+      ? {
+          background: accent,
+          hoverBackground: accent,
+          textColor: C.cyanInk,
+          fontSize: options.fontSize ?? 20,
+          fontWeight: 700,
+          radius,
+          borderColor: accent,
+          borderWidth: 0,
+          paddingX: 14,
+        }
+      : {
+          background: '#0E2240',
+          hoverBackground: '#17375E',
+          textColor: C.text,
+          fontSize: options.fontSize ?? 19,
+          fontWeight: 600,
+          radius,
+          borderColor: '#2A4B73',
+          borderWidth: 2,
+          paddingX: 12,
+        },
+  });
+}
+
+// ---------------------------------------------------------------- 11 章节 · 商业汇报舱（扩展章节 06）
+
+function buildExt11StoryChapter(): Page {
+  const p = page('pd-ext-11', '章节 · 商业汇报舱', { type: 'gradient', color: C.bgDeep, color2: '#0B1834', angle: 138 });
+  addGrid(p, 'ext11');
+  const header = addHeader(p, 'ext11', 'CHAPTER 06 · 汇 报 舱', '商业汇报：把数据讲成一个好故事', '11', 1400);
+
+  // 章节大号序号与光环
+  const orbit = shape('ellipse', {
+    id: 'ext11-orbit',
+    name: '章节序号光环',
+    x: 105,
+    y: 147,
+    width: 440,
+    height: 440,
+    fill: { type: 'none' },
+    stroke: { color: C.cyan, width: 2, opacity: 0.2 },
+  });
+  const bigNo = t({
+    id: 'ext11-big-no',
+    name: '章节大号序号 06',
+    x: 110,
+    y: 232,
+    width: 430,
+    height: 270,
+    text: '06',
+    opacity: 0.34,
+    style: { fontFamily: MONO, fontSize: 230, fontWeight: 700, color: C.cyan, valign: 'middle', lineHeight: 1, wrap: false },
+  });
+  const accentBar = shape('rect', {
+    id: 'ext11-accent-bar',
+    name: '章节强调竖条',
+    x: 552,
+    y: 262,
+    width: 6,
+    height: 210,
+    radius: 3,
+    fill: { type: 'linear', color: C.cyan, color2: C.purple, angle: 90 },
+  });
+  const chapterTitle = t({
+    id: 'ext11-chapter-title',
+    name: '章节主标题',
+    x: 584,
+    y: 258,
+    width: 1100,
+    height: 70,
+    text: '从「数据堆」到「决策依据」',
+    style: { fontSize: 46, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.25, wrap: false },
+  });
+  const chapterDesc = t({
+    id: 'ext11-chapter-desc',
+    name: '章节说明',
+    x: 584,
+    y: 332,
+    width: 1100,
+    height: 112,
+    text: '汇报不是念数字，而是用一条逻辑线把听众从「知道了」带到「愿意做」。本舱 6 页：本页过场 + 金字塔原理、数据故事五步法、图表选型、读图快问快答与口径避坑 5 个内容页，每页都留了一个可以现场动手的小任务。',
+    style: { fontSize: 23, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+  });
+  const goalDefs = [
+    { id: 'ext11-goal-1', text: '结论先行', color: C.cyan },
+    { id: 'ext11-goal-2', text: '证据链完整', color: C.purpleSoft },
+    { id: 'ext11-goal-3', text: '给出行动建议', color: C.green },
+  ] as const;
+  const goalNodes = goalDefs.map((item, index) =>
+    extPill(item.id, `章节目标 · ${item.text}`, 584 + index * 316, 458, 296, 56, item.text, item.color, { bg: '#0F2544', fontSize: 22 }),
+  );
+
+  // 章节目标热点
+  const chapterHotspot = hotspot({
+    id: 'ext11-hotspot',
+    name: '热点 · 本章目标',
+    x: 116,
+    y: 508,
+    width: 48,
+    height: 48,
+    label: '本章目标',
+    tip: '汇报舱解决一件事：让听众在 30 秒内听懂你的结论、相信你的证据、知道下一步做什么。后面的每一页都用一个可动手的任务来验证这条逻辑线。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'bottom',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  // 闯关任务卡（初始隐藏，按钮切换）
+  const taskCard = group(
+    [
+      cardBg('ext11-task-bg', '闯关任务卡底板', 0, 0, 1060, 236, { accent: C.amber, radius: 20, glowColor: C.amber }),
+      icon({
+        id: 'ext11-task-icon',
+        name: '闯关任务图标',
+        x: 24,
+        y: 20,
+        width: 48,
+        height: 48,
+        icon: 'flag',
+        color: C.amber,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.amber, opacity: 0.14 },
+        radius: 13,
+      }),
+      t({
+        id: 'ext11-task-title',
+        name: '闯关任务标题',
+        x: 88,
+        y: 18,
+        width: 700,
+        height: 44,
+        text: '本章 3 项闯关任务',
+        style: { fontSize: 27, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext11-task-line-1',
+        name: '任务一',
+        x: 24,
+        y: 84,
+        width: 1012,
+        height: 40,
+        text: '① 用金字塔原理把一条核心结论拆成三组互不重叠的论据。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      t({
+        id: 'ext11-task-line-2',
+        name: '任务二',
+        x: 24,
+        y: 130,
+        width: 1012,
+        height: 40,
+        text: '② 在第 14 页为「收入贡献占比」选出正确图表，并说清理由。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      t({
+        id: 'ext11-task-line-3',
+        name: '任务三',
+        x: 24,
+        y: 176,
+        width: 1012,
+        height: 40,
+        text: '③ 在第 15 页 60 秒内答对读图题，再到第 16 页避开平均数陷阱。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+    ],
+    { id: 'ext11-task', name: '本章闯关任务卡（初始隐藏）', x: 584, y: 532, width: 1060, height: 236, visible: false },
+  );
+
+  const taskBtn = extBtn('ext11-task-btn', '领取章节任务按钮', '领取本章闯关任务', 584, 794, 300, 58, {
+    primary: true,
+    accent: C.amber,
+    iconName: 'flag',
+    fontSize: 21,
+  });
+  const promptText = t({
+    id: 'ext11-prompt',
+    name: '领取任务提示',
+    x: 904,
+    y: 806,
+    width: 730,
+    height: 34,
+    text: '点击按钮领取 3 项闯关任务，再进入第 12 页开始闯关。',
+    style: { fontSize: 18, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const sparkles = effect({
+    id: 'ext11-sparkles',
+    name: '章节星光粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'sparkles',
+    colors: [C.cyan, C.purpleSoft, C.amber],
+    count: 26,
+    speed: 0.8,
+    size: 0.8,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  interact(taskBtn, 'click', [act.toggle('ext11-task', 'fade'), act.toggle('ext11-sparkles', 'none'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(taskBtn);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, orbit, bigNo, accentBar, chapterTitle, chapterDesc, ...goalNodes, chapterHotspot, taskCard, taskBtn, promptText, sparkles);
+  const footer = addFooterNav(p, 'ext11', { prevId: 'pd-qa', nextId: 'pd-ext-12', nextHint: '下一节 · 金字塔原理' });
+
+  // 入场节奏：页眉 → 章节序号与光环 → 标题与说明 → 三个目标 → 热点与按钮 → 页脚
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(orbit, 'breathe', { startMode: 'delay', delay: 260, duration: 3200 });
+  animate(bigNo, 'zoomIn', { startMode: 'withPrev', delay: 120, duration: 640 });
+  animate(accentBar, 'wipeIn', { startMode: 'withPrev', delay: 80, duration: 600 });
+  animate(chapterTitle, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(chapterDesc, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 520 });
+  goalNodes.forEach((node, index) => animate(node, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 70, duration: 520 }));
+  animate(chapterHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(taskBtn, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 520 });
+  animate(promptText, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 480 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '进入第 6 个章节「汇报舱」，也是整套演示的第 11 页。前面 10 页把 Pulse 3.0 的产品更新、核心 KPI、增长、用户结构、发布、用户之声、增长模拟、路线图与现场问答都讲完了，接下来要解决的是「怎么把这些数据讲给老板和客户听」。本舱只讲一件事：用一条逻辑线把数据变成决策依据——三个关键词是结论先行、证据链完整、给出行动建议。可以点击左下角热点看本章目标，再点击「领取本章闯关任务」展开 3 项任务卡：用金字塔原理拆结论、在第 14 页选出正确图表、在第 15 页 60 秒读图并到第 16 页避开平均数陷阱。卡片展开时会播放星光粒子与提示音，再点一次即可收起。',
+    goal: '引出第 6 章「汇报舱」，明确本舱的三条主线与 3 项闯关任务，让观众带着任务进入下一节。',
+    points: [
+      '汇报舱共 6 页（第 11–16 页）：章节过场 + 金字塔原理、数据故事五步法、图表选型指南、读图快问快答、指标口径避坑。',
+      '三个关键词：结论先行、证据链完整、给出行动建议；一句话结论不超过 25 字。',
+      '3 项闯关任务分别对应金字塔拆解、图表选型选择题与 60 秒读图 + 平均数陷阱填空。',
+      '交互提示：点击章节目标热点看说明，点击「领取本章闯关任务」切换任务卡并触发星光粒子。',
+    ],
+    question: '如果只能用一句话向老板汇报 Pulse 3.0 的 Q1 进展，你会先说结论还是先说数据？为什么？',
+    answer: '先说结论：例如「Q1 月活 128 万，完成 160 万目标的 80%，建议把 15% 投放预算转向老带新」。听众先知道要做什么决定，再听你用数据支撑，注意力才不会被细节带走。',
+    operation:
+      '点击左下角「本章目标」热点查看说明；点击「领取本章闯关任务」展开任务卡并播放星光粒子与提示音，再次点击收起；按 F 键切换全屏；点击「下一页」进入第 12 页金字塔原理。',
+    transition: '带着三项任务，我们进入第 12 页金字塔原理，先学会「结论先行」的结构。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 12 金字塔原理
+
+function buildExt12Pyramid(): Page {
+  const p = page('pd-ext-12', '金字塔原理', { type: 'gradient', color: C.bgDeep, color2: '#0A1833', angle: 140 });
+  addGrid(p, 'ext12');
+  const header = addHeader(p, 'ext12', 'STORY STRUCTURE · 金 字 塔 原 理', '金字塔原理：结论先行，以上统下', '12', 1320);
+
+  // 左侧：汇报金字塔（自上而下逐层变宽）
+  const pyramid = group(
+    [
+      cardBg('ext12-pyramid-bg', '金字塔卡片底板', 0, 0, 720, 560, { accent: C.cyan, radius: 24, glowColor: C.cyan }),
+      t({
+        id: 'ext12-pyramid-title',
+        name: '金字塔卡片标题',
+        x: 28,
+        y: 22,
+        width: 600,
+        height: 40,
+        text: '汇报金字塔：一个结论 + 三组论据',
+        style: { fontSize: 26, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext12-pyramid-sub',
+        name: '金字塔卡片说明',
+        x: 28,
+        y: 64,
+        width: 660,
+        height: 30,
+        text: '自上而下：先给答案，再给理由，最后给证据。',
+        style: { fontSize: 18, fontWeight: 400, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      extPill('ext12-layer-1', '金字塔第一层 · 核心结论', 230, 112, 260, 74, '核心结论 · 一句话', C.cyanSoft, { bg: '#10365C', fontSize: 22, weight: 700 }),
+      extPill('ext12-layer-2', '金字塔第二层 · 三组论据', 170, 198, 380, 74, '论据一 / 论据二 / 论据三', C.text, { bg: '#123B63', fontSize: 21 }),
+      extPill('ext12-layer-3', '金字塔第三层 · 数据与案例', 110, 284, 500, 74, '数据 · 案例 · 用户原声', C.textSoft, { bg: '#153F68', fontSize: 21 }),
+      extPill('ext12-layer-4', '金字塔第四层 · 原始事实', 50, 370, 620, 74, '原始事实：口径 + 来源 + 时间', C.textMuted, { bg: '#18446F', fontSize: 21 }),
+      t({
+        id: 'ext12-pyramid-foot',
+        name: '金字塔卡片脚注',
+        x: 28,
+        y: 468,
+        width: 664,
+        height: 70,
+        text: '一句话结论不超过 25 字；三组论据互不重叠又合起来完整（MECE）；每组论据至少配一个数据或案例。',
+        style: { fontSize: 17, fontWeight: 500, color: C.textMuted, lineHeight: 1.55, wrap: true },
+      }),
+    ],
+    { id: 'ext12-pyramid', name: '汇报金字塔卡片', x: 110, y: 204, width: 720, height: 560 },
+  );
+
+  const pyramidHotspot = hotspot({
+    id: 'ext12-hotspot',
+    name: '热点 · 结论先行',
+    x: 446,
+    y: 329,
+    width: 48,
+    height: 48,
+    label: '结论先行',
+    tip: '先给结论不是省略过程，而是让听众带着问题听数据；结论要能被下面三组论据完整支撑，否则就只是口号。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  // 右侧：四层结构标签页
+  const pyramidTabs = tabs({
+    id: 'ext12-tabs',
+    name: '金字塔四层结构标签页',
+    x: 860,
+    y: 204,
+    width: 950,
+    height: 476,
+    layout: 'top',
+    activeIndex: 0,
+    items: [
+      {
+        id: 'ext12-tab-conclusion',
+        label: '结论',
+        icon: 'target',
+        title: '第一层：核心结论',
+        body: '把「所以呢」放在最前面：Q1 月活 128 万，完成 160 万目标的 80%。\n句式模板：结论 = 对象 + 变化 + 影响。\n如果只剩 30 秒，就只说这一句 + 一个数字。',
+      },
+      {
+        id: 'ext12-tab-argument',
+        label: '论据',
+        icon: 'list',
+        title: '第二层：三组论据',
+        body: '论据之间互不重叠、合起来完整（MECE）：\n① 产品体验提升　② 渠道结构优化　③ 口碑推荐放大。\n三组论据按重要性排序，先讲最强的一条。',
+      },
+      {
+        id: 'ext12-tab-data',
+        label: '数据',
+        icon: 'chartBar',
+        title: '第三层：数据与案例',
+        body: '每个论据至少配 1 个数字：次月留存 68%、投放拐点 18 万、老带新 ROI 4.6。\n数字必须带口径：时间范围、样本量、对比基准。',
+      },
+      {
+        id: 'ext12-tab-fact',
+        label: '事实',
+        icon: 'database',
+        title: '第四层：原始事实',
+        body: '把口径、来源、采样时间写进数据字典，随时能回答「这个数从哪来」。\n遇到质疑先回到事实层，再向上修正结论。',
+      },
+    ],
+    style: {
+      accent: C.cyan,
+      cardBg: C.card,
+      cardBorder: C.line,
+      tabBg: '#102A4C',
+      activeTabColor: C.cyan,
+      tabColor: C.textMuted,
+      titleColor: C.text,
+      bodyColor: C.textSoft,
+      tabRadius: 12,
+      cardRadius: 20,
+      fontSize: 20,
+      titleSize: 26,
+      tabSize: 19,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：30 秒汇报示例（隐藏，按钮切换）
+  const exampleBtn = extBtn('ext12-example-btn', '看汇报示例按钮', '看 30 秒汇报示例', 860, 702, 260, 56, {
+    primary: false,
+    iconName: 'play',
+    fontSize: 20,
+  });
+  interact(exampleBtn, 'click', [act.toggle('ext12-example', 'fade'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(exampleBtn);
+  const exampleCard = group(
+    [
+      cardBg('ext12-example-bg', '汇报示例底板', 0, 0, 650, 194, { accent: C.amber, radius: 18 }),
+      t({
+        id: 'ext12-example-title',
+        name: '汇报示例标题',
+        x: 24,
+        y: 14,
+        width: 600,
+        height: 34,
+        text: '示例 · 30 秒电梯汇报（结论先行）',
+        style: { fontSize: 21, fontWeight: 700, color: C.amberSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext12-example-body',
+        name: '汇报示例正文',
+        x: 24,
+        y: 54,
+        width: 602,
+        height: 126,
+        text: '「Q1 月活已到 128 万，距 160 万目标还差 20%。我们把预算从搜索广告转向内容种草与老带新——三条论据是：留存 68%、老带新 ROI 4.6、投放拐点 18 万。请批准把 Q1 投放的 15% 切到老带新，预计 6 周补齐缺口。」',
+        style: { fontSize: 18, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+      }),
+    ],
+    { id: 'ext12-example', name: '30 秒汇报示例卡（初始隐藏）', x: 1160, y: 702, width: 650, height: 194, visible: false },
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('ext12-example', 'fade')], { key: 'e' });
+
+  add(p, pyramid, pyramidHotspot, pyramidTabs, exampleBtn, exampleCard);
+  const footer = addFooterNav(p, 'ext12', { prevId: 'pd-ext-11', nextId: 'pd-ext-13', nextHint: '下一节 · 数据故事五步法' });
+
+  // 入场节奏：页眉 → 金字塔卡片 → 热点 → 标签页 → 示例按钮 → 页脚
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(pyramid, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(pyramidHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(pyramidTabs, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(exampleBtn, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 12 页讲金字塔原理，核心只有八个字：结论先行、以上统下。左侧金字塔从上到下是四层：核心结论（一句话）、三组论据、数据与案例、原始事实与口径。一句话结论不超过 25 字，三组论据要做到互不重叠又合起来完整（MECE），每组论据至少配一个数据或案例。点击上方标签页可依次查看四层的写法与示例；点击左下角「结论先行」热点看为什么先给答案；点击「看 30 秒汇报示例」或按 E 键，展开一个用 Pulse 3.0 Q1 数据写的电梯汇报——先给结论「月活 128 万、完成 80%」，再给三条论据（留存 68%、老带新 ROI 4.6、投放拐点 18 万），最后明确请求「批准把 15% 投放预算转向老带新」。可以请一位同学用自己的项目照着这个句式讲一遍。',
+    goal: '掌握金字塔原理的四层结构与「结论先行」的表达方式，并能用 30 秒模板完成一段汇报。',
+    points: [
+      '四层结构：核心结论（一句话，≤25 字）→ 三组论据（MECE）→ 数据与案例 → 原始事实与口径。',
+      '结论 = 对象 + 变化 + 影响；先给结论是为了让听众带着问题听后面的数据。',
+      '每组论据至少配一个数字，并带上时间范围、样本量与对比基准。',
+      '30 秒示例：月活 128 万（80%）→ 三条论据 → 请求把 15% 预算切到老带新，6 周补齐缺口。',
+    ],
+    question: '把「Q1 月活 128 万」改写成一条带影响的结论，需要补上哪两个要素？',
+    answer: '补上对比基准（目标 160 万、完成 80%）与影响或请求（还差 32 万，建议把 15% 投放预算切到老带新）。只说数字而不说差距与下一步，就不是结论。',
+    operation:
+      '点击右侧标签页依次查看「结论 / 论据 / 数据 / 事实」四层写法；点击金字塔顶部的「结论先行」热点看说明；点击「看 30 秒汇报示例」或按 E 键展开示例卡；按 F 键切换全屏；点击「下一页」进入第 13 页数据故事五步法。',
+    transition: '有了金字塔结构，下一步把它讲成有时间线的故事。进入第 13 页数据故事五步法。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 13 数据故事五步法
+
+function buildExt13StorySteps(): Page {
+  const p = page('pd-ext-13', '数据故事五步法', { type: 'gradient', color: C.bgDeep, color2: '#0A1931', angle: 142 });
+  addGrid(p, 'ext13');
+  const header = addHeader(p, 'ext13', 'STORY ARC · 数 据 故 事', '数据故事五步法：从背景到价值的一条线', '13', 1320);
+
+  // 五步可点击步骤条：点击写入变量 pd_story_step
+  const storyStepper = stepper({
+    id: 'ext13-stepper',
+    name: '数据故事五步法步骤条',
+    x: 110,
+    y: 204,
+    width: 1700,
+    height: 190,
+    orientation: 'horizontal',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'pd_story_step',
+    steps: [
+      { id: 'ext13-step-1', title: '情境 S', desc: '背景与共识', icon: 'globe' },
+      { id: 'ext13-step-2', title: '冲突 C', desc: '变化与落差', icon: 'zap' },
+      { id: 'ext13-step-3', title: '问题 Q', desc: '一个关键问题', icon: 'help' },
+      { id: 'ext13-step-4', title: '答案 A', desc: '方案与数据', icon: 'lightbulb' },
+      { id: 'ext13-step-5', title: '价值 V', desc: '收益与行动', icon: 'trophy' },
+    ],
+    style: {
+      accent: C.cyan,
+      doneColor: C.green,
+      lineColor: C.line,
+      titleColor: C.text,
+      descColor: C.textSoft,
+      cardBg: '#0D2340',
+      borderColor: C.cyan,
+      titleSize: 21,
+      descSize: 14,
+      radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const detailTitle = t({
+    id: 'ext13-detail-title',
+    name: '当前步骤标题（动态）',
+    x: 96,
+    y: 24,
+    width: 890,
+    height: 50,
+    text:
+      "{{if(pd_story_step == '0', '第 1 步 · 情境（Situation）：先建立共识', if(pd_story_step == '1', '第 2 步 · 冲突（Complication）：再制造张力', if(pd_story_step == '2', '第 3 步 · 问题（Question）：聚焦一句话', if(pd_story_step == '3', '第 4 步 · 答案（Answer）：给出方案与数据', '第 5 步 · 价值（Value）：量化收益并索取行动'))))}}",
+    style: { fontSize: 29, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const detailBody = t({
+    id: 'ext13-detail-body',
+    name: '当前步骤说明（动态）',
+    x: 28,
+    y: 104,
+    width: 954,
+    height: 286,
+    text:
+      "{{if(pd_story_step == '0', '先说大家都认同的事实：Q1 月活 128 万、次月留存 68%，Pulse 3.0 发布后稳定运行 3 个月。情境要短，只保留与后面冲突有关的数字，让所有人站到同一条起跑线上。', if(pd_story_step == '1', '接着抛出反差：投放花费超过 18 万后，新增增速从 32% 掉到 9%；月活距 160 万目标仍差 32 万。冲突是把「现状」与「目标」之间的裂缝摆到台面上，让听众感到必须做点什么。', if(pd_story_step == '2', '把冲突收敛成一个必须回答的问题：下一季度增量预算应该继续加投搜索广告，还是转向老带新与内容种草？问题只问一个，而且要能用数据回答。', if(pd_story_step == '3', '给出答案与证据：把 15% 投放预算切到老带新与内容种草；证据是老带新 ROI 4.6、内容种草 CAC 42 元；预计 6 周多带来 32 万月活。答案要能被金字塔的第二、三层支撑。', '最后把价值算给听众听：同样 15% 预算，切渠道后增量 ROI 从 1.9 提到 3.4，约 6 周补齐月活缺口。再明确一个请求：今天批准预算切换，双周复盘一次。'))))}}",
+    style: { fontSize: 21, fontWeight: 400, color: C.textSoft, lineHeight: 1.78, wrap: true },
+  });
+  const detailHint = t({
+    id: 'ext13-detail-hint',
+    name: '步骤切换提示',
+    x: 28,
+    y: 406,
+    width: 954,
+    height: 32,
+    text: '点击上方步骤卡片切换讲解要点 · 当前步骤索引：{{pd_story_step|0}}',
+    style: { fontSize: 17, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+  const detailFoot = t({
+    id: 'ext13-detail-foot',
+    name: '步骤说明脚注',
+    x: 28,
+    y: 440,
+    width: 954,
+    height: 24,
+    text: '示例：Pulse 3.0 Q1 汇报 · 所有数字均为虚构示例数据',
+    style: { fontSize: 15, fontWeight: 500, color: C.textFaint, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const detailCard = group(
+    [
+      cardBg('ext13-detail-bg', '步骤说明卡底板', 0, 0, 1010, 470, { accent: C.cyan, radius: 22, glowColor: C.cyan }),
+      icon({
+        id: 'ext13-detail-icon',
+        name: '步骤说明图标',
+        x: 28,
+        y: 30,
+        width: 52,
+        height: 52,
+        icon: 'message',
+        color: C.cyan,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.cyan, opacity: 0.14 },
+        radius: 14,
+      }),
+      detailTitle,
+      shape('rect', { id: 'ext13-detail-rule', name: '步骤说明分隔线', x: 28, y: 88, width: 954, height: 1.5, fill: { type: 'solid', color: C.line, opacity: 0.9 } }),
+      detailBody,
+      detailHint,
+      detailFoot,
+    ],
+    { id: 'ext13-detail', name: '当前步骤说明卡', x: 110, y: 424, width: 1010, height: 470 },
+  );
+
+  // 右侧：示例翻转卡 + 热点 + 口诀
+  const storyFlip = flip({
+    id: 'ext13-flip',
+    name: '翻转卡片 · SCQA 示例',
+    x: 1150,
+    y: 452,
+    width: 660,
+    height: 300,
+    radius: 22,
+    titleSize: 25,
+    bodySize: 19,
+    hint: '点击翻面看参考示例',
+    front: {
+      title: '示例：Pulse 3.0 一页汇报',
+      body: '情境：Q1 月活 128 万，留存 68%；\n冲突：投放超过 18 万后增速放缓；\n问题：下一季度预算投向哪里？\n—— 请先自己补上「答案」与「价值」。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.cyan,
+    },
+    back: {
+      title: '参考答案：答案 + 价值',
+      body: '答案：把 15% 预算转向老带新与内容种草；\n价值：约 6 周补齐 32 万月活缺口，\n增量 ROI 从 1.9 提升到 3.4。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+
+  const ratioHotspot = hotspot({
+    id: 'ext13-hotspot',
+    name: '热点 · SCQA 黄金比例',
+    x: 1166,
+    y: 408,
+    width: 42,
+    height: 42,
+    label: '黄金比例',
+    tip: 'SCQA 不必按顺序讲：面向老板时常用「冲突先行」直接抛出反差数字，再补背景；面向客户则可以先讲情境，再引出冲突。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const mnemonic = extPill(
+    'ext13-mnemonic',
+    '汇报口诀',
+    1150,
+    772,
+    660,
+    122,
+    '汇报口诀：结论先行、以上统下、归类分组、逻辑递进。\nSCQA 也不必照顺序讲——冲突先行更抓人。',
+    C.textSoft,
+    { bg: '#0B1F38', fontSize: 19, align: 'left', weight: 500, radius: 16, wrap: true },
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, storyStepper, detailCard, storyFlip, ratioHotspot, mnemonic);
+  const footer = addFooterNav(p, 'ext13', { prevId: 'pd-ext-12', nextId: 'pd-ext-14', nextHint: '下一节 · 图表选型指南' });
+
+  // 入场节奏：页眉 → 步骤条 → 说明卡 → 翻转卡与热点 → 口诀 → 页脚
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(storyStepper, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(detailCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 600 });
+  animate(storyFlip, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(ratioHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(mnemonic, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 13 页把汇报结构升级成一条故事线：SCQA 五步法。点击上方五张步骤卡片，左侧说明卡会实时切换：第 1 步情境 S——先说共识事实，Q1 月活 128 万、留存 68%；第 2 步冲突 C——抛出反差，投放超过 18 万后增速从 32% 掉到 9%，距目标还差 32 万；第 3 步问题 Q——把冲突收敛成一个能用数据回答的问题：预算该继续投搜索还是转向老带新；第 4 步答案 A——把 15% 预算切到老带新与内容种草，证据是 ROI 4.6 与 CAC 42 元；第 5 步价值 V——同样预算增量 ROI 从 1.9 提到 3.4，约 6 周补齐 32 万月活，并明确请求今天批准、双周复盘。右侧翻转卡可以先让学员自己补「答案与价值」，再点击翻面核对；上方「黄金比例」热点提醒：SCQA 不必按顺序讲，面向老板常用冲突先行。当前步骤索引会显示在说明卡底部，便于提问时定位。',
+    goal: '用 SCQA 五步法把一组数据组织成有张力的故事，并把价值量化成明确的行动请求。',
+    points: [
+      '五步顺序：情境 S（共识事实）→ 冲突 C（反差与落差）→ 问题 Q（一个可回答的问题）→ 答案 A（方案 + 数据）→ 价值 V（量化收益 + 明确请求）。',
+      '点击步骤条会写入变量 pd_story_step，左侧标题与正文随变量实时更新，底部显示当前步骤索引。',
+      '冲突要用反差数字说话：投放 18 万后增速从 32% 掉到 9%，距 160 万目标还差 32 万。',
+      '价值要可计算、可请求：同样 15% 预算，增量 ROI 从 1.9 提到 3.4，约 6 周补齐缺口，今天批准、双周复盘。',
+    ],
+    question: '如果老板只有 1 分钟，你会把 SCQA 的哪一步提前讲？为什么？',
+    answer: '把「冲突」提前：先抛出反差数字（投放 18 万后增速掉到 9%、还差 32 万），让对方立刻感到问题的紧迫性，再用一句话补情境，然后给出问题、答案与价值。',
+    operation:
+      '点击上方五个步骤卡片切换左侧说明；点击右侧翻转卡查看 SCQA 参考答案；点击「黄金比例」热点看讲述顺序建议；按 F 键切换全屏；点击「下一页」进入第 14 页图表选型指南。',
+    transition: '故事线搭好之后，选对图表才能让数据一眼被看懂。下面进入第 14 页图表选型指南。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 14 图表选型指南
+
+function buildExt14ChartGuide(): Page {
+  const p = page('pd-ext-14', '图表选型指南', { type: 'gradient', color: C.bgDeep, color2: '#0A1830', angle: 136 });
+  addGrid(p, 'ext14');
+  const header = addHeader(p, 'ext14', 'CHART SELECTION · 图 表 选 型', '图表选型指南：先问目的，再挑图表', '14', 1320);
+
+  // 四张场景翻转卡：场景 → 推荐图表
+  const flipDefs = [
+    {
+      id: 'ext14-flip-1',
+      frontTitle: '场景 1 · 看构成',
+      frontBody: '五个渠道各贡献多少收入？\n想一眼看出谁占大头。',
+      backTitle: '选：环形图',
+      backBody: '类别 ≤ 5 用环形图，\n突出最大项；\n超过 6 类改条形图。',
+      frontBg: '#0D213C',
+      frontAccent: C.cyan,
+      backBg: '#0A2F3D',
+      backAccent: C.green,
+    },
+    {
+      id: 'ext14-flip-2',
+      frontTitle: '场景 2 · 看趋势',
+      frontBody: '近 12 周 DAU 怎么变化？\n想找出拐点。',
+      backTitle: '选：折线图',
+      backBody: '横轴时间、纵轴指标，\n标出拐点与拐点原因，\n区间太短改用柱状图。',
+      frontBg: '#1A1A45',
+      frontAccent: C.purpleSoft,
+      backBg: '#122D57',
+      backAccent: C.cyan,
+    },
+    {
+      id: 'ext14-flip-3',
+      frontTitle: '场景 3 · 看关系',
+      frontBody: '投放花费越高，\n新增用户就越多吗？',
+      backTitle: '选：散点图',
+      backBody: '每个点代表一次投放，\n一眼看出拐点、\n异常点与相关方向。',
+      frontBg: '#0D213C',
+      frontAccent: C.green,
+      backBg: '#33270E',
+      backAccent: C.amber,
+    },
+    {
+      id: 'ext14-flip-4',
+      frontTitle: '场景 4 · 看流失',
+      frontBody: '转化漏斗每一层\n到底流失了多少？',
+      backTitle: '选：漏斗图 / 条形图',
+      backBody: '按步骤顺序排列，\n标出流失率最大的一层，\n再配一句原因。',
+      frontBg: '#101F3E',
+      frontAccent: C.amber,
+      backBg: '#1B1745',
+      backAccent: C.purpleSoft,
+    },
+  ] as const;
+  const guideFlips = flipDefs.map((item, index) =>
+    flip({
+      id: item.id,
+      name: `翻转卡片 · ${item.frontTitle}`,
+      x: 110 + index * 432,
+      y: 204,
+      width: 402,
+      height: 236,
+      radius: 20,
+      titleSize: 24,
+      bodySize: 18,
+      hint: '点击翻面看推荐',
+      front: { title: item.frontTitle, body: item.frontBody, background: item.frontBg, color: C.text, accent: item.frontAccent },
+      back: { title: item.backTitle, body: item.backBody, background: item.backBg, color: C.text, accent: item.backAccent },
+      shadow: cardShadow,
+    }),
+  );
+
+  // 左下：计分选择题
+  const guideQuiz = quiz({
+    id: 'ext14-quiz',
+    name: '图表选型随堂练习',
+    x: 110,
+    y: 464,
+    width: 900,
+    height: 450,
+    prefix: '随堂练习 · 图表选型',
+    question: '要向老板展示 5 个版本更新带来的收入贡献占比，应选哪种图表？',
+    options: [
+      { id: 'ext14-quiz-opt-1', text: '折线图（看趋势）', correct: false },
+      { id: 'ext14-quiz-opt-2', text: '环形图（看构成）', correct: true },
+      { id: 'ext14-quiz-opt-3', text: '散点图（看关系）', correct: false },
+      { id: 'ext14-quiz-opt-4', text: '数据表格（看明细）', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'pd_chart_choice',
+    explanation: '收入贡献占比是「部分与整体」的构成关系，类别 5 个用环形图最直观；折线图看趋势、散点图看关系、表格看明细。',
+    correctText: '选对了！构成关系优先环形图。',
+    wrongText: '再看一眼四张翻转卡：占比属于构成关系。',
+    style: {
+      questionColor: C.text,
+      textColor: '#E1ECFA',
+      cardBg: C.card,
+      cardBorder: C.line,
+      optionBg: '#142640',
+      optionHoverBg: '#1B3354',
+      accent: C.cyan,
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      fontSize: 20,
+      questionSize: 26,
+      radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：图表选型速查表 + 状态文本
+  const guideTable = table({
+    id: 'ext14-table',
+    name: '图表选型速查表',
+    x: 1050,
+    y: 464,
+    width: 760,
+    height: 260,
+    columns: ['汇报目的', '首选图表', '慎用'],
+    rows: [
+      ['看趋势（时间序列）', '折线图 / 面积图', '饼图'],
+      ['看构成（占比）', '环形图 / 饼图', '折线图'],
+      ['看对比（排名）', '柱状图 / 条形图', '雷达图'],
+      ['看关系（相关性）', '散点图', '数据表格'],
+    ],
+    columnWeights: [1.4, 1.3, 0.8],
+    style: {
+      headerBg: '#102A4C',
+      headerColor: C.cyanSoft,
+      rowBg: C.card,
+      altRowBg: '#0C2039',
+      borderColor: C.line,
+      borderWidth: 1,
+      textColor: C.text,
+      fontSize: 17,
+      headerFontSize: 18,
+      paddingX: 14,
+      rowHeight: 44,
+      headerHeight: 48,
+      radius: 16,
+      align: 'left',
+    },
+    shadow: cardShadow,
+  });
+  const quizStatus = t({
+    id: 'ext14-status',
+    name: '图表选型作答状态（动态）',
+    x: 1050,
+    y: 744,
+    width: 760,
+    height: 76,
+    text:
+      "{{if(pd_chart_choice == 'correct', '✓ 答对了：构成关系选环形图，类别不超过 5 类。', if(pd_chart_choice == 'wrong', '再想想：占比 = 部分与整体，选环形图更直观；回看上方翻转卡。', '点击左侧选项作答，这里会实时反馈。'))}}",
+    padding: 12,
+    background: { type: 'solid', color: '#0B1F38' },
+    radius: 16,
+    style: { fontSize: 19, fontWeight: 600, color: C.amberSoft, valign: 'middle', lineHeight: 1.5, wrap: true },
+  });
+  const tipText = t({
+    id: 'ext14-tip',
+    name: '图表选型小提示',
+    x: 1050,
+    y: 838,
+    width: 760,
+    height: 56,
+    text: '小提示：先问「想让观众看到什么关系」，再选图表；一页只讲一个结论，颜色只用来强调重点。',
+    style: { fontSize: 17, fontWeight: 500, color: C.textMuted, lineHeight: 1.5, wrap: true },
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, ...guideFlips, guideQuiz, guideTable, quizStatus, tipText);
+  const footer = addFooterNav(p, 'ext14', { prevId: 'pd-ext-13', nextId: 'pd-ext-15', nextHint: '下一节 · 读图快问快答' });
+
+  // 入场节奏：页眉 → 四张翻转卡 → 选择题 → 速查表 → 状态文本 → 页脚
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  guideFlips.forEach((card, index) => animate(card, 'riseIn', { startMode: 'delay', delay: 260, duration: 560 }));
+  animate(guideQuiz, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 600 });
+  animate(guideTable, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 560 });
+  animate(quizStatus, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 500 });
+  animate(tipText, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 480 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 14 页是图表选型指南，核心方法只有一句：先问目的，再挑图表。上方四张翻转卡分别对应四类汇报目的——看构成（五个渠道收入占比选环形图）、看趋势（近 12 周 DAU 选折线图）、看关系（投放花费与新增用户选散点图）、看流失（转化漏斗每一层选漏斗图或条形图），点击卡片即可翻面看推荐与注意事项。右侧速查表把「目的 → 首选 → 慎用」列成四行，可以让学生先遮住答案自测。左下角是一道计分选择题：向老板展示 5 个版本更新带来的收入贡献占比，应选哪种图表？正确答案是环形图——占比是部分与整体的构成关系；折线图看趋势、散点图看关系、表格看明细。作答后下方状态条会实时提示对错，答对或答错也可以再点选项重试，直到掌握为止。',
+    goal: '建立「目的决定图表」的选型习惯，能针对构成、趋势、关系、流失四类场景选对图表并说出理由。',
+    points: [
+      '四类场景：看构成（环形图 / 饼图）、看趋势（折线图 / 面积图）、看关系（散点图）、看流失（漏斗图 / 条形图）。',
+      '构成类图表类别不超过 5 个；超过 6 类改横向条形图，避免扇区过碎。',
+      '一页只讲一个结论，颜色只用来强调重点，数值必须带单位与口径。',
+      '计分题答案：收入贡献占比选环形图；作答状态随变量 pd_chart_choice 实时变化。',
+    ],
+    question: '如果一页 PPT 里有 9 个渠道的收入占比，还该用环形图吗？为什么？',
+    answer: '不该：9 个扇区会太小、难以比较，应改用按数值排序的横向条形图（或把尾部渠道合并为「其他」），只保留前 5 类。',
+    operation:
+      '点击上方四张翻转卡翻面看推荐；点击左下角选择题作答，观察状态条实时反馈并可重试；对照右侧速查表自测；按 F 键切换全屏；点击「下一页」进入第 15 页读图快问快答。',
+    transition: '选对图表只是第一步，接下来要练「读图」的眼睛。进入第 15 页读图快问快答，60 秒挑战。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 15 读图快问快答
+
+function buildExt15ReadQuiz(): Page {
+  const p = page('pd-ext-15', '看板读图抢答', { type: 'gradient', color: C.bgDeep, color2: '#0A1931', angle: 138 });
+  addGrid(p, 'ext15');
+  const header = addHeader(p, 'ext15', 'QUICK READ · 限 时 读 图', '读图快问快答：60 秒抓住关键拐点', '15', 1320);
+
+  // 左侧柱状图：近 4 周新增用户
+  const readChart = chart({
+    id: 'ext15-chart',
+    name: '近 4 周新增用户柱状图',
+    x: 110,
+    y: 204,
+    width: 900,
+    height: 400,
+    chartType: 'bar',
+    title: '近 4 周新增用户（万人 · 示例数据）',
+    categories: ['W1', 'W2', 'W3', 'W4'],
+    series: [{ name: '新增用户', values: [82, 96, 101, 128], color: C.cyan }],
+    options: {
+      ...DARK_CHART,
+      showLegend: false,
+      showValues: true,
+      yMin: 0,
+      yMax: 150,
+      smooth: false,
+      valueSuffix: ' 万',
+      fontSize: 14,
+      titleSize: 19,
+      padding: 18,
+      barRadius: 8,
+      radius: 20,
+    },
+  });
+  const chartTip = t({
+    id: 'ext15-chart-tip',
+    name: '读图提示',
+    x: 110,
+    y: 616,
+    width: 900,
+    height: 40,
+    text: '读图提示：先看纵轴刻度，再算相邻两周的差值与百分比增幅；别被柱子的高度差骗了。',
+    style: { fontSize: 18, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+  const calcBtn = extBtn('ext15-calc-btn', '查看算式速查按钮', '查看算式速查', 110, 672, 260, 56, {
+    primary: false,
+    iconName: 'eye',
+    fontSize: 20,
+  });
+  interact(calcBtn, 'click', [act.toggle('ext15-calc', 'fade'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(calcBtn);
+  const calcText = extPill(
+    'ext15-calc',
+    '算式速查卡（初始隐藏）',
+    110,
+    740,
+    900,
+    148,
+    '算式速查（增幅 = 差值 ÷ 上一周数值）\nW2：(96 − 82) ÷ 82 ≈ 17.1%　　W3：(101 − 96) ÷ 96 ≈ 5.2%\nW4：(128 − 101) ÷ 101 ≈ 26.7%　→ 第 4 周增幅最大',
+    C.textSoft,
+    { bg: '#0B1F38', fontSize: 19, align: 'left', weight: 500, radius: 16, wrap: true },
+  );
+  calcText.visible = false;
+
+  // 右上：60 秒倒计时 + 三步读图法
+  const readTimer = timer({
+    id: 'ext15-timer',
+    name: '60 秒读图倒计时',
+    x: 1050,
+    y: 204,
+    width: 300,
+    height: 150,
+    mode: 'countdown',
+    duration: 60,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！',
+    style: { color: C.text, bg: '#0A1B33', borderColor: C.line, accent: C.amber, fontSize: 44, radius: 18 },
+  });
+  const threeStepText = extPill(
+    'ext15-three-steps',
+    '三步读图法',
+    1374,
+    204,
+    436,
+    150,
+    '三步读图法\n① 看标题与单位\n② 看刻度与基准\n③ 算相邻差值找拐点',
+    C.textSoft,
+    { bg: '#0B1F38', fontSize: 19, align: 'left', weight: 500, radius: 18, wrap: true },
+  );
+
+  // 右下：计分选择题
+  const readQuiz = quiz({
+    id: 'ext15-quiz',
+    name: '读图快问快答选择题',
+    x: 1050,
+    y: 380,
+    width: 760,
+    height: 470,
+    prefix: '快问快答 · 读图',
+    question: '从 W1 到 W4，哪一周较上一周的新增用户增幅最大？',
+    options: [
+      { id: 'ext15-quiz-opt-1', text: '第 2 周（W2）', correct: false },
+      { id: 'ext15-quiz-opt-2', text: '第 3 周（W3）', correct: false },
+      { id: 'ext15-quiz-opt-3', text: '第 4 周（W4）', correct: true },
+      { id: 'ext15-quiz-opt-4', text: '三周增幅相同', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'pd_read_answer',
+    explanation: 'W2 增幅 14 ÷ 82 ≈ 17.1%，W3 增幅 5 ÷ 96 ≈ 5.2%，W4 增幅 27 ÷ 101 ≈ 26.7%，第 4 周增幅最大。',
+    correctText: '答对了！第 4 周增幅 26.7% 最大。',
+    wrongText: '再算一遍：增幅 = 差值 ÷ 上一周数值。',
+    style: {
+      questionColor: C.text,
+      textColor: '#E1ECFA',
+      cardBg: C.card,
+      cardBorder: C.line,
+      optionBg: '#142640',
+      optionHoverBg: '#1B3354',
+      accent: C.cyan,
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      fontSize: 20,
+      questionSize: 26,
+      radius: 20,
+    },
+    shadow: cardShadow,
+  });
+  const readStatus = t({
+    id: 'ext15-status',
+    name: '读图作答状态（动态）',
+    x: 1050,
+    y: 862,
+    width: 760,
+    height: 40,
+    text:
+      "{{if(pd_read_answer == 'correct', '✓ 答对了：W4 增幅 26.7% 最大，拐点在 W4。', if(pd_read_answer == 'wrong', '再算一遍：相邻两周差值 ÷ 上一周数值，答案在第 4 周。', '先读图，再用右侧计时器挑战 60 秒作答。'))}}",
+    style: { fontSize: 19, fontWeight: 600, color: C.amberSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+
+  // 图上两个热点：W2 与 W4 的关键事件
+  const hsW2 = hotspot({
+    id: 'ext15-hs-w2',
+    name: '热点 · W2 内容种草上线',
+    x: 450,
+    y: 350,
+    width: 44,
+    height: 44,
+    label: 'W2 关键事件',
+    tip: 'W2：内容种草活动上线，是本周新增用户上升的主要来源；可以对比 W1 的 82 万，自己算一算增幅。',
+    color: C.cyan,
+    labelColor: C.card,
+    labelPosition: 'top',
+    pulse: true,
+    tipWidth: 300,
+  });
+  const hsW4 = hotspot({
+    id: 'ext15-hs-w4',
+    name: '热点 · W4 老带新裂变',
+    x: 860,
+    y: 286,
+    width: 44,
+    height: 44,
+    label: 'W4 关键事件',
+    tip: 'W4：老带新裂变活动上线，带来本轮最大规模的新增用户；请用差值除以上一周数值，验证增幅是否最大。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'top',
+    pulse: true,
+    tipWidth: 300,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, readChart, chartTip, calcBtn, calcText, readTimer, threeStepText, readQuiz, readStatus, hsW2, hsW4);
+  const footer = addFooterNav(p, 'ext15', { prevId: 'pd-ext-14', nextId: 'pd-ext-16', nextHint: '下一节 · 指标口径避坑' });
+
+  // 入场节奏：页眉 → 柱状图与提示 → 计时器与三步读图 → 热点 → 选择题 → 作答状态 → 页脚
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(readChart, 'chartReveal', { startMode: 'delay', delay: 260, duration: 1100 });
+  animate(chartTip, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 480 });
+  animate(readTimer, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 540 });
+  animate(threeStepText, 'riseIn', { startMode: 'withPrev', delay: 80, duration: 540 });
+  animate(readQuiz, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(hsW2, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(hsW4, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 460 });
+  animate(calcBtn, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animate(readStatus, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 500 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 15 页是「读图快问快答」的 60 秒挑战。左侧柱状图是近 4 周新增用户：W1 82 万、W2 96 万、W3 101 万、W4 128 万。先别急着看选项——引导学生按右上角「三步读图法」：看标题与单位、看刻度与基准、算相邻差值找拐点。可以点击右侧计时器的开始按钮，给学生 60 秒独立作答。题目问「从 W1 到 W4，哪一周较上一周增幅最大」：W2 是 (96−82)÷82 ≈ 17.1%，W3 是 (101−96)÷96 ≈ 5.2%，W4 是 (128−101)÷101 ≈ 26.7%，答案是第 4 周。图上两个热点可以看关键事件：W2 内容种草上线、W4 老带新裂变上线。若还不确定，点击「查看算式速查」或按提示展开三步算式，再作答一次。作答后下方状态条会实时反馈对错。',
+    goal: '用 60 秒限时读图训练「看刻度、算增幅、找拐点」的读图习惯，并记住环比增幅的计算口径。',
+    points: [
+      '读图三步：看标题与单位 → 看刻度与基准 → 算相邻差值找拐点。',
+      '环比增幅 =（本周 − 上周）÷ 上周；四组数据中 W4 的 26.7% 最大。',
+      '柱状图的柱子高度差不能直接当作增幅，要用百分比比较。',
+      '互动看点：60 秒倒计时、两个图表热点、算式速查卡与计分选择题，作答状态随变量 pd_read_answer 实时变化。',
+    ],
+    question: '如果把 W1 换成 0，W4 的 128 万还一定说明「W4 表现最好」吗？',
+    answer: '不一定：还要看基数与事件背景。若 W1 是 0，那么 128 万是自然增长还是活动拉动很难判断；读图时要把数值放回时间线与业务事件里看。',
+    operation:
+      '点击计时器开始或暂停 60 秒倒计时；点击图表上的 W2、W4 热点查看关键事件；点击「查看算式速查」展开三步算式；在右侧选择题作答并观察状态条；按 F 键切换全屏；点击「下一页」进入第 16 页指标口径避坑。',
+    transition: '读对数字之后，还要小心被「平均数」骗。下面进入第 16 页指标口径避坑。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 16 指标口径避坑
+
+function buildExt16MetricTraps(): Page {
+  const p = page('pd-ext-16', '指标口径避坑', { type: 'gradient', color: C.bgDeep, color2: '#0A1A30', angle: 134 });
+  addGrid(p, 'ext16');
+  const header = addHeader(p, 'ext16', 'METRIC TRAPS · 指 标 口 径', '指标口径避坑：别让平均数骗了结论', '16', 1320);
+
+  // 上排：三个常见指标陷阱翻转卡
+  const trapDefs = [
+    {
+      id: 'ext16-flip-1',
+      frontTitle: '陷阱 1 · 平均数',
+      frontBody: '团队 100 人：99 人用时 1 分钟，\n1 人用时 101 分钟。\n平均用时是多少？',
+      backTitle: '破解：均值 vs 中位数',
+      backBody: '平均 = (99×1 + 101) ÷ 100 = 2 分钟；\n中位数 = 1 分钟。\n极端值会拉高平均数，汇报时同时给中位数与 P95。',
+      frontBg: '#0D213C',
+      frontAccent: C.amber,
+      backBg: '#0A2F3D',
+      backAccent: C.green,
+    },
+    {
+      id: 'ext16-flip-2',
+      frontTitle: '陷阱 2 · 口径不一致',
+      frontBody: '周报写 DAU 42.6 万，看板写 38.1 万，\n到底该信哪一个？',
+      backTitle: '破解：一套口径、一个来源',
+      backBody: '先对齐统计时区、去重规则与是否含游客；\n指标口径写入数据字典，\n看板只引用数仓 T+1 的统一结果。',
+      frontBg: '#1A1A45',
+      frontAccent: C.purpleSoft,
+      backBg: '#122D57',
+      backAccent: C.cyan,
+    },
+    {
+      id: 'ext16-flip-3',
+      frontTitle: '陷阱 3 · 幸存者偏差',
+      frontBody: '只调研了续费客户，\n得出「满意度 4.9 分」的结论。',
+      backTitle: '破解：把流失用户找回来',
+      backBody: '按续费 / 流失 / 未激活分层抽样，\n流失用户访谈 20 人，\n比只听好评更有信息量。',
+      frontBg: '#101F3E',
+      frontAccent: C.cyan,
+      backBg: '#33270E',
+      backAccent: C.amber,
+    },
+  ] as const;
+  const trapFlips = trapDefs.map((item, index) =>
+    flip({
+      id: item.id,
+      name: `翻转卡片 · ${item.frontTitle}`,
+      x: 110 + index * 565,
+      y: 204,
+      width: 540,
+      height: 280,
+      radius: 20,
+      titleSize: 24,
+      bodySize: 18,
+      hint: '点击翻面看破解',
+      front: { title: item.frontTitle, body: item.frontBody, background: item.frontBg, color: C.text, accent: item.frontAccent },
+      back: { title: item.backTitle, body: item.backBody, background: item.backBg, color: C.text, accent: item.backAccent },
+      shadow: cardShadow,
+    }),
+  );
+
+  // 下排左：平均数与中位数填空（计分）
+  const trapBlank = fillBlank({
+    id: 'ext16-blank',
+    name: '平均数与中位数填空',
+    x: 110,
+    y: 510,
+    width: 820,
+    height: 390,
+    prefix: '随堂练习 · 平均数与中位数',
+    question: '某功能 100 位用户中，99 人用时 1 分钟，1 人用时 101 分钟：平均用时 = ___ 分钟，中位数 = ___ 分钟。',
+    blanks: [
+      { id: 'ext16-blank-1', label: '平均用时（分钟）', placeholder: '输入数字', answers: ['2', '2 分钟'], width: 130 },
+      { id: 'ext16-blank-2', label: '中位数（分钟）', placeholder: '输入数字', answers: ['1', '1 分钟'], width: 130 },
+    ],
+    explanation: '平均 = (99×1 + 101×1) ÷ 100 = 200 ÷ 100 = 2 分钟；排序后中间位置是 1 → 中位数 1 分钟。一个极端值就把平均数拉高了一倍。',
+    correctText: '答对了！平均 2 分钟、中位数 1 分钟，差距来自那个极端值。',
+    wrongText: '再算一遍：总和 ÷ 人数；中位数是排序后中间位置的值。',
+    variableName: 'pd_gap_blank',
+    style: {
+      questionColor: C.text,
+      textColor: '#E4EEFB',
+      cardBg: C.card,
+      cardBorder: C.line,
+      inputBg: '#0A1628',
+      inputBorder: '#2A4B73',
+      focusColor: C.cyan,
+      accent: C.cyan,
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      fontSize: 18,
+      questionSize: 21,
+      radius: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 下排右：口径对齐卡（按钮一键对齐 + 隐藏徽标与粒子）
+  const alignBtn = extBtn('ext16-align-btn', '一键对齐口径按钮', '一键对齐口径', 24, 288, 260, 56, {
+    primary: true,
+    accent: C.amber,
+    iconName: 'check',
+    fontSize: 20,
+  });
+  const alignedBadge = extPill(
+    'ext16-aligned',
+    '口径已对齐徽标（初始隐藏）',
+    304,
+    288,
+    522,
+    56,
+    '✓ 口径已对齐：数据字典 v3 已同步到看板与周报',
+    '#A7F3D0',
+    { bg: '#0C3A32', fontSize: 19, weight: 700, radius: 16 },
+  );
+  alignedBadge.visible = false;
+  const alignCard = group(
+    [
+      cardBg('ext16-align-bg', '口径对齐卡底板', 0, 0, 850, 390, { accent: C.amber, radius: 22, glowColor: C.amber }),
+      icon({
+        id: 'ext16-align-icon',
+        name: '口径对齐图标',
+        x: 24,
+        y: 20,
+        width: 52,
+        height: 52,
+        icon: 'shield',
+        color: C.amber,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.amber, opacity: 0.14 },
+        radius: 14,
+      }),
+      t({
+        id: 'ext16-align-title',
+        name: '口径对齐标题',
+        x: 92,
+        y: 20,
+        width: 600,
+        height: 48,
+        text: '口径对齐三件事',
+        style: { fontSize: 28, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      extPill('ext16-align-item-1', '口径对齐要点一', 24, 88, 802, 50, '① 写清定义与公式：DAU = 当日去重活跃账号数', C.text, { bg: '#0F2544', fontSize: 20, align: 'left' }),
+      extPill('ext16-align-item-2', '口径对齐要点二', 24, 148, 802, 50, '② 标注数据来源与统计时间：数仓 T+1 · 北京时间自然日', C.text, { bg: '#0F2544', fontSize: 20, align: 'left' }),
+      extPill('ext16-align-item-3', '口径对齐要点三', 24, 208, 802, 50, '③ 口径变更走评审，并同步看板、周报与对外口径', C.text, { bg: '#0F2544', fontSize: 20, align: 'left' }),
+      alignBtn,
+      alignedBadge,
+      t({
+        id: 'ext16-align-foot',
+        name: '口径对齐脚注',
+        x: 24,
+        y: 352,
+        width: 802,
+        height: 26,
+        text: '示例：口径冲突时先找差异拆解，再统一数据字典；不要用两套数字对外汇报。',
+        style: { fontSize: 15, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+    ],
+    { id: 'ext16-align', name: '口径对齐卡', x: 960, y: 510, width: 850, height: 390 },
+  );
+  const alignSparkles = effect({
+    id: 'ext16-sparkles',
+    name: '口径对齐星光粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'sparkles',
+    colors: [C.amber, C.green, C.cyan],
+    count: 24,
+    speed: 0.8,
+    size: 0.8,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  interact(alignBtn, 'click', [act.show('ext16-aligned', 'pop'), act.show('ext16-sparkles', 'none'), act.audio('pulse-sfx-sparkle', false)]);
+  addPressFeel(alignBtn);
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, ...trapFlips, trapBlank, alignCard, alignSparkles);
+  const footer = addFooterNav(p, 'ext16', { prevId: 'pd-ext-15', nextId: 'pd-ext-17', nextHint: '下一节 · 增长实战舱' });
+
+  // 入场节奏：页眉 → 三张陷阱卡 → 填空 → 口径对齐卡 → 页脚
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  trapFlips.forEach((card, index) => animate(card, 'riseIn', { startMode: 'delay', delay: 260, duration: 560 }));
+  animate(trapBlank, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 600 });
+  animate(alignCard, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 16 页专门讲指标口径的三个常见陷阱。第一个是平均数陷阱：100 位用户里 99 人用时 1 分钟、1 人用时 101 分钟，平均用时是 2 分钟，但中位数只有 1 分钟——一个极端值就能把平均数拉高一倍，所以汇报时要同时给出中位数与 P95。第二个是口径不一致：周报的 DAU 42.6 万和看板的 38.1 万对不上，先查统计时区、去重规则与是否含游客，再把口径写进数据字典，对外只用一个来源。第三个是幸存者偏差：只调研续费客户就得出满意度 4.9 分，要把流失与未激活用户也分层找回来。下方左侧是一道两空的计分填空题，答案是平均 2 分钟、中位数 1 分钟；右侧「口径对齐三件事」卡片，点击「一键对齐口径」会出现已对齐徽标并播放星光粒子，强调口径变更要走评审并同步所有出口。',
+    goal: '识别平均数、口径不一致与幸存者偏差三类指标陷阱，并掌握「一套口径、一个来源」的治理动作。',
+    points: [
+      '平均数会被极端值拉高：100 人中 99 人 1 分钟、1 人 101 分钟，平均 2 分钟、中位数 1 分钟。',
+      '口径不一致先查三件事：统计时区、去重规则、是否含游客；口径写入数据字典并指定唯一来源。',
+      '幸存者偏差：只调研续费用户会高估满意度，要按续费 / 流失 / 未激活分层抽样。',
+      '计分填空答案：平均用时 2 分钟、中位数 1 分钟；作答结果写入变量 pd_gap_blank。',
+    ],
+    question: '为什么「平均用时 2 分钟」会让人觉得功能变慢了？应该补哪一个数字才不失真？',
+    answer: '平均数被 1 个极端值拉高，实际 99% 的用户只用 1 分钟；应补充中位数（1 分钟）与 P95，才能反映大多数人的真实体验。',
+    operation:
+      '点击上排三张翻转卡查看破解方法；在左下角填空输入平均用时与中位数并提交；点击右侧「一键对齐口径」查看已对齐徽标与星光粒子；按 F 键切换全屏；点击「下一页」进入第 17 页增长实战舱。',
+    transition: '方法讲完，进入第 17 页「增长实战舱」，把这些方法用到电商与行业现场。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 17 章节 · 增长实战舱（扩展章节 07）
+
+function buildExt17GrowthChapter(): Page {
+  const p = page('pd-ext-17', '章节 · 增长实战舱', { type: 'gradient', color: C.bgDeep, color2: '#0B1832', angle: 140 });
+  addGrid(p, 'ext17');
+  const header = addHeader(p, 'ext17', 'CHAPTER 07 · 实 战 舱', '增长实战：电商、教育与行业现场', '17', 1400);
+
+  const orbit = shape('ellipse', {
+    id: 'ext17-orbit',
+    name: '章节序号光环',
+    x: 105,
+    y: 147,
+    width: 440,
+    height: 440,
+    fill: { type: 'none' },
+    stroke: { color: C.amber, width: 2, opacity: 0.2 },
+  });
+  const bigNo = t({
+    id: 'ext17-big-no',
+    name: '章节大号序号 07',
+    x: 110,
+    y: 232,
+    width: 430,
+    height: 270,
+    text: '07',
+    opacity: 0.32,
+    style: { fontFamily: MONO, fontSize: 230, fontWeight: 700, color: C.amber, valign: 'middle', lineHeight: 1, wrap: false },
+  });
+  const accentBar = shape('rect', {
+    id: 'ext17-accent-bar',
+    name: '章节强调竖条',
+    x: 552,
+    y: 262,
+    width: 6,
+    height: 210,
+    radius: 3,
+    fill: { type: 'linear', color: C.amber, color2: C.purple, angle: 90 },
+  });
+  const chapterTitle = t({
+    id: 'ext17-chapter-title',
+    name: '章节主标题',
+    x: 584,
+    y: 258,
+    width: 1100,
+    height: 70,
+    text: '从一套看板，到一门生意',
+    style: { fontSize: 46, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.25, wrap: false },
+  });
+  const chapterDesc = t({
+    id: 'ext17-chapter-desc',
+    name: '章节说明',
+    x: 584,
+    y: 336,
+    width: 1100,
+    height: 94,
+    text: '把数据方法放进行业现场：电商看 GMV 与转化漏斗，大促看流程顺序与节奏，直播看流量结构与停留时长。本舱 6 页，含 3 个能动手玩的互动任务。',
+    style: { fontSize: 23, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+  });
+  const goalDefs = [
+    { id: 'ext17-goal-1', text: '电商增长公式', color: C.cyan },
+    { id: 'ext17-goal-2', text: '大促顺序连点', color: C.purpleSoft },
+    { id: 'ext17-goal-3', text: '订单速算打地鼠', color: C.green },
+  ] as const;
+  const goalNodes = goalDefs.map((item, index) =>
+    extPill(item.id, `章节目标 · ${item.text}`, 584 + index * 316, 452, 296, 56, item.text, item.color, { bg: '#0F2544', fontSize: 22 }),
+  );
+
+  const chapterHotspot = hotspot({
+    id: 'ext17-hotspot',
+    name: '热点 · 实战目标',
+    x: 116,
+    y: 508,
+    width: 48,
+    height: 48,
+    label: '实战目标',
+    tip: '实战舱每一页都对应一个真实岗位问题：运营看 GMV 构成，电商看转化漏斗，大促看流程顺序，直播看停留与转化。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'bottom',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const taskCard = group(
+    [
+      cardBg('ext17-task-bg', '实战任务卡底板', 0, 0, 1060, 236, { accent: C.amber, radius: 20, glowColor: C.amber }),
+      icon({
+        id: 'ext17-task-icon',
+        name: '实战任务图标',
+        x: 24,
+        y: 20,
+        width: 48,
+        height: 48,
+        icon: 'briefcase',
+        color: C.amber,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.amber, opacity: 0.14 },
+        radius: 13,
+      }),
+      t({
+        id: 'ext17-task-title',
+        name: '实战任务标题',
+        x: 88,
+        y: 18,
+        width: 700,
+        height: 44,
+        text: '本舱 3 项实战任务',
+        style: { fontSize: 27, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext17-task-line-1',
+        name: '实战任务一',
+        x: 24,
+        y: 84,
+        width: 1012,
+        height: 40,
+        text: '① 在第 18 页拖动三个滑块，把日 GMV 调到 50 万以上并测算档位。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      t({
+        id: 'ext17-task-line-2',
+        name: '实战任务二',
+        x: 24,
+        y: 130,
+        width: 1012,
+        height: 40,
+        text: '② 在第 21 页按正确顺序连点大促备战五步，点错会重置进度。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      t({
+        id: 'ext17-task-line-3',
+        name: '实战任务三',
+        x: 24,
+        y: 176,
+        width: 1012,
+        height: 40,
+        text: '③ 在第 22 页算出算式结果，不多不少敲中对应数量的地鼠。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+    ],
+    { id: 'ext17-task', name: '实战任务卡（初始隐藏）', x: 584, y: 532, width: 1060, height: 236, visible: false },
+  );
+
+  const taskBtn = extBtn('ext17-task-btn', '领取实战任务按钮', '领取实战任务', 584, 794, 280, 58, {
+    primary: true,
+    accent: C.amber,
+    iconName: 'briefcase',
+    fontSize: 21,
+  });
+  const promptText = t({
+    id: 'ext17-prompt',
+    name: '领取任务提示',
+    x: 884,
+    y: 806,
+    width: 740,
+    height: 34,
+    text: '点击按钮领取 3 项实战任务，再进入第 18 页电商增长模拟台。',
+    style: { fontSize: 18, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const sparkles = effect({
+    id: 'ext17-sparkles',
+    name: '实战星光粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'sparkles',
+    colors: [C.amber, C.cyan, C.green],
+    count: 26,
+    speed: 0.8,
+    size: 0.8,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  interact(taskBtn, 'click', [act.toggle('ext17-task', 'fade'), act.toggle('ext17-sparkles', 'none'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(taskBtn);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, orbit, bigNo, accentBar, chapterTitle, chapterDesc, ...goalNodes, chapterHotspot, taskCard, taskBtn, promptText, sparkles);
+  const footer = addFooterNav(p, 'ext17', { prevId: 'pd-ext-16', nextId: 'pd-ext-18', nextHint: '下一节 · 电商增长模拟台' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(orbit, 'breathe', { startMode: 'delay', delay: 260, duration: 3200 });
+  animate(bigNo, 'zoomIn', { startMode: 'withPrev', delay: 120, duration: 640 });
+  animate(accentBar, 'wipeIn', { startMode: 'withPrev', delay: 80, duration: 600 });
+  animate(chapterTitle, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(chapterDesc, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 520 });
+  goalNodes.forEach((node, index) => animate(node, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 70, duration: 520 }));
+  animate(chapterHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(taskBtn, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 520 });
+  animate(promptText, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 480 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '进入第 7 个章节「实战舱」，也是全课第 17 页。上一章我们练了「怎么讲」，这一章开始练「怎么用」：把数据方法放进行业现场。本舱 6 页依次是：第 18 页电商增长模拟台（拖三个滑块算日 GMV、测算增长档位）、第 19 页电商转化路径（五层漏斗 + 大促节奏排序）、第 20 页直播带货拆解（四场直播 GMV 复盘）、第 21 页大促备战顺序连点、第 22 页订单速算打地鼠。三个实战任务写在任务卡里：拖滑块把日 GMV 调到 50 万以上、按顺序连点大促五步、算出算式结果并敲对对应数量的地鼠。点击「领取实战任务」展开任务卡并触发星光粒子，再点一次收起；点击「实战目标」热点可以看到每个岗位最关心的问题。',
+    goal: '引出第 7 章「实战舱」，用电商、大促与直播三个现场场景承接商业汇报方法，并给出本舱 3 项实战任务。',
+    points: [
+      '实战舱共 6 页（第 17–22 页）：章节过场 + 电商增长模拟台、电商转化路径、直播带货拆解、大促备战顺序连点、订单速算打地鼠。',
+      '三个实战任务：日 GMV 调到 50 万以上、按顺序连点大促五步、算式结果与地鼠数量一致。',
+      '电商核心公式：日 GMV（万元）= 日均访客（千）× 转化率（%）× 客单价（元）÷ 1000。',
+      '交互提示：点击「实战目标」热点看岗位问题；点击「领取实战任务」切换任务卡并播放星光粒子。',
+    ],
+    question: '如果日 GMV 不达标，你会先看哪两个变量？为什么？',
+    answer: '先看转化率与客单价：访客量受预算限制，短期难改；转化率与客单价能通过详情页、价格带与组合装快速优化，同样流量下 GMV 提升更快。',
+    operation:
+      '点击左下角「实战目标」热点查看说明；点击「领取实战任务」展开任务卡并播放星光粒子与提示音，再次点击收起；按 F 键切换全屏；点击「下一页」进入第 18 页电商增长模拟台。',
+    transition: '先看电商最核心的一条公式。进入第 18 页电商增长模拟台，亲手调参算一遍日 GMV。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 18 电商增长模拟台
+
+function buildExt18EcomSim(): Page {
+  const p = page('pd-ext-18', '电商增长模拟台', { type: 'gradient', color: C.bgDeep, color2: '#0A1930', angle: 142 });
+  addGrid(p, 'ext18');
+  const header = addHeader(p, 'ext18', 'ECOM SIMULATOR · 增 长 模 拟', '电商增长模拟台：拖三个滑块，算清日 GMV', '18', 1400);
+
+  // 左列：三个滑块 + 动态 GMV / 订单量 + 档位测算
+  const visitorsSlider = slider({
+    id: 'ext18-slider-visitors',
+    name: '日均访客滑块',
+    x: 28,
+    y: 96,
+    width: 844,
+    height: 84,
+    label: '日均访客',
+    min: 20,
+    max: 200,
+    step: 10,
+    value: 100,
+    unit: ' 千',
+    decimals: 0,
+    showValue: true,
+    variableName: 'pd_ecom_visitors',
+    syncFromVariable: true,
+    trackColor: C.track,
+    fillColor: C.cyan,
+    thumbColor: C.cyanSoft,
+    textColor: C.text,
+    fontSize: 19,
+  });
+  const cvrSlider = slider({
+    id: 'ext18-slider-cvr',
+    name: '点击到下单转化率滑块',
+    x: 28,
+    y: 184,
+    width: 844,
+    height: 84,
+    label: '转化率（点击→下单）',
+    min: 2,
+    max: 10,
+    step: 1,
+    value: 3,
+    unit: '%',
+    decimals: 0,
+    showValue: true,
+    variableName: 'pd_ecom_cvr',
+    syncFromVariable: true,
+    trackColor: C.track,
+    fillColor: C.purpleSoft,
+    thumbColor: C.purpleSoft,
+    textColor: C.text,
+    fontSize: 19,
+  });
+  const priceSlider = slider({
+    id: 'ext18-slider-price',
+    name: '客单价滑块',
+    x: 28,
+    y: 272,
+    width: 844,
+    height: 84,
+    label: '客单价',
+    min: 80,
+    max: 300,
+    step: 20,
+    value: 120,
+    unit: ' 元',
+    decimals: 0,
+    showValue: true,
+    variableName: 'pd_ecom_price',
+    syncFromVariable: true,
+    trackColor: C.track,
+    fillColor: C.green,
+    thumbColor: C.greenSoft,
+    textColor: C.text,
+    fontSize: 19,
+  });
+  const gmvText = extPill(
+    'ext18-gmv',
+    '日 GMV 动态文本',
+    28,
+    368,
+    420,
+    88,
+    '日 GMV 估算\n{{round(pd_ecom_visitors * pd_ecom_cvr * pd_ecom_price / 1000, 1)}} 万元',
+    C.cyanSoft,
+    { bg: '#0C2A44', fontSize: 23, weight: 700, radius: 16, wrap: true },
+  );
+  const ordersText = extPill(
+    'ext18-orders',
+    '日订单量动态文本',
+    464,
+    368,
+    408,
+    88,
+    '日订单量估算\n{{round(pd_ecom_visitors * pd_ecom_cvr * 10, 0)}} 单',
+    C.greenSoft,
+    { bg: '#102A4C', fontSize: 23, weight: 700, radius: 16, wrap: true },
+  );
+  const tierText = extPill(
+    'ext18-tier',
+    '增长档位动态文本',
+    28,
+    476,
+    844,
+    46,
+    '增长档位：{{pd_ecom_tier}} · 公式：日 GMV = 访客(千) × 转化率(%) × 客单价(元) ÷ 1000',
+    C.amberSoft,
+    { bg: '#122E52', fontSize: 20, weight: 700, radius: 12 },
+  );
+
+  const assessBtn = extBtn('ext18-assess', '测算增长档位按钮', '测算增长档位', 28, 544, 250, 52, {
+    primary: true,
+    accent: C.cyan,
+    iconName: 'target',
+    fontSize: 19,
+  });
+  const resetBtn = extBtn('ext18-reset', '重置参数按钮', '重置参数', 292, 544, 150, 52, {
+    primary: false,
+    iconName: 'refresh',
+    fontSize: 18,
+  });
+  const presetBtn = extBtn('ext18-preset', '套用推荐参数按钮', '套用推荐参数', 456, 544, 230, 52, {
+    primary: false,
+    accent: C.purpleSoft,
+    iconName: 'rocket',
+    fontSize: 18,
+  });
+  const simHint = t({
+    id: 'ext18-hint',
+    name: '模拟操作提示',
+    x: 28,
+    y: 606,
+    width: 844,
+    height: 44,
+    text: '提示：拖动滑块后点击「测算增长档位」；档位判断只看转化率（≥5% 爆款潜力、≥3% 稳健增长），GMV 与订单量实时计算。',
+    style: { fontSize: 15, fontWeight: 500, color: C.amberSoft, valign: 'middle', lineHeight: 1.3, wrap: true },
+  });
+
+  interact(assessBtn, 'click', [
+    act.audio('pulse-sfx-sparkle', false),
+    act.show('ext18-sparkles', 'none'),
+    act.branch(
+      when('pd_ecom_cvr', 'gte', '5'),
+      [act.setVar('pd_ecom_tier', '爆款潜力')],
+      [act.branch(when('pd_ecom_cvr', 'gte', '3'), [act.setVar('pd_ecom_tier', '稳健增长')], [act.setVar('pd_ecom_tier', '待优化')])],
+    ),
+  ]);
+  addPressFeel(assessBtn);
+  interact(resetBtn, 'click', [
+    act.setVar('pd_ecom_visitors', '100'),
+    act.setVar('pd_ecom_cvr', '3'),
+    act.setVar('pd_ecom_price', '120'),
+    act.setVar('pd_ecom_tier', '标准转化'),
+    act.resetPage(),
+  ]);
+  interact(presetBtn, 'click', [
+    act.setVar('pd_ecom_visitors', '140'),
+    act.setVar('pd_ecom_cvr', '5'),
+    act.setVar('pd_ecom_price', '160'),
+    act.setVar('pd_ecom_tier', '爆款潜力'),
+    act.resetPage(),
+  ]);
+
+  const simPanel = group(
+    [
+      cardBg('ext18-panel-bg', '电商模拟面板底板', 0, 0, 900, 660, { accent: C.cyan, radius: 24, glowColor: C.cyan }),
+      shape('rect', { id: 'ext18-panel-bar', name: '模拟面板强调条', x: 28, y: 18, width: 6, height: 34, radius: 3, fill: { type: 'solid', color: C.cyan } }),
+      t({
+        id: 'ext18-panel-title',
+        name: '模拟面板标题',
+        x: 46,
+        y: 14,
+        width: 600,
+        height: 42,
+        text: '电商增长参数模拟',
+        style: { fontSize: 28, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext18-panel-sub',
+        name: '模拟面板说明',
+        x: 28,
+        y: 56,
+        width: 844,
+        height: 28,
+        text: '拖动三个滑块：访客决定流量、转化率决定效率、客单价决定价值。',
+        style: { fontSize: 17, fontWeight: 400, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      visitorsSlider,
+      cvrSlider,
+      priceSlider,
+      gmvText,
+      ordersText,
+      tierText,
+      assessBtn,
+      resetBtn,
+      presetBtn,
+      simHint,
+    ],
+    { id: 'ext18-panel', name: '电商增长模拟面板', x: 110, y: 204, width: 900, height: 660 },
+  );
+
+  // 右列：电商转化漏斗横向条形图 + 热点 + 解读卡
+  const funnelChart = chart({
+    id: 'ext18-funnel',
+    name: '电商转化漏斗横向条形图',
+    x: 1040,
+    y: 204,
+    width: 770,
+    height: 420,
+    chartType: 'hbar',
+    title: '电商转化漏斗：曝光 → 复购（万人 · 示例）',
+    categories: ['曝光', '点击', '加购', '下单', '复购'],
+    series: [{ name: '用户数', values: [120, 36, 12.6, 3.8, 0.9], color: C.cyan }],
+    options: {
+      ...DARK_CHART,
+      showLegend: false,
+      showValues: true,
+      yMin: 0,
+      yMax: 140,
+      smooth: false,
+      valueSuffix: ' 万',
+      fontSize: 14,
+      titleSize: 19,
+      padding: 20,
+      barRadius: 8,
+      radius: 20,
+    },
+  });
+  const funnelHotspot = hotspot({
+    id: 'ext18-hotspot',
+    name: '热点 · 点击到加购流失最大',
+    x: 1640,
+    y: 286,
+    width: 44,
+    height: 44,
+    label: '点击流失 70%',
+    tip: '曝光 120 万到点击 36 万（点击率 30%）；点击到加购只剩 12.6 万，是漏斗里流失最大的一层（只留 35%）。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+  const insight = group(
+    [
+      cardBg('ext18-insight-bg', '漏斗解读卡底板', 0, 0, 770, 216, { accent: C.green, radius: 20 }),
+      icon({
+        id: 'ext18-insight-icon',
+        name: '漏斗解读图标',
+        x: 22,
+        y: 18,
+        width: 44,
+        height: 44,
+        icon: 'lightbulb',
+        color: C.green,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.green, opacity: 0.14 },
+        radius: 12,
+      }),
+      t({
+        id: 'ext18-insight-title',
+        name: '漏斗解读标题',
+        x: 80,
+        y: 18,
+        width: 660,
+        height: 44,
+        text: '模拟解读：先补流失最大的一层',
+        style: { fontSize: 24, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext18-insight-body',
+        name: '漏斗解读正文',
+        x: 22,
+        y: 76,
+        width: 726,
+        height: 126,
+        text: '五层转化率：曝光→点击 30%、点击→加购 35%、加购→下单 30%、下单→复购 24%。先把点击→加购的流失补上：加购率每提升 5 个百分点，约多出 1.8 万加购与 5,400 单下单，比单纯加预算更划算。',
+        style: { fontSize: 17.5, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+      }),
+    ],
+    { id: 'ext18-insight', name: '漏斗解读卡', x: 1040, y: 640, width: 770, height: 216 },
+  );
+  const simSparkles = effect({
+    id: 'ext18-sparkles',
+    name: '测算成功星光粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'sparkles',
+    colors: [C.cyan, C.purpleSoft, C.green],
+    count: 28,
+    speed: 0.8,
+    size: 0.8,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, simPanel, funnelChart, funnelHotspot, insight, simSparkles);
+  const footer = addFooterNav(p, 'ext18', { prevId: 'pd-ext-17', nextId: 'pd-ext-19', nextHint: '下一节 · 电商转化路径' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(simPanel, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(funnelChart, 'chartReveal', { startMode: 'withPrev', delay: 140, duration: 1100 });
+  animate(funnelHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(insight, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 560 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 18 页是电商增长模拟台。左边三个滑块分别控制日均访客（20–200 千）、点击到下单转化率（2%–10%）与客单价（80–300 元），右上方的日 GMV 与订单量会实时计算：日 GMV（万元）= 访客（千）× 转化率（%）× 客单价（元）÷ 1000，日订单量 = 访客（千）× 转化率（%）× 10。默认 100 千访客、3% 转化率、120 元客单价，算出来是 36 万元、3000 单。点击「测算增长档位」会按转化率判断档位：≥5% 是爆款潜力、≥3% 是稳健增长、否则待优化，并弹出星光粒子；点击「套用推荐参数」可一键切到 140 千访客、5% 转化率、160 元客单价（约 112 万元）；点击「重置参数」恢复默认。右侧横向条形图展示完整电商漏斗：曝光 120 万 → 点击 36 万 → 加购 12.6 万 → 下单 3.8 万 → 复购 0.9 万，点击热点可以看到流失最大的一层是点击→加购（35%）。',
+    goal: '通过滑块模拟，理解访客、转化率与客单价如何共同决定日 GMV，并用漏斗找到最该先优化的环节。',
+    points: [
+      '电商核心公式：日 GMV（万元）= 日均访客（千）× 转化率（%）× 客单价（元）÷ 1000；日订单量 = 访客（千）× 转化率（%）× 10。',
+      '默认参数 100 千 / 3% / 120 元 → 日 GMV 36 万元、3000 单；推荐参数 140 千 / 5% / 160 元 → 约 112 万元。',
+      '档位判断：转化率 ≥ 5% 爆款潜力、≥ 3% 稳健增长、否则待优化；变量 pd_ecom_tier 实时显示在状态条。',
+      '漏斗五层：曝光 120 万 → 点击 36 万（30%）→ 加购 12.6 万（35%）→ 下单 3.8 万（30%）→ 复购 0.9 万（24%）。',
+      '先把点击→加购的流失补上：加购率 +5 个百分点，约多 1.8 万加购、5,400 单下单。',
+    ],
+    question: '把转化率从 3% 提到 5%，和把客单价从 120 元提到 200 元，哪一种对 GMV 的提升更大？',
+    answer: '两者对 GMV 都是线性影响：100 千 × 5% × 120 ÷ 1000 = 60 万；100 千 × 3% × 200 ÷ 1000 = 60 万，结果相同。但转化率受详情页与信任影响大，客单价受价格带与组合装影响，实战中通常先用组合装提客单价，再优化转化率。',
+    operation:
+      '拖动三个滑块观察日 GMV、订单量与公式状态条变化；点击「测算增长档位」触发条件分支、变量写入与星光粒子；点击「套用推荐参数」或「重置参数」重载本页；点击漏斗图热点查看流失最大的一层；按 F 键切换全屏；点击「下一页」进入第 19 页电商转化路径。',
+    transition: '会算 GMV 之后，我们沿着用户路径走一遍。进入第 19 页电商转化路径。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 19 电商转化路径
+
+function buildExt19EcomFunnel(): Page {
+  const p = page('pd-ext-19', '电商转化路径', { type: 'gradient', color: C.bgDeep, color2: '#0A1830', angle: 136 });
+  addGrid(p, 'ext19');
+  const header = addHeader(p, 'ext19', 'ECOM FUNNEL · 转 化 路 径', '电商转化路径：从曝光到复购的五层漏斗', '19', 1320);
+
+  // 五层转化步骤条：点击写入变量 pd_ecom_stage
+  const funnelStepper = stepper({
+    id: 'ext19-stepper',
+    name: '电商转化五层步骤条',
+    x: 110,
+    y: 204,
+    width: 1700,
+    height: 190,
+    orientation: 'horizontal',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'pd_ecom_stage',
+    steps: [
+      { id: 'ext19-step-1', title: '曝光', desc: '展示与触达 · 120 万', icon: 'eye' },
+      { id: 'ext19-step-2', title: '点击', desc: '标题主图 · 点击率 30%', icon: 'cursor' },
+      { id: 'ext19-step-3', title: '加购', desc: '详情价格 · 加购率 35%', icon: 'tag' },
+      { id: 'ext19-step-4', title: '下单', desc: '支付履约 · 下单率 30%', icon: 'briefcase' },
+      { id: 'ext19-step-5', title: '复购', desc: '体验召回 · 复购率 24%', icon: 'trophy' },
+    ],
+    style: {
+      accent: C.cyan,
+      doneColor: C.green,
+      lineColor: C.line,
+      titleColor: C.text,
+      descColor: C.textSoft,
+      cardBg: '#0D2340',
+      borderColor: C.cyan,
+      titleSize: 21,
+      descSize: 14,
+      radius: 16,
+    },
+    shadow: cardShadow,
+  });
+
+  const stageTitle = t({
+    id: 'ext19-stage-title',
+    name: '当前层级标题（动态）',
+    x: 96,
+    y: 24,
+    width: 880,
+    height: 50,
+    text:
+      "{{if(pd_ecom_stage == '0', '第 1 层 · 曝光：先让人看见', if(pd_ecom_stage == '1', '第 2 层 · 点击：让人愿意点', if(pd_ecom_stage == '2', '第 3 层 · 加购：让人想买', if(pd_ecom_stage == '3', '第 4 层 · 下单：让人买得顺', '第 5 层 · 复购：让人还想买'))))}}",
+    style: { fontSize: 29, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const stageBody = t({
+    id: 'ext19-stage-body',
+    name: '当前层级说明（动态）',
+    x: 28,
+    y: 104,
+    width: 954,
+    height: 286,
+    text:
+      "{{if(pd_ecom_stage == '0', '曝光解决「被谁看到」：搜索、推荐、短视频与私域。示例 120 万曝光，先看流量结构与成本；曝光再大，如果人群不精准，后面每一层都会漏。', if(pd_ecom_stage == '1', '点击解决「愿不愿意点」：主图、标题卖点与价格锚点。示例 36 万点击、点击率 30%；把首图换成场景图、标题前置利益点，点击率每提升 1 个百分点约多 1.2 万点击。', if(pd_ecom_stage == '2', '加购解决「想不想买」：详情页证据、评价与价格带。示例 12.6 万加购、加购率 35%，是漏斗里流失最大的一层，优先优化详情页与组合装。', if(pd_ecom_stage == '3', '下单解决「买得顺不顺」：运费、优惠与支付路径。示例 3.8 万下单、下单率 30%；购物车凑单、免邮提示与倒计时能明显提升付款成功率。', '复购解决「还想不想买」：履约体验、会员权益与召回。示例 0.9 万复购、复购率 24%；老客召回成本远低于拉新，也是 LTV / CAC 的分母。'))))}}",
+    style: { fontSize: 21, fontWeight: 400, color: C.textSoft, lineHeight: 1.78, wrap: true },
+  });
+  const stageHint = t({
+    id: 'ext19-stage-hint',
+    name: '层级切换提示',
+    x: 28,
+    y: 406,
+    width: 954,
+    height: 32,
+    text: '点击上方步骤卡片切换层级 · 当前层级索引：{{pd_ecom_stage|0}}',
+    style: { fontSize: 17, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+  const stageFoot = t({
+    id: 'ext19-stage-foot',
+    name: '转化路径脚注',
+    x: 28,
+    y: 440,
+    width: 954,
+    height: 24,
+    text: '示例数据：曝光 120 万 → 点击 36 万 → 加购 12.6 万 → 下单 3.8 万 → 复购 0.9 万',
+    style: { fontSize: 15, fontWeight: 500, color: C.textFaint, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const stageCard = group(
+    [
+      cardBg('ext19-stage-bg', '层级说明卡底板', 0, 0, 1010, 470, { accent: C.cyan, radius: 22, glowColor: C.cyan }),
+      icon({
+        id: 'ext19-stage-icon',
+        name: '层级说明图标',
+        x: 28,
+        y: 30,
+        width: 52,
+        height: 52,
+        icon: 'layers',
+        color: C.cyan,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.cyan, opacity: 0.14 },
+        radius: 14,
+      }),
+      stageTitle,
+      shape('rect', { id: 'ext19-stage-rule', name: '层级说明分隔线', x: 28, y: 88, width: 954, height: 1.5, fill: { type: 'solid', color: C.line, opacity: 0.9 } }),
+      stageBody,
+      stageHint,
+      stageFoot,
+    ],
+    { id: 'ext19-stage', name: '当前层级说明卡', x: 110, y: 424, width: 1010, height: 470 },
+  );
+
+  const rateHotspot = hotspot({
+    id: 'ext19-hotspot',
+    name: '热点 · 层级转化率口径',
+    x: 1054,
+    y: 436,
+    width: 42,
+    height: 42,
+    label: '转化率口径',
+    tip: '层级转化率 = 本层人数 ÷ 上一层人数；例如点击率 = 36 万 ÷ 120 万 = 30%，加购率 = 12.6 万 ÷ 36 万 = 35%。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  // 右下：大促节奏排序（计分）
+  const promoItems = [
+    { id: 'ext19-sort-1', text: '蓄水期：种草蓄客，积累加购' },
+    { id: 'ext19-sort-2', text: '预热期：预告福利，锁定预约' },
+    { id: 'ext19-sort-3', text: '爆发期：开门红集中成交' },
+    { id: 'ext19-sort-4', text: '返场期：余热召回与复盘' },
+  ];
+  const promoSort = sortable({
+    id: 'ext19-sort',
+    name: '大促四阶段节奏排序',
+    x: 1140,
+    y: 424,
+    width: 670,
+    height: 470,
+    prompt: '大促节奏排序：把四个阶段按时间顺序排好',
+    items: promoItems,
+    correctOrder: promoItems.map((item) => item.id),
+    orientation: 'vertical',
+    shuffle: true,
+    variableName: 'pd_ecom_sort',
+    explanation: '四段式大促节奏：蓄水期蓄客 → 预热期锁定 → 爆发期集中成交 → 返场期召回与复盘，顺序错了流量与库存都会错配。',
+    correctText: '排序正确！四段式大促节奏已掌握。',
+    wrongText: '再想想：先蓄水蓄客，再预热锁定，然后集中爆发，最后返场复盘。',
+    style: {
+      promptColor: C.text,
+      itemBg: '#0D213C',
+      itemBorder: C.line,
+      itemTextColor: C.text,
+      activeBg: '#12304F',
+      activeBorder: C.cyan,
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      accent: C.cyan,
+      fontSize: 18,
+      radius: 14,
+    },
+    shadow: cardShadow,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, funnelStepper, stageCard, rateHotspot, promoSort);
+  const footer = addFooterNav(p, 'ext19', { prevId: 'pd-ext-18', nextId: 'pd-ext-20', nextHint: '下一节 · 直播带货拆解' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(funnelStepper, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(stageCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 600 });
+  animate(rateHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(promoSort, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 19 页沿着电商转化路径走一遍五层漏斗。点击上方步骤卡片，左侧说明会实时切换：曝光解决「被谁看到」，示例 120 万曝光；点击解决「愿不愿意点」，36 万点击、点击率 30%；加购解决「想不想买」，12.6 万加购、加购率 35%，是流失最大的一层；下单解决「买得顺不顺」，3.8 万下单、下单率 30%；复购解决「还想不想买」，0.9 万复购、复购率 24%。右上角热点讲清层级转化率口径：本层人数除以上一层人数，例如点击率 = 36 万 ÷ 120 万 = 30%。右下方是一道计分排序题：把大促四段式按时间顺序排好——蓄水期种草蓄客、预热期预告锁定、爆发期集中成交、返场期余热召回与复盘；拖错顺序会给出提示，可以重排。可以追问：如果库存有限，应该优先保证哪一段的供给？',
+    goal: '理解电商五层转化漏斗每一层的优化抓手，掌握层级转化率口径，并能排出大促四段式节奏。',
+    points: [
+      '五层漏斗：曝光 120 万 → 点击 36 万（30%）→ 加购 12.6 万（35%）→ 下单 3.8 万（30%）→ 复购 0.9 万（24%）。',
+      '每层抓手：曝光看人群与成本、点击看主图标题、加购看详情与价格、下单看运费与支付、复购看履约与召回。',
+      '层级转化率 = 本层人数 ÷ 上一层人数；对比时要说明是「层级转化率」还是「整体转化率」。',
+      '大促四段式顺序：蓄水期 → 预热期 → 爆发期 → 返场期；排序变量为 pd_ecom_sort。',
+    ],
+    question: '同样提升 10% 的 GMV，是补「点击→加购」还是补「下单→支付」更容易？为什么？',
+    answer: '通常补点击→加购更容易：这一层流失最大（只留 35%），可优化详情页、评价、组合装与价格锚点；下单→支付只留 30% 但受支付与履约体验限制，改动链路更长。',
+    operation:
+      '点击上方五个步骤卡片切换左侧层级说明；点击右上角「转化率口径」热点查看公式；在右下角拖动四张大促节奏卡完成排序并提交；按 F 键切换全屏；点击「下一页」进入第 20 页直播带货拆解。',
+    transition: '路径走通后，看看一条更短的链路：直播。进入第 20 页直播带货拆解。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 20 直播带货拆解
+
+function buildExt20LiveSelling(): Page {
+  const p = page('pd-ext-20', '直播带货拆解', { type: 'gradient', color: C.bgDeep, color2: '#0A1931', angle: 138 });
+  addGrid(p, 'ext20');
+  const header = addHeader(p, 'ext20', 'LIVE COMMERCE · 直 播 带 货', '直播带货拆解：一场直播的 GMV 怎么来', '20', 1320);
+
+  const liveChart = chart({
+    id: 'ext20-chart',
+    name: '四场直播 GMV 柱状图',
+    x: 110,
+    y: 204,
+    width: 900,
+    height: 400,
+    chartType: 'bar',
+    title: '四场直播 GMV（万元 · 示例数据）',
+    categories: ['第 1 场', '第 2 场', '第 3 场', '第 4 场'],
+    series: [{ name: 'GMV', values: [18.2, 26.4, 31.8, 24.6], color: C.cyan }],
+    options: {
+      ...DARK_CHART,
+      showLegend: false,
+      showValues: true,
+      yMin: 0,
+      yMax: 40,
+      smooth: false,
+      valueSuffix: ' 万',
+      fontSize: 14,
+      titleSize: 19,
+      padding: 18,
+      barRadius: 8,
+      radius: 20,
+    },
+  });
+  const chartNote = t({
+    id: 'ext20-chart-note',
+    name: '直播复盘读图提示',
+    x: 110,
+    y: 612,
+    width: 900,
+    height: 56,
+    text: '读图：第 3 场 GMV 最高（31.8 万），第 4 场回落（24.6 万）；差距不在场观，而在停留时长与转化节奏。',
+    style: { fontSize: 17, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.45, wrap: true },
+  });
+
+  const peakHotspot = hotspot({
+    id: 'ext20-hotspot',
+    name: '热点 · 第 3 场峰值',
+    x: 655,
+    y: 306,
+    width: 44,
+    height: 44,
+    label: '峰值场 31.8 万',
+    tip: '第 3 场 GMV 31.8 万，为四场最高：场观 12 万、平均停留 1 分 18 秒、客单价 186 元，老客召回贡献了 38% 成交。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'top',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  // 右侧：两张复盘翻转卡
+  const liveFlip1 = flip({
+    id: 'ext20-flip-1',
+    name: '翻转卡片 · 复盘一 流量从哪来',
+    x: 1040,
+    y: 204,
+    width: 770,
+    height: 190,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17,
+    hint: '点击翻面看答案',
+    front: {
+      title: '复盘 1 · 流量从哪来',
+      body: '第 3 场 GMV 31.8 万是四场最高，它的流量结构有什么不同？先猜一猜，再翻面。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.cyan,
+    },
+    back: {
+      title: '答案：自然流量 + 老客召回',
+      body: '第 3 场把 60% 预算投给老客召回与短视频预热，自然流量占比从 18% 升到 34%，获客成本反而下降 22%。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+  const liveFlip2 = flip({
+    id: 'ext20-flip-2',
+    name: '翻转卡片 · 复盘二 转化靠什么',
+    x: 1040,
+    y: 410,
+    width: 770,
+    height: 190,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17,
+    hint: '点击翻面看答案',
+    front: {
+      title: '复盘 2 · 转化靠什么',
+      body: '同样 12 万场观，为什么第 1 场只卖了 18.2 万？请从停留时长与机制两方面回答。',
+      background: '#1A1A45',
+      color: C.text,
+      accent: C.purpleSoft,
+    },
+    back: {
+      title: '答案：讲解节奏 + 限时机制',
+      body: '第 1 场平均停留 42 秒、没有倒计时逼单；第 3 场停留 1 分 18 秒，每 8 分钟一轮限量福利，下单率提升 1.7 倍。',
+      background: '#122D57',
+      color: C.text,
+      accent: C.cyan,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：复盘结论（初始隐藏，按钮切换）
+  const insightBtn = extBtn('ext20-insight-btn', '看复盘结论按钮', '看复盘结论', 1040, 620, 230, 56, {
+    primary: false,
+    iconName: 'eye',
+    fontSize: 20,
+  });
+  interact(insightBtn, 'click', [act.toggle('ext20-insight', 'fade'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(insightBtn);
+  const insightCard = group(
+    [
+      cardBg('ext20-insight-bg', '复盘结论卡底板', 0, 0, 520, 200, { accent: C.amber, radius: 18, glowColor: C.amber }),
+      t({
+        id: 'ext20-insight-title',
+        name: '复盘结论标题',
+        x: 22,
+        y: 14,
+        width: 480,
+        height: 34,
+        text: '复盘结论：三件事决定直播 GMV',
+        style: { fontSize: 21, fontWeight: 700, color: C.amberSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext20-insight-body',
+        name: '复盘结论正文',
+        x: 22,
+        y: 54,
+        width: 478,
+        height: 132,
+        text: '① 预热与召回决定场观质量；② 停留时长决定点击率；③ 限时机制决定下单率。下一场把「老客召回 + 每 8 分钟一轮福利」固定成 SOP。',
+        style: { fontSize: 17, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+      }),
+    ],
+    { id: 'ext20-insight', name: '复盘结论卡（初始隐藏）', x: 1290, y: 620, width: 520, height: 200, visible: false },
+  );
+
+  // 左下：三个关键指标胶囊
+  const kpiDefs = [
+    { id: 'ext20-kpi-1', text: '第 3 场场观 12 万', color: C.cyan },
+    { id: 'ext20-kpi-2', text: '平均停留 1 分 18 秒', color: C.purpleSoft },
+    { id: 'ext20-kpi-3', text: '客单价 186 元', color: C.green },
+  ] as const;
+  const kpiNodes = kpiDefs.map((item, index) =>
+    extPill(item.id, `直播关键指标 · ${item.text}`, 110 + index * 310, 704, 280, 72, item.text, item.color, { bg: '#0F2544', fontSize: 21 }),
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.toggle('ext20-insight', 'fade')], { key: 'i' });
+
+  add(p, liveChart, chartNote, peakHotspot, liveFlip1, liveFlip2, insightBtn, insightCard, ...kpiNodes);
+  const footer = addFooterNav(p, 'ext20', { prevId: 'pd-ext-19', nextId: 'pd-ext-21', nextHint: '下一节 · 大促备战顺序连点' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(liveChart, 'chartReveal', { startMode: 'delay', delay: 260, duration: 1100 });
+  animate(chartNote, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 480 });
+  animate(peakHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(liveFlip1, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(liveFlip2, 'slideInRight', { startMode: 'withPrev', delay: 80, duration: 600 });
+  animate(insightBtn, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  kpiNodes.forEach((node, index) => animate(node, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 70, duration: 520 }));
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 20 页用四场直播的数据做一次拆解。左侧柱状图显示四场直播 GMV：第 1 场 18.2 万、第 2 场 26.4 万、第 3 场 31.8 万、第 4 场 24.6 万，第 3 场是峰值，点击图上热点可以看到它的场观 12 万、平均停留 1 分 18 秒、客单价 186 元，老客召回贡献了 38% 成交。右侧两张翻转卡先让学生猜、再翻面核对：复盘一讲流量结构——第 3 场把 60% 预算投给老客召回与短视频预热，自然流量占比从 18% 升到 34%，获客成本下降 22%；复盘二讲转化节奏——第 1 场平均停留只有 42 秒且没有倒计时逼单，第 3 场每 8 分钟一轮限量福利，下单率提升 1.7 倍。点击「看复盘结论」或按 I 键，展开三句话结论：预热与召回决定场观质量、停留时长决定点击率、限时机制决定下单率。左下角三枚指标胶囊是第 3 场的关键读数，方便对比。',
+    goal: '用「流量结构—停留时长—下单机制」三步法拆解直播带货 GMV，并提炼可复用的直播 SOP。',
+    points: [
+      '四场直播 GMV：18.2 / 26.4 / 31.8 / 24.6 万，第 3 场峰值，第 4 场回落。',
+      '流量结构：第 3 场 60% 预算投向老客召回与短视频预热，自然流量占比 18% → 34%，获客成本 -22%。',
+      '转化节奏：第 1 场停留 42 秒、无逼单；第 3 场停留 1 分 18 秒、每 8 分钟一轮限量福利，下单率提升 1.7 倍。',
+      '复盘结论：预热与召回决定场观质量，停留时长决定点击率，限时机制决定下单率——把「老客召回 + 每 8 分钟福利」写成 SOP。',
+    ],
+    question: '如果下一场预算不变，你会把预算从「投流」挪多少到「老客召回」？用什么指标验证效果？',
+    answer: '可先挪 20%–30% 到老客召回与短视频预热；用自然流量占比、获客成本、平均停留时长与下单率四个指标对比，若获客成本下降且 GMV 不降，就继续加码。',
+    operation:
+      '点击图表上的「峰值场 31.8 万」热点查看第 3 场数据；点击右侧两张翻转卡查看流量结构与转化节奏的答案；点击「看复盘结论」或按 I 键展开结论卡；按 F 键切换全屏；点击「下一页」进入第 21 页大促备战顺序连点。',
+    transition: '直播看的是单场节奏，大促看的是整月节奏。进入第 21 页大促备战顺序连点。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 21 大促备战顺序连点（玩法）
+
+function buildExt21PromoSequence(): Page {
+  const p = page('pd-ext-21', '大促备战顺序连点', { type: 'gradient', color: C.bgDeep, color2: '#0A1932', angle: 140 });
+  addGrid(p, 'ext21');
+  const header = addHeader(p, 'ext21', 'SEQUENCE GAME · 顺 序 连 点', '大促备战顺序连点：五步按对才算通关', '21', 1400);
+
+  // 规则卡
+  const ruleCard = group(
+    [
+      cardBg('ext21-rule-bg', '连点规则卡底板', 0, 0, 1700, 120, { accent: C.cyan, radius: 20 }),
+      t({
+        id: 'ext21-rule-title',
+        name: '连点规则标题',
+        x: 28,
+        y: 12,
+        width: 500,
+        height: 38,
+        text: '连点规则',
+        style: { fontSize: 24, fontWeight: 700, color: C.cyan, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext21-rule-desc',
+        name: '连点规则说明',
+        x: 28,
+        y: 52,
+        width: 1644,
+        height: 56,
+        text: '按正确顺序依次点击下方 5 张卡片：点对一张进度 +1 并亮起 ✓；点错会清空全部 ✓，请从第 1 步重新开始。提示：五步顺序藏在第 19 页「大促节奏排序」与左下角翻转卡里。',
+        style: { fontSize: 18, fontWeight: 400, color: C.textSoft, lineHeight: 1.5, wrap: true },
+      }),
+    ],
+    { id: 'ext21-rule-card', name: '连点规则卡', x: 110, y: 204, width: 1700, height: 120 },
+  );
+
+  // 五步卡片按钮
+  const stepDefs = [
+    { no: '01', title: '选品', icon: 'search', accent: C.cyan },
+    { no: '02', title: '测款', icon: 'flask', accent: C.purpleSoft },
+    { no: '03', title: '蓄水', icon: 'cloud', accent: C.amber },
+    { no: '04', title: '爆发', icon: 'rocket', accent: C.green },
+    { no: '05', title: '复盘', icon: 'rotate', accent: C.cyan },
+  ] as const;
+
+  const stepButtons = stepDefs.map((step, index) => {
+    const button = extBtn(`ext21-btn-${index + 1}`, `大促步骤卡片 · ${step.title}`, `${step.no} ${step.title}`, 110 + index * 344, 370, 320, 140, {
+      primary: true,
+      accent: step.accent,
+      iconName: step.icon,
+      fontSize: 28,
+    });
+    const correctActions = [
+      act.addVar('pd_promo_progress', '1'),
+      act.hide('ext21-wrong', 'fade'),
+      act.show(`ext21-done-${index + 1}`, 'pop'),
+      act.audio('pulse-sfx-chime', false),
+      act.branch(
+        when('pd_promo_progress', 'gte', '5'),
+        [act.show('ext21-success', 'pop'), act.show('ext21-confetti', 'none'), act.audio('pulse-sfx-sparkle', false)],
+        [],
+      ),
+    ];
+    const wrongActions = [
+      act.setVar('pd_promo_progress', '0'),
+      ...stepDefs.map((_, i) => act.hide(`ext21-done-${i + 1}`, 'fade')),
+      act.hide('ext21-success', 'fade'),
+      act.hide('ext21-confetti', 'fade'),
+      act.show('ext21-wrong', 'fade'),
+      act.audio('pulse-sfx-chime', false),
+    ];
+    // 进度等于当前步骤序号 → 点对；进度大于序号 → 这一步已完成，忽略重复点击；否则点错重置
+    interact(button, 'click', [
+      act.branch(when('pd_promo_progress', 'eq', String(index)), correctActions, [
+        act.branch(when('pd_promo_progress', 'gt', String(index)), [], wrongActions),
+      ]),
+    ]);
+    return button;
+  });
+
+  // 每步完成 ✓ 徽标（初始隐藏）
+  const doneBadges = stepDefs.map((step, index) => {
+    const badgeNode = extPill(`ext21-done-${index + 1}`, `${step.no} 完成徽标（初始隐藏）`, 110 + index * 344 + 100, 522, 130, 44, '✓ 完成', '#A7F3D0', {
+      bg: '#0C3A32',
+      fontSize: 18,
+      weight: 700,
+      radius: 22,
+    });
+    badgeNode.visible = false;
+    return badgeNode;
+  });
+
+  const progressText = extPill(
+    'ext21-progress',
+    '连点进度（动态）',
+    110,
+    594,
+    400,
+    52,
+    '已完成：{{pd_promo_progress}} / 5 步',
+    C.cyanSoft,
+    { bg: '#102A4C', fontSize: 23, weight: 700, radius: 14 },
+  );
+  const wrongText = extPill(
+    'ext21-wrong',
+    '顺序错误提示（初始隐藏）',
+    528,
+    594,
+    680,
+    52,
+    '顺序不对：进度已重置，请从「01 选品」重新开始。',
+    '#FCA5A5',
+    { bg: '#3A1414', fontSize: 20, weight: 600, radius: 14 },
+  );
+  wrongText.visible = false;
+  const restartBtn = extBtn('ext21-restart', '重新开始按钮', '重新开始', 1410, 594, 200, 52, {
+    primary: false,
+    iconName: 'refresh',
+    fontSize: 19,
+  });
+  interact(restartBtn, 'click', [act.setVar('pd_promo_progress', '0'), act.resetPage()]);
+
+  // 左下：顺序线索翻转卡
+  const clueFlip = flip({
+    id: 'ext21-flip',
+    name: '翻转卡片 · 顺序线索',
+    x: 110,
+    y: 672,
+    width: 560,
+    height: 204,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17,
+    hint: '点击翻面看线索',
+    front: {
+      title: '顺序线索 · 先别急着点',
+      body: '选品、测款、蓄水、爆发、复盘五步，\n哪一步该排第一？\n先小组讨论 20 秒，再点击翻面核对线索。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.cyan,
+    },
+    back: {
+      title: '线索：先选对货，再测数据',
+      body: '选品 → 测款 → 蓄水 → 爆发 → 复盘：\n先选品再测款，用蓄水蓄客，\n爆发结束后立刻复盘沉淀 SOP。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：通关横幅（初始隐藏）
+  const successBanner = group(
+    [
+      cardBg('ext21-success-bg', '通关横幅底板', 0, 0, 1110, 204, { accent: C.green, radius: 22, glowColor: C.green }),
+      t({
+        id: 'ext21-success-title',
+        name: '通关横幅标题',
+        x: 32,
+        y: 24,
+        width: 1046,
+        height: 54,
+        text: '流程通关！大促备战五步全部正确',
+        style: { fontSize: 34, fontWeight: 700, color: C.greenSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext21-success-sub',
+        name: '通关横幅说明',
+        x: 32,
+        y: 92,
+        width: 1046,
+        height: 84,
+        text: '选品 → 测款 → 蓄水 → 爆发 → 复盘：每一步都在为下一步蓄能。点错重置、点对累加，变量的进度与条件分支就是最简单的状态机。',
+        style: { fontSize: 20, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+      }),
+    ],
+    { id: 'ext21-success', name: '通关横幅（初始隐藏）', x: 700, y: 672, width: 1110, height: 204, visible: false },
+  );
+  const confetti = effect({
+    id: 'ext21-confetti',
+    name: '通关彩带粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'confetti',
+    colors: [C.cyan, C.purpleSoft, C.green, C.amber],
+    count: 44,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, ruleCard, ...stepButtons, ...doneBadges, progressText, wrongText, restartBtn, clueFlip, successBanner, confetti);
+  const footer = addFooterNav(p, 'ext21', { prevId: 'pd-ext-20', nextId: 'pd-ext-22', nextHint: '下一节 · 订单速算打地鼠' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(ruleCard, 'riseIn', { startMode: 'delay', delay: 260, duration: 560 });
+  stepButtons.forEach((button, index) => animate(button, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 140 : 70, duration: 540 }));
+  animate(progressText, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 480 });
+  animate(restartBtn, 'riseIn', { startMode: 'withPrev', delay: 80, duration: 500 });
+  animate(clueFlip, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 540 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 21 页是大促备战「顺序连点」小游戏。规则很简单：把五张卡片按正确顺序依次点击——选品、测款、蓄水、爆发、复盘。点对一张，进度条加 1 并亮起「✓ 完成」；点错任何一张，进度会清零、全部 ✓ 消失，并提示从「01 选品」重新开始。变量 pd_promo_progress 记录已完成步数，每次点击先 +1，再用条件分支判断是否达到 5 步：达到就弹出通关横幅并播放彩带粒子，这就是一个最简单的状态机。可以让学生分成两组比赛，看哪一组更快通关；也可以追问：为什么「复盘」排在最后却最重要？左下角翻转卡给出顺序线索，点开即可核对；点错后点击「重新开始」会清零变量并重建本页。',
+    goal: '通过顺序连点游戏熟悉大促备战五步流程，并理解「变量累加 + 条件分支」如何实现一个状态机。',
+    points: [
+      '正确顺序：01 选品 → 02 测款 → 03 蓄水 → 04 爆发 → 05 复盘。',
+      '点对：pd_promo_progress +1、当前卡片亮起 ✓、播放提示音；第 5 步完成时弹出通关横幅与彩带粒子。',
+      '点错：进度清零、全部 ✓ 消失、隐藏通关横幅，并提示从「01 选品」重新开始。',
+      '「重新开始」按钮会把 pd_promo_progress 设回 0 并调用 resetPage 重建本页。',
+      '业务含义：先选品再测款，用蓄水期蓄客，爆发后立刻复盘沉淀 SOP，顺序错了流量与库存都会错配。',
+    ],
+    question: '如果把「复盘」提前到「爆发」之前，会带来什么问题？',
+    answer: '爆发还没发生就没有数据可复盘，只能拍脑袋提炼经验；复盘必须在爆发之后，用真实的点击率、转化率与售后数据总结，才能形成下一轮可复用的 SOP。',
+    operation:
+      '按正确顺序依次点击 5 张步骤卡片，观察「已完成 x / 5 步」进度与 ✓ 徽标；故意点错一次，观察进度清零与错误提示；点击左下角翻转卡查看顺序线索；点击「重新开始」重置进度；按 F 键切换全屏；点击「下一页」进入第 22 页订单速算打地鼠。',
+    transition: '流程练熟之后，来算一笔订单账。进入第 22 页订单速算打地鼠。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 22 订单速算打地鼠（玩法）
+
+function buildExt22WhackMole(): Page {
+  const p = page('pd-ext-22', '订单速算打地鼠', { type: 'gradient', color: C.bgDeep, color2: '#0A1931', angle: 142 });
+  addGrid(p, 'ext22');
+  const header = addHeader(p, 'ext22', 'MINI GAME · 订 单 速 算', '订单速算打地鼠：算式得几，就敲几只', '22', 1400);
+
+  // 左侧题目卡
+  const formulaText = t({
+    id: 'ext22-formula',
+    name: '速算题目',
+    x: 28,
+    y: 72,
+    width: 544,
+    height: 100,
+    text: '48 ÷ 6 − 3 = ?',
+    style: { fontFamily: MONO, fontSize: 62, fontWeight: 700, color: C.amberSoft, align: 'center', valign: 'middle', lineHeight: 1.15, wrap: false },
+  });
+  const targetText = t({
+    id: 'ext22-target',
+    name: '目标数量',
+    x: 28,
+    y: 176,
+    width: 544,
+    height: 40,
+    text: '目标：敲击 5 只地鼠',
+    style: { fontSize: 25, fontWeight: 700, color: C.cyanSoft, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const statusText = extPill(
+    'ext22-status',
+    '已敲击数量（动态）',
+    28,
+    232,
+    544,
+    56,
+    '已敲击 {{pd_whack_hits}} / 5 只地鼠',
+    C.text,
+    { bg: '#0F2544', fontSize: 25, weight: 700, radius: 14 },
+  );
+  const verdictText = extPill(
+    'ext22-verdict',
+    '通关状态（动态）',
+    28,
+    300,
+    544,
+    52,
+    "{{if(pd_whack_hits >= 5, '达标！5 只全部命中', '还差 ' + (5 - pd_whack_hits) + ' 只')}}",
+    C.greenSoft,
+    { bg: '#0C2A3A', fontSize: 23, weight: 700, radius: 14 },
+  );
+  const whackHint = t({
+    id: 'ext22-hint',
+    name: '打地鼠规则说明',
+    x: 28,
+    y: 368,
+    width: 544,
+    height: 100,
+    text: '规则：先算出算式的得数，得几就敲几只地鼠。每敲中一只，计数 +1 并弹回洞里；敲满 5 只立即通关并撒彩带。点「重新开始」可重置计数并复原全部地鼠。',
+    style: { fontSize: 17.5, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+  });
+  const restartBtn = extBtn('ext22-restart', '重新开始打地鼠按钮', '重新开始', 28, 492, 240, 56, {
+    primary: true,
+    accent: C.amber,
+    iconName: 'rotate',
+    fontSize: 21,
+  });
+  interact(restartBtn, 'click', [act.setVar('pd_whack_hits', '0'), act.resetPage()]);
+  addPressFeel(restartBtn);
+
+  const questionPanel = group(
+    [
+      cardBg('ext22-panel-bg', '题目卡底板', 0, 0, 600, 600, { accent: C.amber, radius: 24, glowColor: C.amber }),
+      shape('rect', { id: 'ext22-panel-bar', name: '题目卡强调条', x: 28, y: 22, width: 6, height: 36, radius: 3, fill: { type: 'solid', color: C.amber } }),
+      t({
+        id: 'ext22-panel-title',
+        name: '题目卡标题',
+        x: 46,
+        y: 18,
+        width: 500,
+        height: 44,
+        text: '速算题目 · 巧算订单数',
+        style: { fontSize: 27, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      formulaText,
+      targetText,
+      statusText,
+      verdictText,
+      whackHint,
+      restartBtn,
+    ],
+    { id: 'ext22-panel', name: '速算题目卡', x: 110, y: 204, width: 600, height: 600 },
+  );
+
+  // 右侧：3 × 3 地鼠洞按钮（同一分组，通关时整组收起）
+  const moleIds = Array.from({ length: 9 }, (_, index) => `ext22-mole-${index + 1}`);
+  const moles = moleIds.map((moleId, index) => {
+    const col = index % 3;
+    const row = Math.floor(index / 3);
+    const mole = btn({
+      id: moleId,
+      name: `地鼠 ${String(index + 1).padStart(2, '0')}`,
+      x: 20 + col * 325,
+      y: 10 + row * 215,
+      width: 300,
+      height: 190,
+      label: `地鼠 ${String(index + 1).padStart(2, '0')}`,
+      icon: 'target',
+      iconPosition: 'left',
+      hoverEffect: 'scale',
+      style: {
+        background: '#3B2A16',
+        hoverBackground: '#5A3F22',
+        textColor: '#FDE68A',
+        fontSize: 28,
+        fontWeight: 700,
+        radius: 30,
+        borderColor: C.amber,
+        borderWidth: 2,
+        paddingX: 20,
+      },
+    });
+    const hitActions = [
+      act.addVar('pd_whack_hits', '1'),
+      act.hide(moleId, 'none'),
+      act.audio('pulse-sfx-chime', false),
+      act.branch(
+        when('pd_whack_hits', 'gte', '5'),
+        [
+          act.hide('ext22-moles', 'fade'),
+          act.show('ext22-success', 'pop'),
+          act.show('ext22-confetti', 'none'),
+          act.audio('pulse-sfx-sparkle', false),
+        ],
+        [],
+      ),
+    ];
+    // 通关后（>= 5）忽略继续点击，避免计数超过目标
+    interact(mole, 'click', hitActions, { condition: when('pd_whack_hits', 'lt', '5') });
+    return mole;
+  });
+  const moleBoard = group(moles, { id: 'ext22-moles', name: '3×3 地鼠盘面', x: 790, y: 200, width: 1020, height: 660 });
+
+  // 通关横幅（初始隐藏，出现在地鼠盘面中央）
+  const successBanner = group(
+    [
+      cardBg('ext22-success-bg', '通关横幅底板', 0, 0, 950, 220, { accent: C.green, radius: 24, glowColor: C.green }),
+      t({
+        id: 'ext22-success-title',
+        name: '通关横幅标题',
+        x: 32,
+        y: 24,
+        width: 886,
+        height: 60,
+        text: '通关！48 ÷ 6 − 3 = 5',
+        style: { fontFamily: MONO, fontSize: 42, fontWeight: 700, color: C.greenSoft, align: 'center', valign: 'middle', lineHeight: 1.2, wrap: false },
+      }),
+      t({
+        id: 'ext22-success-sub',
+        name: '通关横幅说明',
+        x: 32,
+        y: 96,
+        width: 886,
+        height: 96,
+        text: '先除后减：48 ÷ 6 = 8，8 − 3 = 5 —— 敲中 5 只地鼠，不多不少。每一次点击都在累加变量 pd_whack_hits，达到目标后用条件分支弹出通关横幅。',
+        style: { fontSize: 19, fontWeight: 400, color: C.textSoft, align: 'center', lineHeight: 1.6, wrap: true },
+      }),
+    ],
+    { id: 'ext22-success', name: '通关横幅（初始隐藏）', x: 810, y: 410, width: 950, height: 220, visible: false },
+  );
+  const confetti = effect({
+    id: 'ext22-confetti',
+    name: '通关彩带粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'confetti',
+    colors: [C.amber, C.cyan, C.green, C.purpleSoft],
+    count: 46,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, questionPanel, moleBoard, successBanner, confetti);
+  const footer = addFooterNav(p, 'ext22', { prevId: 'pd-ext-21', nextId: 'pd-ext-23', nextHint: '下一节 · 代码与拓展舱' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(questionPanel, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(formulaText, 'breathe', { startMode: 'withPrev', delay: 120, duration: 2600 });
+  moles.forEach((mole, index) => animate(mole, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 140 : 50, duration: 480 }));
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 22 页是「订单速算打地鼠」小游戏。左侧题目是 48 ÷ 6 − 3 = ?，按先除后减的顺序：48 ÷ 6 = 8，8 − 3 = 5，所以目标数量是 5 只地鼠。右侧 3×3 一共 9 只地鼠，每敲中一只就把它弹回洞里，同时变量 pd_whack_hits 加 1，左侧「已敲击 x / 5 只地鼠」与「还差几只」实时更新；敲到第 5 只时条件分支命中，剩余地鼠全部收起、弹出通关横幅并撒下彩带粒子。如果学生对算式不确定，可以提示他把乘除先算、再算加减；也可以反过来问：如果题目是 48 ÷ (6 − 3) 呢？答案会变成 16，就超过了 9 只地鼠的范围——正好复习运算顺序。点击「重新开始」会把计数清零并复原全部地鼠，可以再挑战一次，也可以换成自己出的算式。',
+    goal: '用「得数即数量」的打地鼠游戏巩固四则混合运算顺序，同时体验变量累加、动态文本与条件分支的配合。',
+    points: [
+      '算式 48 ÷ 6 − 3：先算除法 48 ÷ 6 = 8，再算减法 8 − 3 = 5，目标是敲 5 只地鼠。',
+      '每敲中一只：隐藏该地鼠并累加 pd_whack_hits；左侧显示「已敲击 x / 5 只」与还差几只。',
+      '达到 5 只时条件分支命中：剩余地鼠全部收起、弹出通关横幅、播放彩带粒子与提示音。',
+      '对比追问：48 ÷ (6 − 3) = 16，说明运算顺序不同结果差很多，括号会改变优先级。',
+      '「重新开始」会调用 setVariable 把 pd_whack_hits 设回 0，再 resetPage 复原 9 只地鼠。',
+    ],
+    question: '为什么敲满 5 只之后，第 6 次点击就不会再增加计数了？',
+    answer: '因为第 5 只命中时条件分支把所有剩余地鼠都隐藏了，隐藏的节点收不到点击事件，所以计数不会继续增加；这保证了「得数 = 数量」不多不少。',
+    operation:
+      '先口算 48 ÷ 6 − 3，再依次点击右侧地鼠；观察左侧「已敲击 x / 5 只地鼠」与「还差 x 只」的变化；敲满 5 只触发通关横幅与彩带；点击「重新开始」重置计数并复原地鼠；按 F 键切换全屏；点击「下一页」进入第 23 页代码与拓展舱。',
+    transition: '玩完算术游戏，我们换一种「算法」：用代码把指标算出来。进入第 23 页拓展舱。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 23 章节 · 代码与拓展舱（扩展章节 08）
+
+function buildExt23TechChapter(): Page {
+  const p = page('pd-ext-23', '章节 · 代码与拓展舱', { type: 'gradient', color: C.bgDeep, color2: '#0B1834', angle: 138 });
+  addGrid(p, 'ext23');
+  const header = addHeader(p, 'ext23', 'CHAPTER 08 · 拓 展 舱', '拓展复盘：写得出代码，讲得清业务', '23', 1400);
+
+  const orbit = shape('ellipse', {
+    id: 'ext23-orbit',
+    name: '章节序号光环',
+    x: 105,
+    y: 147,
+    width: 440,
+    height: 440,
+    fill: { type: 'none' },
+    stroke: { color: C.purpleSoft, width: 2, opacity: 0.2 },
+  });
+  const bigNo = t({
+    id: 'ext23-big-no',
+    name: '章节大号序号 08',
+    x: 110,
+    y: 232,
+    width: 430,
+    height: 270,
+    text: '08',
+    opacity: 0.32,
+    style: { fontFamily: MONO, fontSize: 230, fontWeight: 700, color: C.purpleSoft, valign: 'middle', lineHeight: 1, wrap: false },
+  });
+  const accentBar = shape('rect', {
+    id: 'ext23-accent-bar',
+    name: '章节强调竖条',
+    x: 552,
+    y: 262,
+    width: 6,
+    height: 210,
+    radius: 3,
+    fill: { type: 'linear', color: C.purpleSoft, color2: C.cyan, angle: 90 },
+  });
+  const chapterTitle = t({
+    id: 'ext23-chapter-title',
+    name: '章节主标题',
+    x: 584,
+    y: 258,
+    width: 1100,
+    height: 70,
+    text: '写得出代码，讲得清业务',
+    style: { fontSize: 46, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.25, wrap: false },
+  });
+  const chapterDesc = t({
+    id: 'ext23-chapter-desc',
+    name: '章节说明',
+    x: 584,
+    y: 336,
+    width: 1100,
+    height: 94,
+    text: '最后一段旅程：读两段代码，验证指标是怎么算出来的；看教育与跨行业看板，把方法迁移出去；再用一次限时寻宝与现场投票收束复盘。本舱共 7 页（第 23–29 页）。',
+    style: { fontSize: 23, fontWeight: 400, color: C.textSoft, lineHeight: 1.62, wrap: true },
+  });
+  const goalDefs = [
+    { id: 'ext23-goal-1', text: '代码算指标', color: C.cyan },
+    { id: 'ext23-goal-2', text: '跨行业看板', color: C.purpleSoft },
+    { id: 'ext23-goal-3', text: '寻宝与投票', color: C.green },
+  ] as const;
+  const goalNodes = goalDefs.map((item, index) =>
+    extPill(item.id, `章节目标 · ${item.text}`, 584 + index * 316, 452, 296, 56, item.text, item.color, { bg: '#0F2544', fontSize: 22 }),
+  );
+
+  const chapterHotspot = hotspot({
+    id: 'ext23-hotspot',
+    name: '热点 · 拓展目标',
+    x: 116,
+    y: 508,
+    width: 48,
+    height: 48,
+    label: '拓展目标',
+    tip: '代码不是目的：读懂代码，是为了确认每个数字是怎么算出来的，也能在面试或跨部门沟通时问出关键的那一行。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'bottom',
+    pulse: true,
+    tipWidth: 320,
+  });
+
+  const taskCard = group(
+    [
+      cardBg('ext23-task-bg', '拓展任务卡底板', 0, 0, 1060, 236, { accent: C.purpleSoft, radius: 20, glowColor: C.purpleSoft }),
+      icon({
+        id: 'ext23-task-icon',
+        name: '拓展任务图标',
+        x: 24,
+        y: 20,
+        width: 48,
+        height: 48,
+        icon: 'cpu',
+        color: C.purpleSoft,
+        strokeWidth: 2,
+        background: { type: 'solid', color: C.purpleSoft, opacity: 0.14 },
+        radius: 13,
+      }),
+      t({
+        id: 'ext23-task-title',
+        name: '拓展任务标题',
+        x: 88,
+        y: 18,
+        width: 700,
+        height: 44,
+        text: '本舱 3 项拓展任务',
+        style: { fontSize: 27, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext23-task-line-1',
+        name: '拓展任务一',
+        x: 24,
+        y: 84,
+        width: 1012,
+        height: 40,
+        text: '① 在第 24 页读代码，预测 console.log 的输出并作答。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      t({
+        id: 'ext23-task-line-2',
+        name: '拓展任务二',
+        x: 24,
+        y: 130,
+        width: 1012,
+        height: 40,
+        text: '② 在第 25 页补全漏斗转化率，理解埋点三要素。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      t({
+        id: 'ext23-task-line-3',
+        name: '拓展任务三',
+        x: 24,
+        y: 176,
+        width: 1012,
+        height: 40,
+        text: '③ 在第 28 页 90 秒内找到 3 条关键数据线索，并在第 29 页投票。',
+        style: { fontSize: 21, fontWeight: 500, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+    ],
+    { id: 'ext23-task', name: '拓展任务卡（初始隐藏）', x: 584, y: 532, width: 1060, height: 236, visible: false },
+  );
+
+  const taskBtn = extBtn('ext23-task-btn', '领取拓展任务按钮', '领取拓展任务', 584, 794, 280, 58, {
+    primary: true,
+    accent: C.purpleSoft,
+    iconName: 'cpu',
+    fontSize: 21,
+  });
+  const promptText = t({
+    id: 'ext23-prompt',
+    name: '领取任务提示',
+    x: 884,
+    y: 806,
+    width: 740,
+    height: 34,
+    text: '点击按钮领取 3 项拓展任务，再进入第 24 页代码教学。',
+    style: { fontSize: 18, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const sparkles = effect({
+    id: 'ext23-sparkles',
+    name: '拓展星光粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'sparkles',
+    colors: [C.purpleSoft, C.cyan, C.green],
+    count: 26,
+    speed: 0.8,
+    size: 0.8,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  interact(taskBtn, 'click', [act.toggle('ext23-task', 'fade'), act.toggle('ext23-sparkles', 'none'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(taskBtn);
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, orbit, bigNo, accentBar, chapterTitle, chapterDesc, ...goalNodes, chapterHotspot, taskCard, taskBtn, promptText, sparkles);
+  const footer = addFooterNav(p, 'ext23', { prevId: 'pd-ext-22', nextId: 'pd-ext-24', nextHint: '下一节 · 代码教学 · 指标计算' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(orbit, 'breathe', { startMode: 'delay', delay: 260, duration: 3200 });
+  animate(bigNo, 'zoomIn', { startMode: 'withPrev', delay: 120, duration: 640 });
+  animate(accentBar, 'wipeIn', { startMode: 'withPrev', delay: 80, duration: 600 });
+  animate(chapterTitle, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(chapterDesc, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 520 });
+  goalNodes.forEach((node, index) => animate(node, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 70, duration: 520 }));
+  animate(chapterHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(taskBtn, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 520 });
+  animate(promptText, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 480 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '进入最后一个章节「拓展舱」，全课第 23 页。前面的章节讲了产品数据、商业汇报与电商实战，这一章把视野再往外推：第 24 页读一段 JavaScript 代码，预测次日留存的计算结果；第 25 页读漏斗埋点代码，补全转化率并记住埋点三要素；第 26 页看教育行业的学情看板与教学动作配对；第 27 页用标签页对比教育、制造、本地生活与医疗四个行业的看板口径；第 28 页限时数据热点寻宝，90 秒找到 3 条线索；第 29 页复盘与现场投票，把全场收束到下一步行动。三项拓展任务写在任务卡里，点击「领取拓展任务」展开，再点一次收起，展开时会有星光粒子。',
+    goal: '引出第 8 章「拓展舱」，把数据能力继续延伸到代码验证、跨行业迁移与复盘投票。',
+    points: [
+      '拓展舱共 7 页（第 23–29 页）：代码教学两页、教育与跨行业看板两页、限时寻宝一页、复盘与投票一页。',
+      '三项拓展任务：预测代码输出、补全漏斗转化率、限时找到 3 条线索并参与投票。',
+      '代码教学目标：能读懂「把事件整理成指标」的最小实现，而不只是会调用函数。',
+      '交互提示：点击「拓展目标」热点看学习目标；点击「领取拓展任务」切换任务卡并播放星光粒子。',
+    ],
+    question: '为什么不直接看结果，而要亲自读一遍代码？',
+    answer: '代码能暴露口径：用了哪个字段、如何去重、分母是谁。读一遍就能判断这个数字能不能信、能不能和其他团队对齐，也能在面试或评审时提出关键问题。',
+    operation:
+      '点击左下角「拓展目标」热点查看说明；点击「领取拓展任务」展开任务卡并播放星光粒子与提示音，再次点击收起；按 F 键切换全屏；点击「下一页」进入第 24 页代码教学。',
+    transition: '先看一段「算留存」的代码。进入第 24 页代码教学 · 指标计算。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 24 代码教学 · 指标计算
+
+function buildExt24CodeMetric(): Page {
+  const p = page('pd-ext-24', '代码教学 · 指标计算', { type: 'gradient', color: C.bgDeep, color2: '#0A1930', angle: 138 });
+  addGrid(p, 'ext24');
+  const header = addHeader(p, 'ext24', 'CODE LAB · 代 码 教 学 01', '代码教学：用一段 JS 算出次日留存', '24', 1320);
+
+  // 左侧：次日留存计算代码
+  const retentionCode = [
+    '// 1) 原始事件：谁在哪一天活跃过',
+    'const events = [',
+    "  { user: 'u1', day: 'D1' },",
+    "  { user: 'u1', day: 'D2' },",
+    "  { user: 'u2', day: 'D1' },",
+    '];',
+    '// 2) 按天去重，得到两天的活跃用户集合',
+    "const day1 = new Set(events.filter((e) => e.day === 'D1').map((e) => e.user));",
+    "const day2 = new Set(events.filter((e) => e.day === 'D2').map((e) => e.user));",
+    '// 3) 数一数 D1 用户里有多少人在 D2 仍活跃',
+    'let kept = 0;',
+    'day1.forEach((user) => { if (day2.has(user)) kept += 1; });',
+    '// 4) 次日留存 = 留存人数 ÷ D1 活跃用户数',
+    'const retention = Math.round((kept / day1.size) * 100);',
+    'console.log(retention); // 输出：？',
+  ].join('\n');
+  const retentionBlock = codeBlock({
+    id: 'ext24-code',
+    name: '次日留存计算代码',
+    x: 110,
+    y: 204,
+    width: 900,
+    height: 520,
+    language: 'javascript',
+    filename: 'retention.js',
+    code: retentionCode,
+    showHeader: true,
+    showLineNumbers: true,
+    wrap: false,
+    highlightLines: [12, 14],
+    style: {
+      background: C.codeBg,
+      headerBg: '#0B1B33',
+      headerColor: C.cyanSoft,
+      textColor: '#D9F1FF',
+      lineNumberColor: '#4B6B8C',
+      accent: C.amber,
+      fontSize: 15,
+      lineHeight: 1.55,
+      radius: 18,
+      padding: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右侧：读代码预测输出（计分）
+  const outputQuiz = quiz({
+    id: 'ext24-quiz',
+    name: '代码输出预测选择题',
+    x: 1050,
+    y: 204,
+    width: 760,
+    height: 480,
+    prefix: '读代码 · 预测输出',
+    question: '这段代码最后会输出什么？',
+    options: [
+      { id: 'ext24-quiz-opt-1', text: '25', correct: false },
+      { id: 'ext24-quiz-opt-2', text: '50', correct: true },
+      { id: 'ext24-quiz-opt-3', text: '100', correct: false },
+      { id: 'ext24-quiz-opt-4', text: '报错：day1 不是数组', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'pd_code_answer',
+    explanation: 'day1 = {u1, u2}（2 人），day2 = {u1}（1 人），kept = 1，1 ÷ 2 × 100 = 50 → 输出 50。',
+    correctText: '答对了！输出 50。',
+    wrongText: '再数一遍：day1 有 u1、u2 两人，day2 只有 u1。',
+    style: {
+      questionColor: C.text,
+      textColor: '#E1ECFA',
+      cardBg: C.card,
+      cardBorder: C.line,
+      optionBg: '#142640',
+      optionHoverBg: '#1B3354',
+      accent: C.cyan,
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      fontSize: 20,
+      questionSize: 26,
+      radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  const outputStatus = t({
+    id: 'ext24-status',
+    name: '代码作答状态（动态）',
+    x: 1050,
+    y: 700,
+    width: 760,
+    height: 50,
+    text:
+      "{{if(pd_code_answer == 'correct', '✓ 答对了：console.log 输出 50', if(pd_code_answer == 'wrong', '再数一遍：day1 有 u1、u2，day2 只有 u1', '先读代码，再点击右侧选项作答'))}}",
+    style: { fontSize: 20, fontWeight: 600, color: C.amberSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const thinkTip = t({
+    id: 'ext24-tip',
+    name: '代码教学思考题',
+    x: 1050,
+    y: 766,
+    width: 760,
+    height: 112,
+    text: '思考：如果分母改用 day2.size 会得到什么？100%——这就是「留存率」与「回访率」口径的差别：分母必须是同一批人（D1 活跃用户）。',
+    style: { fontSize: 17.5, fontWeight: 400, color: C.textMuted, lineHeight: 1.62, wrap: true },
+  });
+
+  // 左下：运行按钮 + 隐藏的结果卡
+  const runBtn = extBtn('ext24-run', '运行看结果按钮', '运行看结果', 110, 744, 240, 56, {
+    primary: true,
+    accent: C.green,
+    iconName: 'play',
+    fontSize: 21,
+  });
+  interact(runBtn, 'click', [act.toggle('ext24-result', 'fade'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(runBtn);
+  const resultCard = group(
+    [
+      cardBg('ext24-result-bg', '运行结果卡底板', 0, 0, 640, 140, { accent: C.green, radius: 18, glowColor: C.green }),
+      t({
+        id: 'ext24-result-title',
+        name: '运行结果标题',
+        x: 24,
+        y: 14,
+        width: 592,
+        height: 40,
+        text: 'console.log 输出：50',
+        style: { fontFamily: MONO, fontSize: 26, fontWeight: 700, color: C.greenSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext24-result-body',
+        name: '运行结果说明',
+        x: 24,
+        y: 58,
+        width: 592,
+        height: 68,
+        text: 'day1.size = 2，kept = 1 → 1 ÷ 2 × 100 = 50。day2 里的新用户不计入分子，只影响 D2 的活跃规模。',
+        style: { fontSize: 17.5, fontWeight: 400, color: C.textSoft, lineHeight: 1.55, wrap: true },
+      }),
+    ],
+    { id: 'ext24-result', name: '运行结果卡（初始隐藏）', x: 370, y: 744, width: 640, height: 140, visible: false },
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, retentionBlock, outputQuiz, outputStatus, thinkTip, runBtn, resultCard);
+  const footer = addFooterNav(p, 'ext24', { prevId: 'pd-ext-23', nextId: 'pd-ext-25', nextHint: '下一节 · 代码教学 · 漏斗埋点' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(retentionBlock, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(outputQuiz, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(outputStatus, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 500 });
+  animate(thinkTip, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 500 });
+  animate(runBtn, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 24 页进入代码教学第一段：用一段 15 行的 JavaScript 计算次日留存。代码分四步：第一步拿到原始事件，u1 在 D1 和 D2 都活跃，u2 只在 D1 活跃；第二步用 Set 按天去重，day1 = {u1, u2}、day2 = {u1}；第三步遍历 day1，数出在 day2 里仍然活跃的人数 kept = 1；第四步用 kept 除以 day1.size 再乘 100，得到 50，所以 console.log 输出 50。右侧是一道计分选择题，让学生先预测输出再作答；点击「运行看结果」会展开结果卡，写明 day1.size = 2、kept = 1。右下方留了一个思考题：如果分母换成 day2.size 会得到 100%，那就变成了「回访率」而不是留存率——分母必须是同一批 D1 用户。讲解时可以顺带强调 Math.round 与 Set 去重两个小细节。',
+    goal: '能逐行读懂「事件 → 去重 → 计数 → 留存率」的最小代码实现，并预测输出、说清分母口径。',
+    points: [
+      '四步结构：原始事件 events → Set 按天去重 → 遍历 day1 统计 kept → kept ÷ day1.size × 100。',
+      'day1 = {u1, u2}、day2 = {u1}、kept = 1，Math.round(1 ÷ 2 × 100) = 50，输出 50。',
+      'Set 会自动去重，同一用户同一天多次活跃只算 1 人。',
+      '分母必须是 D1 的活跃用户数；换成 day2.size 得到的是「回访率」，口径完全不同。',
+    ],
+    question: '如果 day2 里多了一个新用户 u3（只在 D2 活跃），输出会变吗？',
+    answer: '不会：kept 仍然只数 day1 里在 day2 仍活跃的人（u1），day1.size 仍是 2，所以输出还是 50；u3 只会改变 D2 的活跃规模，不影响次日留存分子与分母。',
+    operation:
+      '先读左侧代码并在右侧选择题预测输出；点击「运行看结果」展开结果卡；点击「下一页」进入第 25 页漏斗埋点；按 F 键切换全屏。',
+    transition: '留存算完，再看一段更常用的代码：用埋点日志算漏斗转化率。进入第 25 页。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 25 代码教学 · 漏斗埋点
+
+function buildExt25CodeFunnel(): Page {
+  const p = page('pd-ext-25', '代码教学 · 漏斗埋点', { type: 'gradient', color: C.bgDeep, color2: '#0A1830', angle: 140 });
+  addGrid(p, 'ext25');
+  const header = addHeader(p, 'ext25', 'CODE LAB · 代 码 教 学 02', '代码教学：用埋点日志算出漏斗转化率', '25', 1320);
+
+  // 左侧：漏斗埋点统计代码
+  const funnelCode = [
+    "// 埋点日志：每行一条「步骤:用户」",
+    'const logs = [',
+    "  '曝光:u1', '点击:u1', '加购:u1', '下单:u1',",
+    "  '曝光:u2', '点击:u2',",
+    "  '曝光:u3',",
+    '];',
+    "const steps = ['曝光', '点击', '加购', '下单'];",
+    'const users = {};',
+    'logs.forEach((line) => {',
+    "  const [step, user] = line.split(':');",
+    '  users[step] = users[step] || new Set();',
+    '  users[step].add(user);',
+    '});',
+    'steps.forEach((step) => console.log(step, users[step].size));',
+    '// 输出：曝光 3 / 点击 2 / 加购 1 / 下单 1',
+  ].join('\n');
+  const funnelBlock = codeBlock({
+    id: 'ext25-code',
+    name: '漏斗埋点统计代码',
+    x: 110,
+    y: 204,
+    width: 900,
+    height: 480,
+    language: 'javascript',
+    filename: 'funnel.js',
+    code: funnelCode,
+    showHeader: true,
+    showLineNumbers: true,
+    wrap: false,
+    highlightLines: [11, 12, 14],
+    style: {
+      background: C.codeBg,
+      headerBg: '#0B1B33',
+      headerColor: C.cyanSoft,
+      textColor: '#D9F1FF',
+      lineNumberColor: '#4B6B8C',
+      accent: C.amber,
+      fontSize: 15,
+      lineHeight: 1.55,
+      radius: 18,
+      padding: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右侧：补全漏斗转化率（计分）
+  const funnelBlank = fillBlank({
+    id: 'ext25-blank',
+    name: '漏斗转化率填空',
+    x: 1050,
+    y: 204,
+    width: 760,
+    height: 420,
+    prefix: '读代码 · 补全转化率',
+    question: '根据上面的输出（曝光 3、点击 2、加购 1、下单 1）：曝光→点击的转化率 = ___ %，加购→下单的转化率 = ___ %。',
+    blanks: [
+      { id: 'ext25-blank-1', label: '曝光→点击（%）', placeholder: '如 50.0', answers: ['66.7', '66.7%', '66.67'], width: 150 },
+      { id: 'ext25-blank-2', label: '加购→下单（%）', placeholder: '输入数字', answers: ['100', '100%'], width: 150 },
+    ],
+    explanation: '曝光→点击 = 2 ÷ 3 ≈ 66.7%；加购→下单 = 1 ÷ 1 = 100%。分子是下一层人数、分母是上一层人数，不是总曝光。',
+    correctText: '答对了！转化率 66.7% 与 100%。',
+    wrongText: '再检查：分子是下一层人数，分母是上一层人数。',
+    variableName: 'pd_code_blank',
+    style: {
+      questionColor: C.text,
+      textColor: '#E4EEFB',
+      cardBg: C.card,
+      cardBorder: C.line,
+      inputBg: '#0A1628',
+      inputBorder: '#2A4B73',
+      focusColor: C.cyan,
+      accent: C.cyan,
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      fontSize: 18,
+      questionSize: 21,
+      radius: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：顺序与去重追问翻转卡
+  const codeFlip = flip({
+    id: 'ext25-flip',
+    name: '翻转卡片 · 顺序与去重',
+    x: 1050,
+    y: 644,
+    width: 760,
+    height: 250,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17.5,
+    hint: '点击翻面看答案',
+    front: {
+      title: '追问 · 顺序与去重',
+      body: '如果 u1 在 D2 又曝光了一次，曝光人数会变成 4 吗？\n如果同一个人先点击后曝光，算不算转化？\n先想一想，再翻面。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.cyan,
+    },
+    back: {
+      title: '答案：同一用户只算一次 + 限制先后',
+      body: 'Set 自动去重：同一用户重复曝光只计 1 人；\n漏斗还要限制「先曝光后点击」的先后顺序，\n否则会把跨天误触算进转化率。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+
+  // 左下：埋点三要素热点与说明
+  const trackHotspot = hotspot({
+    id: 'ext25-hotspot',
+    name: '热点 · 埋点三要素',
+    x: 110,
+    y: 704,
+    width: 44,
+    height: 44,
+    label: '埋点三要素',
+    tip: '每条埋点至少包含：事件名（做了什么）、用户 ID（谁做的）、发生时间（什么时候）；缺一个就做不出漏斗或留存。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+  const trackNote = t({
+    id: 'ext25-note',
+    name: '埋点三要素说明',
+    x: 164,
+    y: 704,
+    width: 820,
+    height: 84,
+    text: '埋点三要素：事件名 · 用户 ID · 发生时间——缺一个就做不出漏斗或留存。代码里用 Set 去重，保证「同一用户同一层只算 1 人」。',
+    style: { fontSize: 19, fontWeight: 500, color: C.textSoft, lineHeight: 1.62, wrap: true },
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, funnelBlock, funnelBlank, codeFlip, trackHotspot, trackNote);
+  const footer = addFooterNav(p, 'ext25', { prevId: 'pd-ext-24', nextId: 'pd-ext-26', nextHint: '下一节 · 教育行业学情看板' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(funnelBlock, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(funnelBlank, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(codeFlip, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(trackHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(trackNote, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 500 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 25 页是代码教学第二段：用埋点日志算漏斗。左侧代码读入 7 条「步骤:用户」日志——u1 走完了曝光、点击、加购、下单，u2 走了曝光、点击，u3 只有曝光；然后按步骤建立 Set 去重，最后打印每一步的人数：曝光 3、点击 2、加购 1、下单 1。右侧填空题让学生根据输出算两个转化率：曝光→点击是 2 ÷ 3 ≈ 66.7%，加购→下单是 1 ÷ 1 = 100%。可以说清口径：分子是下一层人数、分母是上一层人数，不是总曝光。右下翻转卡追问两个细节：同一用户重复曝光只算 1 人（Set 自动去重），以及漏斗还要限制「先曝光后点击」的先后顺序，否则跨天误触也会被算进转化率。左下热点强调埋点三要素：事件名、用户 ID、发生时间。',
+    goal: '能根据埋点日志代码读出各层人数并计算层级转化率，同时理解去重与先后顺序对漏斗口径的影响。',
+    points: [
+      '日志 7 条：曝光 3（u1/u2/u3）、点击 2（u1/u2）、加购 1（u1）、下单 1（u1）。',
+      '层级转化率：曝光→点击 2 ÷ 3 ≈ 66.7%；点击→加购 1 ÷ 2 = 50%；加购→下单 1 ÷ 1 = 100%。',
+      '口径要点：分子是下一层人数、分母是上一层人数，不是总曝光。',
+      'Set 自动去重：同一用户重复曝光只计 1 人；漏斗还需限制「先曝光后点击」的先后顺序。',
+      '埋点三要素：事件名、用户 ID、发生时间；缺一个就做不出漏斗或留存。',
+    ],
+    question: '如果日志里有一个用户「先点击、后曝光」，直接按步骤去重会高估还是低估转化率？',
+    answer: '会高估：因为他没有先看到曝光就点击了，代码却把他计入了点击层。通常需要在查询时限定事件发生顺序（曝光时间 ≤ 点击时间），或按会话去重。',
+    operation:
+      '读左侧代码并在右侧填空输入两个转化率后提交；点击右下翻转卡查看去重与顺序的答案；点击左下「埋点三要素」热点查看说明；按 F 键切换全屏；点击「下一页」进入第 26 页教育行业学情看板。',
+    transition: '代码看懂了，我们把同样的看板方法搬进教室。进入第 26 页教育行业学情看板。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 26 教育行业 · 学情看板
+
+function buildExt26EduBoard(): Page {
+  const p = page('pd-ext-26', '教育行业学情看板', { type: 'gradient', color: C.bgDeep, color2: '#0A1931', angle: 136 });
+  addGrid(p, 'ext26');
+  const header = addHeader(p, 'ext26', 'EDTECH BOARD · 学 情 看 板', '教育行业：一张学情看板如何导出教学动作', '26', 1320);
+
+  // 左侧：知识点正确率柱状图
+  const eduChart = chart({
+    id: 'ext26-chart',
+    name: '五年级数学知识点正确率柱状图',
+    x: 110,
+    y: 204,
+    width: 820,
+    height: 400,
+    chartType: 'bar',
+    title: '五年级数学 · 各知识点正确率（% · 示例数据）',
+    categories: ['分数加减', '小数乘除', '应用题', '几何周长', '统计图表'],
+    series: [{ name: '正确率', values: [92, 78, 64, 85, 71], color: C.cyan }],
+    options: {
+      ...DARK_CHART,
+      showLegend: false,
+      showValues: true,
+      yMin: 0,
+      yMax: 100,
+      smooth: false,
+      valueSuffix: '%',
+      fontSize: 13,
+      titleSize: 19,
+      padding: 18,
+      barRadius: 8,
+      radius: 20,
+    },
+  });
+  const eduNote = t({
+    id: 'ext26-chart-note',
+    name: '学情看板读图说明',
+    x: 110,
+    y: 616,
+    width: 820,
+    height: 70,
+    text: '读图：应用题正确率最低（64%），比年级均值低 14 个百分点，且 62% 的错题落在「两步计算」的第二步；统计图表 71% 次低。先补应用题，再补统计图表。',
+    style: { fontSize: 17.5, fontWeight: 400, color: C.textMuted, lineHeight: 1.55, wrap: true },
+  });
+  const eduHotspot = hotspot({
+    id: 'ext26-hotspot',
+    name: '热点 · 应用题最低 64%',
+    x: 510,
+    y: 356,
+    width: 44,
+    height: 44,
+    label: '最低：应用题 64%',
+    tip: '应用题正确率 64%，是五个知识点中最低的；错题本显示 62% 的错误发生在「两步计算」的第二步，建议用 15 分钟微专题重讲。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'top',
+    pulse: true,
+    tipWidth: 320,
+  });
+  const kpiDefs = [
+    { id: 'ext26-kpi-1', text: '班级均分 82 分', color: C.cyan },
+    { id: 'ext26-kpi-2', text: '作业完成率 96%', color: C.purpleSoft },
+    { id: 'ext26-kpi-3', text: '错题订正率 88%', color: C.green },
+  ] as const;
+  const kpiNodes = kpiDefs.map((item, index) =>
+    extPill(item.id, `学情关键指标 · ${item.text}`, 110 + index * 283, 720, 254, 72, item.text, item.color, { bg: '#0F2544', fontSize: 20 }),
+  );
+
+  // 右上：学情信号与教学动作连线配对（计分）
+  const eduMatch = matching({
+    id: 'ext26-match',
+    name: '学情信号与教学动作连线配对',
+    x: 960,
+    y: 204,
+    width: 850,
+    height: 430,
+    prompt: '连线配对：把学情信号与教学动作对应起来',
+    leftTitle: '学情信号',
+    rightTitle: '教学动作',
+    pairs: [
+      { id: 'ext26-pair-1', left: '应用题正确率骤降', right: '重讲两步计算并配变式练习' },
+      { id: 'ext26-pair-2', left: '作答时长异常短', right: '排查是否乱猜，增加过程题' },
+      { id: 'ext26-pair-3', left: '错题高度集中同一知识点', right: '安排 15 分钟微专题补漏' },
+      { id: 'ext26-pair-4', left: '掌握度持续领先', right: '布置拓展任务与同伴讲解' },
+    ],
+    shuffleRight: true,
+    mode: 'click',
+    variableName: 'pd_learn_match',
+    explanation: '四条学情信号分别对应补漏、排查、微专题与拓展四类教学动作；判据来自正确率、作答时长与错题分布三个维度。',
+    correctText: '数据配对无误！学情信号已经转化为教学动作。',
+    wrongText: '还有配对不正确，再对照左侧正确率与作答数据想一想。',
+    style: {
+      promptColor: C.text,
+      textColor: '#E4EEFB',
+      cardBg: C.card,
+      cardBorder: C.line,
+      activeColor: '#12304F',
+      correctColor: C.green,
+      wrongColor: '#F87171',
+      accent: C.cyan,
+      fontSize: 18,
+      radius: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：分层作业翻转卡
+  const homeworkFlip = flip({
+    id: 'ext26-flip',
+    name: '翻转卡片 · 分层作业怎么留',
+    x: 960,
+    y: 644,
+    width: 850,
+    height: 250,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17.5,
+    hint: '点击翻面看答案',
+    front: {
+      title: '分层作业怎么留才不内卷？',
+      body: '同一份作业对全员，会出现「快的没事干、慢的做不完」。\n先想一个做法，再翻面核对。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.purpleSoft,
+    },
+    back: {
+      title: '答案：三层作业 + 一个必做',
+      body: '必做：1 道基础题全班统一；\n选做：2 道变式题供巩固、1 道挑战题供拓展；\n正确率 ≥ 90% 的学生直接挑战题 + 同伴讲解。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, eduChart, eduNote, eduHotspot, ...kpiNodes, eduMatch, homeworkFlip);
+  const footer = addFooterNav(p, 'ext26', { prevId: 'pd-ext-25', nextId: 'pd-ext-27', nextHint: '下一节 · 跨行业看板' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(eduChart, 'chartReveal', { startMode: 'delay', delay: 260, duration: 1100 });
+  animate(eduNote, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 500 });
+  animate(eduHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(eduMatch, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(homeworkFlip, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  kpiNodes.forEach((node, index) => animate(node, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 70, duration: 520 }));
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 26 页把看板方法搬进教育行业。左侧柱状图是五年级数学五个知识点的正确率：分数加减 92%、小数乘除 78%、应用题 64%、几何周长 85%、统计图表 71%。读图先说结论：应用题最低（64%），比年级均值低 14 个百分点，点击热点还能看到 62% 的错题落在「两步计算」的第二步；所以教学动作应该是先用 15 分钟微专题重讲两步计算，并配变式练习，再处理次低的统计图表。右上角是连线配对：把学情信号与教学动作对应起来——应用题正确率骤降对应重讲两步计算并配变式练习；作答时长异常短对应排查是否乱猜、增加过程题；错题高度集中同一知识点对应安排 15 分钟微专题补漏；掌握度持续领先对应布置拓展任务与同伴讲解。右下翻转卡讨论分层作业：必做 1 道基础题全班统一，选做 2 道变式 + 1 道挑战，正确率 ≥ 90% 的学生直接挑战题并做同伴讲解，避免「快的没事干、慢的做不完」。左下三枚指标胶囊是班级均分 82、作业完成率 96%、错题订正率 88%。',
+    goal: '学会从学情看板的正确率与错题分布读出教学优先级，并把学情信号转成可执行的课堂与作业动作。',
+    points: [
+      '五个知识点正确率：分数加减 92%、小数乘除 78%、应用题 64%、几何周长 85%、统计图表 71%。',
+      '读图结论：先补应用题（最低 64%，62% 错题集中在两步计算的第二步），再补统计图表（71%）。',
+      '四条学情信号与教学动作一一配对：骤降→重讲与变式、时长过短→排查乱猜、错题集中→微专题、领先→拓展与同伴讲解。',
+      '分层作业：必做 1 道基础、选做 2 道变式 + 1 道挑战，正确率 ≥ 90% 直接挑战并同伴讲解。',
+    ],
+    question: '如果只能安排一个 15 分钟的补漏环节，你会选应用题还是统计图表？依据是什么？',
+    answer: '选应用题：它正确率最低（64%），且错误高度集中在同一个子技能（两步计算的第二步），一次微专题就能覆盖最多错题；统计图表 71% 可在下一次课顺带巩固。',
+    operation:
+      '点击柱状图上的「最低：应用题 64%」热点查看错题分布；在右侧连线配对中把四条学情信号与教学动作对应起来并提交；点击右下翻转卡查看分层作业方案；按 F 键切换全屏；点击「下一页」进入第 27 页跨行业看板。',
+    transition: '教育场景看完了，再把同一套看板方法搬去其他行业。进入第 27 页跨行业看板。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 27 跨行业看板
+
+function buildExt27IndustryBoard(): Page {
+  const p = page('pd-ext-27', '跨行业看板', { type: 'gradient', color: C.bgDeep, color2: '#0A1830', angle: 142 });
+  addGrid(p, 'ext27');
+  const header = addHeader(p, 'ext27', 'CROSS-INDUSTRY · 跨 行 业 看 板', '跨行业看板：同一套方法，不同行业口径', '27', 1320);
+
+  // 左侧：四个行业看板标签页
+  const industryTabs = tabs({
+    id: 'ext27-tabs',
+    name: '跨行业看板标签页',
+    x: 110,
+    y: 204,
+    width: 1040,
+    height: 620,
+    layout: 'left',
+    activeIndex: 0,
+    items: [
+      {
+        id: 'ext27-tab-edu',
+        label: '教育',
+        icon: 'graduationCap',
+        title: '教育 · 学情看板',
+        body: '核心指标：知识点正确率、作业完成率、错题订正率、分层掌握度。\n北极星：单元达标率（≥ 85% 学生掌握）。\n关键动作：按错题分布排微专题，分层布置作业。',
+      },
+      {
+        id: 'ext27-tab-mfg',
+        label: '制造',
+        icon: 'cpu',
+        title: '制造 · 产线看板',
+        body: '核心指标：良率、OEE 设备综合效率、停机时长、交付准时率。\n北极星：一次交检合格率。\n关键动作：用帕累托图找前 80% 的不良原因，先治瓶颈工位。',
+      },
+      {
+        id: 'ext27-tab-local',
+        label: '本地生活',
+        icon: 'home',
+        title: '本地生活 · 门店看板',
+        body: '核心指标：曝光→到店转化率、核销率、复购率、客单价。\n北极星：月复购用户数。\n关键动作：按「商圈 × 时段」排班与投放，用会员券包拉动复购。',
+      },
+      {
+        id: 'ext27-tab-health',
+        label: '医疗健康',
+        icon: 'heart',
+        title: '医疗健康 · 随访看板',
+        body: '核心指标：随访完成率、复诊率、用药依从率、平均候诊时长。\n北极星：慢病管理达标率。\n关键动作：按人群分层提醒，用分时预约削峰降低候诊。',
+      },
+    ],
+    style: {
+      accent: C.cyan,
+      cardBg: C.card,
+      cardBorder: C.line,
+      tabBg: '#102A4C',
+      activeTabColor: C.cyan,
+      tabColor: C.textMuted,
+      titleColor: C.text,
+      bodyColor: C.textSoft,
+      tabRadius: 12,
+      cardRadius: 20,
+      fontSize: 20,
+      titleSize: 26,
+      tabSize: 19,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右侧：两张跨行业迁移翻转卡
+  const migrateFlip1 = flip({
+    id: 'ext27-flip-1',
+    name: '翻转卡片 · 跨行业迁移第一步',
+    x: 1190,
+    y: 204,
+    width: 620,
+    height: 286,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17.5,
+    hint: '点击翻面看答案',
+    front: {
+      title: '跨行业迁移 1 · 先改什么',
+      body: '把教育看板搬到电商，第一步该改什么？\n先想 10 秒，再翻面核对。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.cyan,
+    },
+    back: {
+      title: '先改「北极星指标」',
+      body: '教育看的是达标率，电商看的是 GMV 与复购。\n方法不变（分层 / 漏斗 / 归因），\n但北极星与口径必须重新定义。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+  const migrateFlip2 = flip({
+    id: 'ext27-flip-2',
+    name: '翻转卡片 · 为什么不能直接套模板',
+    x: 1190,
+    y: 512,
+    width: 620,
+    height: 286,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17.5,
+    hint: '点击翻面看答案',
+    front: {
+      title: '跨行业迁移 2 · 避坑',
+      body: '为什么不能直接套用别人给的指标模板？',
+      background: '#1A1A45',
+      color: C.text,
+      accent: C.purpleSoft,
+    },
+    back: {
+      title: '因为口径与业务阶段不同',
+      body: '同一个「转化率」：教育指完成率、\n电商指下单率、本地生活指到店核销率。\n先写定义，再复用看板与图表。',
+      background: '#122D57',
+      color: C.text,
+      accent: C.cyan,
+    },
+    shadow: cardShadow,
+  });
+
+  const migrateHotspot = hotspot({
+    id: 'ext27-hotspot',
+    name: '热点 · 迁移口诀',
+    x: 110,
+    y: 846,
+    width: 42,
+    height: 42,
+    label: '迁移口诀',
+    tip: '换行业先换北极星，再换口径，最后才复用图表与交互：指标定义不变的部分（分层、漏斗、归因）可以直接迁移，业务相关的部分必须重建。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+  const takeaway = t({
+    id: 'ext27-takeaway',
+    name: '跨行业迁移口诀',
+    x: 270,
+    y: 842,
+    width: 1400,
+    height: 50,
+    text: '迁移口诀：换行业先换北极星，再换口径，最后才复用图表与交互。',
+    style: { fontSize: 21, fontWeight: 600, color: C.amberSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, industryTabs, migrateFlip1, migrateFlip2, migrateHotspot, takeaway);
+  const footer = addFooterNav(p, 'ext27', { prevId: 'pd-ext-26', nextId: 'pd-ext-28', nextHint: '下一节 · 限时数据热点寻宝' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(industryTabs, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(migrateFlip1, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(migrateFlip2, 'slideInRight', { startMode: 'withPrev', delay: 80, duration: 600 });
+  animate(migrateHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(takeaway, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 27 页把同一套看板方法迁移到四个行业。左侧标签页可以点击切换：教育看学情看板——知识点正确率、作业完成率，北极星是单元达标率；制造看产线看板——良率、OEE、停机时长、交付准时率，北极星是一次交检合格率，关键动作是用帕累托图抓前 20% 的不良原因；本地生活看门店看板——曝光到店转化率、核销率、复购率，北极星是月复购用户数；医疗健康看随访看板——随访完成率、复诊率、用药依从率，北极星是慢病管理达标率。右侧两张翻转卡讨论迁移：第一张说跨行业迁移第一步是改北极星指标，方法（分层、漏斗、归因）不变但口径必须重定义；第二张说明为什么不能直接套模板——同一个「转化率」在教育、电商、本地生活里含义都不同。最后记住迁移口诀：换行业先换北极星，再换口径，最后才复用图表与交互。',
+    goal: '理解同一套数据方法在不同行业中的迁移方式：先迁移方法，再重定义北极星与指标口径。',
+    points: [
+      '四个行业看板：教育（达标率）、制造（一次交检合格率与 OEE）、本地生活（复购与核销）、医疗健康（慢病管理达标率）。',
+      '迁移顺序：方法（分层 / 漏斗 / 归因）可直接复用；北极星指标与口径必须重新定义。',
+      '同一个「转化率」在不同行业的定义不同：教育是完成率、电商是下单率、本地生活是到店核销率。',
+      '迁移口诀：换行业先换北极星，再换口径，最后才复用图表与交互。',
+    ],
+    question: '把电商转化漏斗迁移到本地生活，各层应该叫什么？',
+    answer: '可迁移为：曝光（刷到门店）→ 点击（点进详情 / 领券）→ 加购（收藏 / 下单券）→ 下单（到店核销）→ 复购（再次到店）。层级口径变了，但「逐层看流失」的方法不变。',
+    operation:
+      '点击左侧标签页在教育、制造、本地生活、医疗健康四个行业看板之间切换；点击右侧两张翻转卡查看迁移步骤与避坑点；点击「迁移口诀」热点查看解释；按 F 键切换全屏；点击「下一页」进入第 28 页限时数据热点寻宝。',
+    transition: '方法都学到手了，做一次限时挑战检验一下。进入第 28 页限时数据热点寻宝。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 28 限时数据热点寻宝（玩法）
+
+function buildExt28HotspotHunt(): Page {
+  const p = page('pd-ext-28', '限时数据热点寻宝', { type: 'gradient', color: C.bgDeep, color2: '#0A1931', angle: 140 });
+  addGrid(p, 'ext28');
+  const header = addHeader(p, 'ext28', 'HOTSPOT HUNT · 限 时 寻 宝', '限时数据热点寻宝：90 秒找到 3 条线索', '28', 1360);
+
+  // 左侧：近 8 周周活折线图
+  const huntChart = chart({
+    id: 'ext28-chart',
+    name: '近 8 周周活用户折线图',
+    x: 110,
+    y: 204,
+    width: 1080,
+    height: 520,
+    chartType: 'line',
+    title: '近 8 周周活用户（万人 · 示例数据）',
+    categories: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'],
+    series: [{ name: '周活用户', values: [42, 45, 48, 51, 46, 49, 53, 57], color: C.cyan }],
+    options: {
+      ...DARK_CHART,
+      showLegend: false,
+      showValues: true,
+      yMin: 30,
+      yMax: 60,
+      smooth: true,
+      valueSuffix: ' 万',
+      fontSize: 13,
+      titleSize: 20,
+      padding: 20,
+      radius: 20,
+    },
+  });
+
+  // 右上：90 秒倒计时 + 重新开始 + 进度
+  const huntTimer = timer({
+    id: 'ext28-timer',
+    name: '90 秒寻宝倒计时',
+    x: 1220,
+    y: 204,
+    width: 280,
+    height: 140,
+    mode: 'countdown',
+    duration: 90,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！',
+    style: { color: C.text, bg: '#0A1B33', borderColor: C.line, accent: C.amber, fontSize: 44, radius: 18 },
+  });
+  const huntRestart = extBtn('ext28-restart', '重新开始寻宝按钮', '重新开始寻宝', 1520, 204, 290, 60, {
+    primary: false,
+    iconName: 'refresh',
+    fontSize: 20,
+  });
+  interact(huntRestart, 'click', [act.setVar('pd_hunt_found', '0'), act.resetPage()]);
+  addPressFeel(huntRestart);
+  const huntProgress = extPill(
+    'ext28-progress',
+    '寻宝进度（动态）',
+    1520,
+    280,
+    290,
+    64,
+    '已找到 {{pd_hunt_found}} / 3 条线索',
+    C.cyanSoft,
+    { bg: '#102A4C', fontSize: 20, weight: 700, radius: 14, wrap: true },
+  );
+  const huntPlaceholder = t({
+    id: 'ext28-placeholder',
+    name: '线索卡占位提示',
+    x: 1220,
+    y: 376,
+    width: 590,
+    height: 44,
+    text: '找到热点后，线索卡会在这里依次亮起（共 3 条）。',
+    style: { fontSize: 18, fontWeight: 500, color: C.textFaint, valign: 'middle', lineHeight: 1.35, wrap: false },
+  });
+
+  // 三条线索卡（初始隐藏）
+  const clueDefs = [
+    {
+      id: 'ext28-clue-1',
+      text: '线索 1 · W5 周活回落\nW5 周活从 51 万跌到 46 万（-9.8%）；同期改版缺少新功能引导，次日留存从 62% 降到 54%。',
+      color: C.amberSoft,
+      bg: '#33270E',
+    },
+    {
+      id: 'ext28-clue-2',
+      text: '线索 2 · W2 增长来源\nW2 周活 42 万 → 45 万，主要来自内容种草上线；自然流量占比当月提升 6 个百分点。',
+      color: C.cyanSoft,
+      bg: '#0F2544',
+    },
+    {
+      id: 'ext28-clue-3',
+      text: '线索 3 · W8 创新高\nW8 周活 57 万为 8 周新高，老带新裂变贡献 38% 新增；要把这套裂变机制固化为常态活动。',
+      color: C.greenSoft,
+      bg: '#0C2A3A',
+    },
+  ] as const;
+  const clueCards = clueDefs.map((clue, index) => {
+    const card = extPill(clue.id, `寻宝线索卡 ${index + 1}（初始隐藏）`, 1220, 372 + index * 144, 590, 132, clue.text, clue.color, {
+      bg: clue.bg,
+      fontSize: 17.5,
+      align: 'left',
+      weight: 500,
+      radius: 16,
+      wrap: true,
+    });
+    card.visible = false;
+    return card;
+  });
+
+  // 图上三个热点（点击累加变量、隐藏自己、亮起线索卡）
+  const huntDefs = [
+    { id: 'ext28-hs-1', x: 289, y: 452, label: '线索 A', color: C.cyan, clueId: 'ext28-clue-2' },
+    { id: 'ext28-hs-2', x: 713, y: 439, label: '线索 B', color: C.amber, clueId: 'ext28-clue-1' },
+    { id: 'ext28-hs-3', x: 1137, y: 292, label: '线索 C', color: C.green, clueId: 'ext28-clue-3' },
+  ] as const;
+  const huntHotspots = huntDefs.map((item) => {
+    const hs = hotspot({
+      id: item.id,
+      name: `藏宝热点 · ${item.label}`,
+      x: item.x,
+      y: item.y,
+      width: 44,
+      height: 44,
+      label: item.label,
+      tip: '点击热点即可寻得这条线索：线索会显示在右侧，计数 +1；找齐 3 条线索即可通关。',
+      color: item.color,
+      labelColor: C.card,
+      labelPosition: 'top',
+      pulse: true,
+      tipWidth: 280,
+    });
+    interact(
+      hs,
+      'click',
+      [
+        act.addVar('pd_hunt_found', '1'),
+        act.hide(item.id, 'none'),
+        act.show(item.clueId, 'rise'),
+        act.audio('pulse-sfx-chime', false),
+        act.branch(
+          when('pd_hunt_found', 'gte', '3'),
+          [act.show('ext28-success', 'pop'), act.show('ext28-confetti', 'none'), act.audio('pulse-sfx-sparkle', false)],
+          [],
+        ),
+      ],
+      { condition: when('pd_hunt_found', 'lt', '3') },
+    );
+    return hs;
+  });
+
+  // 通关横幅（图表下方，初始隐藏）
+  const huntSuccess = group(
+    [
+      cardBg('ext28-success-bg', '寻宝通关横幅底板', 0, 0, 1080, 140, { accent: C.green, radius: 22, glowColor: C.green }),
+      t({
+        id: 'ext28-success-title',
+        name: '寻宝通关标题',
+        x: 28,
+        y: 14,
+        width: 1024,
+        height: 46,
+        text: '寻宝成功！3 条热点线索全中',
+        style: { fontSize: 30, fontWeight: 700, color: C.greenSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext28-success-sub',
+        name: '寻宝通关说明',
+        x: 28,
+        y: 62,
+        width: 1024,
+        height: 68,
+        text: 'W5 回落（异常）、W2 增长（内容种草）、W8 新高（老带新裂变）——三条线索分别对应异常排查、增长归因与新纪录复盘。',
+        style: { fontSize: 19, fontWeight: 400, color: C.textSoft, lineHeight: 1.55, wrap: true },
+      }),
+    ],
+    { id: 'ext28-success', name: '寻宝通关横幅（初始隐藏）', x: 110, y: 746, width: 1080, height: 140, visible: false },
+  );
+  const huntConfetti = effect({
+    id: 'ext28-confetti',
+    name: '寻宝通关彩带粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'confetti',
+    colors: [C.cyan, C.amber, C.green, C.purpleSoft],
+    count: 44,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+  const huntHint = t({
+    id: 'ext28-hint',
+    name: '寻宝操作提示',
+    x: 110,
+    y: 894,
+    width: 1080,
+    height: 34,
+    text: '提示：点击图中 3 个脉冲热点寻找线索，右侧线索卡会依次亮起；找齐 3 条即通关，可点击「重新开始寻宝」重置。',
+    style: { fontSize: 17, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, huntChart, huntTimer, huntRestart, huntProgress, huntPlaceholder, ...clueCards, ...huntHotspots, huntSuccess, huntConfetti, huntHint);
+  const footer = addFooterNav(p, 'ext28', { prevId: 'pd-ext-27', nextId: 'pd-ext-29', nextHint: '下一节 · 复盘与现场投票' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(huntChart, 'chartReveal', { startMode: 'delay', delay: 260, duration: 1100 });
+  animate(huntTimer, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 540 });
+  animate(huntRestart, 'riseIn', { startMode: 'withPrev', delay: 80, duration: 520 });
+  animate(huntProgress, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 500 });
+  animate(huntPlaceholder, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 480 });
+  huntHotspots.forEach((hs, index) => animate(hs, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 140 : 70, duration: 460 }));
+  animate(huntHint, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 480 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 28 页是「限时数据热点寻宝」小游戏。左侧折线图是近 8 周周活用户：W1 到 W4 从 42 万升到 51 万，W5 跌到 46 万，之后回升，W8 达到 57 万的新高。图上有 3 个脉冲热点，点击任意一个就会找到一条线索并累加变量 pd_hunt_found：线索 A 对应 W2，内容种草上线带动增长；线索 B 对应 W5，改版缺少新功能引导，次日留存从 62% 降到 54%；线索 C 对应 W8，老带新裂变贡献 38% 新增。右侧的线索卡会依次亮起，「已找到 x / 3 条线索」实时更新；找齐 3 条时条件分支命中，弹出通关横幅并撒下彩带粒子。右上角有 90 秒倒计时，可以用来组织小组比赛；点击「重新开始寻宝」会清零计数并复原热点与线索卡。可以追问：如果只有 1 分钟汇报，这三条线索里你先讲哪一条？',
+    goal: '在 90 秒限时内定位三条关键数据线索，把「找异常、做归因、看新高」变成可复用的数据巡检动作。',
+    points: [
+      '三条线索：W5 周活 51 万 → 46 万（-9.8%），次日留存 62% → 54%；W2 内容种草上线带动增长；W8 周活 57 万新高，老带新贡献 38% 新增。',
+      '交互机制：点击热点 → 隐藏热点、亮起对应线索卡、pd_hunt_found +1；达到 3 时弹出通关横幅与彩带粒子。',
+      '巡检顺序建议：先找异常（W5 回落），再看增长归因（W2），最后看新纪录（W8）能否固化。',
+      '90 秒倒计时可组织小组竞赛，点「重新开始寻宝」清零变量并复原全部热点与线索卡。',
+    ],
+    question: '三条线索里，哪一条最应该写进下周的周报第一行？为什么？',
+    answer: 'W5 回落：它是唯一负向信号，直接影响留存（62% → 54%），需要给出原因与修复动作；增长与新纪录可以放在后文作为经验沉淀。',
+    operation:
+      '点击计时器开始 90 秒倒计时；依次点击图上的「线索 A / B / C」热点，观察右侧线索卡与「已找到 x / 3 条线索」；找齐 3 条触发通关横幅与彩带；点击「重新开始寻宝」重置；按 F 键切换全屏；点击「下一页」进入第 29 页复盘与现场投票。',
+    transition: '寻宝结束，最后做一次复盘与现场投票，把整场汇报收束到下一步行动。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 29 复盘与现场投票
+
+function buildExt29ReviewVote(): Page {
+  const p = page('pd-ext-29', '复盘与现场投票', { type: 'gradient', color: C.bgDeep, color2: '#0A1830', angle: 138 });
+  addGrid(p, 'ext29');
+  const header = addHeader(p, 'ext29', 'REVIEW & VOTE · 复 盘 与 投 票', '复盘与现场投票：下一阶段先攻哪座山？', '29', 1380);
+
+  // 左侧：现场投票面板
+  const voteDefs = [
+    { id: 'ext29-vote-a', countId: 'ext29-count-a', label: 'A · 开放 API 生态', accent: C.cyan, iconName: 'link', varName: 'pd_vote_a' },
+    { id: 'ext29-vote-b', countId: 'ext29-count-b', label: 'B · 移动端离线模式', accent: C.purpleSoft, iconName: 'smartphone', varName: 'pd_vote_b' },
+    { id: 'ext29-vote-c', countId: 'ext29-count-c', label: 'C · 工作流模板市场', accent: C.green, iconName: 'blocks', varName: 'pd_vote_c' },
+  ] as const;
+  const voteButtons = voteDefs.map((item, index) => {
+    const button = extBtn(item.id, `投票选项 ${index + 1}`, item.label, 35 + index * 320, 112, 300, 120, {
+      primary: true,
+      accent: item.accent,
+      iconName: item.iconName,
+      fontSize: 20,
+    });
+    interact(button, 'click', [act.addVar(item.varName, '1'), act.show('ext29-sparkles', 'none'), act.audio('pulse-sfx-chime', false)]);
+    addPressFeel(button);
+    return button;
+  });
+  const voteCounts = voteDefs.map((item, index) =>
+    extPill(item.countId, `票数 · 选项 ${index + 1}（动态）`, 35 + index * 320, 246, 300, 44, `{{${item.varName}}} 票`, item.accent, {
+      bg: '#0F2544',
+      fontSize: 24,
+      weight: 700,
+      radius: 12,
+    }),
+  );
+  const tallyText = extPill(
+    'ext29-tally',
+    '票数汇总（动态）',
+    35,
+    306,
+    940,
+    52,
+    '票数：A {{pd_vote_a}} 票 · B {{pd_vote_b}} 票 · C {{pd_vote_c}} 票',
+    C.text,
+    { bg: '#102A4C', fontSize: 21, weight: 700, radius: 12 },
+  );
+  const leadText = extPill(
+    'ext29-lead',
+    '当前领先选项（动态）',
+    35,
+    366,
+    940,
+    56,
+    "当前领先：{{if(pd_vote_a >= pd_vote_b && pd_vote_a >= pd_vote_c, 'A · 开放 API 生态', if(pd_vote_b >= pd_vote_c, 'B · 移动端离线模式', 'C · 工作流模板市场'))}}",
+    C.amberSoft,
+    { bg: '#122E52', fontSize: 21, weight: 700, radius: 12 },
+  );
+  const clearBtn = extBtn('ext29-clear', '清空票数按钮', '清空票数', 35, 444, 196, 52, {
+    primary: false,
+    iconName: 'trash',
+    fontSize: 19,
+  });
+  interact(clearBtn, 'click', [act.setVar('pd_vote_a', '0'), act.setVar('pd_vote_b', '0'), act.setVar('pd_vote_c', '0'), act.audio('pulse-sfx-chime', false)]);
+  addPressFeel(clearBtn);
+  const voteHint = t({
+    id: 'ext29-vote-hint',
+    name: '投票操作提示',
+    x: 250,
+    y: 446,
+    width: 730,
+    height: 56,
+    text: '点击选项即可投票，可重复点击模拟多人投票；票数与领先项实时统计，点「清空票数」重新开始。',
+    style: { fontSize: 17, fontWeight: 500, color: C.textMuted, valign: 'middle', lineHeight: 1.45, wrap: true },
+  });
+  const votePanel = group(
+    [
+      cardBg('ext29-vote-bg', '投票面板底板', 0, 0, 1010, 530, { accent: C.cyan, radius: 24, glowColor: C.cyan }),
+      shape('rect', { id: 'ext29-vote-bar', name: '投票面板强调条', x: 28, y: 22, width: 6, height: 36, radius: 3, fill: { type: 'solid', color: C.cyan } }),
+      t({
+        id: 'ext29-vote-title',
+        name: '投票面板标题',
+        x: 46,
+        y: 18,
+        width: 900,
+        height: 46,
+        text: '现场投票 · 下一阶段先攻哪座山？',
+        style: { fontSize: 28, fontWeight: 700, color: C.text, valign: 'middle', lineHeight: 1.3, wrap: false },
+      }),
+      t({
+        id: 'ext29-vote-sub',
+        name: '投票面板说明',
+        x: 28,
+        y: 68,
+        width: 950,
+        height: 28,
+        text: '用一整场学到的指标与故事，选一个你最想推动的方向，并准备 30 秒理由。',
+        style: { fontSize: 17, fontWeight: 400, color: C.textSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+      }),
+      ...voteButtons,
+      ...voteCounts,
+      tallyText,
+      leadText,
+      clearBtn,
+      voteHint,
+    ],
+    { id: 'ext29-vote-panel', name: '现场投票面板', x: 110, y: 204, width: 1010, height: 530 },
+  );
+
+  // 右上：60 秒电梯演讲倒计时 + 提示卡
+  const pitchTimer = timer({
+    id: 'ext29-timer',
+    name: '60 秒电梯演讲倒计时',
+    x: 1160,
+    y: 204,
+    width: 290,
+    height: 140,
+    mode: 'countdown',
+    duration: 60,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！',
+    style: { color: C.text, bg: '#0A1B33', borderColor: C.line, accent: C.amber, fontSize: 44, radius: 18 },
+  });
+  const pitchTip = extPill(
+    'ext29-pitch-tip',
+    '电梯演讲提示',
+    1470,
+    204,
+    340,
+    140,
+    '电梯演讲 60 秒\n结论先行 + 三条论据 + 一个请求。\n投票后用它讲清你的理由。',
+    C.textSoft,
+    { bg: '#0B1F38', fontSize: 18, align: 'left', weight: 500, radius: 18, wrap: true },
+  );
+
+  // 右中下：两张复盘翻转卡
+  const reviewFlip1 = flip({
+    id: 'ext29-flip-1',
+    name: '翻转卡片 · 复盘收获',
+    x: 1160,
+    y: 364,
+    width: 650,
+    height: 250,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17.5,
+    hint: '点击翻面看参考',
+    front: {
+      title: '复盘 1 · 你带走的三句话',
+      body: '回头看这 30 页，你带走的三句话是什么？\n先自己写下来，再翻面对照。',
+      background: '#0D2240',
+      color: C.text,
+      accent: C.cyan,
+    },
+    back: {
+      title: '参考：一页话总结',
+      body: '① 数据先讲结论：金字塔 + SCQA；\n② 指标先看口径与漏斗；\n③ 每个动作都要算清价值与下一步请求。',
+      background: '#0A2F3D',
+      color: C.text,
+      accent: C.green,
+    },
+    shadow: cardShadow,
+  });
+  const reviewFlip2 = flip({
+    id: 'ext29-flip-2',
+    name: '翻转卡片 · 下一步行动',
+    x: 1160,
+    y: 636,
+    width: 650,
+    height: 250,
+    radius: 20,
+    titleSize: 23,
+    bodySize: 17.5,
+    hint: '点击翻面看参考',
+    front: {
+      title: '复盘 2 · 本周就能做的一件事',
+      body: '回到岗位，本周就能开始的一件事是什么？\n写在便签上，再翻面对照。',
+      background: '#1A1A45',
+      color: C.text,
+      accent: C.purpleSoft,
+    },
+    back: {
+      title: '参考：重写周报的第一句话',
+      body: '用「结论 + 三条论据」重写下周周报开头，\n标注口径与数据来源；\n再把 1 个待优化漏斗写进待办。',
+      background: '#122D57',
+      color: C.text,
+      accent: C.cyan,
+    },
+    shadow: cardShadow,
+  });
+
+  // 底部：复盘金句热点 + 文字
+  const quoteHotspot = hotspot({
+    id: 'ext29-hotspot',
+    name: '热点 · 复盘金句',
+    x: 110,
+    y: 790,
+    width: 44,
+    height: 44,
+    label: '复盘金句',
+    tip: '数据能力的三层台阶：会算数（口径与漏斗）→ 会讲数（金字塔与故事）→ 会改数（行动与复盘）。每往上一层，都离不开下一层的证据。',
+    color: C.amber,
+    labelColor: C.card,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+  const quoteText = t({
+    id: 'ext29-quote',
+    name: '复盘金句',
+    x: 230,
+    y: 786,
+    width: 900,
+    height: 80,
+    text: '会算数、会讲数、会改数——数据能力的三层台阶。\n投票之后，请用 60 秒电梯演讲说出你的理由。',
+    style: { fontSize: 21, fontWeight: 600, color: C.amberSoft, lineHeight: 1.55, wrap: true },
+  });
+
+  const voteSparkles = effect({
+    id: 'ext29-sparkles',
+    name: '投票星光粒子（交互触发）',
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind: 'sparkles',
+    colors: [C.cyan, C.purpleSoft, C.green, C.amber],
+    count: 24,
+    speed: 0.8,
+    size: 0.8,
+    loop: false,
+    autoPlay: false,
+    visible: false,
+  });
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+
+  add(p, votePanel, pitchTimer, pitchTip, reviewFlip1, reviewFlip2, quoteHotspot, quoteText, voteSparkles);
+  const footer = addFooterNav(p, 'ext29', { prevId: 'pd-ext-28', nextId: 'pd-summary', nextLabel: '进入总结', nextHint: '下一节 · 总结与行动号召' });
+
+  animate(header.kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 500 });
+  animate(header.title, 'riseIn', { startMode: 'withPrev', delay: 70, duration: 540 });
+  animate(header.num, 'fadeIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(header.rule, 'wipeIn', { startMode: 'withPrev', delay: 0, duration: 600 });
+  animate(votePanel, 'riseIn', { startMode: 'delay', delay: 260, duration: 600 });
+  animate(pitchTimer, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 540 });
+  animate(pitchTip, 'riseIn', { startMode: 'withPrev', delay: 80, duration: 540 });
+  animate(reviewFlip1, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 600 });
+  animate(reviewFlip2, 'slideInRight', { startMode: 'withPrev', delay: 80, duration: 600 });
+  animate(quoteHotspot, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 460 });
+  animate(quoteText, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animateFooter(footer, 160);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '第 29 页是扩展内容的最后一页：复盘与现场投票。左侧是现场投票面板，三个选项分别是 A 开放 API 生态、B 移动端离线模式、C 智能工作流模板市场。点击任意选项即可投票，变量 pd_vote_a / pd_vote_b / pd_vote_c 会累加，下方的票数汇总与「当前领先」实时更新，同时播放星光粒子；可以反复点击模拟多人投票，点「清空票数」重新开始。右上角是 60 秒电梯演讲倒计时：投完票后，请用「结论先行 + 三条论据 + 一个请求」的句式讲清理由，正好复用第 12、13 页的方法。右侧两张翻转卡帮助复盘：第一张是「你带走的三句话」——数据先讲结论、指标先看口径与漏斗、每个动作要算清价值；第二张是「本周就能做的一件事」——用结论先行的句式重写周报开头并标注口径。最后点击「复盘金句」热点，记住三层台阶：会算数、会讲数、会改数。点击「进入总结」进入第 30 页总结与行动号召。',
+    goal: '用现场投票与 60 秒电梯演讲完成复盘，把整场的方法收束为「会算数、会讲数、会改数」三层台阶。',
+    points: [
+      '投票机制：三个选项分别对应变量 pd_vote_a / pd_vote_b / pd_vote_c，每次点击 +1，票数与领先项实时更新并可一键清空。',
+      '电梯演讲 60 秒模板：结论先行 + 三条论据 + 一个请求，复用金字塔原理与 SCQA 五步法。',
+      '复盘三句话：数据先讲结论、指标先看口径与漏斗、每个动作算清价值与下一步请求。',
+      '下一步行动：本周用「结论 + 三条论据」重写周报开头，标注口径与数据来源，并写下 1 个待优化漏斗。',
+    ],
+    question: '如果投票结果是「开放 API 生态」领先，你会用哪三条论据支撑它？',
+    answer: '可从第 10 页路线图与第 3 页 KPI 取证：① Q1 计划完成 100 家 API 接入；② 开放 API 是「下一步」已排期能力，且文档与公测同步推进；③ 生态连接能带来长期留存与口碑（NPS 62 分、次月留存 68%）。',
+    operation:
+      '点击投票面板中的 A / B / C 三个选项投票并观察票数、领先项与星光粒子；点击「清空票数」重置；点击计时器开始 60 秒电梯演讲；点击两张翻转卡查看复盘参考；点击「复盘金句」热点查看三层台阶；按 F 键切换全屏；点击「进入总结」进入第 30 页。',
+    transition: '复盘与投票都完成了，我们进入最后一页总结与行动号召，用三句话带走今天的全部内容。',
   });
   return p;
 }
@@ -5305,7 +9510,7 @@ const PULSE_FLYWHEEL_SVG = `
 
 // ---------------------------------------------------------------- 项目导出
 
-/** 创建「Pulse 3.0 产品更新与运营数据大屏」内置模板项目（11 页，1920×1080） */
+/** 创建「Pulse 3.0 产品更新与运营数据大屏」内置模板项目（30 页，1920×1080） */
 export function createPulseDashboardTemplate(): Project {
   const pages = [
     buildCoverPage(),
@@ -5318,6 +9523,25 @@ export function createPulseDashboardTemplate(): Project {
     buildGrowthSimPage(),
     buildRoadmapPage(),
     buildQaPage(),
+    buildExt11StoryChapter(),
+    buildExt12Pyramid(),
+    buildExt13StorySteps(),
+    buildExt14ChartGuide(),
+    buildExt15ReadQuiz(),
+    buildExt16MetricTraps(),
+    buildExt17GrowthChapter(),
+    buildExt18EcomSim(),
+    buildExt19EcomFunnel(),
+    buildExt20LiveSelling(),
+    buildExt21PromoSequence(),
+    buildExt22WhackMole(),
+    buildExt23TechChapter(),
+    buildExt24CodeMetric(),
+    buildExt25CodeFunnel(),
+    buildExt26EduBoard(),
+    buildExt27IndustryBoard(),
+    buildExt28HotspotHunt(),
+    buildExt29ReviewVote(),
     buildSummaryPage(),
   ];
 
@@ -5343,7 +9567,7 @@ export function createPulseDashboardTemplate(): Project {
   const project = makeProject({
     name: 'Pulse 3.0 产品更新与运营数据大屏',
     description:
-      '深空指挥中心风格的产品发布与运营数据汇报模板：11 页覆盖版本更新、核心 KPI、增长分析、用户结构、灰度发布、用户之声、增长模拟与用户声音、下阶段路线图、现场问答与数据口径及行动号召，包含雷达图、散点图、柱状图对比、步骤条、代码块、翻转卡片、标签页、滑块、指标填空、连线配对、投票选择题、拖拽排序、限时问答与三张 Q&A 翻转卡等交互组件；内嵌原创深空指挥中心与增长飞轮 SVG 插画及 WAV 提示音，支持快捷键、全屏、重置与页面级交互。所有产品与数据均为虚构示例。',
+      '深空指挥中心风格的产品发布与运营数据汇报模板：30 页覆盖版本更新、核心 KPI、增长分析、用户结构、灰度发布、用户之声、增长模拟与用户声音、下阶段路线图、现场问答与数据口径，并新增「汇报舱」「实战舱」「拓展舱」三个扩展章节：商业汇报金字塔与 SCQA 五步法、图表选型指南、指标口径避坑、读图快问快答、打地鼠算术、大促备战顺序连点、电商增长滑块模拟、电商转化路径、直播带货拆解、教育行业学情看板、跨行业看板、代码教学（指标计算与漏斗埋点）、限时数据热点寻宝与现场投票计票，最后落到行动号召；包含雷达图、散点图、柱状图对比、步骤条、代码块、翻转卡片、标签页、滑块、指标填空、连线配对、投票选择题、拖拽排序、倒计时与测验等交互组件；内嵌原创深空指挥中心与增长飞轮 SVG 插画及 WAV 提示音，支持快捷键、全屏、重置与页面级交互。所有产品与数据均为虚构示例。',
     templateId: 'pulse-3-dashboard',
     pages,
     variables: vars(
@@ -5357,6 +9581,25 @@ export function createPulseDashboardTemplate(): Project {
       ['pd_metric_blank', '0'],
       ['pd_feedback_match', '0'],
       ['pd_release_order', ''],
+      ['pd_story_step', '0'],
+      ['pd_chart_choice', ''],
+      ['pd_read_answer', ''],
+      ['pd_gap_blank', ''],
+      ['pd_ecom_visitors', '100'],
+      ['pd_ecom_cvr', '3'],
+      ['pd_ecom_price', '120'],
+      ['pd_ecom_tier', '标准转化'],
+      ['pd_ecom_stage', '0'],
+      ['pd_ecom_sort', ''],
+      ['pd_promo_progress', '0'],
+      ['pd_whack_hits', '0'],
+      ['pd_code_answer', ''],
+      ['pd_code_blank', ''],
+      ['pd_learn_match', ''],
+      ['pd_hunt_found', '0'],
+      ['pd_vote_a', '0'],
+      ['pd_vote_b', '0'],
+      ['pd_vote_c', '0'],
     ),
     assets,
   });
@@ -5380,27 +9623,47 @@ export function createPulseDashboardTemplate(): Project {
       pathNode('lp-pd-4', '版本发布', 'pd-release'),
       pathNode('lp-pd-5', '增长推演', 'pd-growth-sim'),
       pathNode('lp-pd-6', '现场问答', 'pd-qa'),
+      pathNode('lp-pd-7', '商业实战', 'pd-ext-11'),
     ],
     chapters: {
-      'pd-whats-new': { index: '01', total: '05', title: '版本舱', subtitle: '核心升级与发布亮点' },
-      'pd-kpi': { index: '02', total: '05', title: '数据舱', subtitle: '核心 KPI、增长与结构' },
-      'pd-release': { index: '03', total: '05', title: '发布舱', subtitle: '版本稳定性与用户之声' },
-      'pd-growth-sim': { index: '04', total: '05', title: '推演舱', subtitle: '增长模拟与路线图' },
-      'pd-qa': { index: '05', total: '05', title: '问答舱', subtitle: '现场问答与总结' },
+      'pd-whats-new': { index: '01', total: '08', title: '版本舱', subtitle: '核心升级与发布亮点' },
+      'pd-kpi': { index: '02', total: '08', title: '数据舱', subtitle: '核心 KPI、增长与结构' },
+      'pd-release': { index: '03', total: '08', title: '发布舱', subtitle: '版本稳定性与用户之声' },
+      'pd-growth-sim': { index: '04', total: '08', title: '推演舱', subtitle: '增长模拟与路线图' },
+      'pd-qa': { index: '05', total: '08', title: '问答舱', subtitle: '现场问答与总结' },
+      'pd-ext-11': { index: '06', total: '08', title: '汇报舱', subtitle: '商业汇报与数据叙事' },
+      'pd-ext-17': { index: '07', total: '08', title: '实战舱', subtitle: '电商增长与行业数据实战' },
+      'pd-ext-23': { index: '08', total: '08', title: '拓展舱', subtitle: '代码教学、跨行业与复盘' },
     },
     transitions: {
       'pd-growth': 'slideUp',
       'pd-structure': 'slideRight',
       'pd-voice': 'slideLeft',
       'pd-roadmap': 'blinds',
+      'pd-ext-12': 'zoom',
+      'pd-ext-13': 'slideDown',
+      'pd-ext-14': 'wipe',
+      'pd-ext-15': 'circle',
+      'pd-ext-16': 'slideRight',
+      'pd-ext-18': 'slideUp',
+      'pd-ext-19': 'push',
+      'pd-ext-20': 'blinds',
+      'pd-ext-21': 'flip',
+      'pd-ext-22': 'cube',
+      'pd-ext-24': 'slideLeft',
+      'pd-ext-25': 'zoom',
+      'pd-ext-26': 'slideDown',
+      'pd-ext-27': 'slideRight',
+      'pd-ext-28': 'wipe',
+      'pd-ext-29': 'slideUp',
     },
     goalCard: {
-      title: '目标：完成 Pulse 3.0 发布巡检',
-      points: ['说出 3 个核心数据', '连对发布与增长要点', '完成现场问答任务'],
-      minutes: 30,
+      title: '目标：完成 Pulse 3.0 发布巡检与商业实战',
+      points: ['说出 3 个核心数据', '完成现场问答任务', '通关打地鼠与顺序连点'],
+      minutes: 69,
       rewardPreview: '值班指挥官徽章',
     },
-    hook: { text: '11 张图表里，哪个数字最值得先看？', x: 1230, y: 240, width: 560, height: 64 },
+    hook: { text: '翻开 30 页巡检，哪个数字最值得先看？', x: 1230, y: 240, width: 560, height: 64 },
   });
   return project;
 }

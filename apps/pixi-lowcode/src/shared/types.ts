@@ -273,6 +273,9 @@ export interface ButtonStyle {
 
 export type ButtonHoverEffect = 'none' | 'lift' | 'scale' | 'glow';
 
+/** 按钮写实皮肤：enamel=象牙珐琅牌，brass=黄铜按键，brass-outline=深色铜边按键 */
+export type ButtonSkin = 'enamel' | 'brass' | 'brass-outline';
+
 export interface ButtonNode extends BaseNode {
   type: 'button';
   label: string;
@@ -280,6 +283,8 @@ export interface ButtonNode extends BaseNode {
   iconPosition: 'left' | 'right';
   style: ButtonStyle;
   hoverEffect: ButtonHoverEffect;
+  /** 可选写实皮肤；未设置时使用普通纯色按钮样式 */
+  skin?: ButtonSkin;
 }
 
 export type ChartType = 'bar' | 'hbar' | 'line' | 'area' | 'pie' | 'donut' | 'radar' | 'scatter';
@@ -1043,6 +1048,8 @@ export interface SoundSettings {
   music: { enabled: boolean; volume: number };
   /** 单条 cue 覆盖：仅存覆盖项 */
   cues: Partial<Record<SfxCueId, { enabled?: boolean; gain?: number; pitchSemitones?: number }>>;
+  /** 模板专属音色方案 ID（见 shared/templateSfx）；缺省时只按主题预设映射 */
+  preset?: string;
   unlockOnFirstGesture: boolean;
   persistPreference: boolean;
 }

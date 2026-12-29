@@ -3,7 +3,7 @@
  * 教学课件（初中地理 / 小学科学拓展），明亮清透的蓝绿科学插画风：
  * 深天蓝与浅湖蓝铺底，薄荷绿与日光黄点缀，用波浪、云朵、山体和太阳拼出循环图解。
  *
- * 页面结构（11 页，1920×1080）：
+ * 页面结构（30 页，1920×1080）：
  * 01 封面          分层海洋与天空、太阳云朵、气泡特效、出发 / 全屏 / 提示音按钮
  * 02 一滴水的家底   环形图看水资源构成，三张翻转卡认识固态 / 液态 / 气态，数字滚动展示关键数据
  * 03 核心循环图     靠形状拼出海洋、陆地、山脉、云层、太阳与雨滴，7 个热点讲解循环环节
@@ -14,12 +14,31 @@
  * 08 水资源与人类活动 用水量滑块与动态文本 + branch 分支评价、用水结构表、措施填空与节水行动排序
  * 09 海绵城市与节水 四张翻转卡介绍海绵设施，连线配对设施与作用
  * 10 海绵城市与课堂流程 剖面 SVG 插画、探究流程步骤条、设施排序、随堂小测、计时讨论与分层作业
- * 11 随堂检测与小结 选择题、45 秒倒计时、拖拽排序、四条总结、通关音效、彩带与气泡特效
+ * 11 雨天大闯关（章节 04） 关卡任务卡与入口按钮，引出四场水知识小游戏
+ * 12 一滴水的旅行   分支选择剧情：选起点与天气，按变量分支揭晓四种水循环结局
+ * 13 雨滴算术       打地鼠计数游戏：敲对数量触发成功横幅、彩带与重新开始
+ * 14 雨水归位       分类投放游戏：先选“渗 / 滞 / 蓄 / 用”，再投设施卡，答错摇晃提示
+ * 15 三种循环配对挑战 记忆翻转卡 + 连线配对 + 60 秒计时
+ * 16 数据快问快答   柱状图读峰值 + 30 秒倒计时抢答
+ * 17 城市与水（章节 05） 关卡任务卡与工程流程图，引出计票、调蓄与天气探究
+ * 18 节水行动计票榜 实时投票计票 + 动态人气王 + 节水承诺
+ * 19 水库调蓄       水库水位滑块 + 分支风险评价 + 剖面热点与调蓄四步
+ * 20 天气与水循环   四张天气翻转卡 + 四种降水类型标签页 + 三个天气环节热点
+ * 21 全球水危机     淡水构成环形图 + 三个数字热点 + 节水型社会填空
+ * 22 一滴水背后的职业 四张职业翻转卡 + 职业与日常工作连线配对
+ * 23 跨学科挑战（章节 06） 学科地图与入口按钮，引出诗词、数学、编程与决策
+ * 24 诗词里的水     三张诗句翻转卡 + 诗句与水循环环节连线配对
+ * 25 数学眼里的节水 情境计算填空 + 年节水量代码块 + 预测输出小挑战
+ * 26 水质监测小程序 分支判断代码块 + 输出预测题 + 溶解氧滑块运行结果
+ * 27 建坝辩论       正反观点翻转卡 + 立场选择分支结论 + 利弊对照表
+ * 28 水足迹侦探     四张日常物品翻转卡 + 读表题 + 全班节水估算
+ * 29 环球通行证     学习路线步骤条 + 四枚掌握印章 + 去通关终考入口
+ * 30 随堂检测与小结 选择题、45 秒倒计时、拖拽排序、四条总结、通关音效、彩带与气泡特效
  *
  * 内嵌素材：2 张原创 SVG 图示（水循环全景示意、海绵城市剖面示意）+ 2 段 WAV 课堂提示音。
  */
 
-import type { Asset, ButtonNode, Page, Project, SceneNode, TextNode } from '@/shared/types';
+import type { Action, Asset, ButtonNode, Page, Project, SceneNode, TextNode } from '@/shared/types';
 import { chimeAsset, svgAsset } from './assets';
 import {
   act,
@@ -27,6 +46,7 @@ import {
   animate,
   btn,
   chart,
+  codeBlock,
   effect,
   fillBlank,
   flip,
@@ -172,7 +192,7 @@ function footerBrand(id: string, color: string = C.muted): TextNode {
     y: 984,
     width: 660,
     height: 34,
-    text: '水循环 · 一滴水的环球旅行 · 互动课件 · 共 11 页',
+    text: '水循环 · 一滴水的环球旅行 · 互动课件 · 共 30 页',
     style: { fontSize: 20, fontWeight: 500, color, letterSpacing: 1, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
   });
 }
@@ -351,7 +371,7 @@ function wireTipButton(button: ButtonNode, tipId: string): void {
 function buildCoverPage(): Page {
   const p = page(
     'wc-cover',
-    '封面',
+    '一滴水启程',
     { type: 'gradient', color: C.deepDark, color2: '#0B5E7D', angle: 140 },
     { type: 'fade', duration: 540, easing: 'easeOutCubic' },
   );
@@ -360,28 +380,28 @@ function buildCoverPage(): Page {
   const waveBack = shape('ellipse', {
     id: 'wc-cv-wave-back',
     name: '远海波浪',
-    x: -260,
+    x: -20,
     y: 840,
-    width: 2440,
-    height: 380,
+    width: 1960,
+    height: 260,
     fill: { type: 'linear', color: '#0E6A88', color2: '#0B5A78', angle: 90, opacity: 0.96 },
   });
   const waveMid = shape('ellipse', {
     id: 'wc-cv-wave-mid',
     name: '中海波浪',
-    x: -340,
+    x: -20,
     y: 902,
-    width: 2600,
-    height: 360,
+    width: 1960,
+    height: 196,
     fill: { type: 'linear', color: '#1284A6', color2: '#0E6E8C', angle: 90, opacity: 0.95 },
   });
   const waveFront = shape('ellipse', {
     id: 'wc-cv-wave-front',
     name: '近海波浪',
-    x: -200,
+    x: -20,
     y: 966,
-    width: 2320,
-    height: 300,
+    width: 1960,
+    height: 132,
     fill: { type: 'linear', color: '#1AA3C6', color2: '#1284A6', angle: 90, opacity: 0.95 },
   });
   const foamA = shape('ellipse', {
@@ -474,7 +494,7 @@ function buildCoverPage(): Page {
     y: 634,
     width: 780,
     height: 148,
-    text: '从海洋出发，化作云、雨与河流，再回到大海。\n跟着一滴水，读懂地球的水循环。\n本课共 11 页，一起走过家底、循环、数据、模拟与海绵城市。',
+    text: '从海洋出发，化作云、雨与河流，再回到大海。\n跟着一滴水，读懂地球的水循环。\n本课共 30 页，一起走过家底、循环、数据、模拟、海绵城市与闯关挑战。',
     style: { fontSize: 25, fontWeight: 400, color: '#CFEAF4', lineHeight: 1.8, wrap: true },
   });
   const cta = btn({
@@ -568,7 +588,7 @@ function buildCoverPage(): Page {
     y: 892,
     width: 640,
     height: 34,
-    text: '共 11 页 · 约 38 分钟 · 按 F 键全屏，按 1 键出发',
+    text: '共 30 页 · 约 76 分钟 · 按 F 键全屏，按 1 键出发',
     style: { fontSize: 20, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', wrap: false, lineHeight: 1.3 },
   });
 
@@ -577,10 +597,10 @@ function buildCoverPage(): Page {
     id: 'wc-cv-route',
     name: '封面本课路线清单',
     x: 958,
-    y: 636,
+    y: 620,
     width: 246,
-    height: 164,
-    text: '本课路线\n① 家底与循环\n② 类型与数据\n③ 模拟与用水\n④ 海绵与流程\n⑤ 检测与作业',
+    height: 190,
+    text: '本课路线\n① 家底与循环\n② 类型与数据\n③ 模拟与用水\n④ 海绵与流程\n⑤ 闯关与跨学科\n⑥ 检测与作业',
     style: { fontSize: 18, fontWeight: 600, color: '#CFEAF4', lineHeight: 1.48, wrap: false },
   });
   const coverLoops = t({
@@ -604,7 +624,7 @@ function buildCoverPage(): Page {
     { id: 'wc-cv-tip', name: '封面操作提示卡', x: 1100, y: 812, width: 560, height: 58, visible: false },
   );
 
-  const num = pageNum('wc-cv-num', '01 / 11', C.onDarkMuted);
+  const num = pageNum('wc-cv-num', '01 / 30', C.onDarkMuted);
 
   // 右侧插画：太阳、云朵与雨滴（放在文字之后，不遮挡左侧内容）
   const sunRays = shape('star', {
@@ -731,12 +751,12 @@ function buildCoverPage(): Page {
     minutes: 1,
     opening: true,
     script:
-      '同学们好！看右侧的太阳、云朵和雨滴，它们都和今天的主角——水有关。水从海洋出发，飞上天空，变成云和雨，再流回大海，这个过程就是水循环。本课共 11 页，大约 38 分钟。请一位同学猜一猜：一滴海水要经过哪些“驿站”才能回到大海？随后点击「跟着水滴出发」，进入第一站：一滴水的家底；也可以按 F 键全屏，或按数字键 1 直接出发。',
+      '同学们好！看右侧的太阳、云朵和雨滴，它们都和今天的主角——水有关。水从海洋出发，飞上天空，变成云和雨，再流回大海，这个过程就是水循环。本课共 30 页，大约 76 分钟。请一位同学猜一猜：一滴海水要经过哪些“驿站”才能回到大海？随后点击「跟着水滴出发」，进入第一站：一滴水的家底；也可以按 F 键全屏，或按数字键 1 直接出发。',
     goal: '用太阳、云朵和雨滴的封面插画激发兴趣，明确本课主题与学习路线，知道水循环是水在海洋、陆地与大气之间的循环运动。',
     points: [
       '水以固态、液态和气态三种形态存在于地球表面与大气中。',
       '水循环把海洋、陆地与大气连成一个整体，太阳辐射是它的主要动力。',
-      '本课共 11 页，依次学习水家底、循环环节、三种循环类型、数据观察、互动模拟、水资源利用、海绵城市与随堂检测。',
+      '本课共 30 页，依次学习水家底、循环环节、三种循环类型、数据观察、互动模拟、水资源利用、海绵城市、雨天闯关、城市与水工程、跨学科挑战与随堂检测。',
     ],
     question: '一滴海水要经过哪些“驿站”才能回到大海？',
     answer: '海洋蒸发 → 水汽输送到陆地上空 → 降水 → 地表径流与下渗 → 地下径流回到海洋。',
@@ -759,7 +779,7 @@ function buildEarthPage(): Page {
   const kicker = pageKicker('wc-earth-kicker', '01 / 地球水家底 · 三种状态 · WATER ON EARTH');
   const title = pageTitle('wc-earth-title', '一滴水的家底：水都藏在哪里？');
   const sub = pageSub('wc-earth-sub', '地球上的水分布在海洋、冰川、地下与大气中，形态不同、角色各异——先来认一认它们的家底。', C.body, 1560);
-  const num = pageNum('wc-earth-num', '02 / 11');
+  const num = pageNum('wc-earth-num', '02 / 30');
 
   // 左侧环形图：地球水资源构成（教学示意）
   const donut = chart({
@@ -1346,7 +1366,7 @@ function buildCyclePage(): Page {
   const { prev, next } = navButtons('wc-cycle');
   wireNavButtons(prev, next, 'wc-cycle-navtip');
   const footer = footerBrand('wc-cycle-footer');
-  const num = pageNum('wc-cycle-num', '03 / 11');
+  const num = pageNum('wc-cycle-num', '03 / 30');
 
   // 页面级编排：快捷键 H 切换口诀、F 全屏；进入本页自动展示口诀条；双击“蒸发”热点播放提示音
   interact(p, 'keyDown', [act.toggle('wc-cycle-tipbar', 'rise')], { key: 'h' });
@@ -1544,7 +1564,7 @@ function buildTypesPage(): Page {
   const { prev, next } = navButtons('wc-types');
   wireNavButtons(prev, next, 'wc-types-tip');
   const footer = footerBrand('wc-types-footer');
-  const num = pageNum('wc-types-num', '04 / 11');
+  const num = pageNum('wc-types-num', '04 / 30');
 
   add(p, kicker, title, sub, typeTabs, stepHeading, routeStepper, footnote, typesMnemonic, hintBtn, tipNode, footer, prev, next, num);
 
@@ -1598,7 +1618,7 @@ function buildLoopComparePage(): Page {
   const kicker = pageKicker('wc-loops-kicker', '04 / 三种水循环类型 · 对比与配对 · THREE WATER LOOPS');
   const title = pageTitle('wc-loops-title', '三种水循环类型：范围不同，水量不同');
   const sub = pageSub('wc-loops-sub', '看全景图、翻对比卡，再完成连线与判断，比较三种循环。', C.body, 1040);
-  const num = pageNum('wc-loops-num', '05 / 11');
+  const num = pageNum('wc-loops-num', '05 / 30');
 
   // 右上：三种循环小贴士按钮（点击切换、悬停显示、双击提示音）
   const hintBtn = btn({
@@ -1760,7 +1780,7 @@ function buildLoopComparePage(): Page {
     mode: 'click',
     variableName: 'wc_loop_match',
     explanation: '海陆间循环跨越海洋与陆地，陆地内循环发生在陆地内部，海上内循环发生在海洋上空。',
-    correctText: '配对全部正确！三种循环的范围与环节分清楚了。',
+    correctText: '水滴连线无误！三种循环的范围与环节分清楚了。',
     wrongText: '还有没配对正确的，再想想它发生在海洋还是陆地。',
     style: {
       promptColor: C.ink,
@@ -2021,7 +2041,7 @@ function buildDataPage(): Page {
   const { prev, next } = navButtons('wc-data');
   wireNavButtons(prev, next, 'wc-data-tip');
   const footer = footerBrand('wc-data-footer');
-  const num = pageNum('wc-data-num', '06 / 11');
+  const num = pageNum('wc-data-num', '06 / 30');
 
   add(
     p,
@@ -2453,7 +2473,7 @@ function buildSimPage(): Page {
   const { prev, next } = navButtons('wc-sim');
   wireNavButtons(prev, next, 'wc-sim-tip');
   const footer = footerBrand('wc-sim-footer');
-  const num = pageNum('wc-sim-num', '07 / 11');
+  const num = pageNum('wc-sim-num', '07 / 30');
 
   add(
     p,
@@ -2533,7 +2553,7 @@ function buildHumanPage(): Page {
   const kicker = pageKicker('wc-human-kicker', '07 / 水资源与人类活动 · 节水行动 · WATER & PEOPLE');
   const title = pageTitle('wc-human-title', '水资源与人类活动：每一滴水都来之不易');
   const sub = pageSub('wc-human-sub', '拖动用水量滑块、读用水结构表，再把节水措施填一填、排一排。', C.body, 660);
-  const num = pageNum('wc-human-num', '08 / 11');
+  const num = pageNum('wc-human-num', '08 / 30');
 
   // 右上：用水结构表标题 + 表格（示例数据）
   const tableLabel = t({
@@ -3020,7 +3040,7 @@ function buildSpongePage(): Page {
     mode: 'click',
     variableName: 'wc_match',
     explanation: '透水铺装、雨水花园、湿地和绿色屋顶共同构成海绵城市：渗、滞、蓄、净、用、排，让雨水重新参与水循环。',
-    correctText: '配对全部正确！',
+    correctText: '水滴连线无误！',
     wrongText: '有设施还没配对正确，再想一想它主要解决什么问题。',
     style: {
       promptColor: C.ink,
@@ -3066,7 +3086,7 @@ function buildSpongePage(): Page {
   const { prev, next } = navButtons('wc-sponge');
   wireNavButtons(prev, next, 'wc-sponge-tip');
   const footer = footerBrand('wc-sponge-footer');
-  const num = pageNum('wc-sponge-num', '09 / 11');
+  const num = pageNum('wc-sponge-num', '09 / 30');
 
   add(p, kicker, title, sub, ...flipCards, leftHint, hintBtn, tipNode, matchNode, lifeTip, footer, prev, next, num);
 
@@ -3122,7 +3142,7 @@ function buildSpongeLabPage(): Page {
   const kicker = pageKicker('wc-sponge-lab-kicker', '09 / 海绵城市与课堂流程 · 探究流程 · SPONGE LAB');
   const title = pageTitle('wc-sponge-lab-title', '海绵城市与课堂流程：把探究走完整');
   const sub = pageSub('wc-sponge-lab-sub', '沿着左侧流程一步步探究：读剖面图、给设施排序、完成小测与 60 秒讨论，再从分层作业中任选一项，最后用六字诀回顾。', C.body, 1480);
-  const num = pageNum('wc-sponge-lab-num', '10 / 11');
+  const num = pageNum('wc-sponge-lab-num', '10 / 30');
 
   // 左上：海绵城市剖面示意插画（原创 SVG）+ 图注
   const pano = img({
@@ -3478,12 +3498,12 @@ function buildSpongeLabPage(): Page {
   });
   const footerNum = t({
     id: 'wc-lab-num',
-    name: '页码 10 / 11',
+    name: '页码 10 / 30',
     x: 1400,
     y: 920,
     width: 400,
     height: 40,
-    text: '10 / 11 · 海绵城市与课堂流程',
+    text: '10 / 30',
     style: { fontSize: 19, fontWeight: 600, color: C.muted, letterSpacing: 1, align: 'right', valign: 'middle', wrap: false },
   });
   const footer = footerBrand('wc-lab-footer');
@@ -3858,12 +3878,12 @@ function buildQuizPage(): Page {
   const quizTip = tipPill('wc-quiz-tip', '检测页操作提示', 700, 874, 480, 30, '双击按钮播放提示音 · F 全屏 · R 重置本页', 17);
   const footerNum = t({
     id: 'wc-quiz-num',
-    name: '页码 11 / 11',
+    name: '页码 30 / 30',
     x: 1340,
     y: 920,
     width: 460,
     height: 40,
-    text: '11 / 11 · 随堂检测与小结',
+    text: '30 / 30',
     style: { fontSize: 20, fontWeight: 600, color: C.onDarkMuted, letterSpacing: 2, align: 'right', valign: 'middle', wrap: false },
   });
 
@@ -3948,6 +3968,4756 @@ function buildQuizPage(): Page {
     answer: '太阳辐射提供热量，使海洋水和陆地水蒸发、植物蒸腾成为水汽；水汽上升遇冷凝结降水，推动整个循环不断进行。',
     operation: '点击计时器开始 45 秒倒计时；完成选择题与排序；点击「通关音效」播放庆祝提示音，双击按钮播放提示音；点击「重新开始」重置变量并回到第 1 页；按 F 全屏、按 R 重置本页、按 1 回到封面、按 2 返回上一页；点击空白处收起提示。',
     transition: '课后请完成分层作业：用六字诀向家人介绍海绵城市，并记录身边的一处节水做法。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 扩展关卡通用辅助
+
+/** 扩展页统一页脚：页码角标、品牌页脚、翻页按钮与悬停提示 */
+interface ExtChrome {
+  num: TextNode;
+  footer: TextNode;
+  prev: ButtonNode;
+  next: ButtonNode;
+  navTip: TextNode;
+}
+
+/** 创建扩展页统一页脚，返回需要加入页面的节点（navTip 用于翻页按钮悬停提示） */
+function extChrome(prefix: string, numText: string, tipText = '按 F 键全屏 · 点击「下一页」继续 · 点击空白处收起提示'): ExtChrome {
+  const num = pageNum(`${prefix}-num`, numText);
+  const footer = footerBrand(`${prefix}-footer`);
+  const navTipNode = navTip(`${prefix}-navtip`, 800, 178, 500, 44, tipText);
+  const { prev, next } = navButtons(prefix);
+  wireNavButtons(prev, next, `${prefix}-navtip`);
+  return { num, footer, prev, next, navTip: navTipNode };
+}
+
+/** 创建扩展页白色圆角卡片底板（可自定义填充、描边、圆角与投影） */
+function cardBg(
+  name: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  options: { radius?: number; fill?: string; stroke?: string; shadow?: typeof cardShadow | typeof softShadow } = {},
+) {
+  return shape('roundRect', {
+    name,
+    x,
+    y,
+    width,
+    height,
+    radius: options.radius ?? 26,
+    fill: { type: 'solid', color: options.fill ?? C.card },
+    stroke: { color: options.stroke ?? C.rule, width: 2 },
+    shadow: options.shadow ?? cardShadow,
+  });
+}
+
+/** 创建带圆角底色的胶囊文本（提示条、横幅、标签），默认可见，可显式设为隐藏由交互控制 */
+function pillText(
+  id: string,
+  name: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  text: string,
+  options: { fill?: string; color?: string; fontSize?: number; weight?: number; radius?: number; visible?: boolean } = {},
+): TextNode {
+  const node = t({
+    id,
+    name,
+    x,
+    y,
+    width,
+    height,
+    text,
+    padding: 10,
+    radius: options.radius ?? Math.round(height / 2),
+    background: { type: 'solid', color: options.fill ?? C.deep },
+    style: {
+      fontSize: options.fontSize ?? 22,
+      fontWeight: options.weight ?? 700,
+      color: options.color ?? C.onDark,
+      align: 'center',
+      valign: 'middle',
+      wrap: false,
+      lineHeight: 1.3,
+    },
+  });
+  node.visible = options.visible ?? true;
+  return node;
+}
+
+/** 创建可被 show 动作触发的粒子弹层（loop=false、autoPlay=false，初始不播放） */
+function burstEffect(id: string, kind: 'confetti' | 'sparkles' | 'bubbles' | 'fireflies', colors: string[], count = 40) {
+  return effect({
+    id,
+    name: `可触发特效 · ${kind}`,
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080,
+    kind,
+    colors,
+    count,
+    speed: 1,
+    size: 1,
+    loop: false,
+    autoPlay: false,
+  });
+}
+
+// ---------------------------------------------------------------- 11 雨天大闯关（章节 04）
+
+/** 章节 04 入口：大号章节序号 + 四张关卡任务卡 + 本关目标与奖励 */
+function buildExt11ChapterPage(): Page {
+  const p = page('wc-ext11', '雨天大闯关', { type: 'gradient', color: '#F4FDFF', color2: '#DDF3FB', angle: 155 });
+
+  const chrome = extChrome('wc-e11', '11 / 30', '点击任务卡直接进入关卡 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e11-kicker', '章节 04 / 雨天大闯关 · 玩法关卡 · GAME ON');
+  const title = pageTitle('wc-e11-title', '第四站 · 雨天大闯关', C.ink, 1240, 78);
+  const sub = t({
+    id: 'wc-e11-sub',
+    name: '章节导语',
+    x: 120,
+    y: 196,
+    width: 1300,
+    height: 46,
+    text: '四场小游戏，把水循环知识玩成肌肉记忆：选一选、敲一敲、分一分、连一连。',
+    style: { fontSize: 26, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.4 },
+  });
+
+  // 右侧章节序号与云朵装饰
+  const glow = shape('ellipse', {
+    name: '章节序号背景柔光',
+    x: 1200,
+    y: 140,
+    width: 600,
+    height: 380,
+    fill: { type: 'linear', color: '#DDF3FB', color2: '#C8EEF8', angle: 140, opacity: 0.75 },
+  });
+  const bigNum = t({
+    id: 'wc-e11-bignum',
+    name: '章节大号序号 04',
+    x: 1320,
+    y: 168,
+    width: 440,
+    height: 280,
+    text: '04',
+    style: { fontSize: 220, fontWeight: 900, color: '#A9DEEF', align: 'right', valign: 'middle', wrap: false, lineHeight: 1.1 },
+  });
+  const cloud = group(
+    [
+      shape('ellipse', { name: '云朵底部', x: 0, y: 46, width: 210, height: 54, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.92 } }),
+      shape('ellipse', { name: '云朵左峰', x: 28, y: 18, width: 84, height: 68, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.94 } }),
+      shape('ellipse', { name: '云朵中峰', x: 80, y: 0, width: 92, height: 82, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.96 } }),
+      shape('ellipse', { name: '云朵右峰', x: 140, y: 20, width: 66, height: 60, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.92 } }),
+    ],
+    { id: 'wc-e11-cloud', name: '插画 · 云朵', x: 1480, y: 112, width: 210, height: 100 },
+  );
+
+  // 四张关卡入口卡（按钮直接 goto 对应关卡）
+  const missions = [
+    { id: 'wc-e11-go-12', label: '① 水滴的旅行', icon: 'globe', target: 'wc-ext12', bg: '#E6F7FF', hover: '#D2F0FF', ink: C.deep, border: '#A9DCEC' },
+    { id: 'wc-e11-go-13', label: '② 雨滴算术', icon: 'target', target: 'wc-ext13', bg: '#FFF3D6', hover: '#FFE9B0', ink: C.sunInk, border: '#F2C14E' },
+    { id: 'wc-e11-go-14', label: '③ 雨水归位', icon: 'layers', target: 'wc-ext14', bg: C.mintPale, hover: '#C4F1E2', ink: C.mintDark, border: '#7EE0C3' },
+    { id: 'wc-e11-go-15', label: '④ 记忆配对', icon: 'sparkles', target: 'wc-ext15', bg: '#EEF6FF', hover: '#DDECFF', ink: '#1F5F9E', border: '#A9C8EC' },
+  ];
+  const missionBtns = missions.map((mission, index) => {
+    const button = btn({
+      id: mission.id,
+      name: `关卡入口 · ${mission.label}`,
+      x: 120 + (index % 2) * 425,
+      y: 322 + Math.floor(index / 2) * 126,
+      width: 405,
+      height: 100,
+      label: mission.label,
+      icon: mission.icon,
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: mission.bg,
+        hoverBackground: mission.hover,
+        textColor: mission.ink,
+        fontSize: 26,
+        fontWeight: 800,
+        radius: 28,
+        borderColor: mission.border,
+        borderWidth: 2,
+        paddingX: 24,
+      },
+    });
+    interact(button, 'click', [act.goto(mission.target)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return button;
+  });
+
+  const goalCard = group(
+    [
+      cardBg('本关目标底板', 0, 0, 830, 250, { radius: 28 }),
+      icon({ name: '目标图标', x: 24, y: 22, width: 56, height: 56, icon: 'flag', color: C.mintDeep, strokeWidth: 2.1, background: { type: 'solid', color: C.mintPale }, radius: 18 }),
+      t({ x: 100, y: 18, width: 420, height: 44, text: '本关目标', style: { fontSize: 28, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 100, y: 64, width: 480, height: 30, text: '四关任选，建议按顺序挑战', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 112, width: 780, height: 42, text: '① 能说出一滴水在海洋与陆地之间的不同旅程', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 158, width: 780, height: 42, text: '② 在打地鼠、分类与配对游戏中熟练循环环节', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 204, width: 780, height: 42, text: '③ 用限时抢答检验三种循环与读图判断', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+    ],
+    { id: 'wc-e11-goal', name: '本关目标卡', x: 120, y: 590, width: 830, height: 250 },
+  );
+
+  const rewardCard = group(
+    [
+      cardBg('闯关奖励底板', 0, 0, 720, 244, { radius: 28, fill: C.deep, stroke: '#2888A8' }),
+      icon({ name: '奖励图标', x: 24, y: 22, width: 56, height: 56, icon: 'trophy', color: C.sun, strokeWidth: 2.1, background: { type: 'solid', color: '#0E5E7D' }, radius: 18 }),
+      t({ x: 100, y: 20, width: 480, height: 44, text: '闯关奖励', style: { fontSize: 28, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 28, y: 96, width: 664, height: 40, text: '· 四关全部体验，可点亮「闯关小达人」印章', style: { fontSize: 21, fontWeight: 600, color: C.onDarkSoft, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 140, width: 664, height: 40, text: '· 每关都有即时反馈：动画、音效与计分', style: { fontSize: 21, fontWeight: 600, color: C.onDarkSoft, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 184, width: 664, height: 40, text: '· 卡住了？先点小贴士，再想想关键词', style: { fontSize: 21, fontWeight: 600, color: C.onDarkSoft, valign: 'middle', wrap: false } }),
+    ],
+    { id: 'wc-e11-reward', name: '闯关奖励卡', x: 1080, y: 470, width: 720, height: 244 },
+  );
+
+  const tipSpot = hotspot({
+    id: 'wc-e11-spot',
+    name: '热点 · 闯关小贴士',
+    x: 1104,
+    y: 744,
+    width: 52,
+    height: 52,
+    label: '闯关小贴士',
+    tip: '四关都可以先点「提示」或直接思考；答对会有音效与彩带，答错会有摇晃或提醒。每关都能「重新开始」，放心大胆试！',
+    color: C.sun,
+    labelColor: C.ink,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 330,
+  });
+  clickPop(tipSpot);
+
+  const coursePill = pillText('wc-e11-course', '课时与自由挑战提示', 1080, 822, 720, 54, '全程共 30 页 · 约 76 分钟 · 四关可自由挑战', { fill: C.deep, color: C.onDark, fontSize: 21, weight: 700 });
+
+  add(
+    p,
+    glow,
+    bigNum,
+    cloud,
+    kicker,
+    title,
+    sub,
+    ...missionBtns,
+    goalCard,
+    rewardCard,
+    tipSpot,
+    coursePill,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext12')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext13')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e11-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(glow, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 560 });
+  animate(bigNum, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 560 });
+  missionBtns.forEach((button, index) => {
+    animate(button, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 140 : 70, duration: 520 });
+  });
+  animate(goalCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(rewardCard, 'slideInRight', { startMode: 'delay', delay: 640, duration: 560 });
+  animate(tipSpot, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(coursePill, 'fadeIn', { startMode: 'delay', delay: 840, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(cloud, 'float-x', 900, 5200);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '欢迎来到第四站——雨天大闯关！这一关把前面学过的水循环知识变成四场小游戏：先选路线体验一滴水的旅行，再到草地上敲地鼠做算术，接着把海绵设施归到“渗、滞、蓄、用”四类，最后用记忆配对和限时抢答检验三种循环与读图能力。点击四张任务卡可以自由进入任意关卡，卡住时点「闯关小贴士」看玩法提示。',
+    goal: '用四场水知识小游戏巩固水循环环节、三种循环类型与降水读图，让学生在闯关中主动回忆与应用。',
+    points: [
+      '关卡一「水滴的旅行」用分支选择体验水循环的不同路径。',
+      '关卡二「雨滴算术」把算式结果与点击计数结合起来练习。',
+      '关卡三「雨水归位」用分类投放认识海绵设施“渗、滞、蓄、用”。',
+      '关卡四「记忆配对」与「数据抢答」分别检验三种循环与读图能力。',
+    ],
+    question: '如果一滴水从海洋出发，它可能经过哪些驿站？',
+    answer: '海洋蒸发 → 水汽输送 → 降水 → 地表径流与下渗 → 地下径流回到海洋。',
+    operation: '点击四张任务卡进入对应关卡；点击「闯关小贴士」热点查看玩法；按 F 键全屏，按 1 进入关卡一、按 2 进入关卡二；点击空白处收起翻页提示。',
+    transition: '先从第一关开始：如果你是一滴水，会选择哪条路线出发呢？点击「一滴水的旅行」去选一选。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 12 一滴水的旅行（分支选择）
+
+/** 闯关 ①：分支选择剧情，选起点与天气后按变量分支揭晓四种结局 */
+function buildExt12JourneyPage(): Page {
+  const p = page('wc-ext12', '一滴水的旅行', { type: 'gradient', color: '#F3FCFF', color2: '#E3F5FC', angle: 160 });
+
+  const chrome = extChrome('wc-e12', '12 / 30', '选好起点与天气后点「查看结局」 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e12-kicker', '闯关 ① / 一滴水的旅行 · 分支选择 · CHOOSE YOUR PATH');
+  const title = pageTitle('wc-e12-title', '一滴水的旅行：选一条路线，看结局');
+  const sub = pageSub('wc-e12-sub', '先选起点，再选天气，最后点「查看结局」。不同的选择，会把你带到不同的归宿。', C.body, 1300);
+
+  // 顶部路线步骤胶囊
+  const stepChips = ['① 选起点', '② 选天气', '③ 看结局'].map((text, index) =>
+    pillText(`wc-e12-step-${index + 1}`, `路线步骤 ${index + 1}`, 120 + index * 190, 232, 170, 44, text, {
+      fill: index === 0 ? C.deep : '#E3F5FB',
+      color: index === 0 ? C.onDark : '#0E7FA8',
+      fontSize: 20,
+      weight: 700,
+    }),
+  );
+
+  // 第一关：选起点
+  const seaBtn = btn({
+    id: 'wc-e12-sea',
+    name: '从海洋出发按钮',
+    x: 24,
+    y: 116,
+    width: 472,
+    height: 82,
+    label: '从海洋出发',
+    icon: 'globe',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { background: '#E6F7FF', hoverBackground: '#D2F0FF', textColor: C.deep, fontSize: 26, fontWeight: 800, radius: 24, borderColor: '#A9DCEC', borderWidth: 2, paddingX: 22 },
+  });
+  interact(seaBtn, 'click', [act.setVar('ext12_path', '海洋'), act.audio('wc-asset-chime', false)]);
+  clickPop(seaBtn);
+  bindPress(seaBtn, pressClip(seaBtn));
+  const landBtn = btn({
+    id: 'wc-e12-land',
+    name: '从陆地出发按钮',
+    x: 24,
+    y: 212,
+    width: 472,
+    height: 82,
+    label: '从陆地出发',
+    icon: 'leaf',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { background: C.mintPale, hoverBackground: '#C4F1E2', textColor: C.mintDark, fontSize: 26, fontWeight: 800, radius: 24, borderColor: '#7EE0C3', borderWidth: 2, paddingX: 22 },
+  });
+  interact(landBtn, 'click', [act.setVar('ext12_path', '陆地'), act.audio('wc-asset-chime', false)]);
+  clickPop(landBtn);
+  bindPress(landBtn, pressClip(landBtn));
+
+  const startPanel = group(
+    [
+      cardBg('起点选择底板', 0, 0, 520, 330, { radius: 28 }),
+      icon({ name: '起点图标', x: 24, y: 20, width: 52, height: 52, icon: 'flag', color: '#1F86D6', strokeWidth: 2.1, background: { type: 'solid', color: '#E3F5FF' }, radius: 16 }),
+      t({ x: 90, y: 20, width: 400, height: 42, text: '第一关 · 选起点', style: { fontSize: 25, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 24, y: 72, width: 472, height: 32, text: '海洋是水汽主要来源，陆地有森林与河流。', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false } }),
+      seaBtn,
+      landBtn,
+    ],
+    { id: 'wc-e12-panel-start', name: '起点选择面板', x: 120, y: 292, width: 520, height: 330 },
+  );
+
+  // 第二关：选天气
+  const sunBtn = btn({
+    id: 'wc-e12-sun',
+    name: '烈日当空按钮',
+    x: 24,
+    y: 116,
+    width: 472,
+    height: 82,
+    label: '烈日当空（强蒸发）',
+    icon: 'sun',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { background: '#FFF3D6', hoverBackground: '#FFE9B0', textColor: C.sunInk, fontSize: 25, fontWeight: 800, radius: 24, borderColor: '#F2C14E', borderWidth: 2, paddingX: 22 },
+  });
+  interact(sunBtn, 'click', [act.setVar('ext12_weather', '烈日'), act.audio('wc-asset-chime', false)]);
+  clickPop(sunBtn);
+  bindPress(sunBtn, pressClip(sunBtn));
+  const windBtn = btn({
+    id: 'wc-e12-wind',
+    name: '夏季风按钮',
+    x: 24,
+    y: 212,
+    width: 472,
+    height: 82,
+    label: '夏季风（水汽输送）',
+    icon: 'send',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { background: '#EEF6FF', hoverBackground: '#DDECFF', textColor: '#1F5F9E', fontSize: 25, fontWeight: 800, radius: 24, borderColor: '#A9C8EC', borderWidth: 2, paddingX: 22 },
+  });
+  interact(windBtn, 'click', [act.setVar('ext12_weather', '季风'), act.audio('wc-asset-chime', false)]);
+  clickPop(windBtn);
+  bindPress(windBtn, pressClip(windBtn));
+
+  const weatherPanel = group(
+    [
+      cardBg('天气选择底板', 0, 0, 520, 330, { radius: 28 }),
+      icon({ name: '天气图标', x: 24, y: 20, width: 52, height: 52, icon: 'cloud', color: C.sunDeep, strokeWidth: 2.1, background: { type: 'solid', color: '#FFF3D6' }, radius: 16 }),
+      t({ x: 90, y: 20, width: 400, height: 42, text: '第二关 · 选天气', style: { fontSize: 25, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 24, y: 72, width: 472, height: 32, text: '天气决定水汽是“升空”，还是被风带走。', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false } }),
+      sunBtn,
+      windBtn,
+    ],
+    { id: 'wc-e12-panel-weather', name: '天气选择面板', x: 672, y: 292, width: 520, height: 330 },
+  );
+
+  // 第三关：查看结局
+  const statusText = t({
+    id: 'wc-e12-status',
+    name: '路线选择状态',
+    x: 24,
+    y: 70,
+    width: 512,
+    height: 40,
+    text: '起点：{{ext12_path|未选择}} · 天气：{{ext12_weather|未选择}}',
+    style: { fontSize: 20, fontWeight: 700, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const revealBtn = btn({
+    id: 'wc-e12-reveal',
+    name: '查看结局按钮',
+    x: 24,
+    y: 122,
+    width: 512,
+    height: 80,
+    label: '查看结局',
+    icon: 'sparkles',
+    iconPosition: 'left',
+    hoverEffect: 'glow',
+    style: { background: C.sun, hoverBackground: '#FFE29A', textColor: '#083D52', fontSize: 26, fontWeight: 800, radius: 24, borderColor: C.sun, borderWidth: 0, paddingX: 22 },
+  });
+  bindPress(revealBtn, pressClip(revealBtn));
+  const resetBtn = btn({
+    id: 'wc-e12-reset',
+    name: '重新选择按钮',
+    x: 24,
+    y: 220,
+    width: 220,
+    height: 52,
+    label: '重新选择',
+    icon: 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 19, radius: 24 },
+  });
+  interact(resetBtn, 'click', [
+    act.setVar('ext12_path', ''),
+    act.setVar('ext12_weather', ''),
+    act.setVar('ext12_ending', ''),
+    act.hide('wc-e12-missing', 'none'),
+    act.hide('wc-e12-sparkles', 'none'),
+    act.audio('wc-asset-chime', false),
+  ]);
+  clickPop(resetBtn);
+  bindPress(resetBtn, pressClip(resetBtn));
+  const resetHint = t({
+    x: 260,
+    y: 224,
+    width: 276,
+    height: 42,
+    text: '换一条路线，结局也会不一样',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', wrap: true, lineHeight: 1.35 },
+  });
+  const revealPanel = group(
+    [
+      cardBg('结局操作底板', 0, 0, 560, 330, { radius: 28 }),
+      icon({ name: '结局操作图标', x: 24, y: 20, width: 52, height: 52, icon: 'target', color: C.mintDeep, strokeWidth: 2.1, background: { type: 'solid', color: C.mintPale }, radius: 16 }),
+      t({ x: 90, y: 20, width: 440, height: 42, text: '第三关 · 看结局', style: { fontSize: 25, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      statusText,
+      revealBtn,
+      resetBtn,
+      resetHint,
+    ],
+    { id: 'wc-e12-panel-reveal', name: '结局操作面板', x: 1240, y: 292, width: 560, height: 330 },
+  );
+
+  // 旅途结局卡（动态文本，由变量写入后自动更新）
+  const endingCard = group(
+    [
+      shape('roundRect', { name: '结局卡底板', x: 0, y: 0, width: 1680, height: 200, radius: 28, fill: { type: 'linear', color: C.deep, color2: '#0D5A78', angle: 135 }, shadow: cardShadow }),
+      icon({ name: '结局图标', x: 28, y: 24, width: 56, height: 56, icon: 'book', color: C.sun, strokeWidth: 2.1, background: { type: 'solid', color: '#0E5E7D' }, radius: 18 }),
+      t({ x: 104, y: 20, width: 400, height: 34, text: '旅途结局', style: { fontSize: 21, fontWeight: 700, color: C.sun, letterSpacing: 3, valign: 'middle', wrap: false } }),
+      t({
+        x: 104,
+        y: 76,
+        width: 1520,
+        height: 108,
+        text: '{{ext12_ending|还在路上：选好起点与天气，再点击「查看结局」。}}',
+        style: { fontSize: 26, fontWeight: 600, color: C.onDark, lineHeight: 1.55, wrap: true, valign: 'middle' },
+      }),
+    ],
+    { id: 'wc-e12-ending', name: '旅途结局卡', x: 120, y: 660, width: 1680, height: 200 },
+  );
+  const endingClip = animate(endingCard, 'riseIn', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 480 });
+  const endingHint = t({
+    id: 'wc-e12-ending-hint',
+    name: '结局卡说明',
+    x: 120,
+    y: 866,
+    width: 1680,
+    height: 30,
+    text: '提示：同一滴水，选不同的起点与天气，走的就是不同的水循环类型——海陆间、陆地内或海上内循环。',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const missingPill = pillText('wc-e12-missing', '未选完提醒', 1240, 232, 560, 48, '先选好起点与天气，再点击「查看结局」。', {
+    fill: '#FFF1E8',
+    color: '#B85F33',
+    fontSize: 19,
+    weight: 700,
+    visible: false,
+  });
+
+  const sparkles = burstEffect('wc-e12-sparkles', 'sparkles', [C.sun, C.mint, C.sky], 44);
+
+  // 右上装饰：太阳与云朵（不影响主要操作区域）
+  const sunGroup = group(
+    [
+      shape('ellipse', { name: '太阳光晕', x: 0, y: 0, width: 130, height: 130, fill: { type: 'solid', color: C.sun, opacity: 0.18 } }),
+      shape('ellipse', { name: '太阳圆盘', x: 26, y: 26, width: 78, height: 78, fill: { type: 'linear', color: '#FFE28A', color2: '#FFB84D', angle: 135 } }),
+      shape('ellipse', { name: '太阳高光', x: 40, y: 36, width: 24, height: 14, rotation: -20, fill: { type: 'solid', color: '#FFF9E6', opacity: 0.75 } }),
+    ],
+    { id: 'wc-e12-sun-art', name: '插画 · 太阳', x: 1650, y: 104, width: 130, height: 130 },
+  );
+  const cloud = group(
+    [
+      shape('ellipse', { name: '云朵底部', x: 0, y: 34, width: 170, height: 44, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.92 } }),
+      shape('ellipse', { name: '云朵中峰', x: 46, y: 0, width: 82, height: 66, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.96 } }),
+      shape('ellipse', { name: '云朵侧峰', x: 104, y: 18, width: 58, height: 50, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.92 } }),
+    ],
+    { id: 'wc-e12-cloud', name: '插画 · 云朵', x: 1448, y: 204, width: 170, height: 78 },
+  );
+
+  // 查看结局：未选全 → 提醒；选全 → 按起点 × 天气写入四种结局文案
+  const missingFlow = (): Action[] => [
+    act.show('wc-e12-missing', 'rise'),
+    act.audio('wc-asset-chime', false),
+    act.wait(1500),
+    act.hide('wc-e12-missing', 'fade'),
+  ];
+  interact(revealBtn, 'click', [
+    act.branch(
+      when('ext12_path', 'falsy'),
+      missingFlow(),
+      [
+        act.branch(
+          when('ext12_weather', 'falsy'),
+          missingFlow(),
+          [
+            act.branch(
+              when('ext12_path', 'eq', '海洋'),
+              [
+                act.branch(
+                  when('ext12_weather', 'eq', '烈日'),
+                  [act.setVar('ext12_ending', '你从海洋出发，被烈日晒成水汽升入空中，凝结成云，随夏季风来到陆地上空，化作雨落回大地——这就是海陆间循环！')],
+                  [act.setVar('ext12_ending', '你从海洋出发，搭上夏季风这趟“水汽快递”直达陆地上空——水汽输送，正是海陆间循环最关键的一环。')],
+                ),
+              ],
+              [
+                act.branch(
+                  when('ext12_weather', 'eq', '烈日'),
+                  [act.setVar('ext12_ending', '你从陆地出发，被太阳晒成水汽、或经植物蒸腾升入空中，又在陆地上空凝结成雨落回陆地——这就是陆地内循环。')],
+                  [act.setVar('ext12_ending', '你从陆地出发，被夏季风的气流托举上升、凝结成云，降水又落回陆地——这同样是陆地内循环的日常。')],
+                ),
+              ],
+            ),
+            act.play('wc-e12-ending', endingClip.id),
+            act.show('wc-e12-sparkles', 'none'),
+            act.audio('wc-asset-success', false),
+          ],
+        ),
+      ],
+    ),
+  ]);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    ...stepChips,
+    startPanel,
+    weatherPanel,
+    revealPanel,
+    endingCard,
+    endingHint,
+    missingPill,
+    sparkles,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+    sunGroup,
+    cloud,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext11')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext13')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e12-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  stepChips.forEach((chip, index) => {
+    animate(chip, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 100 : 50, duration: 420 });
+  });
+  animate(startPanel, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 560 });
+  animate(weatherPanel, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(revealPanel, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(endingCard, 'riseIn', { startMode: 'delay', delay: 620, duration: 560 });
+  animate(endingHint, 'fadeIn', { startMode: 'delay', delay: 760, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(sunGroup, 'glow-breathe', 760, 5200);
+  startLoop(cloud, 'float-x', 880, 5600);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '同学们化身一滴水，来一场旅行！第一关先选起点：从海洋出发，还是从陆地出发；第二关再选天气：烈日当空，水会强烈蒸发上升；夏季风一吹，水汽会被输送走。选好后点击「查看结局」，课件会按你的选择给出不同的归宿——海洋出发配烈日，走的是海陆间循环；陆地出发配烈日，是陆地内循环；从海洋被夏季风带走，正是水汽输送。点「重新选择」可以换一条路线再试，比较四种组合的差别。',
+    goal: '通过分支选择的剧情体验，理解起点与动力不同会形成不同类型的水循环，并会用变量状态描述自己的路线。',
+    points: [
+      '海洋蒸发 + 水汽输送 + 降水 + 径流，组成环节最完整的海陆间循环。',
+      '陆地蒸发与植物蒸腾、凝结降水，构成陆地内循环，水量较小但补给内陆。',
+      '界面上的“起点 / 天气”状态由变量实时保存，点击「查看结局」再按变量分支判断。',
+      '不同选择对应不同结局，说明水循环的类型由发生范围和动力条件决定。',
+    ],
+    question: '同样是“烈日当空”，从海洋出发和从陆地出发，走的水循环类型有什么不同？',
+    answer: '从海洋出发会形成海陆间循环（水汽还要被输送到陆地）；从陆地出发是陆地内循环，水汽在陆地上空凝结降水回到陆地。',
+    operation: '点击「从海洋出发」「从陆地出发」选择起点；点击「烈日当空」「夏季风」选择天气；点击「查看结局」揭晓结局并触发彩带；点击「重新选择」清空选择；按 F 全屏、按 1 返回关卡页、按 2 进入下一关。',
+    transition: '选完路线，我们来做一道“算术 + 敲击”的小挑战：算一算 3 + 4 等于几，再敲对应数量的小地鼠。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 13 打地鼠 · 雨滴算术
+
+/** 闯关 ②：打地鼠计数游戏，结果是 7 就敲 7 只，达标显示成功横幅与彩带，可重新开始 */
+function buildExt13WhackPage(): Page {
+  const p = page('wc-ext13', '雨滴算术', { type: 'gradient', color: '#F6FEF8', color2: '#E1F6EC', angle: 155 });
+
+  const chrome = extChrome('wc-e13', '13 / 30', '敲到正确答案 7 只就通关 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e13-kicker', '闯关 ② / 打地鼠 · 雨滴算术 · COUNT & TAP');
+  const title = pageTitle('wc-e13-title', '雨滴算术：答案是几，就请敲几只小地鼠');
+  const sub = pageSub('wc-e13-sub', '先算一算算式，再数着敲：每敲一只加 1，敲到正确答案就通关，敲多了会提醒你。', C.body, 1360);
+
+  // 左上：算式卡
+  const formulaBg = cardBg('算式卡底板', 120, 230, 520, 340, { radius: 30 });
+  const formulaTag = t({
+    id: 'wc-e13-formula-tag',
+    name: '算式题标签',
+    x: 150,
+    y: 244,
+    width: 200,
+    height: 30,
+    text: '算式题 · 敲出结果',
+    style: { fontSize: 18, fontWeight: 700, color: C.muted, letterSpacing: 2, valign: 'middle', wrap: false },
+  });
+  const formula = t({
+    id: 'wc-e13-formula',
+    name: '算式 3 + 4 = ?',
+    x: 150,
+    y: 276,
+    width: 460,
+    height: 150,
+    text: '3 + 4 = ?',
+    style: { fontSize: 104, fontWeight: 900, color: C.deep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.15 },
+  });
+  const formulaHint = t({
+    id: 'wc-e13-formula-hint',
+    name: '算式追问',
+    x: 150,
+    y: 428,
+    width: 460,
+    height: 44,
+    text: '结果是多少，就敲几只——不多不少刚刚好。',
+    style: { fontSize: 21, fontWeight: 600, color: C.body, align: 'center', valign: 'middle', wrap: false },
+  });
+  const counter = pillText('wc-e13-counter', '已敲击计数', 150, 484, 460, 58, '已敲击 {{ext13_hits}} / 7 只', { fill: C.deep, color: C.onDark, fontSize: 26, weight: 800 });
+
+  const whyBtn = btn({
+    id: 'wc-e13-why-btn',
+    name: '算式解析按钮',
+    x: 120,
+    y: 588,
+    width: 248,
+    height: 54,
+    label: '为什么是 7？',
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 20 },
+  });
+  wireTipButton(whyBtn, 'wc-e13-why');
+  const whyTip = tipPill('wc-e13-why', '算式解析提示', 120, 650, 520, 48, '3 + 4 = 7：先有 3 只，再来 4 只，合起来正好 7 只。', 19);
+  const resetBtn = btn({
+    id: 'wc-e13-reset',
+    name: '重新开始按钮',
+    x: 384,
+    y: 588,
+    width: 256,
+    height: 54,
+    label: '重新开始',
+    icon: 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'glow',
+    style: { ...deepBtnStyle, fontSize: 20 },
+  });
+
+  const statusText = t({
+    id: 'wc-e13-status',
+    name: '敲击进度提示',
+    x: 120,
+    y: 706,
+    width: 520,
+    height: 40,
+    text: `{{ext13_hits >= 7 ? '已敲够 7 只，通关！' : '还差 ' + (7 - ext13_hits) + ' 只，继续数一数。'}}`,
+    style: { fontSize: 21, fontWeight: 700, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const winBanner = pillText('wc-e13-win', '通关成功横幅', 120, 754, 520, 56, '通关！3 + 4 = 7，正好敲了 7 只。', {
+    fill: C.mintDark,
+    color: C.onDark,
+    fontSize: 22,
+    weight: 800,
+    visible: false,
+  });
+  const overBanner = pillText('wc-e13-over', '敲多提醒横幅', 120, 818, 520, 48, '敲多啦！答案是 7，点「重新开始」再来一次。', {
+    fill: '#FFF1E8',
+    color: '#B85F33',
+    fontSize: 19,
+    weight: 700,
+    visible: false,
+  });
+
+  // 右侧：草地游戏盘面（3 × 3 地鼠洞与地鼠按钮）
+  const fieldBg = shape('roundRect', {
+    id: 'wc-e13-field',
+    name: '草地游戏场底板',
+    x: 680,
+    y: 230,
+    width: 1120,
+    height: 640,
+    radius: 32,
+    fill: { type: 'linear', color: '#C8F2DF', color2: '#93E2C6', angle: 160 },
+    stroke: { color: '#7ED7B9', width: 2 },
+    shadow: cardShadow,
+  });
+  const fieldTitle = t({
+    id: 'wc-e13-field-title',
+    name: '草地游戏场标题',
+    x: 712,
+    y: 244,
+    width: 360,
+    height: 36,
+    text: '草地游乐场 · 点地鼠计数',
+    style: { fontSize: 22, fontWeight: 800, color: '#0B4F46', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const fieldTip = t({
+    id: 'wc-e13-field-tip',
+    name: '草地游戏场提示',
+    x: 1180,
+    y: 248,
+    width: 588,
+    height: 32,
+    text: '小地鼠：敲到 7 只就停手哦！',
+    style: { fontSize: 18, fontWeight: 600, color: '#147A6A', align: 'right', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const holeNodes: SceneNode[] = [];
+  const moleNodes: ButtonNode[] = [];
+  for (let index = 0; index < 9; index += 1) {
+    const col = index % 3;
+    const row = Math.floor(index / 3);
+    const cellX = 720 + col * 340;
+    const cellY = 300 + row * 180;
+    holeNodes.push(
+      shape('ellipse', {
+        name: `地鼠洞 ${index + 1}`,
+        x: cellX + 50,
+        y: cellY + 96,
+        width: 240,
+        height: 68,
+        fill: { type: 'solid', color: '#0B4F46', opacity: 0.82 },
+        stroke: { color: '#0B3B36', width: 2 },
+      }),
+    );
+    const mole = btn({
+      id: `wc-e13-mole-${index + 1}`,
+      name: `地鼠 ${index + 1}`,
+      x: cellX + 70,
+      y: cellY + 24,
+      width: 200,
+      height: 106,
+      label: `地鼠 ${index + 1}`,
+      icon: 'star',
+      iconPosition: 'left',
+      hoverEffect: 'scale',
+      style: { background: '#C98A5A', hoverBackground: '#D9A273', textColor: '#FFF8E8', fontSize: 22, fontWeight: 800, radius: 28, borderColor: '#8A5A2B', borderWidth: 2, paddingX: 14 },
+    });
+    const moleId = mole.id;
+    interact(mole, 'click', [
+      act.branch(
+        when('ext13_hits', 'gte', '7'),
+        [
+          act.hide('wc-e13-win', 'fade'),
+          act.show('wc-e13-over', 'rise'),
+          act.audio('wc-asset-chime', false),
+          act.wait(1400),
+          act.hide('wc-e13-over', 'fade'),
+        ],
+        [
+          act.addVar('ext13_hits', '1'),
+          act.hide(moleId, 'pop'),
+          act.branch(
+            when('ext13_hits', 'gte', '7'),
+            [act.show('wc-e13-win', 'pop'), act.show('wc-e13-sparkles', 'none'), act.audio('wc-asset-success', false)],
+            [act.audio('wc-asset-chime', false)],
+          ),
+        ],
+      ),
+    ]);
+    moleNodes.push(mole);
+  }
+
+  interact(resetBtn, 'click', [
+    act.setVar('ext13_hits', '0'),
+    ...moleNodes.map((mole) => act.show(mole.id, 'pop')),
+    act.hide('wc-e13-win', 'fade'),
+    act.hide('wc-e13-over', 'fade'),
+    act.hide('wc-e13-sparkles', 'none'),
+    act.audio('wc-asset-chime', false),
+  ]);
+  clickPop(resetBtn);
+  bindPress(resetBtn, pressClip(resetBtn));
+
+  const sparkles = burstEffect('wc-e13-sparkles', 'sparkles', [C.sun, C.mint, C.sky], 40);
+
+  // 右上太阳装饰（呼吸光晕循环）
+  const sunGroup = group(
+    [
+      shape('ellipse', { name: '太阳光晕', x: 0, y: 0, width: 120, height: 120, fill: { type: 'solid', color: C.sun, opacity: 0.18 } }),
+      shape('ellipse', { name: '太阳圆盘', x: 24, y: 24, width: 72, height: 72, fill: { type: 'linear', color: '#FFE28A', color2: '#FFB84D', angle: 135 } }),
+    ],
+    { id: 'wc-e13-sun', name: '插画 · 太阳', x: 1690, y: 112, width: 120, height: 120 },
+  );
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    formulaBg,
+    formulaTag,
+    formula,
+    formulaHint,
+    counter,
+    fieldBg,
+    fieldTitle,
+    fieldTip,
+    ...holeNodes,
+    ...moleNodes,
+    whyBtn,
+    whyTip,
+    resetBtn,
+    statusText,
+    winBanner,
+    overBanner,
+    sparkles,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+    sunGroup,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext12')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext14')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e13-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(formulaBg, 'zoomIn', { startMode: 'withPrev', delay: 100, duration: 540 });
+  animate(formulaTag, 'fadeIn', { startMode: 'withPrev', delay: 40, duration: 380 });
+  animate(formula, 'pop', { startMode: 'withPrev', delay: 80, duration: 520 });
+  animate(formulaHint, 'fadeIn', { startMode: 'withPrev', delay: 40, duration: 400 });
+  animate(counter, 'riseIn', { startMode: 'withPrev', delay: 60, duration: 480 });
+  animate(fieldBg, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(fieldTitle, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  animate(fieldTip, 'fadeIn', { startMode: 'withPrev', delay: 40, duration: 400 });
+  holeNodes.forEach((hole, index) => {
+    animate(hole, 'fadeIn', { startMode: 'withPrev', delay: index === 0 ? 80 : 30, duration: 420 });
+  });
+  moleNodes.forEach((mole, index) => {
+    animate(mole, 'bounce-entrance', { startMode: 'withPrev', delay: index === 0 ? 80 : 30, duration: 620 });
+  });
+  animate(whyBtn, 'zoomIn', { startMode: 'delay', delay: 720, duration: 460 });
+  animate(resetBtn, 'zoomIn', { startMode: 'delay', delay: 760, duration: 460 });
+  animate(statusText, 'fadeIn', { startMode: 'delay', delay: 800, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1040, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 840, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 880, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(sunGroup, 'glow-breathe', 900, 5200);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '先把算式读出来：3 + 4 等于几？答案是 7。游戏规则是：结果是几，就敲几只地鼠——每敲一只，左下角的“已敲击”计数就加 1，还差几只也会实时提示。请一位同学上来敲 7 只，敲到第 7 只时会弹出绿色通关横幅并撒下星光；如果敲多了，会弹出橙色提醒，告诉我们“过犹不及”。点「为什么是 7？」可以看算理，点「重新开始」把所有地鼠请回洞里重新计数。',
+    goal: '把两位数以内的加法与点击计数结合起来，在游戏中练习“数一数、算一算、核对答案”，体验即时反馈与自我纠错。',
+    points: [
+      '3 + 4 = 7：先数 3 只，再接着数 4 只，一共 7 只。',
+      '每敲一只，变量 ext13_hits 加 1，动态文本实时显示“已敲击 x / 7 只”。',
+      '敲到 7 只触发成功横幅、星光特效与答对音效；再敲则提示“敲多啦”。',
+      '「重新开始」会清零计数并把 9 只地鼠全部请回原位，可以反复练习。',
+    ],
+    question: '如果题目换成“5 - 2 = ?”，你应该敲几只地鼠？为什么？',
+    answer: '敲 3 只。因为 5 - 2 = 3，结果是多少就敲几只。',
+    operation: '点击任意地鼠：敲一只，计数加 1 并消失；敲满 7 只出现通关横幅与星光；超过 7 只出现“敲多啦”提示；点击「为什么是 7？」切换算理提示（悬停也可查看）；点击「重新开始」清零并复位全部地鼠；按 F 全屏、按 1 返回上一页、按 2 进入下一关。',
+    transition: '算术过关了，接下来把“雨水设施”送回正确的类别：渗、滞、蓄、用，你能分清楚吗？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 14 雨水归位（分类投放）
+
+/** 闯关 ③：先选“渗 / 滞 / 蓄 / 用”类别，再投设施卡；正确归位隐藏卡片并计分，错误摇晃提醒 */
+function buildExt14SortPage(): Page {
+  const p = page('wc-ext14', '雨水归位', { type: 'gradient', color: '#F1FBF7', color2: '#E4F7FD', angle: 150 });
+
+  const chrome = extChrome('wc-e14', '14 / 30', '先选类别，再点设施卡 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e14-kicker', '闯关 ③ / 雨水归位 · 分类挑战 · SORT THE FACILITIES');
+  const title = pageTitle('wc-e14-title', '雨水归位：把海绵设施投进正确的类别');
+  const sub = pageSub('wc-e14-sub', '先点左侧类别（渗 / 滞 / 蓄 / 用），再点设施卡；投对了卡片归位，投错了会摇晃提醒。', C.body, 1480);
+
+  // 左侧：类别选择卡
+  const catSpecs = [
+    { key: '渗', label: '渗 · 下渗入地', icon: 'arrowDown', bg: '#E6F7FF', hover: '#D2F0FF', ink: C.deep, border: '#A9DCEC' },
+    { key: '滞', label: '滞 · 缓流滞蓄', icon: 'layers', bg: '#FFF3D6', hover: '#FFE9B0', ink: C.sunInk, border: '#F2C14E' },
+    { key: '蓄', label: '蓄 · 储存调峰', icon: 'database', bg: C.mintPale, hover: '#C4F1E2', ink: C.mintDark, border: '#7EE0C3' },
+    { key: '用', label: '用 · 净化回用', icon: 'refresh', bg: '#EEF6FF', hover: '#DDECFF', ink: '#1F5F9E', border: '#A9C8EC' },
+  ];
+  const catBtns = catSpecs.map((spec, index) => {
+    const button = btn({
+      id: `wc-e14-cat-${index + 1}`,
+      name: `类别按钮 · ${spec.key}`,
+      x: 24,
+      y: 78 + index * 92,
+      width: 452,
+      height: 78,
+      label: spec.label,
+      icon: spec.icon,
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: spec.bg,
+        hoverBackground: spec.hover,
+        textColor: spec.ink,
+        fontSize: 24,
+        fontWeight: 800,
+        radius: 22,
+        borderColor: spec.border,
+        borderWidth: 2,
+        paddingX: 20,
+      },
+    });
+    interact(button, 'click', [act.setVar('ext14_cat', spec.key), act.audio('wc-asset-chime', false)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return button;
+  });
+
+  const catCard = group(
+    [
+      cardBg('类别选择底板', 0, 0, 500, 500, { radius: 28 }),
+      icon({ name: '类别选择图标', x: 24, y: 20, width: 50, height: 50, icon: 'target', color: '#1F86D6', strokeWidth: 2.1, background: { type: 'solid', color: '#E3F5FF' }, radius: 16 }),
+      t({ x: 88, y: 22, width: 380, height: 42, text: '① 选类别', style: { fontSize: 25, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      ...catBtns,
+      t({
+        x: 24,
+        y: 442,
+        width: 452,
+        height: 40,
+        text: '当前类别：{{ext14_cat|渗}}',
+        style: { fontSize: 21, fontWeight: 800, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+      }),
+    ],
+    { id: 'wc-e14-catcard', name: '类别选择卡', x: 120, y: 230, width: 500, height: 500 },
+  );
+
+  const resetBtn = btn({
+    id: 'wc-e14-reset',
+    name: '重新开始按钮',
+    x: 120,
+    y: 746,
+    width: 236,
+    height: 56,
+    label: '重新开始',
+    icon: 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 20 },
+  });
+
+  // 右侧：设施卡片区（4 × 2）
+  const fieldBg = cardBg('设施投放区底板', 660, 230, 1140, 620, { radius: 30 });
+  const fieldHeader = t({
+    id: 'wc-e14-field-header',
+    name: '设施投放区标题',
+    x: 688,
+    y: 244,
+    width: 340,
+    height: 42,
+    text: '② 点设施卡投放',
+    style: { fontSize: 24, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const missPill = pillText('wc-e14-miss', '投错提醒', 1040, 244, 380, 48, '类别不对，再想想它的主要作用。', {
+    fill: '#FFF1E8',
+    color: '#B85F33',
+    fontSize: 19,
+    weight: 700,
+    visible: false,
+  });
+  const scorePill = pillText('wc-e14-score', '归位计数', 1440, 240, 340, 50, '已归位 {{ext14_ok}} / 8 件', { fill: C.deep, color: C.onDark, fontSize: 21, weight: 800 });
+
+  const facilitySpecs = [
+    { id: 'wc-e14-card-1', facility: '透水铺装', desc: '让雨水下渗，补充地下水', cat: '渗', icon: 'grid' },
+    { id: 'wc-e14-card-2', facility: '植草沟', desc: '沿路引导雨水下渗', cat: '渗', icon: 'leaf' },
+    { id: 'wc-e14-card-3', facility: '雨水花园', desc: '截留、滞蓄并净化雨水', cat: '滞', icon: 'sun' },
+    { id: 'wc-e14-card-4', facility: '下凹绿地', desc: '临时滞蓄暴雨径流', cat: '滞', icon: 'layers' },
+    { id: 'wc-e14-card-5', facility: '雨水桶', desc: '收集屋面雨水储存', cat: '蓄', icon: 'database' },
+    { id: 'wc-e14-card-6', facility: '地下蓄水池', desc: '暴雨时调蓄、旱时用', cat: '蓄', icon: 'save' },
+    { id: 'wc-e14-card-7', facility: '绿化浇灌', desc: '用净化后的雨水浇花', cat: '用', icon: 'leaf' },
+    { id: 'wc-e14-card-8', facility: '道路冲洗', desc: '用处理后的雨水冲路', cat: '用', icon: 'refresh' },
+  ];
+  const facilityCards = facilitySpecs.map((spec, index) => {
+    const col = index % 4;
+    const row = Math.floor(index / 4);
+    const card = group(
+      [
+        shape('roundRect', { name: `${spec.facility}卡片底板`, x: 0, y: 0, width: 252, height: 160, radius: 22, fill: { type: 'solid', color: '#F5FCFF' }, stroke: { color: '#BFE3F0', width: 2 }, shadow: softShadow }),
+        icon({ name: `${spec.facility}图标`, x: 16, y: 16, width: 42, height: 42, icon: spec.icon, color: '#0E7FA8', strokeWidth: 2.1, background: { type: 'solid', color: '#E3F5FB' }, radius: 14 }),
+        t({ x: 16, y: 64, width: 220, height: 40, text: spec.facility, style: { fontSize: 24, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        t({ x: 16, y: 106, width: 224, height: 40, text: spec.desc, style: { fontSize: 16, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      ],
+      { id: spec.id, name: `设施卡 · ${spec.facility}`, x: 692 + col * 273, y: 316 + row * 180, width: 252, height: 160 },
+    );
+    animate(card, 'hoverLift');
+    const shakeClip = animate(card, 'shake', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 420 });
+    const cardId = card.id;
+    interact(card, 'click', [
+      act.branch(
+        when('ext14_cat', 'eq', spec.cat),
+        [
+          act.hide(cardId, 'pop'),
+          act.addVar('ext14_ok', '1'),
+          act.audio('wc-asset-chime', false),
+          act.branch(
+            when('ext14_ok', 'gte', '8'),
+            [act.show('wc-e14-win', 'pop'), act.show('wc-e14-confetti', 'none'), act.audio('wc-asset-success', false)],
+            [],
+          ),
+        ],
+        [
+          act.play(cardId, shakeClip.id),
+          act.show('wc-e14-miss', 'rise'),
+          act.audio('wc-asset-chime', false),
+          act.wait(1400),
+          act.hide('wc-e14-miss', 'fade'),
+        ],
+      ),
+    ]);
+    return card;
+  });
+
+  const winBanner = pillText('wc-e14-win', '全部归位横幅', 688, 692, 1064, 56, '全部归位！渗、滞、蓄、用，雨水被留在了城市里。', {
+    fill: C.mintDark,
+    color: C.onDark,
+    fontSize: 24,
+    weight: 800,
+    visible: false,
+  });
+  const hintText = t({
+    id: 'wc-e14-hint',
+    name: '分类小提示',
+    x: 688,
+    y: 766,
+    width: 1064,
+    height: 64,
+    text: '小提示：抓住设施的作用关键词——“下渗”对应渗，“滞蓄”对应滞，“储存”对应蓄，“回用”对应用。',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+  });
+  const remainText = t({
+    id: 'wc-e14-remain',
+    name: '剩余设施数量',
+    x: 372,
+    y: 752,
+    width: 248,
+    height: 44,
+    text: '还剩 {{8 - ext14_ok}} 件待归位',
+    style: { fontSize: 20, fontWeight: 700, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const confetti = burstEffect('wc-e14-confetti', 'confetti', [C.sun, C.mint, C.sky, C.coral], 38);
+
+  interact(resetBtn, 'click', [
+    act.setVar('ext14_cat', '渗'),
+    act.setVar('ext14_ok', '0'),
+    ...facilityCards.map((card) => act.show(card.id, 'fade')),
+    act.hide('wc-e14-win', 'fade'),
+    act.hide('wc-e14-miss', 'fade'),
+    act.hide('wc-e14-confetti', 'none'),
+    act.audio('wc-asset-chime', false),
+  ]);
+  clickPop(resetBtn);
+  bindPress(resetBtn, pressClip(resetBtn));
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    catCard,
+    fieldBg,
+    fieldHeader,
+    scorePill,
+    ...facilityCards,
+    resetBtn,
+    remainText,
+    missPill,
+    winBanner,
+    hintText,
+    confetti,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext13')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext15')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e14-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(catCard, 'slideInLeft', { startMode: 'withPrev', delay: 120, duration: 560 });
+  animate(fieldBg, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(fieldHeader, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  animate(scorePill, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 440 });
+  facilityCards.forEach((card, index) => {
+    animate(card, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 100 : 50, duration: 520 });
+  });
+  animate(resetBtn, 'zoomIn', { startMode: 'delay', delay: 740, duration: 460 });
+  animate(remainText, 'fadeIn', { startMode: 'delay', delay: 780, duration: 420 });
+  animate(hintText, 'fadeIn', { startMode: 'delay', delay: 820, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '海绵城市把雨水管理分成六个字：渗、滞、蓄、净、用、排。这道分类游戏先选类别，再点设施卡：透水铺装和植草沟让雨水下渗，属于“渗”；雨水花园和下凹绿地能截留、滞蓄雨水，属于“滞”；雨水桶和地下蓄水池把雨水存起来调峰，属于“蓄”；绿化浇灌和道路冲洗用的是净化后的雨水，属于“用”。投对了卡片会飞走、计数加 1；投错了卡片会摇晃，提醒你再想想它的主要作用。点「重新开始」可以清空重来。',
+    goal: '通过分类投放游戏，把海绵城市常见设施与“渗、滞、蓄、用”功能对应起来，培养抓关键词归类的能力。',
+    points: [
+      '透水铺装、植草沟的核心作用是让雨水下渗，补充地下水。',
+      '雨水花园、下凹绿地的核心作用是滞蓄、缓流并净化雨水。',
+      '雨水桶、地下蓄水池的核心作用是储存雨水、削减洪峰。',
+      '净化后的雨水用于绿化浇灌、道路冲洗，体现“回用”。',
+    ],
+    question: '雨水花园为什么既可以“渗”，也可以“滞”？',
+    answer: '雨水花园里有植物和疏松土壤，雨水先被截留滞蓄慢慢下渗，植物根系与土壤还能净化水质，所以兼具滞蓄与下渗作用。',
+    operation: '先点击左侧「渗 / 滞 / 蓄 / 用」四个类别按钮，再点击右侧设施卡；投对卡片消失并计数，投错卡片摇晃并出现提醒；点「重新开始」清空重来；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起翻页提示。',
+    transition: '设施都会归位了，来一场记忆与连线的双重挑战：三种水循环类型你能一眼认出来吗？',
+  });
+  return p;
+}
+
+
+
+// ---------------------------------------------------------------- 15 三种循环配对挑战
+
+/** 闯关 ④：翻转记忆卡 + 连线配对 + 60 秒计时 */
+function buildExt15MatchPage(): Page {
+  const p = page('wc-ext15', '三种循环配对挑战', { type: 'gradient', color: '#F4FBFF', color2: '#E6F6FD', angle: 160 });
+
+  const chrome = extChrome('wc-e15', '15 / 30', '先翻卡记忆，再连线配对 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e15-kicker', '闯关 ④ / 三种循环配对挑战 · 记忆与连线 · MATCH & REMEMBER');
+  const title = pageTitle('wc-e15-title', '记忆配对：三种循环，一眼认出');
+  const sub = pageSub('wc-e15-sub', '先翻看左侧三张记忆卡，再到右侧把循环类型和它的关键词连起来，60 秒内完成挑战。', C.body, 1560);
+
+  // 左侧：三张翻转记忆卡
+  const flipSpecs = [
+    {
+      id: 'wc-e15-flip-1',
+      name: '翻转卡 · 海陆间循环',
+      frontTitle: '海陆间循环',
+      frontBody: '海洋 → 陆地 → 海洋\n跨海陆，环节最完整。',
+      backTitle: '海陆间 · 关键词',
+      backBody: '海洋蒸发 → 水汽输送 → 降水 → 径流回海\n对陆地淡水更新最重要，环节最完整',
+      frontBg: '#E6F7FF',
+      frontAccent: '#1F86D6',
+      backBg: C.deep,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e15-flip-2',
+      name: '翻转卡 · 陆地内循环',
+      frontTitle: '陆地内循环',
+      frontBody: '陆地 → 大气 → 陆地\n发生在陆地内部。',
+      backTitle: '陆地内 · 关键词',
+      backBody: '陆地蒸发与植物蒸腾 → 凝结降水 → 回到陆地\n水量较小，却能补给内陆降水',
+      frontBg: '#E8FBF4',
+      frontAccent: C.mintDeep,
+      backBg: C.mintDark,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e15-flip-3',
+      name: '翻转卡 · 海上内循环',
+      frontTitle: '海上内循环',
+      frontBody: '海洋 → 大气 → 海洋\n不经过陆地，水量最大。',
+      backTitle: '海上内 · 关键词',
+      backBody: '海面蒸发 → 凝结成云 → 降水直接回海\n不经过陆地，循环水量最大（约 86%）',
+      frontBg: '#EEF6FF',
+      frontAccent: '#4A8FA8',
+      backBg: '#0F5E7A',
+      backAccent: C.sun,
+    },
+  ];
+  const flipCards = flipSpecs.map((spec, index) => {
+    const card = flip({
+      id: spec.id,
+      name: spec.name,
+      x: 120,
+      y: 230 + index * 198,
+      width: 540,
+      height: 200,
+      radius: 24,
+      titleSize: 21,
+      bodySize: 15,
+      hint: '点击翻面',
+      shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.frontBg, color: C.ink, accent: spec.frontAccent },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.backBg, color: C.onDark, accent: spec.backAccent },
+    });
+    animate(card, 'hoverLift');
+    return card;
+  });
+
+  const flipHint = t({
+    id: 'wc-e15-flip-hint',
+    name: '记忆卡提示',
+    x: 120,
+    y: 846,
+    width: 540,
+    height: 38,
+    text: '翻面先看关键词，再合上卡片自己复述一遍。',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  // 右侧上：连线配对
+  const matchNode = matching({
+    id: 'wc-e15-match',
+    name: '三种循环类型与关键词连线配对',
+    x: 700,
+    y: 230,
+    width: 1100,
+    height: 560,
+    prompt: '连线配对：把循环类型与它的关键词连起来',
+    leftTitle: '循环类型',
+    rightTitle: '关键词',
+    pairs: [
+      { id: 'wc-e15-pair-1', left: '海陆间循环', right: '跨海洋与陆地，更新陆地淡水' },
+      { id: 'wc-e15-pair-2', left: '陆地内循环', right: '陆地内部，补给内陆降水' },
+      { id: 'wc-e15-pair-3', left: '海上内循环', right: '海洋上空，循环水量最大' },
+      { id: 'wc-e15-pair-4', left: '水汽输送', right: '大气环流把海洋水汽送到陆地' },
+    ],
+    shuffleRight: true,
+    mode: 'click',
+    variableName: 'ext15_match',
+    explanation: '海陆间循环跨越海洋与陆地，陆地内循环发生在陆地内部，海上内循环发生在海洋上空；水汽输送靠大气环流完成。',
+    correctText: '水滴连线无误！三种循环的关键词都认准了。',
+    wrongText: '还有连错的：想一想每个循环“发生在哪里”。',
+    style: {
+      promptColor: C.ink,
+      textColor: C.ink,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      activeColor: '#E3F7FD',
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      accent: C.mintDeep,
+      fontSize: 19,
+      radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右侧下：60 秒计时与记忆窍门热点
+  const matchTimer = timer({
+    id: 'wc-e15-timer',
+    name: '配对挑战 60 秒倒计时',
+    x: 700,
+    y: 800,
+    width: 250,
+    height: 110,
+    mode: 'countdown',
+    duration: 60,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！',
+    style: { color: C.ink, bg: '#FFFFFF', borderColor: '#BFE3F0', accent: '#C98A12', fontSize: 32, radius: 22 },
+    shadow: cardShadow,
+  });
+  const timerNote = t({
+    id: 'wc-e15-timer-note',
+    name: '计时说明',
+    x: 976,
+    y: 826,
+    width: 480,
+    height: 58,
+    text: '限时 60 秒：先翻卡记忆，再连线；超时也可以继续完成，重在记住关键词。',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: true, lineHeight: 1.45 },
+  });
+  const tipSpot = hotspot({
+    id: 'wc-e15-spot',
+    name: '热点 · 记忆窍门',
+    x: 1720,
+    y: 810,
+    width: 48,
+    height: 48,
+    label: '记忆窍门',
+    tip: '三种循环一起记：海陆间跨海陆、陆地内在陆地、海上内在海洋；看“发生在哪里”就能快速判断。',
+    color: C.mintDeep,
+    labelColor: C.ink,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 300,
+  });
+  clickPop(tipSpot);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    ...flipCards,
+    flipHint,
+    matchNode,
+    matchTimer,
+    timerNote,
+    tipSpot,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext14')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext16')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e15-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  flipCards.forEach((card, index) => {
+    animate(card, 'card-flip', { startMode: 'withPrev', delay: index === 0 ? 100 : 70, duration: 680 });
+  });
+  animate(matchNode, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 560 });
+  animate(matchTimer, 'zoomIn', { startMode: 'delay', delay: 640, duration: 460 });
+  animate(timerNote, 'fadeIn', { startMode: 'delay', delay: 700, duration: 420 });
+  animate(tipSpot, 'zoomIn', { startMode: 'delay', delay: 780, duration: 460 });
+  animate(flipHint, 'fadeIn', { startMode: 'delay', delay: 760, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '先翻看左侧三张记忆卡：海陆间循环跨海洋与陆地、环节最完整；陆地内循环发生在陆地内部、水量较小；海上内循环不经过陆地、循环水量最大。再看右侧的四组关键词，把它们和对应的循环类型或环节连起来：注意“水汽输送”是大气环流把海洋水汽送到陆地，它属于海陆间循环的关键环节。可以用 60 秒计时器限定时间，先自己想一想再点「检查」。',
+    goal: '通过翻转记忆卡与连线配对，快速辨认三种水循环类型及水汽输送环节，形成“范围—环节—水量”的结构化记忆。',
+    points: [
+      '海陆间循环跨越海洋与陆地，环节最完整，对陆地淡水更新最重要。',
+      '陆地内循环发生在陆地内部，水量较小，却补给内陆地区降水。',
+      '海上内循环发生在海洋上空，不经过陆地，循环水量最大（约占 86%，教学示意）。',
+      '水汽输送由大气环流完成，是把海洋水汽送到陆地上空的关键环节。',
+    ],
+    question: '哪种循环水量最大？哪种循环对陆地淡水更新最重要？',
+    answer: '海上内循环水量最大；海陆间循环对陆地淡水更新最重要，因为它把海洋水汽带到陆地，形成降水与径流。',
+    operation: '点击三张记忆卡翻面查看关键词；在右侧先点循环类型再点关键词完成连线，点「检查」判定；点击计时器开始 60 秒倒计时；点击「记忆窍门」热点查看判断方法；按 F 全屏、按 1 返回上一页、按 2 进入下一关。',
+    transition: '记住这三种循环，最后用 30 秒读图抢答检验一下：哪个月降水最多？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 16 数据快问快答（限时抢答）
+
+/** 闯关终场：柱状图读峰值 + 30 秒倒计时抢答 */
+function buildExt16RushPage(): Page {
+  const p = page('wc-ext16', '数据快问快答', { type: 'gradient', color: '#F5FCFF', color2: '#E4F5FC', angle: 150 });
+
+  const chrome = extChrome('wc-e16', '16 / 30', '读图 30 秒抢答 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e16-kicker', '闯关终场 / 数据快问快答 · 读图抢答 · DATA RUSH');
+  const title = pageTitle('wc-e16-title', '数据抢答：读图 30 秒，找出雨季峰值');
+  const sub = pageSub('wc-e16-sub', '先看左侧柱状图找到最高柱，再按右侧计时器开始 30 秒抢答，完成读图题。', C.body, 1500);
+
+  // 左侧：月降水量柱状图
+  const barChart = chart({
+    id: 'wc-e16-chart',
+    name: '某沿海城市月降水量柱状图',
+    x: 120,
+    y: 230,
+    width: 900,
+    height: 560,
+    chartType: 'bar',
+    title: '某沿海城市月降水量（mm · 示例数据）',
+    categories: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+    series: [{ name: '降水量', values: [38, 46, 72, 105, 152, 208, 268, 236, 174, 104, 58, 40], color: '#1F86D6' }],
+    options: {
+      showLegend: false,
+      showValues: false,
+      showGrid: true,
+      showAxis: true,
+      yMin: 0,
+      yMax: 300,
+      smooth: false,
+      fontSize: 16,
+      titleSize: 22,
+      titleColor: C.ink,
+      textColor: C.body,
+      axisColor: '#9CC6D6',
+      gridColor: '#E1F1F7',
+      valuePrefix: '',
+      valueSuffix: ' mm',
+      background: '#FFFFFF',
+      radius: 28,
+      padding: 26,
+      barRadius: 8,
+      legendPosition: 'top',
+    },
+    shadow: cardShadow,
+  });
+  const caption = t({
+    id: 'wc-e16-caption',
+    name: '读图提示',
+    x: 120,
+    y: 804,
+    width: 900,
+    height: 64,
+    text: '读图提示：横轴是月份，纵轴是降水量（mm）；找到最高的柱子，再看它对应的月份。雨季一般从 5 月开始、10 月结束。',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+  });
+
+  // 右上：读图选择题
+  const quizNode = quiz({
+    id: 'wc-e16-quiz',
+    name: '降水峰值读图选择题',
+    x: 1060,
+    y: 230,
+    width: 740,
+    height: 510,
+    prefix: '抢答 · 读图题',
+    question: '读图：该城市降水量最多的月份是几月？',
+    options: [
+      { id: 'wc-e16-opt-a', text: '7 月', correct: true },
+      { id: 'wc-e16-opt-b', text: '1 月', correct: false },
+      { id: 'wc-e16-opt-c', text: '5 月', correct: false },
+      { id: 'wc-e16-opt-d', text: '10 月', correct: false },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'ext16_score',
+    explanation: '7 月降水量约 268 mm，是全年最高的柱子；5 月入汛、10 月出汛，雨季集中在 5—9 月。',
+    correctText: '答对啦！7 月是全年降水峰值，约 268 mm。',
+    wrongText: '再找找最高的柱子，看它对应哪个月份。',
+    style: {
+      questionColor: C.ink,
+      textColor: C.body,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      optionBg: '#F1FAFD',
+      optionHoverBg: '#DDF3FB',
+      accent: '#0E7FA8',
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      fontSize: 22,
+      questionSize: 27,
+      radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：30 秒计时器与抢答铃
+  const timerLabel = t({
+    id: 'wc-e16-timer-label',
+    name: '抢答计时提示',
+    x: 1060,
+    y: 750,
+    width: 260,
+    height: 34,
+    text: '限时 30 秒抢答',
+    style: { fontSize: 20, fontWeight: 700, color: C.muted, valign: 'middle', wrap: false },
+  });
+  const rushTimer = timer({
+    id: 'wc-e16-timer',
+    name: '30 秒读图抢答倒计时',
+    x: 1060,
+    y: 788,
+    width: 250,
+    height: 106,
+    mode: 'countdown',
+    duration: 30,
+    autoStart: false,
+    showControls: true,
+    finishedText: '时间到！',
+    style: { color: C.ink, bg: '#FFFFFF', borderColor: '#BFE3F0', accent: '#C98A12', fontSize: 34, radius: 22 },
+    shadow: cardShadow,
+  });
+  const bellBtn = btn({
+    id: 'wc-e16-bell',
+    name: '抢答铃按钮',
+    x: 1340,
+    y: 800,
+    width: 190,
+    height: 60,
+    label: '抢答铃',
+    icon: 'bell',
+    iconPosition: 'left',
+    hoverEffect: 'glow',
+    style: { background: C.sun, hoverBackground: '#FFE29A', textColor: '#083D52', fontSize: 22, fontWeight: 800, radius: 30, borderColor: C.sun, borderWidth: 0, paddingX: 18 },
+  });
+  interact(bellBtn, 'click', [act.audio('wc-asset-chime', false)]);
+  interact(bellBtn, 'doubleClick', [act.audio('wc-asset-success', false)]);
+  bindPress(bellBtn, pressClip(bellBtn));
+  const bellHint = t({
+    id: 'wc-e16-bell-hint',
+    name: '抢答铃提示',
+    x: 1340,
+    y: 870,
+    width: 460,
+    height: 30,
+    text: '思考 30 秒后举手抢答，点「抢答铃」示意。',
+    style: { fontSize: 16, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false },
+  });
+
+  // 右上太阳装饰（呼吸光晕循环）
+  const sunGroup = group(
+    [
+      shape('ellipse', { name: '太阳光晕', x: 0, y: 0, width: 120, height: 120, fill: { type: 'solid', color: C.sun, opacity: 0.18 } }),
+      shape('ellipse', { name: '太阳圆盘', x: 24, y: 24, width: 72, height: 72, fill: { type: 'linear', color: '#FFE28A', color2: '#FFB84D', angle: 135 } }),
+    ],
+    { id: 'wc-e16-sun', name: '插画 · 太阳', x: 1690, y: 112, width: 120, height: 120 },
+  );
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    barChart,
+    caption,
+    quizNode,
+    timerLabel,
+    rushTimer,
+    bellBtn,
+    bellHint,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+    sunGroup,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext15')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext17')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e16-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(barChart, 'chartReveal', { startMode: 'withPrev', delay: 120, duration: 1100 });
+  animate(caption, 'fadeIn', { startMode: 'withPrev', delay: 200, duration: 440 });
+  animate(quizNode, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(timerLabel, 'fadeIn', { startMode: 'delay', delay: 640, duration: 400 });
+  animate(rushTimer, 'zoomIn', { startMode: 'delay', delay: 660, duration: 460 });
+  animate(bellBtn, 'zoomIn', { startMode: 'delay', delay: 720, duration: 460 });
+  animate(bellHint, 'fadeIn', { startMode: 'delay', delay: 760, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(sunGroup, 'glow-breathe', 880, 5200);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '先看左侧的柱状图：横轴是 1 到 12 月，纵轴是降水量（mm）。哪一根柱子最高？是 7 月，约 268 mm；5 月降水开始明显增多，10 月以后减少，所以雨季大致在 5—9 月。按下计时器开始 30 秒抢答，请同学在计时结束前完成右侧选择题：正确答案是 7 月。还可以点「抢答铃」提示抢答开始或结束。',
+    goal: '学会读柱状图找最大值与对应月份，并用限时抢答的形式快速检验读图结论。',
+    points: [
+      '横轴是月份、纵轴是降水量，最高柱对应 7 月（约 268 mm）。',
+      '5 月入汛、10 月出汛，雨季降水集中。',
+      '读图先找最大值，再核对坐标轴与单位。',
+      '限时抢答可以培养快速读图与表达的能力。',
+    ],
+    question: '除了最高的 7 月，你还能从图上找到哪些信息？',
+    answer: '例如 1 月降水最少（约 38 mm）；5—9 月降水明显偏多，冬春季降水少。',
+    operation: '点击计时器开始 / 暂停 30 秒倒计时；完成右侧读图选择题；点击「抢答铃」播放提示音（双击播放答对音效）；按 F 全屏、按 1 返回上一页、按 2 进入下一章节页；点击空白处收起翻页提示。',
+    transition: '四场闯关到这里告一段落。接下来走进城市与水：看看人类怎样把水用好、管好。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 17 城市与水（章节 05）
+
+/** 章节 05 入口：城市水之旅流程卡 + 四张关卡入口 + 本关目标 */
+function buildExt17ChapterPage(): Page {
+  const p = page('wc-ext17', '城市与水', { type: 'gradient', color: '#F2FBF9', color2: '#E4F6FC', angle: 140 });
+
+  const chrome = extChrome('wc-e17', '17 / 30', '点击任务卡直接进入对应站点 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e17-kicker', '章节 05 / 城市与水 · 生活与工程 · WATER & CITY');
+  const title = pageTitle('wc-e17-title', '第五站 · 城市与水', C.ink, 1240, 78);
+  const sub = t({
+    id: 'wc-e17-sub',
+    name: '章节导语',
+    x: 120,
+    y: 196,
+    width: 1300,
+    height: 46,
+    text: '从水龙头到水库大坝，看看人类怎样与水相处、把水用好。',
+    style: { fontSize: 26, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.4 },
+  });
+
+  const glow = shape('ellipse', {
+    name: '章节序号背景柔光',
+    x: 1200,
+    y: 140,
+    width: 600,
+    height: 380,
+    fill: { type: 'linear', color: '#DFF6F1', color2: '#C8EEF8', angle: 140, opacity: 0.75 },
+  });
+  const bigNum = t({
+    id: 'wc-e17-bignum',
+    name: '章节大号序号 05',
+    x: 1320,
+    y: 168,
+    width: 440,
+    height: 280,
+    text: '05',
+    style: { fontSize: 220, fontWeight: 900, color: '#A9E3DA', align: 'right', valign: 'middle', wrap: false, lineHeight: 1.1 },
+  });
+  const cloud = group(
+    [
+      shape('ellipse', { name: '云朵底部', x: 0, y: 46, width: 210, height: 54, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.92 } }),
+      shape('ellipse', { name: '云朵左峰', x: 28, y: 18, width: 84, height: 68, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.94 } }),
+      shape('ellipse', { name: '云朵中峰', x: 80, y: 0, width: 92, height: 82, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.96 } }),
+      shape('ellipse', { name: '云朵右峰', x: 140, y: 20, width: 66, height: 60, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.92 } }),
+    ],
+    { id: 'wc-e17-cloud', name: '插画 · 云朵', x: 1480, y: 112, width: 210, height: 100 },
+  );
+
+  const missions = [
+    { id: 'wc-e17-go-18', label: '① 节水计票榜', icon: 'trophy', target: 'wc-ext18', bg: '#FFF3D6', hover: '#FFE9B0', ink: C.sunInk, border: '#F2C14E' },
+    { id: 'wc-e17-go-19', label: '② 水库调蓄', icon: 'database', target: 'wc-ext19', bg: '#E6F7FF', hover: '#D2F0FF', ink: C.deep, border: '#A9DCEC' },
+    { id: 'wc-e17-go-20', label: '③ 天气与水循环', icon: 'cloud', target: 'wc-ext20', bg: '#EEF6FF', hover: '#DDECFF', ink: '#1F5F9E', border: '#A9C8EC' },
+    { id: 'wc-e17-go-21', label: '④ 全球水危机', icon: 'globe', target: 'wc-ext21', bg: C.mintPale, hover: '#C4F1E2', ink: C.mintDark, border: '#7EE0C3' },
+  ];
+  const missionBtns = missions.map((mission, index) => {
+    const button = btn({
+      id: mission.id,
+      name: `站点入口 · ${mission.label}`,
+      x: 120 + (index % 2) * 425,
+      y: 322 + Math.floor(index / 2) * 126,
+      width: 405,
+      height: 100,
+      label: mission.label,
+      icon: mission.icon,
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: mission.bg,
+        hoverBackground: mission.hover,
+        textColor: mission.ink,
+        fontSize: 25,
+        fontWeight: 800,
+        radius: 28,
+        borderColor: mission.border,
+        borderWidth: 2,
+        paddingX: 22,
+      },
+    });
+    interact(button, 'click', [act.goto(mission.target)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return button;
+  });
+
+  const goalCard = group(
+    [
+      cardBg('本关目标底板', 0, 0, 830, 250, { radius: 28 }),
+      icon({ name: '目标图标', x: 24, y: 22, width: 56, height: 56, icon: 'flag', color: '#1F86D6', strokeWidth: 2.1, background: { type: 'solid', color: '#E3F5FF' }, radius: 18 }),
+      t({ x: 100, y: 18, width: 420, height: 44, text: '本关目标', style: { fontSize: 28, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 100, y: 64, width: 520, height: 30, text: '共 5 个站点：本页 + 四个入口 + 职业图鉴', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 112, width: 780, height: 42, text: '① 会用实时计票与承诺表达自己的节水行动', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 158, width: 780, height: 42, text: '② 理解水库“削峰补枯”与水位调度的道理', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 204, width: 780, height: 42, text: '③ 能举例说明天气与水循环、水危机与应对', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+    ],
+    { id: 'wc-e17-goal', name: '本关目标卡', x: 120, y: 590, width: 830, height: 250 },
+  );
+
+  // 右侧：一座城市的水之旅流程卡
+  const flowSteps = ['降水', '蓄水', '供水', '回用'];
+  const flowChildren: SceneNode[] = [
+    cardBg('城市水之旅底板', 0, 0, 720, 244, { radius: 28, fill: C.deep, stroke: '#2888A8' }),
+    icon({ name: '城市水之旅图标', x: 24, y: 22, width: 52, height: 52, icon: 'refresh', color: C.sun, strokeWidth: 2.1, background: { type: 'solid', color: '#0E5E7D' }, radius: 16 }),
+    t({ x: 92, y: 22, width: 420, height: 44, text: '一座城市的水之旅', style: { fontSize: 27, fontWeight: 800, color: C.onDark, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ x: 24, y: 152, width: 672, height: 72, text: '雨水落到城市里，经水库调蓄、管网输送进入千家万户，再经处理回用，形成城市水循环。', style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, lineHeight: 1.5, wrap: true } }),
+  ];
+  flowSteps.forEach((step, index) => {
+    flowChildren.push(
+      shape('roundRect', { name: `流程节点 · ${step}`, x: 24 + index * 168, y: 76, width: 144, height: 56, radius: 28, fill: { type: 'solid', color: '#0E6A88' }, stroke: { color: C.sky, width: 2 } }),
+      t({ x: 24 + index * 168, y: 76, width: 144, height: 56, text: step, style: { fontSize: 22, fontWeight: 800, color: C.sun, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    );
+    if (index < flowSteps.length - 1) {
+      flowChildren.push(
+        t({ x: 24 + index * 168 + 144, y: 76, width: 24, height: 56, text: '→', style: { fontSize: 22, fontWeight: 700, color: C.onDarkMuted, align: 'center', valign: 'middle', wrap: false } }),
+      );
+    }
+  });
+  const flowCard = group(flowChildren, { id: 'wc-e17-flow', name: '城市水之旅流程卡', x: 1080, y: 470, width: 720, height: 244 });
+
+  const tipSpot = hotspot({
+    id: 'wc-e17-spot',
+    name: '热点 · 工程小常识',
+    x: 1104,
+    y: 744,
+    width: 52,
+    height: 52,
+    label: '工程小常识',
+    tip: '城市水系统包括水源、水库、泵站、管网、污水处理与回用设施：汛期靠水库与管网排水调蓄，枯水期靠蓄水补水。',
+    color: C.sky,
+    labelColor: C.ink,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 330,
+  });
+  clickPop(tipSpot);
+
+  const coursePill = pillText('wc-e17-course', '课时与站点提示', 1080, 822, 720, 54, '全程共 30 页 · 约 76 分钟 · 本关 5 个站点', { fill: C.deep, color: C.onDark, fontSize: 21, weight: 700 });
+
+  add(
+    p,
+    glow,
+    bigNum,
+    cloud,
+    kicker,
+    title,
+    sub,
+    ...missionBtns,
+    goalCard,
+    flowCard,
+    tipSpot,
+    coursePill,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext18')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext19')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e17-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(glow, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 560 });
+  animate(bigNum, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 560 });
+  missionBtns.forEach((button, index) => {
+    animate(button, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 140 : 70, duration: 520 });
+  });
+  animate(goalCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(flowCard, 'slideInRight', { startMode: 'delay', delay: 640, duration: 560 });
+  animate(tipSpot, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(coursePill, 'fadeIn', { startMode: 'delay', delay: 840, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(cloud, 'float-x', 900, 5200);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '欢迎来到第五站——城市与水。先看右侧「一座城市的水之旅」：降水落到城市里，一部分被水库蓄存、经管网输送到千家万户，用过的水经过处理还能回用。本关有四个站点：节水行动计票榜、水库调蓄、天气与水循环、全球水危机，再加上下一页的职业图鉴。点击四张任务卡可以自由进入任意站点，点「工程小常识」可以了解城市水系统的组成。',
+    goal: '建立“城市水系统”的整体认识：从降水、蓄水、供水到回用，理解人类活动与自然水循环的关系。',
+    points: [
+      '城市水系统包括水源、水库、泵站、管网、污水处理与回用设施。',
+      '水库既能汛期拦洪削峰，也能枯水期放水补枯。',
+      '天气现象（梅雨、台风等）与水循环的类型和环节密切相关。',
+      '全球可用淡水有限，节水型社会需要农业、工业与家庭共同参与。',
+    ],
+    question: '你每天用的自来水，可能经过了哪些环节才来到水龙头？',
+    answer: '大致经过：水源（河流、水库、地下水）→ 取水与净化 → 管网输送 → 水厂 / 入户水龙头；用后进入污水处理与回用。',
+    operation: '点击四张任务卡进入对应站点；点击「工程小常识」热点查看城市水系统组成；按 F 全屏、按 1 进入计票榜、按 2 进入水库调蓄；点击空白处收起翻页提示。',
+    transition: '先从身边的节水行动开始：如果给四种节水行动投票，你会把票投给哪一项？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 18 节水行动计票榜（实时投票）
+
+/** 城市与水 · 投票游戏：四种节水行动实时计票，动态人气王与节水承诺 */
+function buildExt18VotePage(): Page {
+  const p = page('wc-ext18', '节水行动计票榜', { type: 'gradient', color: '#FFFCF4', color2: '#F0FAF7', angle: 160 });
+
+  const chrome = extChrome('wc-e18', '18 / 30', '点击行动投票，票数实时更新 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e18-kicker', '城市与水 / 节水行动计票榜 · 实时投票 · VOTE');
+  const title = pageTitle('wc-e18-title', '计票榜：把票投给最想坚持的节水行动');
+  const sub = pageSub('wc-e18-sub', '点按钮给四种节水行动各投一票，票数实时跳动；投完点「公布结果」，看人气冠军是谁。', C.body, 1560);
+
+  const headerAction = t({
+    id: 'wc-e18-h-action',
+    name: '表头 · 节水行动',
+    x: 144,
+    y: 244,
+    width: 400,
+    height: 34,
+    text: '节水行动（点击投票）',
+    style: { fontSize: 20, fontWeight: 700, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const headerDesc = t({
+    id: 'wc-e18-h-desc',
+    name: '表头 · 具体做法',
+    x: 550,
+    y: 244,
+    width: 500,
+    height: 34,
+    text: '具体做法',
+    style: { fontSize: 20, fontWeight: 700, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const headerCount = t({
+    id: 'wc-e18-h-count',
+    name: '表头 · 当前票数',
+    x: 1060,
+    y: 244,
+    width: 220,
+    height: 34,
+    text: '当前票数',
+    style: { fontSize: 20, fontWeight: 700, color: C.muted, align: 'right', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  const voteSpecs = [
+    { key: 'a', label: 'A · 随手关水', icon: 'check', desc: '水龙头随手关紧，发现漏水及时报修', bg: '#E6F7FF', hover: '#D2F0FF', ink: C.deep, border: '#A9DCEC' },
+    { key: 'b', label: 'B · 一水多用', icon: 'refresh', desc: '淘米洗菜水收集起来浇花、拖地', bg: C.mintPale, hover: '#C4F1E2', ink: C.mintDark, border: '#7EE0C3' },
+    { key: 'c', label: 'C · 缩短淋浴', icon: 'clock', desc: '淋浴时间缩短 2 分钟，用盆接水', bg: '#FFF3D6', hover: '#FFE9B0', ink: C.sunInk, border: '#F2C14E' },
+    { key: 'd', label: 'D · 节水器具', icon: 'settings', desc: '换上节水花洒与节水马桶', bg: '#EEF6FF', hover: '#DDECFF', ink: '#1F5F9E', border: '#A9C8EC' },
+  ];
+  const voteRows = voteSpecs.map((spec, index) => {
+    const y = 290 + index * 92;
+    const button = btn({
+      id: `wc-e18-vote-${spec.key}`,
+      name: `投票按钮 · ${spec.label}`,
+      x: 14,
+      y: 11,
+      width: 400,
+      height: 56,
+      label: spec.label,
+      icon: spec.icon,
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: spec.bg,
+        hoverBackground: spec.hover,
+        textColor: spec.ink,
+        fontSize: 22,
+        fontWeight: 800,
+        radius: 28,
+        borderColor: spec.border,
+        borderWidth: 2,
+        paddingX: 18,
+      },
+    });
+    interact(button, 'click', [act.addVar(`ext18_${spec.key}`, '1'), act.audio('wc-asset-chime', false)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return group(
+      [
+        shape('roundRect', { name: `${spec.label}票行底板`, x: 0, y: 0, width: 1200, height: 78, radius: 22, fill: { type: 'solid', color: '#FFFFFF' }, stroke: { color: C.rule, width: 2 }, shadow: softShadow }),
+        button,
+        t({ x: 430, y: 20, width: 520, height: 40, text: spec.desc, style: { fontSize: 19, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        t({ x: 960, y: 10, width: 210, height: 58, text: `{{ext18_${spec.key}}} 票`, style: { fontSize: 34, fontWeight: 800, color: C.deep, align: 'right', valign: 'middle', wrap: false, lineHeight: 1.2 } }),
+      ],
+      { id: `wc-e18-row-${spec.key}`, name: `计票行 · ${spec.label}`, x: 120, y, width: 1200, height: 78 },
+    );
+  });
+
+  const resetBtn = btn({
+    id: 'wc-e18-reset',
+    name: '重置计票按钮',
+    x: 120,
+    y: 670,
+    width: 220,
+    height: 56,
+    label: '重置计票',
+    icon: 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 20 },
+  });
+  interact(resetBtn, 'click', [
+    act.setVar('ext18_a', '0'),
+    act.setVar('ext18_b', '0'),
+    act.setVar('ext18_c', '0'),
+    act.setVar('ext18_d', '0'),
+    act.setVar('ext18_pledge', 'no'),
+    act.resetPage(),
+  ]);
+  clickPop(resetBtn);
+  bindPress(resetBtn, pressClip(resetBtn));
+  const rulesText = t({
+    id: 'wc-e18-rules',
+    name: '投票规则说明',
+    x: 360,
+    y: 680,
+    width: 960,
+    height: 44,
+    text: '规则：可重复投票，一人多票；课堂上可以举手统一投，也可以分组代表投，数据仅用于本课统计。',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false },
+  });
+  const announceBtn = btn({
+    id: 'wc-e18-announce',
+    name: '公布结果按钮',
+    x: 120,
+    y: 750,
+    width: 280,
+    height: 66,
+    label: '公布结果',
+    icon: 'trophy',
+    iconPosition: 'left',
+    hoverEffect: 'glow',
+    style: { background: C.sun, hoverBackground: '#FFE29A', textColor: '#083D52', fontSize: 24, fontWeight: 800, radius: 33, borderColor: C.sun, borderWidth: 0, paddingX: 24 },
+  });
+  interact(announceBtn, 'click', [act.show('wc-e18-result', 'pop'), act.show('wc-e18-confetti', 'none'), act.audio('wc-asset-success', false)]);
+  bindPress(announceBtn, pressClip(announceBtn));
+  const resultBanner = pillText(
+    'wc-e18-result',
+    '结果公布横幅',
+    424,
+    758,
+    896,
+    52,
+    `结果已公布：当前人气王是「{{ext18_a >= ext18_b && ext18_a >= ext18_c && ext18_a >= ext18_d ? '随手关水' : (ext18_b >= ext18_c && ext18_b >= ext18_d ? '一水多用' : (ext18_c >= ext18_d ? '缩短淋浴' : '节水器具'))}}」`,
+    { fill: C.deep, color: C.onDark, fontSize: 21, weight: 800, visible: false },
+  );
+
+  // 右侧：人气王与承诺面板
+  const panelBg = cardBg('人气王面板底板', 1380, 230, 420, 620, { radius: 28 });
+  const panelIcon = icon({ id: 'wc-e18-panel-icon', name: '人气王图标', x: 1404, y: 254, width: 56, height: 56, icon: 'trophy', color: C.sunDeep, strokeWidth: 2.1, background: { type: 'solid', color: '#FFF3D6' }, radius: 18 });
+  const panelTitle = t({ id: 'wc-e18-panel-title', name: '人气王标题', x: 1472, y: 258, width: 300, height: 46, text: '人气王', style: { fontSize: 28, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } });
+  const winnerText = t({
+    id: 'wc-e18-winner',
+    name: '人气王动态名称',
+    x: 1404,
+    y: 330,
+    width: 372,
+    height: 100,
+    text: `{{ext18_a >= ext18_b && ext18_a >= ext18_c && ext18_a >= ext18_d ? '随手关水' : (ext18_b >= ext18_c && ext18_b >= ext18_d ? '一水多用' : (ext18_c >= ext18_d ? '缩短淋浴' : '节水器具'))}}`,
+    style: { fontSize: 40, fontWeight: 900, color: C.deep, align: 'center', valign: 'middle', wrap: true, lineHeight: 1.2 },
+  });
+  const totalText = t({
+    id: 'wc-e18-total',
+    name: '总票数动态文本',
+    x: 1404,
+    y: 442,
+    width: 372,
+    height: 44,
+    text: '总票数：{{ext18_a + ext18_b + ext18_c + ext18_d}} 票',
+    style: { fontSize: 24, fontWeight: 700, color: C.body, align: 'center', valign: 'middle', wrap: false },
+  });
+  const divider = shape('rect', { name: '面板分隔线', x: 1404, y: 504, width: 372, height: 2, fill: { type: 'solid', color: '#E1F1F7' } });
+  const pledgeLabel = t({ id: 'wc-e18-pledge-label', name: '承诺区标题', x: 1404, y: 520, width: 372, height: 40, text: '我的节水承诺', style: { fontSize: 24, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } });
+  const pledgeText = t({
+    id: 'wc-e18-pledge-text',
+    name: '承诺状态动态文本',
+    x: 1404,
+    y: 564,
+    width: 372,
+    height: 84,
+    text: `{{ext18_pledge == 'true' ? '已承诺：每天做到一项节水行动！' : '还没承诺，点击「我要承诺」加入节水行动。'}}`,
+    style: { fontSize: 20, fontWeight: 600, color: C.body, lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+  const pledgeBtn = btn({
+    id: 'wc-e18-pledge',
+    name: '我要承诺按钮',
+    x: 1404,
+    y: 664,
+    width: 372,
+    height: 66,
+    label: '我要承诺',
+    icon: 'check',
+    iconPosition: 'left',
+    hoverEffect: 'glow',
+    style: { background: C.mint, hoverBackground: '#9BEBD4', textColor: C.deep, fontSize: 24, fontWeight: 800, radius: 33, borderColor: '#5CCFB2', borderWidth: 2, paddingX: 22 },
+  });
+  interact(pledgeBtn, 'click', [act.toggleVar('ext18_pledge'), act.audio('wc-asset-chime', false)]);
+  bindPress(pledgeBtn, pressClip(pledgeBtn));
+  const panelNote = t({
+    id: 'wc-e18-panel-note',
+    name: '面板说明',
+    x: 1404,
+    y: 750,
+    width: 372,
+    height: 80,
+    text: '票数最多只是当下的“人气王”；真正的节水，需要把每一条行动都变成习惯。',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+  });
+
+  const confetti = burstEffect('wc-e18-confetti', 'confetti', [C.sun, C.mint, C.sky, C.coral], 40);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    headerAction,
+    headerDesc,
+    headerCount,
+    ...voteRows,
+    panelBg,
+    panelIcon,
+    panelTitle,
+    winnerText,
+    totalText,
+    divider,
+    pledgeLabel,
+    pledgeText,
+    pledgeBtn,
+    resetBtn,
+    rulesText,
+    announceBtn,
+    resultBanner,
+    panelNote,
+    confetti,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext17')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext19')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e18-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(headerAction, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 380 });
+  animate(headerDesc, 'fadeIn', { startMode: 'withPrev', delay: 40, duration: 380 });
+  animate(headerCount, 'fadeIn', { startMode: 'withPrev', delay: 40, duration: 380 });
+  voteRows.forEach((row, index) => {
+    animate(row, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 70, duration: 520 });
+  });
+  animate(panelBg, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(panelIcon, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 460 });
+  animate(panelTitle, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  animate(winnerText, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 480 });
+  animate(totalText, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  animate(divider, 'wipeIn', { startMode: 'withPrev', delay: 60, duration: 420 });
+  animate(pledgeLabel, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  animate(pledgeText, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  animate(pledgeBtn, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 460 });
+  animate(panelNote, 'fadeIn', { startMode: 'delay', delay: 640, duration: 420 });
+  animate(resetBtn, 'zoomIn', { startMode: 'delay', delay: 700, duration: 460 });
+  animate(rulesText, 'fadeIn', { startMode: 'delay', delay: 740, duration: 420 });
+  animate(announceBtn, 'zoomIn', { startMode: 'delay', delay: 780, duration: 460 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这是一个实时投票的计票榜：四种节水行动分别是随手关水、一水多用、缩短淋浴、节水器具。请同学或小组代表点击按钮投票，右侧“票数”会立刻增加，总票数也会同步更新；右侧的“人气王”会自动换成当前得票最多的行动。投完点击「公布结果」，弹出结果横幅并撒下彩带。最后请每位同学点「我要承诺」，选一项自己这周最想坚持的行动；点「重置计票」可以清空重新投票。',
+    goal: '通过实时计票与承诺按钮，让学生表达自己的节水选择，体会“从知道到做到”的行动转化。',
+    points: [
+      '四条节水行动分别对应“随手关水、一水多用、缩短淋浴、节水器具”。',
+      '票数用变量累加（每点一次加 1），右侧人气王与总票数由动态表达式实时计算。',
+      '公布结果会弹出横幅、播放提示音并触发彩带特效。',
+      '“我要承诺”把投票转化为个人行动；票数只是参考，坚持才最重要。',
+    ],
+    question: '这四项节水行动中，哪一项你今天就能做到？为什么？',
+    answer: '答案开放，例如：随手关水今天就能做到，因为只需养成关紧水龙头的习惯；一水多用也容易，把洗菜水收集起来浇花即可。',
+    operation: '点击 A / B / C / D 四个按钮投票（可重复投）；点击「公布结果」弹出结果横幅并触发彩带；点击「我要承诺」切换承诺状态；点击「重置计票」清空所有票数；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起翻页提示。',
+    transition: '投完票，我们把视线转向水库：如果暴雨要来，水库的水位该怎么放？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 19 水库调蓄（滑块探究）
+
+/** 城市与水 · 水库水位滑块 + 分支风险评价 + 剖面热点 + 调蓄四步 */
+function buildExt19ReservoirPage(): Page {
+  const p = page('wc-ext19', '水库调蓄', { type: 'gradient', color: '#F2FBFF', color2: '#E2F4FB', angle: 150 });
+
+  const chrome = extChrome('wc-e19', '19 / 30', '拖动滑块后点「判断风险」 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e19-kicker', '城市与水 / 水库调蓄 · 滑块探究 · RESERVOIR');
+  const title = pageTitle('wc-e19-title', '水库调蓄：汛期来了，水位怎么放？');
+  const sub = pageSub('wc-e19-sub', '拖动滑块模拟水库水位，点「判断风险」看调度建议，理解水库“削峰补枯”的作用。', C.body, 1560);
+
+  // 左上：滑块卡片
+  const levelSlider = slider({
+    id: 'wc-e19-slider',
+    name: '水库水位滑块',
+    x: 24,
+    y: 62,
+    width: 712,
+    height: 100,
+    label: '水库水位',
+    min: 20,
+    max: 100,
+    step: 5,
+    value: 50,
+    unit: '%',
+    decimals: 0,
+    showValue: true,
+    variableName: 'ext19_level',
+    syncFromVariable: true,
+    trackColor: '#D8EEF6',
+    fillColor: '#1F86D6',
+    thumbColor: C.sun,
+    textColor: C.ink,
+    fontSize: 21,
+  });
+  const levelReadout = t({
+    id: 'wc-e19-readout',
+    name: '水库水位动态读数',
+    x: 28,
+    y: 166,
+    width: 704,
+    height: 40,
+    text: '当前水位：{{ext19_level}}% · 汛限 85% · 正常 45% ~ 85%',
+    style: { fontSize: 20, fontWeight: 800, color: C.mintDark, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const checkBtn = btn({
+    id: 'wc-e19-check',
+    name: '判断风险按钮',
+    x: 28,
+    y: 214,
+    width: 250,
+    height: 56,
+    label: '判断风险',
+    icon: 'target',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...deepBtnStyle, fontSize: 21, radius: 28 },
+  });
+  const resetBtn = btn({
+    id: 'wc-e19-reset',
+    name: '重置水位按钮',
+    x: 296,
+    y: 214,
+    width: 210,
+    height: 56,
+    label: '重置水位',
+    icon: 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 20 },
+  });
+  interact(resetBtn, 'click', [act.setVar('ext19_level', '50'), act.resetPage()]);
+  clickPop(resetBtn);
+  bindPress(resetBtn, pressClip(resetBtn));
+
+  const sliderCard = group(
+    [
+      cardBg('水库水位滑块卡底板', 0, 0, 760, 290, { radius: 28 }),
+      t({ x: 28, y: 12, width: 704, height: 40, text: '① 拖动滑块：调整水库水位（库容占比）', style: { fontSize: 24, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      levelSlider,
+      levelReadout,
+      checkBtn,
+      resetBtn,
+    ],
+    { id: 'wc-e19-slider-card', name: '水库水位滑块卡', x: 120, y: 230, width: 760, height: 290 },
+  );
+
+  // 左中：四张调度评价卡（按条件分支切换显示）
+  const resultSpecs = [
+    { id: 'wc-e19-pending', visible: true, bg: '#F1FAFD', border: '#BFE3F0', icon: 'info', iconColor: '#0E7FA8', iconBg: '#E3F5FB', title: '等待判断', body: '拖动滑块调整水位后，点击「判断风险」查看调度建议。' },
+    { id: 'wc-e19-high', visible: false, bg: '#FFF1E8', border: '#F2C14E', icon: 'warning', iconColor: C.sunInk, iconBg: '#FFF3D6', title: '超汛限水位（≥ 85%）', body: '建议开闸泄洪，腾出防洪库容，拦蓄下一场暴雨。' },
+    { id: 'wc-e19-normal', visible: false, bg: C.mintPale, border: C.mint, icon: 'check', iconColor: C.mintDark, iconBg: '#E8FBF4', title: '水位适中（45% ~ 84%）', body: '正常蓄水运行，兼顾防洪与供水。' },
+    { id: 'wc-e19-low', visible: false, bg: '#FFF9E8', border: '#F2D79A', icon: 'leaf', iconColor: C.sunInk, iconBg: '#FFF3D6', title: '水位偏低（< 45%）', body: '注意保水抗旱，保障生活供水与生态流量。' },
+  ];
+  const resultCards = resultSpecs.map((spec) =>
+    group(
+      [
+        shape('roundRect', { name: `${spec.title}底板`, x: 0, y: 0, width: 760, height: 76, radius: 20, fill: { type: 'solid', color: spec.bg }, stroke: { color: spec.border, width: 2 } }),
+        icon({ name: `${spec.title}图标`, x: 14, y: 18, width: 40, height: 40, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.2, background: { type: 'solid', color: spec.iconBg }, radius: 12 }),
+        t({ x: 68, y: 7, width: 660, height: 32, text: spec.title, style: { fontSize: 21, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        t({ x: 68, y: 38, width: 670, height: 30, text: spec.body, style: { fontSize: 18, fontWeight: 500, color: C.body, valign: 'middle', wrap: false } }),
+      ],
+      { id: spec.id, name: `调度评价 · ${spec.title}`, x: 120, y: 534, width: 760, height: 76, visible: spec.visible },
+    ),
+  );
+
+  interact(checkBtn, 'click', [
+    act.branch(
+      when('ext19_level', 'gte', '85'),
+      [
+        act.hide('wc-e19-pending', 'fade'),
+        act.hide('wc-e19-normal', 'fade'),
+        act.hide('wc-e19-low', 'fade'),
+        act.show('wc-e19-high', 'rise'),
+        act.audio('wc-asset-chime', false),
+      ],
+      [
+        act.branch(
+          when('ext19_level', 'gte', '45'),
+          [
+            act.hide('wc-e19-pending', 'fade'),
+            act.hide('wc-e19-high', 'fade'),
+            act.hide('wc-e19-low', 'fade'),
+            act.show('wc-e19-normal', 'rise'),
+            act.audio('wc-asset-success', false),
+          ],
+          [
+            act.hide('wc-e19-pending', 'fade'),
+            act.hide('wc-e19-high', 'fade'),
+            act.hide('wc-e19-normal', 'fade'),
+            act.show('wc-e19-low', 'rise'),
+            act.audio('wc-asset-chime', false),
+          ],
+        ),
+      ],
+    ),
+  ]);
+  bindPress(checkBtn, pressClip(checkBtn));
+
+  // 左下：调蓄四步
+  const flowSpecs = [
+    { id: 'wc-e19-flow-1', icon: 'arrowDown', accent: '#1F86D6', tint: '#E3F5FF', title: '汛前腾库', body: '汛期前适当泄水，腾出防洪库容' },
+    { id: 'wc-e19-flow-2', icon: 'shield', accent: '#C98A12', tint: '#FFF3D6', title: '汛期拦洪', body: '洪水到来时拦蓄，削减下游洪峰' },
+    { id: 'wc-e19-flow-3', icon: 'database', accent: '#1FA48C', tint: C.mintPale, title: '汛后蓄水', body: '洪水退去后蓄水，为旱季储水' },
+    { id: 'wc-e19-flow-4', icon: 'refresh', accent: '#D98A1C', tint: '#FFF3D6', title: '枯水期补水', body: '下游缺水时放水，保障供水与生态' },
+  ];
+  const flowCards = flowSpecs.map((spec, index) => {
+    const card = group(
+      [
+        cardBg(`${spec.title}底板`, 0, 0, 360, 110, { radius: 20, shadow: softShadow }),
+        icon({ name: `${spec.title}图标`, x: 14, y: 14, width: 40, height: 40, icon: spec.icon, color: spec.accent, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 12 }),
+        t({ x: 64, y: 10, width: 280, height: 34, text: spec.title, style: { fontSize: 20, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        t({ x: 14, y: 56, width: 332, height: 44, text: spec.body, style: { fontSize: 16, fontWeight: 500, color: C.body, valign: 'middle', wrap: false } }),
+      ],
+      { id: spec.id, name: `调蓄步骤 · ${spec.title}`, x: 120 + (index % 2) * 380, y: 634 + Math.floor(index / 2) * 130, width: 360, height: 110 },
+    );
+    animate(card, 'hoverLift');
+    return card;
+  });
+
+  // 右侧：水库剖面示意图与热点
+  const diagramCloud = group(
+    [
+      shape('ellipse', { name: '云朵底部', x: 0, y: 36, width: 170, height: 44, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.94 } }),
+      shape('ellipse', { name: '云朵中峰', x: 46, y: 0, width: 82, height: 68, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.96 } }),
+      shape('ellipse', { name: '云朵侧峰', x: 104, y: 18, width: 58, height: 50, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.94 } }),
+    ],
+    { id: 'wc-e19-cloud', name: '示意 · 云朵', x: 60, y: 32, width: 170, height: 80 },
+  );
+  const rainDrops = [0, 1, 2, 3].map((index) =>
+    shape('ellipse', {
+      name: `雨滴 ${index + 1}`,
+      x: 96 + index * 40,
+      y: 110 + (index % 2) * 22,
+      width: 10,
+      height: 22,
+      rotation: 18,
+      fill: { type: 'solid', color: '#7DD3FC', opacity: 0.9 },
+    }),
+  );
+  const diagramSun = group(
+    [
+      shape('ellipse', { name: '太阳光晕', x: 0, y: 0, width: 90, height: 90, fill: { type: 'solid', color: C.sun, opacity: 0.2 } }),
+      shape('ellipse', { name: '太阳圆盘', x: 20, y: 20, width: 50, height: 50, fill: { type: 'linear', color: '#FFE28A', color2: '#FFB84D', angle: 135 } }),
+    ],
+    { id: 'wc-e19-sun', name: '示意 · 太阳', x: 730, y: 34, width: 90, height: 90 },
+  );
+  const spotDam = hotspot({
+    id: 'wc-e19-spot-dam',
+    name: '热点 · 大坝',
+    x: 520,
+    y: 210,
+    width: 48,
+    height: 48,
+    label: '大坝',
+    tip: '大坝拦住河水形成水库：汛期拦洪削峰，枯水期放水补枯，是“削峰补枯”的有力工具。',
+    color: '#0E7FA8',
+    labelColor: C.ink,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 310,
+  });
+  clickPop(spotDam);
+  const spotGate = hotspot({
+    id: 'wc-e19-spot-gate',
+    name: '热点 · 泄洪道',
+    x: 498,
+    y: 330,
+    width: 44,
+    height: 44,
+    label: '泄洪道',
+    tip: '当水位超过汛限水位（本课设定 85%），就要开闸泄洪，尽快腾出防洪库容，保护下游安全。',
+    color: C.sunDeep,
+    labelColor: C.ink,
+    labelPosition: 'top',
+    pulse: true,
+    tipWidth: 310,
+  });
+  clickPop(spotGate);
+  const spotRiver = hotspot({
+    id: 'wc-e19-spot-river',
+    name: '热点 · 下游河道',
+    x: 690,
+    y: 360,
+    width: 48,
+    height: 48,
+    label: '下游',
+    tip: '水库下泄的水量可以“削峰补枯”：洪水期削减洪峰，枯水期补充河道流量，保障供水与生态。',
+    color: C.mintDeep,
+    labelColor: C.ink,
+    labelPosition: 'bottom',
+    pulse: true,
+    tipWidth: 310,
+  });
+  clickPop(spotRiver);
+
+  const diagram = group(
+    [
+      cardBg('水库剖面示意图底板', 0, 0, 850, 620, { radius: 30 }),
+      shape('rect', { name: '天空背景', x: 20, y: 20, width: 810, height: 236, radius: 18, fill: { type: 'linear', color: '#EAF9FF', color2: '#CDEFFB', angle: 180 } }),
+      diagramCloud,
+      ...rainDrops,
+      diagramSun,
+      shape('triangle', { name: '远山', x: 70, y: 150, width: 240, height: 226, fill: { type: 'solid', color: '#9FC4D4' } }),
+      shape('triangle', { name: '近山', x: 200, y: 110, width: 300, height: 266, fill: { type: 'solid', color: '#6FA3B9' } }),
+      shape('triangle', { name: '雪山', x: 280, y: 110, width: 140, height: 92, fill: { type: 'solid', color: '#F4FCFF' } }),
+      shape('ellipse', { name: '库区水体', x: 226, y: 232, width: 270, height: 214, fill: { type: 'linear', color: '#38BDF8', color2: '#0A4D68', angle: 180, opacity: 0.9 } }),
+      shape('ellipse', { name: '库区波纹', x: 258, y: 248, width: 150, height: 12, fill: { type: 'solid', color: '#D9F6FF', opacity: 0.6 } }),
+      shape('roundRect', { name: '大坝坝体', x: 490, y: 100, width: 64, height: 350, radius: 10, fill: { type: 'linear', color: '#B9CFDF', color2: '#7E9FB4', angle: 90 }, stroke: { color: '#5E8499', width: 2 } }),
+      shape('roundRect', { name: '泄洪闸门', x: 500, y: 330, width: 44, height: 40, radius: 8, fill: { type: 'solid', color: '#0A4D68' } }),
+      shape('roundRect', { name: '下游河道', x: 554, y: 416, width: 246, height: 34, radius: 17, fill: { type: 'solid', color: '#7DD3FC' } }),
+      shape('rect', { name: '地面', x: 40, y: 446, width: 770, height: 28, radius: 14, fill: { type: 'solid', color: '#D9C6A5' } }),
+      t({ x: 270, y: 486, width: 160, height: 30, text: '库区水体', style: { fontSize: 17, fontWeight: 700, color: C.deep, align: 'center', valign: 'middle', wrap: false } }),
+      t({ x: 470, y: 486, width: 120, height: 30, text: '大坝', style: { fontSize: 17, fontWeight: 700, color: C.deep, align: 'center', valign: 'middle', wrap: false } }),
+      t({ x: 610, y: 486, width: 180, height: 30, text: '下游河道', style: { fontSize: 17, fontWeight: 700, color: C.deep, align: 'center', valign: 'middle', wrap: false } }),
+      spotDam,
+      spotGate,
+      spotRiver,
+      t({
+        x: 24,
+        y: 540,
+        width: 800,
+        height: 56,
+        text: '示意图：水库“削峰补枯”（教学示意）—— 汛期拦洪削峰，枯水期放水补枯，让下游河道更平稳。',
+        style: { fontSize: 18, fontWeight: 500, color: C.muted, lineHeight: 1.5, wrap: true },
+      }),
+    ],
+    { id: 'wc-e19-diagram', name: '水库剖面示意图', x: 950, y: 230, width: 850, height: 620 },
+  );
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    sliderCard,
+    ...resultCards,
+    ...flowCards,
+    diagram,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext18')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext20')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e19-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(sliderCard, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 560 });
+  resultCards.forEach((card, index) => {
+    animate(card, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 80 : 40, duration: 480 });
+  });
+  flowCards.forEach((card, index) => {
+    animate(card, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 100 : 50, duration: 500 });
+  });
+  animate(diagram, 'zoomIn', { startMode: 'withPrev', delay: 140, duration: 600 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1040, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 840, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 880, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(diagramCloud, 'float-x', 900, 5600);
+  startLoop(diagramSun, 'glow-breathe', 1000, 5200);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '先请同学拖动左侧滑块：水位从 20% 调到 100%。调好后点击「判断风险」：水位达到或超过 85% 属于超汛限，需要开闸泄洪腾出防洪库容；45% 到 84% 属于正常蓄水；低于 45% 则要保水抗旱。再看右侧示意图：大坝拦住河水形成水库，汛期拦洪削峰，枯水期放水补枯；三个热点分别介绍大坝、泄洪道和下游河道。下方四张小卡总结调蓄四步：汛前腾库、汛期拦洪、汛后蓄水、枯水期补水。点「重置水位」回到 50% 重新试。',
+    goal: '通过滑块与分支评价，理解水库在不同水位下的调度思路，认识“削峰补枯”对防洪与供水的重要意义。',
+    points: [
+      '水库水位用库容占比表示：≥ 85% 超汛限，45% ~ 84% 正常，< 45% 偏低。',
+      '超汛限要开闸泄洪、腾出防洪库容；水位偏低要保水抗旱。',
+      '水库“削峰补枯”：汛期拦蓄洪水削减洪峰，枯水期放水补充下游。',
+      '调蓄四步：汛前腾库、汛期拦洪、汛后蓄水、枯水期补水。',
+    ],
+    question: '为什么汛期到来之前，水库反而要提前放掉一部分水？',
+    answer: '提前放水是为了腾出防洪库容（腾库），等暴雨洪水到来时才能拦蓄更多洪水、削减下游洪峰，保护下游安全。',
+    operation: '拖动滑块调整水位，动态读数实时显示；点击「判断风险」按水位显示四张评价卡之一；点击「重置水位」恢复 50%；点击剖面图上的「大坝」「泄洪道」「下游」三个热点查看讲解；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起翻页提示。',
+    transition: '水库让水“该留留、该放放”。那天气里的水循环又是什么样？下一站看梅雨、台风与人工增雨。',
+  });
+  return p;
+}
+
+
+// ---------------------------------------------------------------- 20 天气与水循环
+
+/** 城市与水 · 四张天气翻转卡 + 四种降水类型标签页 + 三个天气环节热点 */
+function buildExt20WeatherPage(): Page {
+  const p = page('wc-ext20', '天气与水循环', { type: 'gradient', color: '#F3FBFF', color2: '#E7F7FD', angle: 160 });
+
+  const chrome = extChrome('wc-e20', '20 / 30', '翻卡片、切标签、点热点 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e20-kicker', '城市与水 / 天气与水循环 · 情境拓展 · WEATHER & WATER');
+  const title = pageTitle('wc-e20-title', '天气里的水循环：梅雨、台风与人工增雨');
+  const sub = pageSub('wc-e20-sub', '翻看左侧四张天气卡，再切换右侧四种降水类型；点下方热点，看水循环在天气中如何“现身”。', C.body, 1520);
+
+  // 左侧：四张天气翻转卡 2 × 2
+  const weatherSpecs = [
+    {
+      id: 'wc-e20-flip-meiyu',
+      name: '翻转卡 · 梅雨',
+      frontTitle: '梅雨',
+      frontBody: '6—7 月江淮地区\n连续阴雨，衣物易潮。\n点击翻面看成因。',
+      backTitle: '梅雨 · 成因',
+      backBody: '冷暖气团在江淮一带势均力敌，形成准静止锋；暖湿气流源源不断输送水汽，带来持续阴雨。',
+      frontBg: '#E6F4FB',
+      frontAccent: '#1F86D6',
+      backBg: C.deep,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e20-flip-typhoon',
+      name: '翻转卡 · 台风',
+      frontTitle: '台风',
+      frontBody: '夏秋季节的“风暴巨兽”\n狂风暴雨，水汽充沛。\n点击翻面看水汽来源。',
+      backTitle: '台风 · 水汽来源',
+      backBody: '热带气旋从温暖洋面卷起大量水汽，凝结释放热量，带来狂风暴雨，是水汽输送的“加速器”。',
+      frontBg: '#EEF6FF',
+      frontAccent: '#4A8FA8',
+      backBg: '#0F5E7A',
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e20-flip-cloudseed',
+      name: '翻转卡 · 人工增雨',
+      frontTitle: '人工增雨',
+      frontBody: '向云中播撒催化剂\n让云滴长大、降落。\n点击翻面看条件。',
+      backTitle: '人工增雨 · 条件',
+      backBody: '用飞机、火箭播撒干冰或碘化银，增加云中冰晶或凝结核；前提是云中水汽充足、有合适的上升气流。',
+      frontBg: '#FFF9E8',
+      frontAccent: C.sunDeep,
+      backBg: '#0F5E7A',
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e20-flip-dew',
+      name: '翻转卡 · 露与雾',
+      frontTitle: '露与雾',
+      frontBody: '清晨草叶上的水珠\n近地面漂浮的小水滴。\n点击翻面看区别。',
+      backTitle: '露与雾 · 凝结',
+      backBody: '夜间水汽遇冷凝结成小水滴：附着在地面物体上是露，悬浮在近地面空气里是雾，都属于凝结现象。',
+      frontBg: '#E8FBF4',
+      frontAccent: C.mintDeep,
+      backBg: C.mintDark,
+      backAccent: C.sun,
+    },
+  ];
+  const weatherCards = weatherSpecs.map((spec, index) => {
+    const card = flip({
+      id: spec.id,
+      name: spec.name,
+      x: 120 + (index % 2) * 380,
+      y: 230 + Math.floor(index / 2) * 300,
+      width: 360,
+      height: 270,
+      radius: 24,
+      titleSize: 22,
+      bodySize: 15,
+      hint: '点击翻面',
+      shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.frontBg, color: C.ink, accent: spec.frontAccent },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.backBg, color: C.onDark, accent: spec.backAccent },
+    });
+    animate(card, 'hoverLift');
+    return card;
+  });
+
+  // 右上：四种降水类型标签页
+  const rainTabs = tabs({
+    id: 'wc-e20-tabs',
+    name: '四种降水类型标签页',
+    x: 920,
+    y: 230,
+    width: 880,
+    height: 390,
+    activeIndex: 0,
+    layout: 'top',
+    items: [
+      {
+        id: 'wc-e20-tab-conv',
+        label: '对流雨',
+        title: '对流雨 · 湿热空气强烈上升',
+        body: '地面受热，湿热空气强烈上升，水汽冷却凝结，常带来午后短时强降水，并伴有雷暴。\n典型：夏季午后常见的雷阵雨。\n水循环提示：强上升气流让蒸发的水汽迅速凝结。',
+        icon: 'sun',
+      },
+      {
+        id: 'wc-e20-tab-relief',
+        label: '地形雨',
+        title: '地形雨 · 迎风坡抬升',
+        body: '暖湿气流遇到山地被迫抬升，水汽遇冷凝结，在迎风坡形成降水；背风坡空气下沉增温，降水较少。\n典型：台湾山脉、喜马拉雅山南坡的迎风坡多雨。\n水循环提示：地形抬升是水汽凝结成雨的“推手”。',
+        icon: 'layers',
+      },
+      {
+        id: 'wc-e20-tab-front',
+        label: '锋面雨',
+        title: '锋面雨 · 冷暖气团相遇',
+        body: '冷暖气团相遇形成锋面，暖湿气流沿锋面抬升，水汽凝结成云致雨。\n典型：我国东部季风区的梅雨、春雨多属锋面雨。\n水循环提示：锋面雨是陆地降水的重要来源。',
+        icon: 'cloud',
+      },
+      {
+        id: 'wc-e20-tab-typhoon',
+        label: '台风雨',
+        title: '台风雨 · 热带气旋',
+        body: '热带气旋从洋面带来大量水汽，气流强烈上升形成浓厚云系，带来台风暴雨。\n典型：夏秋季节影响我国东南沿海的台风。\n水循环提示：海上蒸发的水汽在台风中大量输送并凝结。',
+        icon: 'refresh',
+      },
+    ],
+    style: {
+      accent: '#0E7FA8',
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      tabBg: '#E3F5FB',
+      activeTabColor: C.deep,
+      tabColor: '#4E7486',
+      titleColor: C.ink,
+      bodyColor: C.body,
+      tabRadius: 14,
+      cardRadius: 24,
+      fontSize: 19,
+      titleSize: 25,
+      tabSize: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：天气中的水循环三步热点
+  const stripBg = cardBg('天气环节条底板', 920, 650, 880, 220, { radius: 24, shadow: softShadow });
+  const stripTitle = t({
+    id: 'wc-e20-strip-title',
+    name: '天气环节条标题',
+    x: 948,
+    y: 664,
+    width: 500,
+    height: 36,
+    text: '点热点：水循环在天气中的三步',
+    style: { fontSize: 20, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const stepSpecs = [
+    { id: 'wc-e20-spot-up', label: '水汽上升', topic: '水汽上升', x: 980, tip: '太阳照射使水蒸发、植物蒸腾，暖湿空气受热上升，把水汽送上高空。', color: C.sunDeep },
+    { id: 'wc-e20-spot-cloud', label: '凝结成云', topic: '凝结成云', x: 1230, tip: '水汽随气流上升，遇冷凝结成小水滴或小冰晶，聚集成为云。', color: '#1F86D6' },
+    { id: 'wc-e20-spot-rain', label: '降水落下', topic: '降水落下', x: 1480, tip: '云中水滴增大到空气托不住时，以雨、雪等形式降落地面，完成循环的一环。', color: C.mintDeep },
+  ];
+  const stepSpots = stepSpecs.map((spec) => {
+    const spot = hotspot({
+      id: spec.id,
+      name: `热点 · ${spec.label}`,
+      x: spec.x,
+      y: 724,
+      width: 48,
+      height: 48,
+      label: spec.label,
+      tip: spec.tip,
+      color: spec.color,
+      labelColor: C.ink,
+      labelPosition: 'right',
+      pulse: true,
+      tipWidth: 310,
+    });
+    interact(spot, 'click', [act.setVar('ext20_topic', spec.topic)]);
+    clickPop(spot);
+    return spot;
+  });
+  const topicStatus = t({
+    id: 'wc-e20-status',
+    name: '天气环节状态条',
+    x: 948,
+    y: 800,
+    width: 824,
+    height: 46,
+    text: '你点的天气环节：{{ext20_topic|点击上面三个热点，看看水循环在天气中怎么“开工”}}',
+    padding: 10,
+    radius: 23,
+    background: { type: 'solid', color: '#F1FAFD' },
+    style: { fontSize: 19, fontWeight: 700, color: C.deep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    ...weatherCards,
+    rainTabs,
+    stripBg,
+    stripTitle,
+    ...stepSpots,
+    topicStatus,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext19')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext21')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e20-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  weatherCards.forEach((card, index) => {
+    animate(card, 'card-flip', { startMode: 'withPrev', delay: index === 0 ? 100 : 60, duration: 680 });
+  });
+  animate(rainTabs, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(stripBg, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 540 });
+  animate(stripTitle, 'fadeIn', { startMode: 'withPrev', delay: 60, duration: 400 });
+  stepSpots.forEach((spot, index) => {
+    animate(spot, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 100 : 60, duration: 460 });
+  });
+  animate(topicStatus, 'fadeIn', { startMode: 'delay', delay: 760, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '天气现象背后都有水循环在“工作”。先翻看左侧四张卡：梅雨是准静止锋带来的持续阴雨；台风从温暖洋面携来大量水汽，带来狂风暴雨；人工增雨要在云中播撒干冰或碘化银，且云中水汽要充足；露和雾都是水汽遇冷凝结的小水滴。再看右侧四种降水类型：对流雨、地形雨、锋面雨、台风雨，切换标签读一读成因。最后点下方三个热点，按“水汽上升 → 凝结成云 → 降水落下”的顺序看水循环在天气中的三步。',
+    goal: '用天气实例把水循环的蒸发、凝结、降水等环节与真实天气现象联系起来，认识四种降水类型的成因。',
+    points: [
+      '梅雨由江淮准静止锋造成，暖湿气流持续输送水汽，带来连续阴雨。',
+      '台风从温暖洋面卷起大量水汽，凝结释放热量，带来狂风暴雨。',
+      '人工增雨需要云中水汽充足，并播撒干冰或碘化银等催化剂。',
+      '对流雨、地形雨、锋面雨、台风雨的成因不同，但都要经过水汽上升、凝结成云、降水落下。',
+    ],
+    question: '台风为什么能带来这么大的雨？',
+    answer: '台风从温暖洋面卷起大量水汽，气流强烈上升，水汽凝结成厚厚云层；凝结释放热量又加强上升，于是产生暴雨。',
+    operation: '点击四张天气卡翻面；点击四个标签切换降水类型；点击下方「水汽上升」「凝结成云」「降水落下」三个热点，状态条会显示当前环节；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起翻页提示。',
+    transition: '天气让水从天而降，可地球上能直接用的淡水却少得惊人。接下来看看全球水危机。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 21 全球水危机
+
+/** 城市与水 · 淡水构成环形图 + 三个数字热点 + 节水型社会填空 */
+function buildExt21CrisisPage(): Page {
+  const p = page('wc-ext21', '全球水危机', { type: 'gradient', color: '#F4FBFF', color2: '#E8F7F3', angle: 155 });
+
+  const chrome = extChrome('wc-e21', '21 / 30', '读图、点热点、补全关键句 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e21-kicker', '城市与水 / 全球水危机 · 数据读图与填空 · WATER CRISIS');
+  const title = pageTitle('wc-e21-title', '全球水危机：能直接用的淡水其实很少');
+  const sub = pageSub('wc-e21-sub', '读环形图看淡水构成，点三个数字卡了解水的家底，再补全“节水型社会”的关键句。', C.body, 1520);
+
+  // 左侧：淡水构成环形图
+  const freshChart = chart({
+    id: 'wc-e21-chart',
+    name: '地球淡水构成环形图',
+    x: 120,
+    y: 230,
+    width: 760,
+    height: 540,
+    chartType: 'donut',
+    title: '地球淡水构成（% · 教学示意）',
+    categories: ['冰川与永久积雪', '地下水', '湖泊河流等'],
+    series: [{ name: '占比', values: [68.7, 30.1, 1.2], color: '#1F86D6' }],
+    options: {
+      palette: ['#1F86D6', '#1FA48C', '#FFD166'],
+      showLegend: true,
+      showValues: true,
+      showGrid: false,
+      showAxis: false,
+      yMin: null,
+      yMax: null,
+      smooth: false,
+      fontSize: 17,
+      titleSize: 23,
+      titleColor: C.ink,
+      textColor: C.body,
+      background: '#FFFFFF',
+      radius: 26,
+      padding: 24,
+      legendPosition: 'bottom',
+      donutInner: 0.62,
+    },
+    shadow: cardShadow,
+  });
+
+  const factsCard = group(
+    [
+      shape('roundRect', { name: '水危机数据底板', x: 0, y: 0, width: 760, height: 96, radius: 22, fill: { type: 'linear', color: C.deep, color2: '#0D5A78', angle: 135 } }),
+      icon({ name: '水危机数据图标', x: 16, y: 26, width: 44, height: 44, icon: 'info', color: C.sun, strokeWidth: 2.2, background: { type: 'solid', color: '#0E5E7D' }, radius: 13 }),
+      t({
+        x: 76,
+        y: 10,
+        width: 664,
+        height: 76,
+        text: '全球约 22 亿人缺乏安全管理的饮用水（联合国数据）；我国人均水资源量约为世界平均水平的 1/4（教学示意）。',
+        style: { fontSize: 18, fontWeight: 500, color: C.onDark, lineHeight: 1.5, wrap: true, valign: 'middle' },
+      }),
+    ],
+    { id: 'wc-e21-facts', name: '水危机数据卡', x: 120, y: 786, width: 760, height: 96 },
+  );
+
+  // 右上：三个数字卡（含数字热点）
+  const statSpecs = [
+    { id: 'wc-e21-stat-1', spotId: 'wc-e21-spot-1', number: '96.5%', label: '海洋咸水', color: '#1F86D6', tip: '海洋咸水约占地球总水量的 96.5%，不能直接饮用和灌溉。' },
+    { id: 'wc-e21-stat-2', spotId: 'wc-e21-spot-2', number: '2.5%', label: '淡水总量', color: C.mintDeep, tip: '淡水只占地球总水量的 2.5%，其中大部分封存在冰川与永久积雪里。' },
+    { id: 'wc-e21-stat-3', spotId: 'wc-e21-spot-3', number: '< 1%', label: '可直接利用', color: C.sunDeep, tip: '人类可直接利用的淡水不足 1%（主要是河流、湖泊与浅层地下水），极其珍贵。' },
+  ];
+  const statCards = statSpecs.map((spec, index) => {
+    const spot = hotspot({
+      id: spec.spotId,
+      name: `热点 · ${spec.label}`,
+      x: 24,
+      y: 104,
+      width: 44,
+      height: 44,
+      label: '详情',
+      tip: spec.tip,
+      color: spec.color,
+      labelColor: C.ink,
+      labelPosition: 'right',
+      pulse: true,
+      tipWidth: 300,
+    });
+    clickPop(spot);
+    return group(
+      [
+        cardBg(`${spec.label}数字卡底板`, 0, 0, 280, 160, { radius: 24, shadow: softShadow }),
+        t({ x: 20, y: 12, width: 240, height: 62, text: spec.number, style: { fontSize: 44, fontWeight: 900, color: spec.color, valign: 'middle', wrap: false, lineHeight: 1.15 } }),
+        t({ x: 20, y: 76, width: 240, height: 30, text: spec.label, style: { fontSize: 18, fontWeight: 700, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        spot,
+      ],
+      { id: spec.id, name: `数字卡 · ${spec.label}`, x: 920 + index * 296, y: 230, width: 280, height: 160 },
+    );
+  });
+
+  // 右下：节水型社会填空
+  const fillNode = fillBlank({
+    id: 'wc-e21-fill',
+    name: '节水型社会措施填空',
+    x: 920,
+    y: 416,
+    width: 880,
+    height: 444,
+    prefix: '措施填空',
+    question: '补全“节水型社会”的三条关键句：',
+    blanks: [
+      { id: 'wc-e21-blank-1', label: '① 农业推广 ______ 灌溉，少用大水漫灌。', placeholder: '填两个字', answers: ['节水'], width: 150 },
+      { id: 'wc-e21-blank-2', label: '② 工业提高水的 ______，让废水循环使用。', placeholder: '四个字以内', answers: ['重复利用率', '利用率', '循环利用率'], width: 190 },
+      { id: 'wc-e21-blank-3', label: '③ 家庭做到 ______，洗菜水浇花、拖地。', placeholder: '填四个字', answers: ['一水多用', '一水两用'], width: 170 },
+    ],
+    explanation: '农业节水灌溉、工业提高重复利用率、家庭一水多用，是建设节水型社会的三个抓手。',
+    correctText: '填对了！节水型社会要靠农业、工业与家庭一起行动。',
+    wrongText: '还有空没填对：想想“灌溉技术”“废水循环”“洗菜水怎么用”。',
+    variableName: 'ext21_fill',
+    style: {
+      questionColor: C.ink,
+      textColor: C.body,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      inputBg: '#F1FAFD',
+      inputBorder: '#A9DCEC',
+      focusColor: C.mintDeep,
+      accent: C.mintDeep,
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      fontSize: 19,
+      questionSize: 23,
+      radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    freshChart,
+    factsCard,
+    ...statCards,
+    fillNode,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext20')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext22')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e21-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(freshChart, 'chartReveal', { startMode: 'withPrev', delay: 120, duration: 1000 });
+  animate(factsCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 520 });
+  statCards.forEach((card, index) => {
+    animate(card, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 60, duration: 500 });
+  });
+  animate(fillNode, 'slideInRight', { startMode: 'withPrev', delay: 160, duration: 560 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '先看左侧环形图：地球上的淡水大部分封存在冰川与永久积雪里（约 68.7%），其次是地下水（约 30.1%），湖泊河流等直接能用的淡水只占约 1.2%。再看右上三个数字：海洋咸水占 96.5%，淡水只占 2.5%，可直接利用的淡水不足 1%，点“详情”可以看到说明。接着完成右下填空：农业推广“节水”灌溉，工业提高水的“重复利用率”，家庭做到“一水多用”。这些就是建设节水型社会的抓手。',
+    goal: '用数据认识全球淡水资源的稀缺性，知道可直接利用的淡水不足 1%，并能说出农业、工业与家庭节水的关键措施。',
+    points: [
+      '地球总水量中海洋咸水约占 96.5%，淡水只占约 2.5%。',
+      '淡水中冰川与永久积雪约占 68.7%，地下水约占 30.1%，湖泊河流等仅约 1.2%（教学示意）。',
+      '可直接利用的淡水不足 1%，必须珍惜与保护。',
+      '节水型社会的三大抓手：农业节水灌溉、工业提高重复利用率、家庭一水多用。',
+    ],
+    question: '为什么说“地球是个水球，却缺水”？',
+    answer: '因为地球上的水绝大部分是不能直接利用的海洋咸水；淡水只占约 2.5%，而可直接利用的淡水不足 1%，且分布不均。',
+    operation: '读左侧淡水构成环形图；点击三个数字卡里的「详情」热点看说明；完成右侧填空题并点「提交检查」/「重做」；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起翻页提示。',
+    transition: '水这么珍贵，是谁在守护它？下一站认识一滴水背后的职业。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 22 一滴水背后的职业
+
+/** 城市与水 · 四张职业翻转卡 + 职业与日常工作连线配对 */
+function buildExt22CareerPage(): Page {
+  const p = page('wc-ext22', '一滴水背后的职业', { type: 'gradient', color: '#F4FBFF', color2: '#EAF5FD', angle: 165 });
+
+  const chrome = extChrome('wc-e22', '22 / 30', '翻职业卡、做连线配对 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e22-kicker', '城市与水 / 一滴水背后的职业 · 职业图鉴 · WATER JOBS');
+  const title = pageTitle('wc-e22-title', '水滴背后的职业：谁在守护每一滴水？');
+  const sub = pageSub('wc-e22-sub', '翻看左侧四张职业卡，再到右侧把职业和他们的日常工作连起来。', C.body, 1400);
+
+  // 左上：四张职业翻转卡 2 × 2
+  const careerSpecs = [
+    {
+      id: 'wc-e22-flip-hydrology',
+      name: '翻转卡 · 水文监测员',
+      frontTitle: '水文监测员',
+      frontBody: '江河湖库边的“水情记录员”\n点击翻面看工作日常。',
+      backTitle: '水文监测员 · 日常',
+      backBody: '观测水位、流量、流速与水质，记录并上报水情数据，为防汛抗旱提供第一手资料。',
+      frontBg: '#E6F7FF',
+      frontAccent: '#1F86D6',
+      backBg: C.deep,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e22-flip-forecast',
+      name: '翻转卡 · 气象预报员',
+      frontTitle: '气象预报员',
+      frontBody: '看云识天的“天气翻译官”\n点击翻面看工作日常。',
+      backTitle: '气象预报员 · 日常',
+      backBody: '分析卫星云图、雷达回波与数值预报，发布降水、暴雨与台风预警信息。',
+      frontBg: '#FFF9E8',
+      frontAccent: C.sunDeep,
+      backBg: '#0F5E7A',
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e22-flip-engineer',
+      name: '翻转卡 · 水利工程师',
+      frontTitle: '水利工程师',
+      frontBody: '设计水库大坝的“水工建筑师”\n点击翻面看工作日常。',
+      backTitle: '水利工程师 · 日常',
+      backBody: '设计水库、大坝、堤防与泵站，制定防洪调度和供水方案，让水“该留留、该放放”。',
+      frontBg: '#E8FBF4',
+      frontAccent: C.mintDeep,
+      backBg: C.mintDark,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e22-flip-volunteer',
+      name: '翻转卡 · 环保志愿者',
+      frontTitle: '环保志愿者',
+      frontBody: '巡河护河的“水源守护者”\n点击翻面看工作日常。',
+      backTitle: '环保志愿者 · 日常',
+      backBody: '巡河护河、清理河道垃圾、宣传节水与水源保护，带动更多人加入护水行动。',
+      frontBg: '#EEF6FF',
+      frontAccent: '#4A8FA8',
+      backBg: '#0A4D68',
+      backAccent: C.sun,
+    },
+  ];
+  const careerCards = careerSpecs.map((spec, index) => {
+    const card = flip({
+      id: spec.id,
+      name: spec.name,
+      x: 120 + (index % 2) * 380,
+      y: 230 + Math.floor(index / 2) * 240,
+      width: 360,
+      height: 228,
+      radius: 24,
+      titleSize: 22,
+      bodySize: 15,
+      hint: '点击翻面',
+      shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.frontBg, color: C.ink, accent: spec.frontAccent },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.backBg, color: C.onDark, accent: spec.backAccent },
+    });
+    animate(card, 'hoverLift');
+    return card;
+  });
+
+  // 左下：从源头到水龙头流程条
+  const strip = group(
+    [
+      cardBg('职业接力条底板', 0, 0, 740, 158, { radius: 24 }),
+      t({ x: 20, y: 12, width: 420, height: 32, text: '从源头到水龙头：一场接力', style: { fontSize: 19, fontWeight: 800, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 20, y: 48, width: 700, height: 42, text: '监测 → 预报 → 调度 → 供水 → 护河', style: { fontSize: 26, fontWeight: 800, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 20, y: 100, width: 700, height: 40, text: '每一滴自来水背后，都有一群人在接力守护。', style: { fontSize: 19, fontWeight: 500, color: C.body, valign: 'middle', wrap: false } }),
+    ],
+    { id: 'wc-e22-strip', name: '职业接力条', x: 120, y: 716, width: 740, height: 158 },
+  );
+
+  // 右侧：职业与日常工作连线配对
+  const matchNode = matching({
+    id: 'wc-e22-match',
+    name: '职业与日常工作连线配对',
+    x: 900,
+    y: 230,
+    width: 900,
+    height: 620,
+    prompt: '连线配对：把职业和他们的日常工作连起来',
+    leftTitle: '职业',
+    rightTitle: '日常工作',
+    pairs: [
+      { id: 'wc-e22-pair-1', left: '水文监测员', right: '观测水位、流量与水质，记录水情数据' },
+      { id: 'wc-e22-pair-2', left: '气象预报员', right: '分析卫星云图与雷达，预报降水和暴雨' },
+      { id: 'wc-e22-pair-3', left: '水利工程师', right: '设计水库大坝与堤防，调度防洪与供水' },
+      { id: 'wc-e22-pair-4', left: '环保志愿者', right: '巡河护河，宣传节水与保护水源' },
+    ],
+    shuffleRight: true,
+    mode: 'click',
+    variableName: 'ext22_match',
+    explanation: '水文监测员记录水情、气象预报员预报降水、水利工程师设计调度、环保志愿者巡河护河，他们共同守护每一滴水。',
+    correctText: '水滴连线无误！每份职业都在守护水。',
+    wrongText: '还有连错的：想一想这份工作最核心的任务是什么。',
+    style: {
+      promptColor: C.ink,
+      textColor: C.ink,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      activeColor: '#E3F7FD',
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      accent: C.mintDeep,
+      fontSize: 19,
+      radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    ...careerCards,
+    strip,
+    matchNode,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext21')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext23')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e22-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  careerCards.forEach((card, index) => {
+    animate(card, 'card-flip', { startMode: 'withPrev', delay: index === 0 ? 100 : 60, duration: 680 });
+  });
+  animate(strip, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 540 });
+  animate(matchNode, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '先翻看左侧四张职业卡：水文监测员在江河湖库观测水位、流量与水质；气象预报员分析卫星云图和雷达回波，预报降水与暴雨；水利工程师设计水库大坝、堤防与泵站，制定调度方案；环保志愿者巡河护河、宣传节水与水源保护。再看右侧的连线配对，把职业和他们的日常工作连起来。最后读一读左下角的“接力条”：监测 → 预报 → 调度 → 供水 → 护河，每一滴自来水背后都有一群人在守护。',
+    goal: '了解与水相关的几种职业及其日常工作，体会水资源管理需要多岗位协作，激发职业兴趣与责任意识。',
+    points: [
+      '水文监测员：观测水位、流量与水质，记录并上报水情数据。',
+      '气象预报员：分析云图与雷达，发布降水、暴雨与台风预警。',
+      '水利工程师：设计水库、大坝、堤防与泵站，制定防洪调度方案。',
+      '环保志愿者：巡河护河、清理垃圾，宣传节水与水源保护。',
+    ],
+    question: '如果将来你想从事与水有关的职业，你最想做什么？需要哪些本领？',
+    answer: '答案开放。例如想做水文监测员，需要掌握观测仪器使用、数据记录与分析能力，还要能吃苦、常年在野外工作。',
+    operation: '点击四张职业卡翻面查看工作日常；在右侧先点职业再点日常工作完成连线并点「检查」；按 F 全屏、按 1 返回上一页、按 2 进入下一章节页；点击空白处收起翻页提示。',
+    transition: '城市与水这一关（含职业图鉴）到这里结束。接下来是最后一关：跨学科挑战！',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 23 跨学科挑战（章节 06）
+
+/** 章节 06 入口：学科地图 + 四张关卡入口 + 本关目标 */
+function buildExt23ChapterPage(): Page {
+  const p = page('wc-ext23', '跨学科挑战', { type: 'gradient', color: '#FFFDF6', color2: '#EAF8F4', angle: 150 });
+
+  const chrome = extChrome('wc-e23', '23 / 30', '点击任务卡直接进入关卡 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e23-kicker', '章节 06 / 跨学科挑战 · 综合运用 · CROSS-DISCIPLINE');
+  const title = pageTitle('wc-e23-title', '第六站 · 跨学科挑战', C.ink, 1240, 78);
+  const sub = t({
+    id: 'wc-e23-sub',
+    name: '章节导语',
+    x: 120,
+    y: 196,
+    width: 1300,
+    height: 46,
+    text: '把语文、数学、信息科技与道德思辨装进同一个“水”字里。',
+    style: { fontSize: 26, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.4 },
+  });
+
+  const glow = shape('ellipse', {
+    name: '章节序号背景柔光',
+    x: 1200,
+    y: 140,
+    width: 600,
+    height: 340,
+    fill: { type: 'linear', color: '#FFF3D6', color2: '#DDF3FB', angle: 140, opacity: 0.7 },
+  });
+  const bigNum = t({
+    id: 'wc-e23-bignum',
+    name: '章节大号序号 06',
+    x: 1320,
+    y: 148,
+    width: 440,
+    height: 240,
+    text: '06',
+    style: { fontSize: 210, fontWeight: 900, color: '#B9DDEF', align: 'right', valign: 'middle', wrap: false, lineHeight: 1.1 },
+  });
+  const cloud = group(
+    [
+      shape('ellipse', { name: '云朵底部', x: 0, y: 40, width: 180, height: 48, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.94 } }),
+      shape('ellipse', { name: '云朵中峰', x: 46, y: 0, width: 88, height: 72, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.96 } }),
+      shape('ellipse', { name: '云朵侧峰', x: 110, y: 20, width: 60, height: 52, fill: { type: 'solid', color: '#FFFFFF', opacity: 0.94 } }),
+    ],
+    { id: 'wc-e23-cloud', name: '插画 · 云朵', x: 1460, y: 110, width: 180, height: 88 },
+  );
+
+  const missions = [
+    { id: 'wc-e23-go-24', label: '① 诗词里的水', icon: 'book', target: 'wc-ext24', bg: '#E6F7FF', hover: '#D2F0FF', ink: C.deep, border: '#A9DCEC' },
+    { id: 'wc-e23-go-25', label: '② 一年省多少水', icon: 'chartBar', target: 'wc-ext25', bg: '#FFF3D6', hover: '#FFE9B0', ink: C.sunInk, border: '#F2C14E' },
+    { id: 'wc-e23-go-26', label: '③ 水质监测程序', icon: 'cpu', target: 'wc-ext26', bg: C.mintPale, hover: '#C4F1E2', ink: C.mintDark, border: '#7EE0C3' },
+    { id: 'wc-e23-go-27', label: '④ 建坝辩论', icon: 'message', target: 'wc-ext27', bg: '#EEF6FF', hover: '#DDECFF', ink: '#1F5F9E', border: '#A9C8EC' },
+  ];
+  const missionBtns = missions.map((mission, index) => {
+    const button = btn({
+      id: mission.id,
+      name: `学科关卡入口 · ${mission.label}`,
+      x: 120 + (index % 2) * 425,
+      y: 322 + Math.floor(index / 2) * 126,
+      width: 405,
+      height: 100,
+      label: mission.label,
+      icon: mission.icon,
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: mission.bg,
+        hoverBackground: mission.hover,
+        textColor: mission.ink,
+        fontSize: 25,
+        fontWeight: 800,
+        radius: 28,
+        borderColor: mission.border,
+        borderWidth: 2,
+        paddingX: 22,
+      },
+    });
+    interact(button, 'click', [act.goto(mission.target)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return button;
+  });
+
+  const goalCard = group(
+    [
+      cardBg('本关目标底板', 0, 0, 830, 250, { radius: 28 }),
+      icon({ name: '目标图标', x: 24, y: 22, width: 56, height: 56, icon: 'flag', color: C.sunDeep, strokeWidth: 2.1, background: { type: 'solid', color: '#FFF3D6' }, radius: 18 }),
+      t({ x: 100, y: 18, width: 420, height: 44, text: '本关目标', style: { fontSize: 28, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 100, y: 64, width: 520, height: 30, text: '四关挑战 + 水足迹侦探 + 结课地图', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 112, width: 780, height: 42, text: '① 能从古诗句中辨认出对应的水循环环节', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 158, width: 780, height: 42, text: '② 会用水量数据做乘除计算与单位换算', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+      t({ x: 28, y: 204, width: 780, height: 42, text: '③ 能读懂条件判断程序，并理性权衡工程利弊', style: { fontSize: 21, fontWeight: 600, color: C.body, valign: 'middle', wrap: false } }),
+    ],
+    { id: 'wc-e23-goal', name: '本关目标卡', x: 120, y: 590, width: 830, height: 250 },
+  );
+
+  // 右侧：跨学科地图卡
+  const mapRows = [
+    { icon: 'book', subject: '语文 · 诗词意象', question: '古人笔下的水是什么形态与环节？' },
+    { icon: 'chartBar', subject: '数学 · 数据换算', question: '一个家庭一年能省多少吨水？' },
+    { icon: 'cpu', subject: '信息科技 · 条件判断', question: '溶解氧多少算水质良好？' },
+    { icon: 'message', subject: '道德与法治 · 综合决策', question: '建坝该怎样权衡利与弊？' },
+  ];
+  const mapChildren: SceneNode[] = [
+    cardBg('跨学科地图底板', 0, 0, 780, 380, { radius: 28 }),
+    icon({ name: '跨学科地图图标', x: 24, y: 20, width: 52, height: 52, icon: 'grid', color: C.deep, strokeWidth: 2.1, background: { type: 'solid', color: C.skyPale }, radius: 16 }),
+    t({ x: 92, y: 22, width: 420, height: 44, text: '跨学科地图', style: { fontSize: 27, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+  ];
+  mapRows.forEach((row, index) => {
+    const rowY = 88 + index * 64;
+    mapChildren.push(
+      icon({ name: `${row.subject}图标`, x: 26, y: rowY + 4, width: 36, height: 36, icon: row.icon, color: '#0E7FA8', strokeWidth: 2.1, background: { type: 'solid', color: '#E3F5FB' }, radius: 12 }),
+      t({ x: 76, y: rowY, width: 250, height: 44, text: row.subject, style: { fontSize: 20, fontWeight: 800, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 330, y: rowY, width: 430, height: 44, text: row.question, style: { fontSize: 19, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    );
+  });
+  mapChildren.push(
+    t({ x: 26, y: 344, width: 730, height: 28, text: '完成四关可获得「跨学科小达人」印章，再去水足迹侦探与结课地图收尾。', style: { fontSize: 17, fontWeight: 600, color: C.muted, valign: 'middle', wrap: false } }),
+  );
+  const mapCard = group(mapChildren, { id: 'wc-e23-map', name: '跨学科地图卡', x: 1000, y: 300, width: 780, height: 380 });
+
+  const tipSpot = hotspot({
+    id: 'wc-e23-spot',
+    name: '热点 · 闯关提示',
+    x: 1024,
+    y: 720,
+    width: 52,
+    height: 52,
+    label: '闯关提示',
+    tip: '四关都是“用知识解决问题”：先自己思考，再点开答案；答错可以重来，别急着看提示。',
+    color: C.sun,
+    labelColor: C.ink,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+  clickPop(tipSpot);
+
+  const coursePill = pillText('wc-e23-course', '课时提示', 1000, 806, 780, 54, '全程共 30 页 · 76 分钟 · 挑战四关 + 水足迹 + 地图', { fill: C.deep, color: C.onDark, fontSize: 21, weight: 700 });
+
+  add(
+    p,
+    glow,
+    bigNum,
+    cloud,
+    kicker,
+    title,
+    sub,
+    ...missionBtns,
+    goalCard,
+    mapCard,
+    tipSpot,
+    coursePill,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext24')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext25')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e23-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(glow, 'zoomIn', { startMode: 'withPrev', delay: 80, duration: 560 });
+  animate(bigNum, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 560 });
+  missionBtns.forEach((button, index) => {
+    animate(button, 'zoomIn', { startMode: 'withPrev', delay: index === 0 ? 140 : 70, duration: 520 });
+  });
+  animate(goalCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(mapCard, 'slideInRight', { startMode: 'delay', delay: 640, duration: 560 });
+  animate(tipSpot, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(coursePill, 'fadeIn', { startMode: 'delay', delay: 840, duration: 420 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+  startLoop(cloud, 'float-x', 900, 5200);
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '欢迎来到最后一关——跨学科挑战。右边这张“跨学科地图”告诉我们水可以和哪些学科连起来：语文用诗句描写水的形态与环节；数学用水量数据做乘除和单位换算；信息科技用条件判断程序监测水质；道德与法治则要权衡建坝的利与弊。本关有四张任务卡：诗词里的水、一年省多少水、水质监测程序、建坝辩论；之后还有水足迹侦探和结课地图两页。点「闯关提示」可以看到每关的通用玩法。',
+    goal: '意识到水循环知识可以跨学科运用：用语文表达、用数学计算、用编程判断、用理性思辨做决策。',
+    points: [
+      '同一个“水”主题，可以从语文、数学、信息科技、道德与法治多个角度探究。',
+      '四关都要“先思考、再验证”，并允许反复尝试。',
+      '水足迹与水循环一起，把课本知识和日常生活连起来。',
+      '结课地图会帮助你回顾整节课的收获。',
+    ],
+    question: '除了地图上的四门学科，你觉得水还可以和哪些学科结合？',
+    answer: '例如美术（画水循环插画）、音乐（雨声与水的节奏）、体育（防溺水与游泳安全）、劳动（节水小制作）等。',
+    operation: '点击四张学科任务卡进入对应关卡；点击「闯关提示」热点查看玩法；按 F 全屏、按 1 进入第一关、按 2 进入第二关；点击空白处收起翻页提示。',
+    transition: '先从最“文艺”的一关开始：古人的诗句里，藏着哪些水循环环节？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 24 诗词里的水
+
+/** 跨学科 · 三张诗词翻转卡 + 诗句与水循环环节连线配对 + 别称提示 */
+function buildExt24PoemPage(): Page {
+  const p = page('wc-ext24', '诗词里的水', { type: 'gradient', color: '#FFFDF6', color2: '#F2FAFF', angle: 160 });
+
+  const chrome = extChrome('wc-e24', '24 / 30', '翻诗词卡、做连线配对 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e24-kicker', '跨学科挑战 / 诗词里的水 · 语文 × 地理 · POETRY & WATER', '#0E7FA8');
+  const title = pageTitle('wc-e24-title', '诗词里的水：古人的句子藏着水循环');
+  const sub = pageSub('wc-e24-sub', '翻看左侧三张诗词卡，再到右侧把诗句与它描写的“水的形态或环节”连起来。', C.body, 1520);
+
+  // 左侧：三张诗词翻转卡
+  const poemSpecs = [
+    {
+      id: 'wc-e24-flip-river',
+      name: '翻转卡 · 黄河之水天上来',
+      frontTitle: '黄河之水天上来',
+      frontBody: '李白《将进酒》：“奔流到海不复回”。\n这句诗写的哪种水循环环节？',
+      backTitle: '答案 · 地表径流',
+      backBody: '河水沿地表由高处奔向大海，\n属于地表径流。',
+      frontBg: '#E6F4FB',
+      frontAccent: '#1F86D6',
+      backBg: C.deep,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e24-flip-rain',
+      name: '翻转卡 · 好雨知时节',
+      frontTitle: '好雨知时节',
+      frontBody: '杜甫《春夜喜雨》：“当春乃发生”。\n这场春雨对应哪个环节？',
+      backTitle: '答案 · 降水',
+      backBody: '暖湿气流遇冷凝结成云，\n以雨的形式回到地面。',
+      frontBg: '#E8FBF4',
+      frontAccent: C.mintDeep,
+      backBg: C.mintDark,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e24-flip-dew',
+      name: '翻转卡 · 露从今夜白',
+      frontTitle: '露从今夜白',
+      frontBody: '杜甫《月夜忆舍弟》：“露从今夜白”。\n草叶上的露水怎样形成？',
+      backTitle: '答案 · 凝结（露）',
+      backBody: '夜间水汽遇冷凝结成小水滴，\n附着在草叶上就是露。',
+      frontBg: '#FFF9E8',
+      frontAccent: C.sunDeep,
+      backBg: '#0F5E7A',
+      backAccent: C.sun,
+    },
+  ];
+  const poemCards = poemSpecs.map((spec, index) => {
+    const card = flip({
+      id: spec.id,
+      name: spec.name,
+      x: 120,
+      y: 230 + index * 204,
+      width: 480,
+      height: 190,
+      radius: 24,
+      titleSize: 21,
+      bodySize: 15,
+      hint: '点击翻面',
+      shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.frontBg, color: C.ink, accent: spec.frontAccent },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.backBg, color: C.onDark, accent: spec.backAccent },
+    });
+    animate(card, 'hoverLift');
+    return card;
+  });
+
+  // 右侧：诗句与水循环环节连线配对
+  const matchNode = matching({
+    id: 'wc-e24-match',
+    name: '诗句与水循环环节连线配对',
+    x: 660,
+    y: 230,
+    width: 1140,
+    height: 600,
+    prompt: '连线配对：把诗句与它描写的“水的形态或环节”连起来',
+    leftTitle: '诗句',
+    rightTitle: '水的形态或环节',
+    pairs: [
+      { id: 'wc-e24-pair-1', left: '黄河之水天上来，奔流到海不复回', right: '地表径流' },
+      { id: 'wc-e24-pair-2', left: '好雨知时节，当春乃发生', right: '降水' },
+      { id: 'wc-e24-pair-3', left: '露从今夜白，月是故乡明', right: '凝结（露）' },
+      { id: 'wc-e24-pair-4', left: '忽如一夜春风来，千树万树梨花开', right: '固态降水（雪）' },
+    ],
+    shuffleRight: true,
+    mode: 'click',
+    variableName: 'ext24_match',
+    explanation: '“奔流到海”是地表径流；“好雨”是降水；露是水汽凝结成的小水滴；梨花喻雪，是固态降水。',
+    correctText: '水滴连线无误！古人的诗句里，藏着水循环的各个环节。',
+    wrongText: '还有连错的：想一想诗句写的是水在“流”“落”“凝”还是“冻”？',
+    style: {
+      promptColor: C.ink,
+      textColor: C.ink,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      activeColor: '#FFF6DF',
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      accent: '#C98A12',
+      fontSize: 19,
+      radius: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 左下：水的别称提示按钮与提示条
+  const hintBtn = btn({
+    id: 'wc-e24-hint-btn',
+    name: '水的别称按钮',
+    x: 120,
+    y: 846,
+    width: 230,
+    height: 52,
+    label: '水的别称',
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 19 },
+  });
+  wireTipButton(hintBtn, 'wc-e24-tip');
+  interact(hintBtn, 'click', [act.show('wc-e24-sparkles', 'none')]);
+  const tipNode = tipPill('wc-e24-tip', '水的别称提示', 366, 850, 1020, 46, '古人对水有很多称呼：雨、雪、露、霜、雾、江、河、海——每一种都对应水的不同形态或循环环节。', 18);
+  const sparkles = burstEffect('wc-e24-sparkles', 'sparkles', [C.sun, C.mint, C.sky, C.coral], 36);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    ...poemCards,
+    matchNode,
+    hintBtn,
+    tipNode,
+    sparkles,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext23')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext25')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e24-navtip', 'fade'), act.hide('wc-e24-tip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  poemCards.forEach((card, index) => {
+    animate(card, 'card-flip', { startMode: 'withPrev', delay: index === 0 ? 100 : 60, duration: 680 });
+  });
+  animate(matchNode, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(hintBtn, 'zoomIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '语文课上的水，和地理课上的水在这里相遇。先翻看左侧三张诗词卡：“黄河之水天上来，奔流到海不复回”写的是河水自西向东奔流入海，属于地表径流；“好雨知时节，当春乃发生”写春雨从天而降，是降水；“露从今夜白”写草叶上的露水，是水汽遇冷凝结成的小水滴。再到右侧把四句诗与对应的水循环环节连起来，注意“忽如一夜春风来，千树万树梨花开”用梨花比喻白雪，属于固态降水。最后点「水的别称」查看古人对水的称呼（同时会播放星星特效），双击按钮可以播放提示音。',
+    goal: '从古诗词意象中辨认水的形态与水循环环节，体会语文与地理的融合。',
+    points: [
+      '“黄河之水天上来，奔流到海不复回”描写的是地表径流。',
+      '“好雨知时节，当春乃发生”描写的是降水。',
+      '露是夜间水汽遇冷凝结成的小水滴，属于凝结现象。',
+      '“千树万树梨花开”以梨花喻雪，写的是固态降水。',
+    ],
+    question: '“忽如一夜春风来，千树万树梨花开”描写的是什么？属于水循环的哪个环节？',
+    answer: '描写的是白雪挂满枝头，属于固态降水（雪），是水汽直接凝华或水滴凝固形成的。',
+    operation: '点击三张诗词卡翻面；在右侧先点诗句再点对应环节完成连线并点「检查」；点击「水的别称」显示或收起提示条；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起提示。',
+    transition: '诗词里的水靠想象，数学里的水要靠计算。下一关算一算：一个家庭一年能省多少水？',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 25 数学眼里的节水
+
+/** 跨学科 · 节水应用题 + 算式填空 + 程序代码块 + 预测验证 */
+function buildExt25MathPage(): Page {
+  const p = page('wc-ext25', '算一算节水', { type: 'gradient', color: '#FFFDF6', color2: '#EBF8FF', angle: 150 });
+
+  const chrome = extChrome('wc-e25', '25 / 30', '先列式估算再填一填、猜一猜 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e25-kicker', '跨学科挑战 / 数学眼里的节水 · 数学 × 科学 · MATH & WATER', C.sunDeep);
+  const title = pageTitle('wc-e25-title', '算一算：一个家庭一年能省多少水？');
+  const sub = pageSub('wc-e25-sub', '先列式估算，再完成左侧填空，最后猜一猜右侧程序的输出结果。', C.body, 1500);
+
+  // 左上：题目情境卡
+  const sceneCard = group(
+    [
+      cardBg('题目卡底板', 0, 0, 820, 170, { radius: 26 }),
+      icon({ name: '题目卡图标', x: 20, y: 16, width: 48, height: 48, icon: 'edit', color: C.sunInk, strokeWidth: 2.1, background: { type: 'solid', color: '#FFF3D6' }, radius: 14 }),
+      t({ x: 82, y: 16, width: 600, height: 40, text: '题目 · 节水小账本', style: { fontSize: 24, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 24, y: 68, width: 776, height: 92, text: '小明家有 4 口人，每人每天节约用水 15 L。\n一年按 365 天计算，这个家庭一年能节约多少升水？合多少吨水？', style: { fontSize: 19, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true, valign: 'middle' } }),
+    ],
+    { id: 'wc-e25-scene', name: '题目卡 · 节水小账本', x: 120, y: 230, width: 820, height: 170 },
+  );
+
+  // 左下：算式填空
+  const fillNode = fillBlank({
+    id: 'wc-e25-fill',
+    name: '节水算式填空',
+    x: 120,
+    y: 416,
+    width: 820,
+    height: 444,
+    prefix: '算式填空',
+    question: '按“先算一天、再算一年、再换算成吨”的顺序填空：',
+    blanks: [
+      { id: 'wc-e25-blank-1', label: '① 4 人一天节约：4 × 15 = ______ L', placeholder: '填数字', answers: ['60'], width: 170 },
+      { id: 'wc-e25-blank-2', label: '② 一年（365 天）节约：60 × 365 = ______ L', placeholder: '填数字', answers: ['21900', '21,900'], width: 190 },
+      { id: 'wc-e25-blank-3', label: '③ 换算成吨：21900 ÷ 1000 = ______ 吨', placeholder: '填小数', answers: ['21.9'], width: 170 },
+    ],
+    explanation: '4 × 15 = 60（L/天）；60 × 365 = 21900（L/年）；21900 ÷ 1000 = 21.9（吨）。',
+    correctText: '算对了！一个 4 口之家一年能节水约 21.9 吨。',
+    wrongText: '再检查一下：先算 4 人一天，再乘 365，最后除以 1000。',
+    variableName: 'ext25_fill',
+    style: {
+      questionColor: C.ink,
+      textColor: C.body,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      inputBg: '#F1FAFD',
+      inputBorder: '#A9DCEC',
+      focusColor: C.sunDeep,
+      accent: C.sunDeep,
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      fontSize: 19,
+      questionSize: 23,
+      radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右上：程序代码块
+  const codeNode = codeBlock({
+    id: 'wc-e25-code',
+    name: '节水计算程序代码块',
+    x: 980,
+    y: 230,
+    width: 820,
+    height: 300,
+    language: 'javascript',
+    filename: 'save_water.js',
+    code: [
+      'const people = 4;        // 4 口人',
+      'const savePerDay = 15;   // 每人每天节水 15 L',
+      'const days = 365;        // 一年 365 天',
+      'const total = people * savePerDay * days;',
+      'console.log(total);      // 输出多少？',
+      '// 1 吨 = 1000 L，合多少吨？',
+    ].join('\n'),
+    showHeader: true,
+    showLineNumbers: true,
+    wrap: false,
+    highlightLines: [4, 5],
+    style: {
+      background: '#07364A',
+      headerBg: '#0B4C66',
+      headerColor: '#BFE9F5',
+      textColor: '#EAF7FC',
+      lineNumberColor: '#5F8EA3',
+      accent: C.sun,
+      fontSize: 17,
+      lineHeight: 1.55,
+      radius: 20,
+      padding: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：预测验证卡
+  const guessButtons: { id: string; label: string; value: string; x: number }[] = [
+    { id: 'wc-e25-opt-a', label: '21900', value: '21900', x: 24 },
+    { id: 'wc-e25-opt-b', label: '60', value: '60', x: 282 },
+    { id: 'wc-e25-opt-c', label: '2190', value: '2190', x: 540 },
+  ];
+  const guessNodes = guessButtons.map((spec) => {
+    const button = btn({
+      id: spec.id,
+      name: `预测选项 ${spec.label}`,
+      x: spec.x,
+      y: 94,
+      width: 244,
+      height: 56,
+      label: spec.label,
+      hoverEffect: 'lift',
+      style: {
+        background: '#F1FAFD',
+        hoverBackground: '#DDF3FB',
+        textColor: C.deep,
+        fontSize: 24,
+        fontWeight: 800,
+        radius: 20,
+        borderColor: '#A9DCEC',
+        borderWidth: 2,
+        paddingX: 16,
+      },
+    });
+    interact(button, 'click', [act.setVar('ext25_guess', spec.value), act.audio('wc-asset-chime', false)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return button;
+  });
+  const guessStatus = t({
+    id: 'wc-e25-status',
+    name: '预测状态',
+    x: 24,
+    y: 162,
+    width: 772,
+    height: 36,
+    text: '你的预测：{{ext25_guess|还没选，点一个数字试试}}',
+    style: { fontSize: 20, fontWeight: 700, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const checkBtn = btn({
+    id: 'wc-e25-check',
+    name: '验证预测按钮',
+    x: 24,
+    y: 212,
+    width: 230,
+    height: 56,
+    label: '验证预测',
+    icon: 'target',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...deepBtnStyle, fontSize: 21, radius: 28 },
+  });
+  interact(checkBtn, 'click', [
+    act.branch(
+      when('ext25_guess', 'eq', '21900'),
+      [act.show('wc-e25-confetti', 'none'), act.audio('wc-asset-success', false)],
+      [act.audio('wc-asset-chime', false)],
+    ),
+  ]);
+  clickPop(checkBtn);
+  bindPress(checkBtn, pressClip(checkBtn));
+  const guessNote = t({
+    id: 'wc-e25-guess-note',
+    name: '验证提示',
+    x: 272,
+    y: 222,
+    width: 524,
+    height: 36,
+    text: '选错可以重选，再点「验证预测」看结果。',
+    style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const resultText = t({
+    id: 'wc-e25-result',
+    name: '预测验证结果',
+    x: 24,
+    y: 282,
+    width: 772,
+    height: 52,
+    text: `{{ext25_guess == '21900' ? '预测正确：21900 L，也就是 21.9 吨！' : ext25_guess == '60' ? '60 L 只是一天的节水量，还要再乘 365 天哦。' : ext25_guess == '2190' ? '还差 10 倍：60 × 365 = 21900，不是 2190。' : '先在左边选一个预测，再点「验证预测」。'}}`,
+    padding: 10,
+    radius: 16,
+    background: { type: 'solid', color: '#F1FAFD' },
+    style: { fontSize: 19, fontWeight: 700, color: C.deep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const predictCard = group(
+    [
+      cardBg('预测卡底板', 0, 0, 820, 350, { radius: 26 }),
+      t({ x: 24, y: 14, width: 760, height: 38, text: '先猜一猜：这段程序会输出什么？', style: { fontSize: 23, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 24, y: 54, width: 760, height: 30, text: '点一个预测数字，再点「验证预测」。', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      ...guessNodes,
+      guessStatus,
+      checkBtn,
+      guessNote,
+      resultText,
+    ],
+    { id: 'wc-e25-predict', name: '预测验证卡', x: 980, y: 546, width: 820, height: 350 },
+  );
+  const confetti = burstEffect('wc-e25-confetti', 'confetti', [C.sun, C.mint, C.sky, C.coral], 40);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    sceneCard,
+    fillNode,
+    codeNode,
+    predictCard,
+    confetti,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext24')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext26')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e25-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(sceneCard, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animate(fillNode, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(codeNode, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(predictCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一关用数学看节水。题目：小明家有 4 口人，每人每天节约用水 15 L，一年按 365 天计算，一共能节约多少升水？合多少吨？先独立列式，再填写左边的算式填空：4 × 15 = 60（L/天），60 × 365 = 21900（L/年），21900 ÷ 1000 = 21.9（吨）。右边是一段程序：const people = 4; const savePerDay = 15; const days = 365; const total = people * savePerDay * days; console.log(total); 先猜一猜程序会输出什么（21900、60 还是 2190），再点「验证预测」。选对会播放彩带特效和答对音效；选错可以重选后再验证。',
+    goal: '用乘法与除法解决真实节水问题，理解“先算一天、再算一年、再换算吨”的解题顺序，并读懂简单程序的运算结果。',
+    points: [
+      '4 × 15 = 60（L）：4 口人一天节约的水量。',
+      '60 × 365 = 21900（L）：4 口人一年节约的水量。',
+      '1 吨 = 1000 L，21900 ÷ 1000 = 21.9（吨）。',
+      '程序按顺序计算 people * savePerDay * days，输出 21900。',
+    ],
+    question: '如果每人每天节约 10 L，4 口之家一年能节约多少吨水？',
+    answer: '4 × 10 × 365 = 14600（L），14600 ÷ 1000 = 14.6（吨）。',
+    operation: '完成左侧算式填空并点「提交检查」；点右侧三个预测数字之一再点「验证预测」看结果与彩带；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起提示。',
+    transition: '算完水账，再去看看电脑怎样帮我们判断水质。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 26 水质监测小程序
+
+/** 跨学科 · Python 条件判断代码块 + 读程序选择题 + 溶解氧滑块与运行判断 */
+function buildExt26CodePage(): Page {
+  const p = page('wc-ext26', '水质监测小程序', { type: 'gradient', color: '#F2FBFF', color2: '#E4F7F1', angle: 160 });
+
+  const chrome = extChrome('wc-e26', '26 / 30', '读程序、做选择题、拖动滑块运行判断 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e26-kicker', '跨学科挑战 / 水质监测小程序 · 信息科技 × 科学 · CODE & WATER');
+  const title = pageTitle('wc-e26-title', '水质监测小程序：条件判断给水“打分”');
+  const sub = pageSub('wc-e26-sub', '读一读左边的程序，完成右边的选择题，再拖动溶解氧滑块，运行程序看输出。', C.body, 1520);
+
+  // 左上：Python 代码块
+  const codeNode = codeBlock({
+    id: 'wc-e26-code',
+    name: '水质判断 Python 代码块',
+    x: 120,
+    y: 230,
+    width: 860,
+    height: 380,
+    language: 'python',
+    filename: 'water_quality.py',
+    code: [
+      'def water_state(do):',
+      '    if do >= 6:',
+      '        return "水质良好"',
+      '    elif do >= 4:',
+      '        return "需要关注"',
+      '    else:',
+      '        return "水质较差"',
+      '',
+      'print(water_state(3))',
+    ].join('\n'),
+    showHeader: true,
+    showLineNumbers: true,
+    wrap: false,
+    highlightLines: [2, 9],
+    style: {
+      background: '#07364A',
+      headerBg: '#0B4C66',
+      headerColor: '#BFE9F5',
+      textColor: '#EAF7FC',
+      lineNumberColor: '#5F8EA3',
+      accent: C.sun,
+      fontSize: 17,
+      lineHeight: 1.5,
+      radius: 20,
+      padding: 20,
+    },
+    shadow: cardShadow,
+  });
+
+  const noteText = t({
+    id: 'wc-e26-note',
+    name: '程序读法提示',
+    x: 120,
+    y: 624,
+    width: 860,
+    height: 62,
+    text: '读程序：do 表示“溶解氧”（mg/L）。do ≥ 6 返回“水质良好”，4 ≤ do < 6 返回“需要关注”，do < 4 返回“水质较差”；print 会把返回值显示出来。',
+    style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true, valign: 'middle' },
+  });
+
+  // 左下：溶解氧小知识卡
+  const knowCard = group(
+    [
+      cardBg('溶解氧小知识底板', 0, 0, 860, 158, { radius: 24, shadow: softShadow }),
+      icon({ name: '溶解氧图标', x: 20, y: 20, width: 44, height: 44, icon: 'leaf', color: C.mintDark, strokeWidth: 2.1, background: { type: 'solid', color: C.mintPale }, radius: 12 }),
+      t({ x: 76, y: 18, width: 500, height: 36, text: '小知识 · 溶解氧（DO）', style: { fontSize: 21, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 20, y: 72, width: 820, height: 76, text: '溶解氧是溶解在水中的氧气，单位 mg/L。\n鱼类一般需要 ≥ 5 mg/L；数值越低，水体越容易缺氧发臭，水质越差。', style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true } }),
+    ],
+    { id: 'wc-e26-know', name: '溶解氧小知识卡', x: 120, y: 702, width: 860, height: 158 },
+  );
+
+  // 右上：读程序选择题
+  const quizNode = quiz({
+    id: 'wc-e26-quiz',
+    name: '读程序输出选择题',
+    x: 1020,
+    y: 230,
+    width: 780,
+    height: 470,
+    prefix: '读程序 · 单选题',
+    question: '程序 print(water_state(3)) 会输出什么？',
+    options: [
+      { id: 'wc-e26-opt-a', text: '水质良好', correct: false },
+      { id: 'wc-e26-opt-b', text: '需要关注', correct: false },
+      { id: 'wc-e26-opt-c', text: '水质较差', correct: true },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'ext26_quiz',
+    explanation: 'do = 3，小于 4，前两个条件都不成立，程序走 else 分支，返回「水质较差」。',
+    correctText: '答对了！3 < 4，程序走 else 分支，输出“水质较差”。',
+    wrongText: '再对照条件：3 ≥ 6 吗？3 ≥ 4 吗？都不成立，会走哪个分支？',
+    style: {
+      questionColor: C.ink,
+      textColor: C.body,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      optionBg: '#F1FAFD',
+      optionHoverBg: '#DDF3FB',
+      accent: '#0E7FA8',
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      fontSize: 22,
+      questionSize: 27,
+      radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：滑块与运行判断
+  const doSlider = slider({
+    id: 'wc-e26-slider',
+    name: '溶解氧滑块',
+    x: 20,
+    y: 46,
+    width: 450,
+    height: 76,
+    label: '溶解氧 do',
+    min: 2,
+    max: 10,
+    step: 1,
+    value: 3,
+    unit: 'mg/L',
+    decimals: 0,
+    showValue: true,
+    variableName: 'ext26_do',
+    syncFromVariable: true,
+    trackColor: '#D8EEF6',
+    fillColor: '#1F86D6',
+    thumbColor: C.sun,
+    textColor: C.ink,
+    fontSize: 20,
+  });
+  const runBtn = btn({
+    id: 'wc-e26-run',
+    name: '运行判断按钮',
+    x: 490,
+    y: 54,
+    width: 260,
+    height: 60,
+    label: '运行判断',
+    icon: 'play',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...deepBtnStyle, fontSize: 22, radius: 30 },
+  });
+  interact(runBtn, 'click', [
+    act.branch(
+      when('ext26_do', 'gte', '6'),
+      [
+        act.setVar('ext26_result', '水质良好（do ≥ 6）'),
+        act.show('wc-e26-sparkles', 'none'),
+        act.audio('wc-asset-success', false),
+      ],
+      [
+        act.branch(
+          when('ext26_do', 'gte', '4'),
+          [act.setVar('ext26_result', '需要关注（4 ≤ do < 6）'), act.audio('wc-asset-chime', false)],
+          [act.setVar('ext26_result', '水质较差（do < 4）'), act.audio('wc-asset-chime', false)],
+        ),
+      ],
+    ),
+  ]);
+  clickPop(runBtn);
+  bindPress(runBtn, pressClip(runBtn));
+  const resultText = t({
+    id: 'wc-e26-result-text',
+    name: '程序运行结果',
+    x: 20,
+    y: 132,
+    width: 740,
+    height: 40,
+    text: '程序输出：{{ext26_result|点击「运行判断」，看看程序会输出什么}}',
+    style: { fontSize: 19, fontWeight: 700, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const runCard = group(
+    [
+      cardBg('运行判断卡底板', 0, 0, 780, 186, { radius: 24 }),
+      t({ x: 20, y: 10, width: 740, height: 34, text: '动手试：调一调溶解氧，再点「运行判断」', style: { fontSize: 20, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      doSlider,
+      runBtn,
+      resultText,
+    ],
+    { id: 'wc-e26-run-card', name: '滑块运行判断卡', x: 1020, y: 716, width: 780, height: 186 },
+  );
+  const sparkles = burstEffect('wc-e26-sparkles', 'sparkles', [C.mint, C.sky, C.sun], 36);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    codeNode,
+    noteText,
+    knowCard,
+    quizNode,
+    runCard,
+    sparkles,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext25')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext27')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e26-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(codeNode, 'slideInLeft', { startMode: 'withPrev', delay: 100, duration: 560 });
+  animate(noteText, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 460 });
+  animate(knowCard, 'riseIn', { startMode: 'withPrev', delay: 100, duration: 520 });
+  animate(quizNode, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(runCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '这一关体验信息科技怎样监测水质。左边程序定义了一个函数 water_state(do)：do 是溶解氧，如果 do ≥ 6 返回“水质良好”，elif do ≥ 4 返回“需要关注”，否则返回“水质较差”。程序最后 print(water_state(3))，请先做右边的单选题猜一猜会输出什么——因为 3 小于 4，走 else 分支，输出“水质较差”。接着拖动下方滑块改变溶解氧（2 到 10 mg/L），再点「运行判断」，看程序输出会怎样变化；do ≥ 6 时还会播放星光特效和答对音效。',
+    goal: '读懂含 if/elif/else 的条件判断程序，理解阈值判断在水质监测中的应用，并能用滑块验证程序的输出。',
+    points: [
+      '程序从上到下判断条件：do ≥ 6 为“水质良好”，do ≥ 4 为“需要关注”，其余为“水质较差”。',
+      'do = 3 时两个条件都不成立，走 else 分支，输出“水质较差”。',
+      '条件判断能按设定阈值自动给出结论，可用于水质、气温、体重等监测场景。',
+      '溶解氧是衡量水质的重要指标，鱼类一般需要 ≥ 5 mg/L。',
+    ],
+    question: '如果测得溶解氧是 5 mg/L，程序会输出什么？为什么？',
+    answer: '输出“需要关注”。因为 5 ≥ 6 不成立，5 ≥ 4 成立，程序走 elif 分支。',
+    operation: '完成右上选择题并查看解析；拖动「溶解氧 do」滑块后点「运行判断」看输出与星光特效；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起提示。',
+    transition: '程序能判断水质，那大型工程该不该建？下一关我们来一场建坝辩论。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 27 建坝辩论
+
+/** 跨学科 · 正反方观点翻转卡 + 立场选择与结论分支 + 利弊权衡表 */
+function buildExt27DecisionPage(): Page {
+  const p = page('wc-ext27', '建坝辩论', { type: 'gradient', color: '#FFFDF7', color2: '#EEF8FF', angle: 155 });
+
+  const chrome = extChrome('wc-e27', '27 / 30', '翻观点卡、选立场、看结论 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e27-kicker', '跨学科挑战 / 建坝辩论 · 道德与法治 × 地理 · DEBATE', '#C98A12');
+  const title = pageTitle('wc-e27-title', '建坝辩论：大型工程怎样权衡利与弊？');
+  const sub = pageSub('wc-e27-sub', '翻看正反方观点卡，选择你的立场并形成结论，再用“权衡表”说明理由。', C.body, 1560);
+
+  // 左侧：正反方观点翻转卡
+  const proCard = flip({
+    id: 'wc-e27-flip-pro',
+    name: '翻转卡 · 正方观点',
+    x: 120,
+    y: 230,
+    width: 540,
+    height: 240,
+    radius: 24,
+    titleSize: 23,
+    bodySize: 16,
+    hint: '点击翻面',
+    shadow: cardShadow,
+    front: {
+      title: '正方 · 支持建坝',
+      body: '防洪、发电、航运……\n先想想它带来的好处。',
+      background: '#E6F7FF',
+      color: C.ink,
+      accent: '#1F86D6',
+    },
+    back: {
+      title: '正方理由 · 三大效益',
+      body: '① 防洪：拦蓄洪水，削减下游洪峰\n② 发电：清洁水电，输送清洁能源\n③ 航运：改善航道，万吨船队直达重庆',
+      background: C.deep,
+      color: C.onDark,
+      accent: C.sun,
+    },
+  });
+  animate(proCard, 'hoverLift');
+  const conCard = flip({
+    id: 'wc-e27-flip-con',
+    name: '翻转卡 · 反方观点',
+    x: 120,
+    y: 490,
+    width: 540,
+    height: 240,
+    radius: 24,
+    titleSize: 23,
+    bodySize: 16,
+    hint: '点击翻面',
+    shadow: cardShadow,
+    front: {
+      title: '反方 · 谨慎看待',
+      body: '生态、移民、文物……\n也想想它付出的代价。',
+      background: '#FFF3E8',
+      color: C.ink,
+      accent: '#D95B3F',
+    },
+    back: {
+      title: '反方理由 · 三重代价',
+      body: '① 生态：影响鱼类洄游与下游泥沙\n② 移民：库区百万人口搬迁安置\n③ 文物：部分古迹与景观被淹没',
+      background: '#8F3F24',
+      color: C.onDark,
+      accent: C.sun,
+    },
+  });
+  animate(conCard, 'hoverLift');
+
+  // 左下：三峡工程小档案卡 + 数据热点
+  const factSpot = hotspot({
+    id: 'wc-e27-spot',
+    name: '热点 · 三峡工程数据',
+    x: 474,
+    y: 14,
+    width: 44,
+    height: 44,
+    label: '数据',
+    tip: '三峡工程坝顶高程 185 米，正常蓄水位 175 米，总库容约 393 亿立方米（教学示意数据）；防洪库容约 221.5 亿立方米，可削减下游洪峰。',
+    color: '#0E7FA8',
+    labelColor: C.ink,
+    labelPosition: 'left',
+    pulse: true,
+    tipWidth: 320,
+  });
+  clickPop(factSpot);
+  const factCard = group(
+    [
+      cardBg('三峡档案底板', 0, 0, 540, 132, { radius: 24, shadow: softShadow }),
+      icon({ name: '三峡档案图标', x: 18, y: 14, width: 40, height: 40, icon: 'database', color: '#0E7FA8', strokeWidth: 2.1, background: { type: 'solid', color: '#E3F5FB' }, radius: 12 }),
+      t({ x: 70, y: 14, width: 300, height: 38, text: '三峡工程小档案', style: { fontSize: 22, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 18, y: 58, width: 420, height: 64, text: '世界规模最大的水电站，位于湖北宜昌；防洪、发电、航运效益显著，也引发生态与文物保护的讨论。', style: { fontSize: 17, fontWeight: 500, color: C.body, lineHeight: 1.45, wrap: true } }),
+      factSpot,
+    ],
+    { id: 'wc-e27-fact', name: '三峡工程小档案卡', x: 120, y: 764, width: 540, height: 132 },
+  );
+
+  // 右上：立场决策卡
+  const stanceSpecs = [
+    { id: 'wc-e27-stance-a', label: '支持建坝', value: '支持', icon: 'thumbsUp', background: C.deep, hoverBackground: C.deepSoft, borderColor: C.deep },
+    { id: 'wc-e27-stance-b', label: '反对建坝', value: '反对', icon: 'warning', background: '#C9653F', hoverBackground: '#D97C58', borderColor: '#C9653F' },
+    { id: 'wc-e27-stance-c', label: '综合权衡', value: '综合', icon: 'target', background: C.mintDeep, hoverBackground: C.mintDark, borderColor: C.mintDeep },
+  ];
+  const stanceButtons = stanceSpecs.map((spec, index) => {
+    const button = btn({
+      id: spec.id,
+      name: `立场按钮 · ${spec.label}`,
+      x: 28 + index * 352,
+      y: 98,
+      width: 330,
+      height: 64,
+      label: spec.label,
+      icon: spec.icon,
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: spec.background,
+        hoverBackground: spec.hoverBackground,
+        textColor: '#FFFFFF',
+        fontSize: 23,
+        fontWeight: 800,
+        radius: 26,
+        borderColor: spec.borderColor,
+        borderWidth: 0,
+        paddingX: 18,
+      },
+    });
+    interact(button, 'click', [act.setVar('ext27_choice', spec.value), act.audio('wc-asset-chime', false)]);
+    clickPop(button);
+    bindPress(button, pressClip(button));
+    return button;
+  });
+  const stanceStatus = t({
+    id: 'wc-e27-status',
+    name: '当前立场状态',
+    x: 28,
+    y: 176,
+    width: 1044,
+    height: 38,
+    text: '当前立场：{{ext27_choice|还没选择，先点上方一个立场按钮}}',
+    style: { fontSize: 22, fontWeight: 800, color: C.deep, valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const concludeBtn = btn({
+    id: 'wc-e27-conclude',
+    name: '形成结论按钮',
+    x: 28,
+    y: 224,
+    width: 240,
+    height: 56,
+    label: '形成结论',
+    icon: 'lightbulb',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...deepBtnStyle, fontSize: 21, radius: 28 },
+  });
+  interact(concludeBtn, 'click', [
+    act.branch(
+      when('ext27_choice', 'falsy'),
+      [act.setVar('ext27_result', '请先选择一个立场，再点「形成结论」。')],
+      [
+        act.branch(
+          when('ext27_choice', 'eq', '支持'),
+          [act.setVar('ext27_result', '支持建坝：防洪、发电、航运效益显著，但要同步做好生态保护与移民安置。')],
+          [
+            act.branch(
+              when('ext27_choice', 'eq', '反对'),
+              [act.setVar('ext27_result', '反对建坝：关注生态、移民与文物代价，提醒我们大型工程必须审慎评估、科学决策。')],
+              [act.setVar('ext27_result', '综合权衡：既不因效益忽视代价，也不因代价否定效益，要用科学数据与系统思维做决策。')],
+            ),
+          ],
+        ),
+      ],
+    ),
+    act.toggle('wc-e27-sparkles', 'none'),
+    act.audio('wc-asset-chime', false),
+  ]);
+  clickPop(concludeBtn);
+  bindPress(concludeBtn, pressClip(concludeBtn));
+  const resultText = t({
+    id: 'wc-e27-result',
+    name: '立场结论文本',
+    x: 28,
+    y: 292,
+    width: 1044,
+    height: 52,
+    text: '{{ext27_result|选好立场后点「形成结论」，看看你的决策会带来什么。}}',
+    padding: 12,
+    radius: 16,
+    background: { type: 'solid', color: '#F1FAFD' },
+    style: { fontSize: 19, fontWeight: 600, color: C.deep, align: 'left', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  const decisionCard = group(
+    [
+      cardBg('立场决策卡底板', 0, 0, 1100, 360, { radius: 28 }),
+      icon({ name: '决策卡图标', x: 24, y: 16, width: 46, height: 46, icon: 'message', color: C.deep, strokeWidth: 2.1, background: { type: 'solid', color: C.skyPale }, radius: 13 }),
+      t({ x: 82, y: 14, width: 500, height: 44, text: '亮出你的立场', style: { fontSize: 27, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ x: 82, y: 52, width: 960, height: 28, text: '先选一个立场，再点「形成结论」；不同立场会得到不同的结论。', style: { fontSize: 18, fontWeight: 500, color: C.muted, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      ...stanceButtons,
+      stanceStatus,
+      concludeBtn,
+      resultText,
+    ],
+    { id: 'wc-e27-decision', name: '立场决策卡', x: 700, y: 230, width: 1100, height: 360 },
+  );
+
+  // 右下：利弊权衡表
+  const weighTable = table({
+    id: 'wc-e27-table',
+    name: '建坝利弊权衡表',
+    x: 700,
+    y: 610,
+    width: 1100,
+    height: 286,
+    columns: ['维度', '可能的好处', '可能的代价'],
+    rows: [
+      ['防洪', '拦蓄洪水，削减下游洪峰', '库区泥沙淤积、水位抬高'],
+      ['能源航运', '清洁水电，改善航道条件', '建设成本高，影响鱼类洄游'],
+      ['生态社会', '防洪减灾保障安全', '移民安置压力大，部分古迹被淹'],
+    ],
+    columnWeights: [0.75, 1.55, 1.7],
+    style: {
+      headerBg: C.deep,
+      headerColor: C.sun,
+      rowBg: '#FFFFFF',
+      altRowBg: '#F1FAFD',
+      borderColor: '#D5ECF5',
+      borderWidth: 1,
+      textColor: C.ink,
+      fontSize: 18,
+      headerFontSize: 19,
+      paddingX: 16,
+      rowHeight: 76,
+      headerHeight: 50,
+      radius: 18,
+      align: 'left',
+    },
+    shadow: cardShadow,
+  });
+  const sparkles = burstEffect('wc-e27-sparkles', 'sparkles', [C.sun, '#FFE7A8', C.mint, C.sky], 36);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    proCard,
+    conCard,
+    factCard,
+    decisionCard,
+    weighTable,
+    sparkles,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext26')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext28')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e27-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(proCard, 'card-flip', { startMode: 'withPrev', delay: 100, duration: 680 });
+  animate(conCard, 'card-flip', { startMode: 'withPrev', delay: 80, duration: 680 });
+  animate(factCard, 'riseIn', { startMode: 'withPrev', delay: 120, duration: 520 });
+  animate(decisionCard, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(weighTable, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '大型工程该不该建？以三峡工程为例，先翻看左侧两张观点卡：正方强调防洪、发电、航运三大效益——拦蓄洪水削减下游洪峰、提供清洁水电、改善航道；反方提醒三重代价——影响鱼类洄游和下游泥沙、库区百万人口搬迁、部分古迹被淹没。再在右侧选择你的立场（支持、反对或综合权衡），点击「形成结论」看看这种立场会带来什么结论。最后读一读下方的权衡表，从“防洪、能源航运、生态社会”三个维度说明：重大决策要权衡利与弊，尊重科学、听取多方意见。',
+    goal: '通过建坝议题，学会从不同立场收集证据、权衡利弊，形成有理有据的判断。',
+    points: [
+      '正方观点：防洪、发电、航运效益显著，可削减下游洪峰、提供清洁能源。',
+      '反方观点：影响鱼类洄游与泥沙、库区移民安置压力大、部分古迹被淹没。',
+      '权衡表从防洪、能源航运、生态社会三个维度比较好处与代价。',
+      '重大工程决策要综合权衡、科学论证、广泛听取意见。',
+    ],
+    question: '如果你是决策者，你会支持建坝吗？请说出两条理由。',
+    answer: '答案开放。例如“综合权衡：既看到防洪发电航运的效益，也重视生态、移民和文物保护，要用科学论证来做决策”。',
+    operation: '点击两张观点卡翻面；点「数据」热点看三峡工程数据；点击三个立场按钮后点「形成结论」，点击「形成结论」会播放星光特效；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起提示。',
+    transition: '大型工程决策要算“大账”，日常生活也要算“小账”。下一关当一回水足迹侦探，看看一件商品藏着多少水。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 28 水足迹侦探
+
+/** 跨学科 · 四张水足迹翻转卡 + 耗水最少选择题 + 班级省水计算 */
+function buildExt28FootprintPage(): Page {
+  const p = page('wc-ext28', '水足迹侦探', { type: 'gradient', color: '#F4FBFF', color2: '#E9F8F2', angle: 165 });
+
+  const chrome = extChrome('wc-e28', '28 / 30', '翻水足迹卡、做侦探推理题 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e28-kicker', '跨学科挑战 / 水足迹侦探 · 科学 × 生活 · WATER FOOTPRINT');
+  const title = pageTitle('wc-e28-title', '水足迹侦探：一件商品藏着多少水？');
+  const sub = pageSub('wc-e28-sub', '翻看左侧四张水足迹卡，再到右侧判断哪种商品耗水最少，并算一算全班省水的账。', C.body, 1560);
+
+  // 左侧：四张水足迹翻转卡 2 × 2
+  const footprintSpecs = [
+    {
+      id: 'wc-e28-flip-tee',
+      name: '翻转卡 · 棉 T 恤',
+      frontTitle: '棉 T 恤（1 件）',
+      frontBody: '从种棉花到纺织印染，\n一件棉 T 恤要用多少水？',
+      backTitle: '棉 T 恤 · 约 2700 L',
+      backBody: '相当于一个成年人\n约 2 年的饮水量\n（按每天 3 L 计）。',
+      frontBg: '#E6F4FB',
+      frontAccent: '#1F86D6',
+      backBg: C.deep,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e28-flip-coffee',
+      name: '翻转卡 · 咖啡',
+      frontTitle: '咖啡（1 杯）',
+      frontBody: '种咖啡豆、加工、冲泡，\n一杯 250 mL 咖啡的用水？',
+      backTitle: '咖啡 · 约 130 L',
+      backBody: '水足迹主要来自\n咖啡豆的种植与加工。',
+      frontBg: '#FFF3E8',
+      frontAccent: '#C98A12',
+      backBg: '#8A5A0B',
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e28-flip-burger',
+      name: '翻转卡 · 牛肉汉堡',
+      frontTitle: '牛肉汉堡（1 个）',
+      frontBody: '养牛需要饲料和饮水，\n一个汉堡的用水是？',
+      backTitle: '汉堡 · 约 2400 L',
+      backBody: '其中大部分是\n饲料作物生长用的水。',
+      frontBg: '#E8FBF4',
+      frontAccent: C.mintDeep,
+      backBg: C.mintDark,
+      backAccent: C.sun,
+    },
+    {
+      id: 'wc-e28-flip-paper',
+      name: '翻转卡 · A4 纸',
+      frontTitle: 'A4 纸（1 张）',
+      frontBody: '造纸要种树、制浆、抄纸，\n一张 A4 纸的用水是？',
+      backTitle: 'A4 纸 · 约 10 L',
+      backBody: '相对最少，但大量用纸\n仍会累积成可观水足迹。',
+      frontBg: '#EEF6FF',
+      frontAccent: '#4A8FA8',
+      backBg: '#0F5E7A',
+      backAccent: C.sun,
+    },
+  ];
+  const footprintCards = footprintSpecs.map((spec, index) => {
+    const card = flip({
+      id: spec.id,
+      name: spec.name,
+      x: 120 + (index % 2) * 370,
+      y: 230 + Math.floor(index / 2) * 230,
+      width: 340,
+      height: 216,
+      radius: 24,
+      titleSize: 20,
+      bodySize: 15,
+      hint: '点击翻面',
+      shadow: cardShadow,
+      front: { title: spec.frontTitle, body: spec.frontBody, background: spec.frontBg, color: C.ink, accent: spec.frontAccent },
+      back: { title: spec.backTitle, body: spec.backBody, background: spec.backBg, color: C.onDark, accent: spec.backAccent },
+    });
+    animate(card, 'hoverLift');
+    return card;
+  });
+
+  // 左下：虚拟水热点与说明
+  const virtualSpot = hotspot({
+    id: 'wc-e28-spot',
+    name: '热点 · 虚拟水',
+    x: 120,
+    y: 706,
+    width: 48,
+    height: 48,
+    label: '虚拟水',
+    tip: '虚拟水：生产商品和服务所消耗的水，藏在商品背后，看不见却真实存在。例如一件棉 T 恤就藏着约 2700 L 水。',
+    color: C.mintDeep,
+    labelColor: C.ink,
+    labelPosition: 'right',
+    pulse: true,
+    tipWidth: 320,
+  });
+  clickPop(virtualSpot);
+  const virtualNote = t({
+    id: 'wc-e28-note',
+    name: '水足迹说明',
+    x: 120,
+    y: 768,
+    width: 720,
+    height: 100,
+    text: '水足迹：生产一件商品或服务所消耗的水量，既包括看得见的水，也包括“藏”在商品里的虚拟水。\n（数据为教学示意，方便比较不同商品的耗水差异。）',
+    style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true, valign: 'top' },
+  });
+
+  // 右上：侦探推理选择题
+  const quizNode = quiz({
+    id: 'wc-e28-quiz',
+    name: '耗水最少商品选择题',
+    x: 900,
+    y: 230,
+    width: 900,
+    height: 530,
+    prefix: '侦探推理 · 单选题',
+    question: '下面四种商品，耗水最少的是哪一个？',
+    options: [
+      { id: 'wc-e28-opt-a', text: '一件棉 T 恤（约 2700 L）', correct: false },
+      { id: 'wc-e28-opt-b', text: '一个牛肉汉堡（约 2400 L）', correct: false },
+      { id: 'wc-e28-opt-c', text: '一杯咖啡（约 130 L）', correct: false },
+      { id: 'wc-e28-opt-d', text: '一张 A4 纸（约 10 L）', correct: true },
+    ],
+    multi: false,
+    checkMode: 'instant',
+    variableName: 'ext28_quiz',
+    explanation: '一张 A4 纸的用水约 10 L，是四个选项中最少的；一件棉 T 恤约 2700 L，相当于一个成年人约 2 年的饮水量。',
+    correctText: '答对了！一张 A4 纸（约 10 L）耗水最少。',
+    wrongText: '再比一比数字：10、130、2400、2700，哪个最小？',
+    style: {
+      questionColor: C.ink,
+      textColor: C.body,
+      cardBg: '#FFFFFF',
+      cardBorder: C.rule,
+      optionBg: '#F1FAFD',
+      optionHoverBg: '#DDF3FB',
+      accent: C.mintDeep,
+      correctColor: '#1F9D6B',
+      wrongColor: '#D95B3F',
+      fontSize: 21,
+      questionSize: 26,
+      radius: 22,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右下：班级省水计算卡
+  const mathCard = group(
+    [
+      shape('roundRect', { name: '省水计算底板', x: 0, y: 0, width: 900, height: 120, radius: 24, fill: { type: 'linear', color: C.deep, color2: '#0D5A78', angle: 135 } }),
+      icon({ name: '省水计算图标', x: 20, y: 30, width: 56, height: 56, icon: 'chartBar', color: C.sun, strokeWidth: 2.1, background: { type: 'solid', color: '#0E5E7D' }, radius: 16 }),
+      t({ x: 92, y: 10, width: 786, height: 100, text: '算一算：全班 40 人，每人少买 1 件棉 T 恤，共可省水约 {{40 * 2700}} L，约合 {{round(40 * 2700 / 1000)}} 吨！', style: { fontSize: 21, fontWeight: 700, color: C.onDark, valign: 'middle', wrap: true, lineHeight: 1.5 } }),
+    ],
+    { id: 'wc-e28-math', name: '班级省水计算卡', x: 900, y: 776, width: 900, height: 120 },
+  );
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    ...footprintCards,
+    virtualSpot,
+    virtualNote,
+    quizNode,
+    mathCard,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext27')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-ext29')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e28-navtip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  footprintCards.forEach((card, index) => {
+    animate(card, 'card-flip', { startMode: 'withPrev', delay: index === 0 ? 100 : 60, duration: 680 });
+  });
+  animate(virtualSpot, 'zoomIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(virtualNote, 'fadeIn', { startMode: 'withPrev', delay: 80, duration: 460 });
+  animate(quizNode, 'slideInRight', { startMode: 'withPrev', delay: 140, duration: 560 });
+  animate(mathCard, 'riseIn', { startMode: 'withPrev', delay: 140, duration: 520 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 820, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 860, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '水足迹是指生产一件商品或服务所消耗的水量，既包括看得见的水，也包括藏在商品里的“虚拟水”。先翻看左侧四张水足迹卡：一件棉 T 恤约 2700 L，差不多是一个成年人约 2 年的饮水量；一个牛肉汉堡约 2400 L，大部分是饲料作物生长用水；一杯咖啡约 130 L；一张 A4 纸约 10 L。再到右侧做侦探推理：四种商品里耗水最少的是哪一张？答案是 A4 纸（约 10 L）。最后算一算右下角的账：全班 40 人每人少买 1 件棉 T 恤，可省水约 40 × 2700 = 108000 L，约合 108 吨！',
+    goal: '理解水足迹与虚拟水的含义，能比较常见商品的耗水量，并用数据说明节约消费的意义。',
+    points: [
+      '水足迹包括看得见的水和藏在商品里的虚拟水。',
+      '一件棉 T 恤约 2700 L、一个牛肉汉堡约 2400 L、一杯咖啡约 130 L、一张 A4 纸约 10 L（教学示意）。',
+      '虚拟水藏在商品背后，日常消费也在消耗水资源。',
+      '少买不必要的衣物、珍惜纸张，都是减少水足迹的行动。',
+    ],
+    question: '为什么说“少买一件衣服，也是在节约用水”？',
+    answer: '因为生产一件棉 T 恤要消耗约 2700 L 水（种棉花、印染加工等），少买一件就相当于少消耗这么多水。',
+    operation: '点击四张水足迹卡翻面查看数字；点击「虚拟水」热点看解释；完成右侧侦探推理选择题；读一读右下角的班级省水算式；按 F 全屏、按 1 返回上一页、按 2 进入下一关；点击空白处收起提示。',
+    transition: '侦探任务完成！最后一页：点亮四枚印章，拿上你的环球通行证，再去通关终考。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 29 环球通行证 · 结课地图
+
+/** 结课地图 · 六站路线步骤条 + 四枚可点亮印章 + 通关检查与终考入口 */
+function buildExt29PassportPage(): Page {
+  const p = page('wc-ext29', '环球通行证·结课地图', { type: 'gradient', color: '#F4FDFF', color2: '#FDF7E6', angle: 150 });
+
+  const chrome = extChrome('wc-e29', '29 / 30', '点亮四枚印章再检查通关 · 按 F 键全屏 · 点击空白处收起提示');
+  const kicker = pageKicker('wc-e29-kicker', '跨学科挑战 / 结课地图 · 回顾与通关 · FINAL MAP');
+  const title = pageTitle('wc-e29-title', '环球通行证 · 结课地图', C.ink, 1140);
+  const sub = pageSub('wc-e29-sub', '点亮四枚印章回顾本课收获，再点「去通关终考」完成随堂检测。', C.body, 880);
+
+  const header = t({
+    id: 'wc-e29-header',
+    name: '印章点亮计数',
+    x: 1300,
+    y: 96,
+    width: 540,
+    height: 48,
+    text: `已点亮 {{(ext29_s1 == 'true' ? 1 : 0) + (ext29_s2 == 'true' ? 1 : 0) + (ext29_s3 == 'true' ? 1 : 0) + (ext29_s4 == 'true' ? 1 : 0)}} / 4 枚印章`,
+    padding: 10,
+    radius: 24,
+    background: { type: 'solid', color: '#E3F5FB' },
+    style: { fontSize: 24, fontWeight: 800, color: C.deep, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+
+  // 左侧：六站路线步骤条
+  const routeStepper = stepper({
+    id: 'wc-e29-stepper',
+    name: '结课地图六站路线',
+    x: 120,
+    y: 230,
+    width: 560,
+    height: 620,
+    orientation: 'vertical',
+    activeIndex: 0,
+    clickable: true,
+    variableName: 'ext29_step',
+    steps: [
+      { id: 'wc-e29-step-1', title: '水的家底', desc: '海洋咸水约占 96.5%，淡水十分珍贵', icon: 'globe' },
+      { id: 'wc-e29-step-2', title: '七站环游', desc: '蒸发、输送、降水、径流与下渗', icon: 'refresh' },
+      { id: 'wc-e29-step-3', title: '三种循环', desc: '海陆间循环最重要，海上内水量最大', icon: 'layers' },
+      { id: 'wc-e29-step-4', title: '数据与模拟', desc: '读降水柱状图，探究植被覆盖率', icon: 'chartBar' },
+      { id: 'wc-e29-step-5', title: '城市与水', desc: '节水行动、海绵城市、水库调蓄', icon: 'home' },
+      { id: 'wc-e29-step-6', title: '跨学科挑战', desc: '诗词、数学、编程、辩论与水足迹', icon: 'graduationCap' },
+    ],
+    style: {
+      accent: '#0E7FA8',
+      doneColor: C.mintDeep,
+      lineColor: '#BFE3F0',
+      titleColor: C.ink,
+      descColor: C.body,
+      cardBg: '#FFFFFF',
+      borderColor: C.rule,
+      titleSize: 21,
+      descSize: 16,
+      radius: 18,
+    },
+    shadow: cardShadow,
+  });
+
+  // 右侧：四张印章卡
+  const stampSpecs = [
+    { key: 's1', accent: '#0E7FA8', tint: '#E3F5FF', icon: 'globe', title: '① 水的家底', desc: '地球是个“水球”，海洋咸水约占 96.5%，淡水珍贵。' },
+    { key: 's2', accent: C.mintDeep, tint: C.mintPale, icon: 'refresh', title: '② 七站环游与三种循环', desc: '蒸发、输送、降水、径流、下渗……海陆间循环最重要。' },
+    { key: 's3', accent: C.sunDeep, tint: '#FFF3D6', icon: 'chartBar', title: '③ 数据观察与互动模拟', desc: '植被覆盖率越高，下渗越多、地表径流越少。' },
+    { key: 's4', accent: '#1F5F9E', tint: '#EEF6FF', icon: 'graduationCap', title: '④ 城市与水 · 跨学科挑战', desc: '节水、海绵城市、水库调蓄，还有诗词、编程与辩论。' },
+  ];
+  const stampCards: SceneNode[] = [];
+  stampSpecs.forEach((spec, index) => {
+    const markId = `wc-e29-mark-${index + 1}`;
+    const mark = group(
+      [
+        shape('roundRect', { name: '已点亮印章底板', x: 0, y: 0, width: 140, height: 64, radius: 18, fill: { type: 'solid', color: '#FFF3D6' }, stroke: { color: '#F2C14E', width: 2 } }),
+        icon({ name: '印章对勾图标', x: 8, y: 14, width: 36, height: 36, icon: 'check', color: C.sunInk, strokeWidth: 2.4, background: { type: 'solid', color: '#FFE7A8' }, radius: 10 }),
+        t({ x: 46, y: 8, width: 90, height: 48, text: '已点亮', style: { fontSize: 20, fontWeight: 800, color: C.sunInk, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      ],
+      { id: markId, name: `已点亮印章 · 第 ${index + 1} 枚`, x: 720, y: 32, width: 140, height: 64, visible: false },
+    );
+    const stampBtn = btn({
+      id: `wc-e29-stamp-${index + 1}`,
+      name: `点亮印章按钮 · 第 ${index + 1} 枚`,
+      x: 872,
+      y: 36,
+      width: 184,
+      height: 56,
+      label: '点亮印章',
+      icon: 'sparkles',
+      iconPosition: 'left',
+      hoverEffect: 'lift',
+      style: {
+        background: '#FFFFFF',
+        hoverBackground: spec.tint,
+        textColor: spec.accent,
+        fontSize: 20,
+        fontWeight: 800,
+        radius: 28,
+        borderColor: spec.accent,
+        borderWidth: 2,
+        paddingX: 14,
+      },
+    });
+    interact(stampBtn, 'click', [
+      act.toggle(markId, 'pop'),
+      act.toggleVar(`ext29_${spec.key}`),
+      act.audio('wc-asset-chime', false),
+    ]);
+    clickPop(stampBtn);
+    bindPress(stampBtn, pressClip(stampBtn));
+    const card = group(
+      [
+        cardBg('印章卡底板', 0, 0, 1080, 128, { radius: 24, shadow: softShadow }),
+        icon({ name: '主题图标', x: 20, y: 36, width: 56, height: 56, icon: spec.icon, color: spec.accent, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 16 }),
+        t({ x: 96, y: 16, width: 600, height: 40, text: spec.title, style: { fontSize: 26, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+        t({ x: 96, y: 60, width: 610, height: 44, text: spec.desc, style: { fontSize: 18, fontWeight: 500, color: C.body, valign: 'middle', wrap: false, lineHeight: 1.4 } }),
+        mark,
+        stampBtn,
+      ],
+      { id: `wc-e29-card-${index + 1}`, name: `结课地图卡 · ${spec.title}`, x: 720, y: 240 + index * 144, width: 1080, height: 128 },
+    );
+    stampCards.push(card);
+  });
+
+  // 右上：集齐提示与通关横幅（初始隐藏）
+  const tipNode = pillText('wc-e29-tip', '集齐提示', 1040, 172, 800, 50, '还有印章没点亮：逐张点「点亮印章」，集齐 4 枚再来检查。', { fill: '#FFF3D6', color: C.sunInk, fontSize: 20, visible: false });
+  const winNode = pillText('wc-e29-win', '通关横幅', 1040, 168, 800, 56, '四枚印章全部点亮！恭喜拿到环球通行证，去通关终考检验一下吧！', { fill: C.mintDeep, color: '#FFFFFF', fontSize: 21, visible: false });
+
+  // 底部操作按钮
+  const checkBtn = btn({
+    id: 'wc-e29-check',
+    name: '检查印章按钮',
+    x: 720,
+    y: 838,
+    width: 240,
+    height: 60,
+    label: '检查印章',
+    icon: 'check',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...deepBtnStyle, fontSize: 22, radius: 30 },
+  });
+  interact(checkBtn, 'click', [
+    act.branch(
+      when('ext29_s1', 'truthy'),
+      [
+        act.branch(
+          when('ext29_s2', 'truthy'),
+          [
+            act.branch(
+              when('ext29_s3', 'truthy'),
+              [
+                act.branch(
+                  when('ext29_s4', 'truthy'),
+                  [
+                    act.hide('wc-e29-tip', 'fade'),
+                    act.show('wc-e29-win', 'pop'),
+                    act.show('wc-e29-confetti', 'none'),
+                    act.audio('wc-asset-success', false),
+                  ],
+                  [act.hide('wc-e29-win', 'fade'), act.show('wc-e29-tip', 'rise'), act.audio('wc-asset-chime', false)],
+                ),
+              ],
+              [act.hide('wc-e29-win', 'fade'), act.show('wc-e29-tip', 'rise'), act.audio('wc-asset-chime', false)],
+            ),
+          ],
+          [act.hide('wc-e29-win', 'fade'), act.show('wc-e29-tip', 'rise'), act.audio('wc-asset-chime', false)],
+        ),
+      ],
+      [act.hide('wc-e29-win', 'fade'), act.show('wc-e29-tip', 'rise'), act.audio('wc-asset-chime', false)],
+    ),
+  ]);
+  clickPop(checkBtn);
+  bindPress(checkBtn, pressClip(checkBtn));
+
+  const quizBtn = btn({
+    id: 'wc-e29-go-quiz',
+    name: '去通关终考按钮',
+    x: 978,
+    y: 838,
+    width: 260,
+    height: 60,
+    label: '去通关终考',
+    icon: 'arrowRight',
+    iconPosition: 'right',
+    hoverEffect: 'glow',
+    style: { background: C.sun, hoverBackground: '#FFE29A', textColor: '#083D52', fontSize: 22, fontWeight: 800, radius: 30, borderColor: C.sun, borderWidth: 0, paddingX: 18 },
+  });
+  interact(quizBtn, 'click', [act.goto('wc-quiz')]);
+  clickPop(quizBtn);
+  bindPress(quizBtn, pressClip(quizBtn));
+
+  const coverBtn = btn({
+    id: 'wc-e29-go-cover',
+    name: '回到封面按钮',
+    x: 1256,
+    y: 838,
+    width: 200,
+    height: 60,
+    label: '回到封面',
+    icon: 'home',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 20 },
+  });
+  interact(coverBtn, 'click', [act.goto('wc-cover')]);
+  clickPop(coverBtn);
+  bindPress(coverBtn, pressClip(coverBtn));
+
+  const resetBtn = btn({
+    id: 'wc-e29-reset',
+    name: '重做本页按钮',
+    x: 1474,
+    y: 838,
+    width: 200,
+    height: 60,
+    label: '重做本页',
+    icon: 'refresh',
+    iconPosition: 'left',
+    hoverEffect: 'lift',
+    style: { ...ghostBtnStyle, fontSize: 20 },
+  });
+  interact(resetBtn, 'click', [
+    act.setVar('ext29_s1', 'false'),
+    act.setVar('ext29_s2', 'false'),
+    act.setVar('ext29_s3', 'false'),
+    act.setVar('ext29_s4', 'false'),
+    act.setVar('ext29_step', '0'),
+    act.resetPage(),
+  ]);
+  clickPop(resetBtn);
+  bindPress(resetBtn, pressClip(resetBtn));
+
+  const confetti = burstEffect('wc-e29-confetti', 'confetti', [C.sun, C.mint, C.sky, C.coral], 44);
+
+  add(
+    p,
+    kicker,
+    title,
+    sub,
+    header,
+    routeStepper,
+    ...stampCards,
+    tipNode,
+    winNode,
+    checkBtn,
+    quizBtn,
+    coverBtn,
+    resetBtn,
+    confetti,
+    chrome.footer,
+    chrome.prev,
+    chrome.next,
+    chrome.num,
+    chrome.navTip,
+  );
+
+  interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
+  interact(p, 'keyDown', [act.goto('wc-ext28')], { key: '1' });
+  interact(p, 'keyDown', [act.goto('wc-quiz')], { key: '2' });
+  interact(p, 'backgroundClick', [act.hide('wc-e29-navtip', 'fade'), act.hide('wc-e29-tip', 'fade')]);
+
+  animate(kicker, 'riseIn', { startMode: 'delay', delay: 0, duration: 460 });
+  animate(title, 'riseIn', { duration: 560 });
+  animate(sub, 'fadeIn', { duration: 420 });
+  animate(header, 'zoomIn', { startMode: 'withPrev', delay: 100, duration: 460 });
+  animate(routeStepper, 'slideInLeft', { startMode: 'withPrev', delay: 140, duration: 560 });
+  stampCards.forEach((card, index) => {
+    animate(card, 'riseIn', { startMode: 'withPrev', delay: index === 0 ? 120 : 60, duration: 500 });
+  });
+  animate(checkBtn, 'zoomIn', { startMode: 'delay', delay: 760, duration: 460 });
+  animate(quizBtn, 'zoomIn', { startMode: 'delay', delay: 800, duration: 460 });
+  animate(coverBtn, 'zoomIn', { startMode: 'delay', delay: 840, duration: 460 });
+  animate(resetBtn, 'zoomIn', { startMode: 'delay', delay: 880, duration: 460 });
+  animate(chrome.footer, 'fadeIn', { startMode: 'delay', delay: 1000, duration: 420 });
+  animate(chrome.prev, 'zoomIn', { startMode: 'delay', delay: 840, duration: 460 });
+  animate(chrome.next, 'zoomIn', { startMode: 'delay', delay: 880, duration: 460 });
+  animate(chrome.num, 'fadeIn', { startMode: 'delay', delay: 200, duration: 400 });
+
+  richNotes(p, {
+    minutes: 2,
+    script:
+      '结课地图把整节课串起来。左侧六站路线可以点击：水的家底、七站环游、三种循环、数据与模拟、城市与水、跨学科挑战。右侧四张印章卡对应四个回顾任务：说一说水的家底、复述七站与三种循环、说出植被覆盖率对下渗和径流的影响、分享一个节水或跨学科收获。每点一次「点亮印章」就会点亮一枚印章（再点一次可取消），右上角会实时统计已点亮几枚。集齐 4 枚后点「检查印章」，会弹出通关横幅和彩带；然后点「去通关终考」完成第 30 页的随堂检测。点「回到封面」可回顾整节课，点「重做本页」可把印章清零重新来。',
+    goal: '通过自评打卡回顾本课核心知识与跨学科收获，并用通关仪式增强成就感。',
+    points: [
+      '水的家底：海洋咸水约占 96.5%，淡水珍贵。',
+      '七站环游与三种循环：海陆间循环对陆地淡水更新最重要。',
+      '数据与模拟：植被覆盖率越高，下渗越多、地表径流越少。',
+      '城市与水、跨学科挑战：节水、海绵城市、水库调蓄与跨学科运用。',
+    ],
+    question: '这节课你印象最深的是哪个环节？它还让你想到了生活中的什么？',
+    answer: '答案开放。例如“海绵城市：下雨时地面不积水，因为透水铺装和绿地让雨水渗下去了”。',
+    operation: '点击左侧六站路线切换；点击每张卡片右侧「点亮印章」按钮点亮或取消；点「检查印章」查看横幅与彩带；点「去通关终考」进入第 30 页；点「回到封面」回到第 1 页；点「重做本页」清空印章；按 F 全屏、按 1 返回上一页；点击空白处收起翻页提示。',
+    transition: '最后一步：完成第 30 页的随堂检测，检验你的环球通行证！',
   });
   return p;
 }
@@ -4245,13 +9015,32 @@ export function createWaterCycleTemplate(): Project {
     buildHumanPage(),
     buildSpongePage(),
     buildSpongeLabPage(),
+    buildExt11ChapterPage(),
+    buildExt12JourneyPage(),
+    buildExt13WhackPage(),
+    buildExt14SortPage(),
+    buildExt15MatchPage(),
+    buildExt16RushPage(),
+    buildExt17ChapterPage(),
+    buildExt18VotePage(),
+    buildExt19ReservoirPage(),
+    buildExt20WeatherPage(),
+    buildExt21CrisisPage(),
+    buildExt22CareerPage(),
+    buildExt23ChapterPage(),
+    buildExt24PoemPage(),
+    buildExt25MathPage(),
+    buildExt26CodePage(),
+    buildExt27DecisionPage(),
+    buildExt28FootprintPage(),
+    buildExt29PassportPage(),
     buildQuizPage(),
   ];
 
   const project = makeProject({
     name: '水循环：一滴水的环球旅行',
     description:
-      '面向初中地理与小学科学拓展的互动课件：从地球水家底、水循环七环节与三种循环类型，到降水蒸发数据观察、植被覆盖率互动模拟、水资源与人类活动、海绵城市连线配对与课堂流程、随堂检测，11 页讲清一滴水的环球旅行；内嵌原创水循环全景与海绵城市剖面 SVG 图示及课堂提示音。',
+      '面向初中地理与小学科学拓展的互动课件：从地球水家底、水循环七环节与三种循环类型，到降水蒸发数据观察、植被覆盖率互动模拟、水资源与人类活动、海绵城市连线配对与课堂流程，再到雨天大闯关（水滴旅行、敲击算术、雨水归位、循环配对、数据抢答）、城市与水（节水计票、水库调蓄、天气观察、全球水危机、水职业图鉴）、跨学科挑战（诗词、数学节水、水质监测程序、建坝辩论、水足迹、结课地图）与随堂检测，30 页讲清一滴水的环球旅行；内嵌原创水循环全景与海绵城市剖面 SVG 图示及课堂提示音。',
     templateId: 'water-cycle',
     pages,
     assets: templateAssets(),
@@ -4273,6 +9062,37 @@ export function createWaterCycleTemplate(): Project {
       ['wc_sponge_sort', ''],
       ['wc_lab_score', '0'],
       ['wc_show_tip', 'no'],
+      ['ext12_path', ''],
+      ['ext12_weather', ''],
+      ['ext12_ending', ''],
+      ['ext13_hits', '0'],
+      ['ext14_cat', '渗'],
+      ['ext14_ok', '0'],
+      ['ext15_match', ''],
+      ['ext16_score', '0'],
+      ['ext18_a', '0'],
+      ['ext18_b', '0'],
+      ['ext18_c', '0'],
+      ['ext18_d', '0'],
+      ['ext18_pledge', 'no'],
+      ['ext19_level', '50'],
+      ['ext20_topic', ''],
+      ['ext21_fill', '0'],
+      ['ext22_match', ''],
+      ['ext24_match', ''],
+      ['ext25_fill', '0'],
+      ['ext25_guess', ''],
+      ['ext26_do', '3'],
+      ['ext26_result', ''],
+      ['ext26_quiz', '0'],
+      ['ext27_choice', ''],
+      ['ext27_result', ''],
+      ['ext28_quiz', '0'],
+      ['ext29_s1', 'false'],
+      ['ext29_s2', 'false'],
+      ['ext29_s3', 'false'],
+      ['ext29_s4', 'false'],
+      ['ext29_step', '0'],
     ),
   });
 
@@ -4298,10 +9118,13 @@ export function createWaterCycleTemplate(): Project {
       pathNode('lp-wc-7', '通关终考', 'wc-quiz'),
     ],
     chapters: {
-      'wc-cycle': { index: '01', total: '04', title: '七站环游', subtitle: '循环图与三种水循环' },
-      'wc-data': { index: '02', total: '04', title: '雨季侦探', subtitle: '数据观察与实验模拟' },
-      'wc-human': { index: '03', total: '04', title: '城市挑战', subtitle: '节水行动与海绵城市' },
-      'wc-quiz': { index: '04', total: '04', title: '通关终考', subtitle: '随堂检测检验通行证' },
+      'wc-cycle': { index: '01', total: '07', title: '七站环游', subtitle: '循环图与三种水循环' },
+      'wc-data': { index: '02', total: '07', title: '雨季侦探', subtitle: '数据观察与实验模拟' },
+      'wc-human': { index: '03', total: '07', title: '城市挑战', subtitle: '节水行动与海绵城市' },
+      'wc-ext11': { index: '04', total: '07', title: '雨天大闯关', subtitle: '玩法闯关：选择 · 敲击 · 归类 · 配对' },
+      'wc-ext17': { index: '05', total: '07', title: '城市与水', subtitle: '节水计票、水库调蓄与天气观察' },
+      'wc-ext23': { index: '06', total: '07', title: '跨学科挑战', subtitle: '诗词、数学、编程与辩论里看水循环' },
+      'wc-quiz': { index: '07', total: '07', title: '通关终考', subtitle: '随堂检测检验通行证' },
     },
     transitions: {
       'wc-earth': 'slideLeft',
@@ -4311,11 +9134,27 @@ export function createWaterCycleTemplate(): Project {
       'wc-human': 'flip',
       'wc-sponge': 'blinds',
       'wc-sponge-lab': 'wipe',
+      'wc-ext12': 'slideUp',
+      'wc-ext13': 'zoom',
+      'wc-ext14': 'wipe',
+      'wc-ext15': 'flip',
+      'wc-ext16': 'push',
+      'wc-ext18': 'blinds',
+      'wc-ext19': 'slideDown',
+      'wc-ext20': 'circle',
+      'wc-ext21': 'cube',
+      'wc-ext22': 'slideLeft',
+      'wc-ext24': 'slideRight',
+      'wc-ext25': 'zoom',
+      'wc-ext26': 'push',
+      'wc-ext27': 'blinds',
+      'wc-ext28': 'flip',
+      'wc-ext29': 'wipe',
     },
     goalCard: {
       title: '目标：拿到环球通行证',
-      points: ['找出最重要水循环', '完成节水小任务', '随堂检测答对两题'],
-      minutes: 38,
+      points: ['找出最重要水循环', '闯过小游戏收集印章', '随堂检测答对两题'],
+      minutes: 76,
       rewardPreview: '环球通行证印章',
     },
     hook: { text: '一滴海水要经过几站才能回家？', x: 1120, y: 904, width: 680, height: 64 },

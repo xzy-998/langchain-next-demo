@@ -44,7 +44,7 @@ interface TemplateExpectation {
 const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   {
     id: 'photosynthesis',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'text', 'shape', 'icon', 'button', 'group', 'hotspot', 'flipCard', 'table',
       'stepper', 'image', 'chart', 'progress', 'slider', 'quizChoice', 'timer',
@@ -53,7 +53,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'flowpilot',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress',
       'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group',
@@ -62,7 +62,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'annual-review',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'text', 'button', 'group', 'icon', 'progress', 'hotspot', 'chart',
       'table', 'flipCard', 'tabs', 'image', 'slider', 'quizChoice', 'fillBlank',
@@ -71,7 +71,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'pythagoras',
-    pages: 10,
+    pages: 30,
     expectedTypes: [
       'text', 'group', 'shape', 'button', 'image', 'icon', 'hotspot', 'chart',
       'progress', 'tabs', 'flipCard', 'table', 'quizChoice', 'timer', 'effect',
@@ -80,7 +80,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'poem-mountain-autumn',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'text', 'group', 'button', 'icon', 'flipCard', 'hotspot', 'timer',
       'stepper', 'slider', 'progress', 'quizChoice', 'tabs', 'image', 'matching',
@@ -89,7 +89,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'english-airport',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'text', 'group', 'icon', 'button', 'flipCard', 'matching', 'hotspot',
       'table', 'tabs', 'timer', 'image', 'fillBlank', 'sortable', 'quizChoice',
@@ -98,7 +98,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'optics-lens',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'group', 'text', 'button', 'hotspot', 'icon', 'stepper', 'timer',
       'sortable', 'image', 'quizChoice', 'flipCard', 'slider', 'chart', 'table',
@@ -107,7 +107,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'silk-road',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'text', 'group', 'button', 'icon', 'flipCard', 'hotspot', 'tabs',
       'stepper', 'timer', 'fillBlank', 'image', 'sortable', 'table', 'matching',
@@ -116,7 +116,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'water-cycle',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'effect', 'text', 'button', 'group', 'icon', 'chart', 'flipCard',
       'hotspot', 'tabs', 'stepper', 'image', 'quizChoice', 'matching', 'slider',
@@ -125,7 +125,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'delivery-sop',
-    pages: 10,
+    pages: 30,
     expectedTypes: [
       'group', 'shape', 'text', 'hotspot', 'button', 'stepper', 'icon', 'table',
       'chart', 'image', 'flipCard', 'timer', 'tabs', 'codeBlock', 'progress',
@@ -134,7 +134,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'pulse-3-dashboard',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'group', 'shape', 'text', 'button', 'image', 'effect', 'icon', 'flipCard',
       'progress', 'chart', 'table', 'hotspot', 'stepper', 'tabs', 'slider',
@@ -143,7 +143,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'tea-consumer-insight',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'group', 'text', 'button', 'hotspot', 'icon', 'chart', 'tabs',
       'flipCard', 'progress', 'table', 'image', 'fillBlank', 'matching', 'sortable',
@@ -152,7 +152,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'chemistry-neutralization',
-    pages: 10,
+    pages: 30,
     expectedTypes: [
       'shape', 'effect', 'text', 'group', 'button', 'icon', 'image', 'hotspot',
       'flipCard', 'stepper', 'timer', 'progress', 'tabs', 'slider', 'chart',
@@ -161,7 +161,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'fraction-intro',
-    pages: 10,
+    pages: 30,
     expectedTypes: [
       'shape', 'group', 'text', 'image', 'hotspot', 'button', 'icon', 'flipCard',
       'progress', 'fillBlank', 'quizChoice', 'slider', 'stepper', 'chart', 'table',
@@ -170,7 +170,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'fire-safety',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'effect', 'shape', 'text', 'button', 'group', 'image', 'hotspot', 'icon',
       'chart', 'timer', 'flipCard', 'quizChoice', 'matching', 'progress',
@@ -179,7 +179,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'flowpilot-quickstart',
-    pages: 10,
+    pages: 30,
     expectedTypes: [
       'group', 'shape', 'icon', 'text', 'image', 'hotspot', 'button', 'chart',
       'flipCard', 'tabs', 'stepper', 'codeBlock', 'fillBlank', 'timer', 'sortable',
@@ -188,7 +188,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'seed-pitch',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'effect', 'shape', 'text', 'group', 'icon', 'button', 'image', 'chart',
       'hotspot', 'flipCard', 'progress', 'tabs', 'stepper', 'quizChoice', 'table',
@@ -197,7 +197,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'python-basics',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'group', 'shape', 'text', 'image', 'hotspot', 'button', 'icon', 'flipCard',
       'table', 'fillBlank', 'matching', 'quizChoice', 'tabs', 'codeBlock', 'stepper',
@@ -206,7 +206,7 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'editor-onboarding',
-    pages: 10,
+    pages: 30,
     expectedTypes: [
       'shape', 'icon', 'text', 'group', 'button', 'image', 'hotspot', 'tabs',
       'chart', 'stepper', 'matching', 'flipCard', 'quizChoice', 'progress',
@@ -215,12 +215,77 @@ const TEMPLATE_EXPECTATIONS: TemplateExpectation[] = [
   },
   {
     id: 'component-gallery',
-    pages: 11,
+    pages: 30,
     expectedTypes: [
       'shape', 'text', 'image', 'hotspot', 'group', 'button', 'flipCard', 'stepper',
       'progress', 'table', 'icon', 'tabs', 'fillBlank', 'quizChoice', 'chart',
       'timer', 'slider', 'matching', 'sortable', 'codeBlock', 'effect',
     ],
+  },
+  {
+    id: 'quarterly-review',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'ev-charging-research',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'investment-promotion',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'javascript-dom',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'sql-queries',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'sorting-algorithms',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'live-commerce',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'ecommerce-service',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'first-aid-cpr',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'financial-statements',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'contract-review',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'lean-manufacturing',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
+  },
+  {
+    id: 'tour-guide',
+    pages: 30,
+    expectedTypes: ['text', 'shape', 'image', 'icon', 'button', 'chart', 'table', 'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group', 'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'],
   },
 ];
 
@@ -832,29 +897,30 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
   assert.equal(project.name, meta.title);
   assert.equal(project.templateId, 'pythagoras');
   assert.ok(project.description.trim().length > 0);
-  assert.deepEqual(
-    project.variables.map((v) => [v.name, v.initial]).sort((a, b) => a[0].localeCompare(b[0])),
-    [['demo_likes', '0'], ['explore_done', 'no'], ['quiz_score', '0']],
-  );
+  // 原有 3 个变量保留初始值（扩页后追加了各玩法页的计数与状态变量）
+  const initialVars = new Map(project.variables.map((v) => [v.name, v.initial]));
+  for (const [name, initial] of [['demo_likes', '0'], ['explore_done', 'no'], ['quiz_score', '0']] as const) {
+    assert.equal(initialVars.get(name), initial, `变量 ${name} 初始值应保留为 ${initial}`);
+  }
 
-  // 内嵌素材：3 张 SVG + 1 段 WAV，全部为 data URL
-  assert.deepEqual(
-    project.assets.map((a) => [a.id, a.kind, a.name, a.mime]),
-    [
-      ['asset-grid', 'image', '方格纸背景.svg', 'image/svg+xml'],
-      ['asset-cover-art', 'image', '勾股定理示意图.svg', 'image/svg+xml'],
-      ['asset-zhaoshuang', 'image', '赵爽弦图.svg', 'image/svg+xml'],
-      ['asset-chime', 'audio', '课堂提示音.wav', 'audio/wav'],
-    ],
-  );
+  // 内嵌素材：原有 3 张 SVG + 1 段 WAV 保留，全部为 data URL
+  const originalAssets = [
+    ['asset-grid', 'image', '方格纸背景.svg', 'image/svg+xml'],
+    ['asset-cover-art', 'image', '勾股定理示意图.svg', 'image/svg+xml'],
+    ['asset-zhaoshuang', 'image', '赵爽弦图.svg', 'image/svg+xml'],
+    ['asset-chime', 'audio', '课堂提示音.wav', 'audio/wav'],
+  ] as const;
+  const assetMap = new Map(project.assets.map((a) => [a.id, [a.id, a.kind, a.name, a.mime]]));
+  for (const item of originalAssets) assert.deepEqual(assetMap.get(item[0]), item, `素材 ${item[0]} 应保留`);
   for (const asset of project.assets) {
     assert.ok(typeof asset.dataUrl === 'string' && asset.dataUrl.startsWith(`data:${asset.mime};base64,`), `${asset.id} 应为内嵌 data URL`);
   }
   assert.ok(project.assets.find((a) => a.id === 'asset-chime')!.dataUrl.length > 5000, '提示音应为内嵌 WAV');
 
-  // 10 页固定 ID 与名称，顺序固定
+  // 30 页：原有前 9 页 ID 与名称顺序不变，末页仍为分层闯关（新增 20 页插入在末页之前）
+  assert.equal(project.pages.length, 30);
   assert.deepEqual(
-    project.pages.map((pg) => [pg.id, pg.name]),
+    project.pages.slice(0, 9).map((pg) => [pg.id, pg.name]),
     [
       ['pyth-cover', '封面'],
       ['pyth-goals', '学习目标'],
@@ -865,8 +931,11 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
       ['pyth-lab', '交互演示台'],
       ['pyth-summary', '课堂小结'],
       ['pyth-history', '数学史：赵爽弦图与勾股数'],
-      ['pyth-challenge', '分层闯关：勾股定理练习'],
     ],
+  );
+  assert.deepEqual(
+    [project.pages[29].id, project.pages[29].name],
+    ['pyth-challenge', '分层闯关：勾股定理练习'],
   );
 
   // 页面：教师备注、无旁白、无自动翻页、转场至少 5 种且采用语义时长（TRANSITION_SPECS 默认值）
@@ -1153,8 +1222,9 @@ test('模板元信息与内容一致：标签、描述、课时与数据、备�
   const tea = metaById.get('tea-consumer-insight');
   assert.ok(tea && tea.description.includes('按钮切换') && !tea.description.includes('人群画像标签页'));
   const photo = metaById.get('photosynthesis');
-  assert.ok(photo && !photo.tags.includes('标签页'));
-  assert.ok(!flatten(projectById.get('photosynthesis')!.pages.flatMap((p) => p.nodes)).some((n) => n.type === 'tabs'));
+  // 扩页后光合作用新增了卡尔文循环标签页，标签与模板节点保持一致
+  const photoNodes = flatten(projectById.get('photosynthesis')!.pages.flatMap((p) => p.nodes));
+  assert.ok(photo && photo.tags.includes('标签页') === photoNodes.some((n) => n.type === 'tabs'));
   const annual = metaById.get('annual-review');
   assert.ok(annual && !annual.tags.includes('折线图') && annual.tags.includes('面积图'));
   const pyth = metaById.get('pythagoras');
@@ -1362,6 +1432,9 @@ test('模板批次 B 全部开启游戏化并满足骨架约束（功能演示�
   const batchBIds = [
     'flowpilot', 'annual-review', 'pulse-3-dashboard', 'tea-consumer-insight', 'seed-pitch', 'delivery-sop',
     'flowpilot-quickstart', 'editor-onboarding', 'component-gallery',
+    'quarterly-review', 'ev-charging-research', 'investment-promotion', 'javascript-dom', 'sql-queries',
+    'sorting-algorithms', 'live-commerce', 'ecommerce-service', 'first-aid-cpr', 'financial-statements',
+    'contract-review', 'lean-manufacturing', 'tour-guide',
   ] as const;
   const validPresets = ['classroom', 'playful', 'calm', 'contrast', 'tech', 'custom'];
   const validCriteria = new Set([
@@ -1371,7 +1444,7 @@ test('模板批次 B 全部开启游戏化并满足骨架约束（功能演示�
   const questionTypes = new Set(['quizChoice', 'fillBlank', 'sortable', 'matching']);
   const projects = new Map(PROJECT_TEMPLATES.map((meta) => [meta.id, meta.create()]));
 
-  // 全部 20 套内置模板均已开启游戏化（批次 A + 批次 B）
+  // 全部内置模板均已开启游戏化（批次 A + 批次 B）
   for (const meta of PROJECT_TEMPLATES) {
     const project = projects.get(meta.id)!;
     assert.equal(project.settings.game?.enabled, true, `${meta.id} 未开启游戏化`);

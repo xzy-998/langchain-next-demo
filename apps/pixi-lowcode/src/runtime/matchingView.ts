@@ -3,13 +3,20 @@
  * 支持点击选中配对、替换冲突连线、检查判定与重做重置。
  */
 
-import { Container, Graphics, Rectangle } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite } from 'pixi.js';
 import type { FederatedPointerEvent } from 'pixi.js';
 import { mixHex } from '@/shared/palette';
 import type { QuestionOutput } from '@/shared/questionSession';
 import type { MatchPair, MatchingNode } from '@/shared/types';
 import { clearContainer, createText, roundRectPath } from './draw';
+import {
+  buildPlayCardSkinSvg,
+  cordEndpointColors,
+  playCardSkinKey,
+  type PlayCardSkinInput,
+} from './playSkin';
 import { createQuestionController } from './questionUi';
+import { bindSkinSprite, createSkinSlot } from './skinSlot';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -57,6 +64,7 @@ function shuffledIndexes(count: number, seedText: string): number[] {
 export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
+  const skinSlot = createSkinSlot(ctx);
   const { width: W, height: H, style } = node;
   const hooks = (ctx.hooks ?? null) as ExtendedHooks | null;
   const editable = !ctx.editorMode;
@@ -365,6 +373,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     fillColor: string,
     borderColor: string,
     borderWidth: number,
+    tone: 'idle' | 'selected' | 'linked',
   ): void => {
     const x = side === 'left' ? leftX : rightX;
     const cardNode = new Container();
@@ -380,14 +389,52 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     }
     cardsLayer.addChild(cardNode);
 
+    // 纸签材质底图：靠列间距一侧带黄铜穿线孔，连线从孔心引出
+    const skinInput: PlayCardSkinInput = {
+      material: 'paper',
+      width: colW,
+      height: cardHeight,
+      radius: Math.min(style.radius, colW / 2, cardHeight / 2),
+      base: style.cardBg,
+      border: style.cardBorder,
+      accent: style.accent,
+      eyelet: side === 'left' ? 'right' : 'left',
+      seed: 41,
+    };
+    const skinTexture = skinSlot.get(
+      {
+        key: playCardSkinKey(skinInput),
+        svg: buildPlayCardSkinSvg(skinInput),
+        width: Math.max(4, Math.round(colW)),
+        height: Math.max(4, Math.round(cardHeight)),
+      },
+      () => {
+        rebuild();
+        ctx.requestRender();
+      },
+    );
+    if (skinTexture) {
+      const skinSprite = new Sprite();
+      bindSkinSprite(skinSprite, skinTexture, colW, cardHeight);
+      cardNode.addChild(skinSprite);
+    }
+
     const bg = new Graphics();
     roundRectPath(bg, 0, 0, colW, cardHeight, Math.min(style.radius, colW / 2, cardHeight / 2));
-    bg.fill({ color: fillColor });
+    if (skinTexture) {
+      // 有材质底图时仅叠加低透明度状态色，保留纸签原有底色与纹理
+      if (tone === 'selected') bg.fill({ color: style.activeColor, alpha: 0.52 });
+      else if (tone === 'linked') bg.fill({ color: borderColor, alpha: 0.1 });
+    } else {
+      bg.fill({ color: fillColor });
+    }
     bg.stroke({ color: borderColor, width: borderWidth, alignment: 0.5 });
     cardNode.addChild(bg);
 
     const padX = Math.max(10, Math.round(colW * 0.035));
-    const textW = Math.max(30, colW - padX * 2);
+    // 穿线孔一侧留出 5px 内缩，避免文字压到孔位
+    const textX = side === 'right' ? padX + 5 : padX;
+    const textW = Math.max(30, colW - padX * 2 - 5);
     let fontSize = Math.max(11, Math.min(style.fontSize, Math.round(cardHeight * 0.42), 22));
     const selectedHere = selected !== null && selected.side === side && selected.index === index;
     const label = createText(text || ' ', {
@@ -404,14 +451,15 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
       label.style.fontSize = fontSize;
       label.style.lineHeight = Math.round(fontSize * 1.3);
     }
-    label.position.set(padX, Math.max(3, (cardHeight - label.height) / 2));
+    label.position.set(textX, Math.max(3, (cardHeight - label.height) / 2));
     cardNode.addChild(label);
 
-    // 选中卡片左侧加重色条，增强可读性
+    // 选中卡片加重色条（放在远离穿线孔的外侧边），增强可读性
     if (selectedHere) {
       const accentBar = new Graphics();
       const barH = Math.max(12, cardHeight - 16);
-      roundRectPath(accentBar, 4, (cardHeight - barH) / 2, 4, barH, 2);
+      const barX = side === 'right' ? colW - 8 : 4;
+      roundRectPath(accentBar, barX, (cardHeight - barH) / 2, 4, barH, 2);
       accentBar.fill({ color: style.accent });
       cardNode.addChild(accentBar);
     }
@@ -422,21 +470,39 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     clearContainer(cardsLayer);
 
     // 连线绘制在卡片下层，避免遮挡文字
+    // 穿线孔圆心与皮肤底图保持一致，让细绳从孔位引出
+    const eyeletR = Math.max(3, Math.min(6, Math.round(Math.min(cardHeight * 0.17, 6))));
+    const eyeletInset = eyeletR + 0.6;
     links.forEach((link) => {
       const leftTop = rowTopOf(link.left);
       const rightTop = rowTopOf(link.right);
       if (leftTop >= columnsBottom - 0.5 || rightTop >= columnsBottom - 0.5) return;
-      const startX = leftX + colW;
+      const startX = leftX + colW - eyeletInset;
       const startY = leftTop + cardHeight / 2;
-      const endX = rightX;
+      const endX = rightX + eyeletInset;
       const endY = rightTop + cardHeight / 2;
-      const ctrlOffset = Math.max(18, colGap * 0.5);
+      const ctrlOffset = Math.max(18, colGap * 0.5 - eyeletInset);
       let color = style.accent;
       if (checked) color = isLinkCorrect(link) ? style.correctColor : style.wrongColor;
       const line = new Graphics();
-      line.moveTo(startX, startY);
-      line.bezierCurveTo(startX + ctrlOffset, startY, endX - ctrlOffset, endY, endX, endY);
-      line.stroke({ color, width: 2.5, cap: 'round', join: 'round' });
+      const drawCord = (): void => {
+        line.moveTo(startX, startY);
+        line.bezierCurveTo(startX + ctrlOffset, startY, endX - ctrlOffset, endY, endX, endY);
+      };
+      // 三遍描边：暗色底影 + 主色细绳 + 上缘高光
+      drawCord();
+      line.stroke({ color: mixHex(color, '#2A2117', 0.35), width: 4, cap: 'round', join: 'round', alpha: 0.28 });
+      drawCord();
+      line.stroke({ color, width: 2.4, cap: 'round', join: 'round' });
+      drawCord();
+      line.stroke({ color: mixHex(color, '#FFFFFF', 0.45), width: 1, cap: 'round', join: 'round', alpha: 0.45 });
+      // 两端黄铜穿线端子，与卡片孔位同心
+      const ends = cordEndpointColors(color);
+      for (const point of [{ x: startX, y: startY }, { x: endX, y: endY }]) {
+        line.circle(point.x, point.y, 3.6).fill({ color: ends.rim });
+        line.circle(point.x, point.y, 2.9).fill({ color: ends.fill });
+        line.circle(point.x - 0.8, point.y - 0.9, 1).fill({ color: ends.gloss, alpha: 0.6 });
+      }
       linesLayer.addChild(line);
     });
 
@@ -450,11 +516,14 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
       let fillColor = style.cardBg;
       let borderColor = style.cardBorder;
       let borderWidth = 1.5;
+      let tone: 'idle' | 'selected' | 'linked' = 'idle';
       if (isSelected) {
         fillColor = style.activeColor;
         borderColor = style.accent;
         borderWidth = 2;
+        tone = 'selected';
       } else if (link) {
+        tone = 'linked';
         if (checked) {
           borderColor = isLinkCorrect(link) ? style.correctColor : style.wrongColor;
           fillColor = mixHex(style.cardBg, borderColor, 0.07);
@@ -464,7 +533,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
         }
         borderWidth = 2;
       }
-      buildCardNode('left', leftIndex, pair?.left ?? '', rowTop, visibleH, fillColor, borderColor, borderWidth);
+      buildCardNode('left', leftIndex, pair?.left ?? '', rowTop, visibleH, fillColor, borderColor, borderWidth, tone);
     }
 
     for (let rightIndex = 0; rightIndex < rightOrder.length; rightIndex += 1) {
@@ -477,11 +546,14 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
       let fillColor = style.cardBg;
       let borderColor = style.cardBorder;
       let borderWidth = 1.5;
+      let tone: 'idle' | 'selected' | 'linked' = 'idle';
       if (isSelected) {
         fillColor = style.activeColor;
         borderColor = style.accent;
         borderWidth = 2;
+        tone = 'selected';
       } else if (link) {
+        tone = 'linked';
         if (checked) {
           borderColor = isLinkCorrect(link) ? style.correctColor : style.wrongColor;
           fillColor = mixHex(style.cardBg, borderColor, 0.07);
@@ -491,7 +563,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
         }
         borderWidth = 2;
       }
-      buildCardNode('right', rightIndex, pair?.right ?? '', rowTop, visibleH, fillColor, borderColor, borderWidth);
+      buildCardNode('right', rightIndex, pair?.right ?? '', rowTop, visibleH, fillColor, borderColor, borderWidth, tone);
     }
   };
 
@@ -676,6 +748,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     };
     view.dispose = () => {
       selected = null;
+      skinSlot.dispose();
     };
   } else {
     view.onEnter = () => {
@@ -683,7 +756,9 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
       rebuild();
     };
     view.onLeave = () => {};
-    view.dispose = () => {};
+    view.dispose = () => {
+      skinSlot.dispose();
+    };
   }
 
   return view;

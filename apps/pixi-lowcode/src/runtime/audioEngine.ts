@@ -5,6 +5,7 @@
  */
 
 import { SFX_CUE_SPECS, SFX_THEMES, type SfxNote, type SfxThemeName } from '@/shared/sfxPresets';
+import { getTemplateSfxCueSpec, getTemplateSfxProfile } from '@/shared/templateSfx';
 import type { SfxCueId, SoundSettings } from '@/shared/types';
 
 export interface AudioEngineDeps {
@@ -224,8 +225,10 @@ export class AudioEngine {
   play(cue: SfxCueId, opts: { gain?: number; pitchSemitones?: number; delayMs?: number; priority?: 1 | 2 | 3 } = {}): void {
     this.lastSoundAt = this.now();
     if (this.disposed || !this.unlocked || !this.ctx || this.muted || !this.settings.enabled) return;
-    const spec = SFX_CUE_SPECS[cue];
-    if (!spec) return;
+    const profile = getTemplateSfxProfile(this.settings.preset);
+    const baseSpec = SFX_CUE_SPECS[cue];
+    if (!baseSpec) return;
+    const spec = profile ? getTemplateSfxCueSpec(this.settings.preset, cue) : baseSpec;
     const resolved = this.resolveGain(cue, opts.gain);
     if (!resolved.enabled) return;
     const ctx = this.ctx;
@@ -260,8 +263,17 @@ export class AudioEngine {
     const voice: Voice = { priority, startedAt: ctx.currentTime, nodes: [], gains: [] };
     const themeSpec = SFX_THEMES[this.deps.theme?.() ?? 'standard']?.[cue];
 
-    // cue 级滤波：放在该次播出的子总线上
+    // cue 级滤波与模板音色滤波串联：音符与噪声依次经过 cue 滤波 → 音色滤波 → 总线
     let bus: AudioNode = this.sfxBus!;
+    let toneNode: BiquadFilterNode | null = null;
+    if (profile?.tone) {
+      toneNode = ctx.createBiquadFilter();
+      toneNode.type = profile.tone.type;
+      toneNode.frequency.setValueAtTime(clampNum(profile.tone.freq, 40, 18000), start);
+      toneNode.Q.value = profile.tone.q ?? 0.7;
+      toneNode.connect(this.sfxBus!);
+      bus = toneNode;
+    }
     let filterNode: BiquadFilterNode | null = null;
     const filterSpec = themeSpec?.filter ?? spec.filter;
     if (filterSpec) {
@@ -269,12 +281,14 @@ export class AudioEngine {
       filterNode.type = filterSpec.type;
       filterNode.frequency.setValueAtTime(clampNum(filterSpec.freq, 40, 18000), start);
       filterNode.Q.value = filterSpec.q ?? 0.7;
-      filterNode.connect(this.sfxBus!);
+      filterNode.connect(bus);
       bus = filterNode;
     }
-    const jitter = themeSpec?.jitterSemitones ?? spec.jitterSemitones;
+    const jitterBase = themeSpec?.jitterSemitones ?? baseSpec.jitterSemitones;
+    const jitter = clampNum(jitterBase * (profile?.jitterScale ?? 1), 0, 2);
     const semisTotal = resolved.pitch + (opts.pitchSemitones ?? 0);
     const jitterSemis = jitter > 0 ? (Math.random() * 2 - 1) * jitter : 0;
+    const noiseTarget = filterNode ?? toneNode;
 
     let maxEnd = 0;
     for (const note of spec.notes) {
@@ -282,7 +296,7 @@ export class AudioEngine {
       maxEnd = Math.max(maxEnd, note.startMs + note.durMs);
     }
     if (spec.noise) {
-      this.scheduleNoise(ctx, spec, voice, start, gain, filterNode);
+      this.scheduleNoise(ctx, spec, voice, start, gain, noiseTarget);
       maxEnd = Math.max(maxEnd, spec.noise.durMs);
     }
     this.voices.push(voice);

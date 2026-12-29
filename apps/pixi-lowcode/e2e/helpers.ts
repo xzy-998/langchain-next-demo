@@ -16,6 +16,21 @@ export function trackPageErrors(page: Page): string[] {
   return errors;
 }
 
+/** 展开底部控制条：控制条默认收起，仅显示角落小图标，点击小图标后展开；已展开时不做任何事 */
+export async function expandControls(page: Page, hostSelector = ''): Promise<void> {
+  const prefix = hostSelector ? `${hostSelector} ` : '';
+  const toggle = page.locator(`${prefix}.plc-controls-toggle`).first();
+  const bar = page.locator(`${prefix}.plc-controls`).first();
+  if ((await bar.count()) === 0) return;
+  const collapsed = await bar.evaluate((el) => el.classList.contains('is-collapsed'));
+  if (!collapsed) return;
+  // 先移动指针唤醒可能处于静止隐藏状态的界面，再点击角落小图标
+  await page.mouse.move(640, 450);
+  await toggle.click();
+  await expect(bar).not.toHaveClass(/is-collapsed/);
+  await page.waitForTimeout(120);
+}
+
 /** 从首页选择指定模板并进入编辑器，等待舞台画布就绪 */
 export async function openTemplateEditor(page: Page, title = '光合作用：把阳光变成养分'): Promise<void> {
   await page.goto('/');
@@ -35,8 +50,10 @@ export async function openPreview(page: Page): Promise<void> {
   await expect(page.locator('.preview-modal')).toBeVisible();
   await expect(page.locator('.preview-host .plc-root')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.preview-state')).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.locator('.plc-stage > canvas:not(.plc-annot-canvas)')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.preview-host .plc-stage > canvas:not(.plc-annot-canvas)')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(500);
+  // 预览默认收起底部控制条，测试中需要点击控制条按钮前先展开
+  await expandControls(page, '.preview-host');
 }
 
 /** 读取播放器当前页码显示文本（如 "1 / 8"） */

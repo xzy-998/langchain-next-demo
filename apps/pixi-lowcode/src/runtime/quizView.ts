@@ -4,11 +4,14 @@
  * 锁定后可「再做一次」不计分；判题结果写入项目变量供条件交互继续使用。
  */
 
-import { Container, Graphics, Rectangle, Text } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Text } from 'pixi.js';
+import { mixHex } from '@/shared/palette';
 import type { QuestionOutput } from '@/shared/questionSession';
 import type { QuizChoiceNode } from '@/shared/types';
 import { clearContainer } from './draw';
+import { buildPlayCardSkinSvg, playCardSkinKey, type PlayCardSkinInput } from './playSkin';
 import { createQuestionController } from './questionUi';
+import { bindSkinSprite, createSkinSlot } from './skinSlot';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -33,6 +36,7 @@ function drawCrossMark(g: Graphics, cx: number, cy: number, color: string): void
 export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
+  const skinSlot = createSkinSlot(ctx);
   const { width: W, height: H, style } = node;
   const pad = 30;
   const innerW = W - pad * 2;
@@ -162,12 +166,37 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
     radius: Math.min(15, rowH / 2 - 8),
   });
 
+  // 选项牌写实材质：统一的珐琅牌底图（按尺寸、圆角与样式色缓存），未就绪时退回纯色选项
+  const optionSkinInput = (rowH: number): PlayCardSkinInput => ({
+    material: 'enamel',
+    width: innerW,
+    height: rowH,
+    radius: Math.min(style.radius, rowH / 2),
+    base: style.optionBg,
+    border: style.cardBorder,
+    accent: style.accent,
+    seed: 23,
+  });
+  const optionSkinGeometry = (rowH: number): { w: number; h: number } => ({
+    w: Math.max(4, Math.round(innerW)),
+    h: Math.max(4, Math.round(rowH)),
+  });
+
   const buildOptions = (): void => {
     clearContainer(optionsLayer);
     const interactive = !ctx.editorMode;
     const phase = question.state().phase;
     const locked = phase === 'correct' || phase === 'revealed';
     const showFeedback = phase === 'wrong' || locked;
+    const skinInput = optionSkinInput(rowHeight);
+    const skinSize = optionSkinGeometry(rowHeight);
+    const optionTexture = skinSlot.get(
+      { key: playCardSkinKey(skinInput), svg: buildPlayCardSkinSvg(skinInput), width: skinSize.w, height: skinSize.h },
+      () => {
+        rebuild();
+        ctx.requestRender();
+      },
+    );
     node.options.forEach((option, index) => {
       const isSelected = selected[index];
       const showCorrect = showFeedback && option.correct;
@@ -196,11 +225,20 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       row.cursor = interactive && !locked ? 'pointer' : 'default';
       row.hitArea = new Rectangle(0, 0, innerW, rowHeight);
 
-      const bg = new Graphics();
       const r = Math.min(style.radius, rowHeight / 2);
+      const skinSprite = new Sprite();
+      skinSprite.visible = false;
+      skinSprite.eventMode = 'none';
+      const hasSkin = bindSkinSprite(skinSprite, optionTexture, innerW, rowHeight);
+      if (hasSkin) row.addChild(skinSprite);
+
+      const bg = new Graphics();
       bg.roundRect(0, 0, innerW, rowHeight, r);
       if (showCorrect || showWrong) {
         bg.fill({ color: bgColor, alpha: 0.14 });
+      } else if (hasSkin) {
+        // 有材质底图时只用半透明状态色叠加，保留珐琅牌层次
+        if (isSelected) bg.fill({ color: bgColor, alpha: 0.42 });
       } else {
         bg.fill({ color: bgColor });
       }
@@ -219,6 +257,10 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
       const badgeBg = new Graphics();
       badgeBg.circle(badge.x, badge.y, badge.radius);
       badgeBg.fill({ color: badgeColor, alpha: badgeAlpha });
+      // 珐琅圆徽：外圈深色包边 + 内圈高光 + 左上角光泽点，增强立体感
+      badgeBg.circle(badge.x, badge.y, badge.radius + 0.8).stroke({ color: mixHex(badgeColor, '#2A2117', 0.42), alpha: 0.42 * badgeAlpha, width: 1.4 });
+      badgeBg.circle(badge.x, badge.y, Math.max(2, badge.radius - 1.2)).stroke({ color: '#FFFFFF', alpha: 0.3 * badgeAlpha, width: 1.1 });
+      badgeBg.circle(badge.x - badge.radius * 0.32, badge.y - badge.radius * 0.34, Math.max(1.2, badge.radius * 0.24)).fill({ color: '#FFFFFF', alpha: 0.28 * badgeAlpha });
       if (showCorrect) {
         drawCheckMark(badgeBg, badge.x, badge.y, '#FFFFFF');
       } else if (showWrong) {
@@ -473,6 +515,9 @@ export function createQuizChoiceView(node: QuizChoiceNode, ctx: SceneBuildContex
     buildFooter();
   };
   rebuild();
+  view.dispose = () => {
+    skinSlot.dispose();
+  };
 
   /** 生成当前题目状态下的读屏文本，包含键盘作答说明、判题反馈、剩余次数、提示与解析 */
   view.accessibleText = (): string[] => {

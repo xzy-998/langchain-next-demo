@@ -1,5 +1,5 @@
 /**
- * 内置模板库：教学课件、功能演示与内容汇报三类共 20 套示例项目。
+ * 内置模板库：教学课件、功能演示、内容汇报与行业实务共 33 套示例项目，每套 30 页。
  * 元信息来自 meta.ts（首页轻量使用），本文件补充同步构建函数供测试与内部调用。
  */
 
@@ -26,6 +26,19 @@ import { createSeedPitchTemplate } from './seedPitch';
 import { createPythonBasicsTemplate } from './pythonBasics';
 import { createEditorOnboardingTemplate } from './editorOnboarding';
 import { createComponentGalleryTemplate } from './componentGallery';
+import { createQuarterlyReviewTemplate } from './quarterlyReview';
+import { createEvChargingResearchTemplate } from './evChargingResearch';
+import { createInvestmentPromotionTemplate } from './investmentPromotion';
+import { createJavascriptDomTemplate } from './javascriptDom';
+import { createSqlQueriesTemplate } from './sqlQueries';
+import { createSortingAlgorithmsTemplate } from './sortingAlgorithms';
+import { createLiveCommerceTemplate } from './liveCommerce';
+import { createEcommerceServiceTemplate } from './ecommerceService';
+import { createFirstAidCprTemplate } from './firstAidCpr';
+import { createFinancialStatementsTemplate } from './financialStatements';
+import { createContractReviewTemplate } from './contractReview';
+import { createLeanManufacturingTemplate } from './leanManufacturing';
+import { createTourGuideTemplate } from './tourGuide';
 
 export type { ProjectTemplateMeta, TemplateCategory, TemplateLevel, TemplateMeta } from './types';
 export { PROJECT_TEMPLATE_METAS } from './meta';
@@ -52,6 +65,19 @@ const FACTORIES: Record<string, () => Project> = {
   'python-basics': createPythonBasicsTemplate,
   'editor-onboarding': createEditorOnboardingTemplate,
   'component-gallery': createComponentGalleryTemplate,
+  'quarterly-review': createQuarterlyReviewTemplate,
+  'ev-charging-research': createEvChargingResearchTemplate,
+  'investment-promotion': createInvestmentPromotionTemplate,
+  'javascript-dom': createJavascriptDomTemplate,
+  'sql-queries': createSqlQueriesTemplate,
+  'sorting-algorithms': createSortingAlgorithmsTemplate,
+  'live-commerce': createLiveCommerceTemplate,
+  'ecommerce-service': createEcommerceServiceTemplate,
+  'first-aid-cpr': createFirstAidCprTemplate,
+  'financial-statements': createFinancialStatementsTemplate,
+  'contract-review': createContractReviewTemplate,
+  'lean-manufacturing': createLeanManufacturingTemplate,
+  'tour-guide': createTourGuideTemplate,
 };
 
 export const PROJECT_TEMPLATES: ProjectTemplateMeta[] = PROJECT_TEMPLATE_METAS.map((meta) => {

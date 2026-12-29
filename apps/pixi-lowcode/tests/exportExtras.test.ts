@@ -165,14 +165,14 @@ test('analyzeExportSize 计算运行时、项目序列化与其他开销，负�
   assert.equal(analyzeExportSize(project, total, runtimeCode).totalBytes, total);
 });
 
-test('analyzeExportSize 在总大小超 2MB、单个素材超 300KB 时给出警告', () => {
+test('analyzeExportSize 在总大小超 4MB、单个素材超 300KB 时给出警告', () => {
   const project = makeAnalysisProject();
   const total = EXPORT_TOTAL_WARN_BYTES + 1;
   const breakdown = analyzeExportSize(project, total, 'runtime');
   const allWarnings = breakdown.warnings.join('\n');
 
   assert.ok(breakdown.warnings.length >= 4);
-  assert.ok(breakdown.warnings.some((warning) => warning.includes('超过 2 MB') && warning.includes(formatBytes(total))));
+  assert.ok(breakdown.warnings.some((warning) => warning.includes('超过 4.0 MB') && warning.includes(formatBytes(total))));
   assert.ok(breakdown.warnings.some((warning) => warning.includes('大型背景音乐') && warning.includes('350.0 KB')));
   assert.ok(breakdown.warnings.some((warning) => warning.includes('大型照片') && warning.includes('400.0 KB')));
   assert.ok(!breakdown.warnings.some((warning) => warning.includes('背景图') && warning.includes('体积偏大')));

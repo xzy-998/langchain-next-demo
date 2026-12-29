@@ -2,7 +2,7 @@
  * 可访问性、reduced-motion 与性能档位端到端用例：
  * 把带游戏化与转场配置的项目经 buildExportHtml 打成独立 HTML，以 file:// 打开，覆盖——
  * 1) reducedMotion → calm 档无粒子、转场 ≤150ms、CSS 过渡关闭；?motion=off 立即切页且结算直达行动幕；?motion=full 覆盖系统偏好；
- * 2) 键盘全流程（Tab 焦点环、数字键答题、M 静音、Space 跳过转场、R 结算 / Space 跳过 / Enter 重开）、音量滑块持久化、触控 ≥44px 与对比度；
+ * 2) 键盘全流程（Tab 焦点环、数字键答题、M 静音、Space 跳过转场、R 结算 / Space 跳过 / Enter 重开）、右下角音量坞悬浮展开与音量滑块持久化、触控 ≥44px 与对比度；
  * 3) ?debug=perf 面板与 __plcPerf 各档位系数、?perf=low 初始档位、?sfx=off / ?hud=off 临时关闭；
  * 4) .plc-sr-hud 里程碑播报 ≥400ms 节流与最新优先、引导气泡按钮尺寸与回车推进、off 档下引导静态显示。
  */
@@ -320,8 +320,26 @@ test.describe('可访问性、动效档位与性能', () => {
     expect(readyAt).toBeGreaterThan(0);
     expect(readyAt).toBeLessThanOrEqual(1500);
 
-    // 初始焦点在播放器根元素，Tab 到首个控件（上一页）并显示可见焦点环
+    // 底部控制条默认收起：角落切换小按钮是唯一可见入口，Tab 首先聚焦它并显示可见焦点环
+    await expect(page.locator('.plc-controls')).toHaveClass(/is-collapsed/);
+    await expect(page.locator('.plc-controls')).not.toBeVisible();
     await expect.poll(async () => page.evaluate(() => document.activeElement?.classList.contains('plc-root') ?? false)).toBe(true);
+    await page.keyboard.press('Tab');
+    const toggleFocus = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return { cls: '', outline: 'none', outlineWidth: '0px' };
+      const cs = getComputedStyle(el);
+      return { cls: el.className, outline: cs.outlineStyle, outlineWidth: cs.outlineWidth };
+    });
+    expect(toggleFocus.cls).toContain('plc-controls-toggle');
+    expect(toggleFocus.outline).not.toBe('none');
+    expect(parseFloat(toggleFocus.outlineWidth)).toBeGreaterThanOrEqual(2);
+
+    // 回车通过小按钮展开控制条，Tab 到首个可用控件（第一页上一页禁用被跳过）并显示可见焦点环
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.plc-controls')).not.toHaveClass(/is-collapsed/);
+    await expect(page.locator('.plc-controls')).toBeVisible();
+    await expect(page.locator('.plc-controls-toggle')).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('Tab');
     const focusInfo = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
@@ -343,6 +361,14 @@ test.describe('可访问性、动效档位与性能', () => {
     const vol = page.locator('.plc-hud-vol');
     await expect(vol).toHaveAttribute('aria-label', '音量');
     await expect(vol).toHaveAttribute('aria-valuetext', '60%');
+    // 右下角音量坞：顶栏只留「结算」；收起时只显示小喇叭图标，悬浮后向左展开滑块
+    await expect(page.locator('.plc-sound-dock')).toBeVisible();
+    await expect(page.locator('.plc-hud-settings')).not.toContainText('静音');
+    await expect(page.locator('.plc-hud-mute')).toHaveAttribute('aria-pressed', 'false');
+    expect(await vol.evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+    await page.locator('.plc-sound-btn').hover();
+    await expect(vol).toBeVisible();
+    await expect.poll(async () => (await vol.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
     await vol.evaluate((el) => {
       const input = el as HTMLInputElement;
       input.value = '40';
@@ -358,6 +384,10 @@ test.describe('可访问性、动效档位与性能', () => {
     await waitBoot(page);
     await expect(page.locator('.plc-hud-vol')).toHaveValue('40');
     await expect(page.locator('.plc-hud-vol')).toHaveAttribute('aria-valuetext', '40%');
+    // 刷新后控制条回到默认收起状态，再点角落小按钮展开继续后续触控尺寸校验
+    await expect(page.locator('.plc-controls')).toHaveClass(/is-collapsed/);
+    await page.locator('.plc-controls-toggle').click();
+    await expect(page.locator('.plc-controls')).not.toHaveClass(/is-collapsed/);
 
     // 数字键答题（焦点在根元素）：答对后读屏详情追加游戏状态摘要
     await page.locator('.plc-root').focus();
@@ -377,10 +407,24 @@ test.describe('可访问性、动效档位与性能', () => {
     });
     expect(storedMute).toBe(true);
 
-    // 触控目标：控制条按钮、页码按钮、HUD 按钮与音量滑块均 ≥44×44 CSS px
+    // 等待控制条展开过渡（缩放 0.96 → 1）结束，避免过渡过程中的瞬时宽度小于 44px
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const el = document.querySelector('.plc-controls .plc-btn');
+          return el ? el.getBoundingClientRect().width : 0;
+        }),
+      )
+      .toBeGreaterThanOrEqual(44);
+
+    // 悬浮小喇叭展开音量滑块，使滑块以展开尺寸参与触控目标校验
+    await page.locator('.plc-sound-btn').hover();
+    await expect.poll(async () => (await page.locator('.plc-hud-vol').boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+
+    // 触控目标：控制条按钮、页码按钮、HUD 结算按钮、音量坞小喇叭与音量滑块均 ≥44×44 CSS px
     const boxes = await page.evaluate(() => {
       const result: { sel: string; w: number; h: number }[] = [];
-      for (const sel of ['.plc-controls .plc-btn', '.plc-page-btn', '.plc-hud-btn', '.plc-hud-vol']) {
+      for (const sel of ['.plc-controls .plc-btn', '.plc-page-btn', '.plc-hud-btn', '.plc-sound-btn', '.plc-hud-vol']) {
         document.querySelectorAll(sel).forEach((el) => {
           const rect = el.getBoundingClientRect();
           result.push({ sel, w: rect.width, h: rect.height });

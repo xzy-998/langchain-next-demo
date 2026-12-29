@@ -1,9 +1,12 @@
 /**
  * 内置模板：At the Airport：机场出行英语情景课
  * 旅行海报 / 登机牌视觉：海军蓝 #132B3E、珊瑚橙 #F25C3D、米白登机牌卡片与薄荷绿点缀；
- * 11 页结构：封面登机牌 → 词汇翻卡与配对 → 三幕值机对话 → 登机牌信息表 → 安检情景（对话补全 / 流程排序 / 情景热点 / 词汇翻卡 / 听力小测 / 计时）
+ * 30 页结构：封面登机牌 → 词汇翻卡与配对 → 三幕值机对话 → 登机牌信息表 → 安检情景（对话补全 / 流程排序 / 情景热点 / 词汇翻卡 / 听力小测 / 计时）
  * → 登机与广播（广播句式标签页 / 英文提示配对 / 自评滑块 + 动态文本 / 掌握度柱状图 / 登机口插画）
  * → 行程时间线与口语打卡 → 角色扮演挑战 → 随堂检测 → 到达与转机（情景对话 / 对话排序 / 登机牌补全 / 转机小测 / 课堂流程步骤条 / 分层口语作业）
+ * → 第 05 章闯关游戏厅（打地鼠算术 / 值机流程排序 / 行李称重滑块 / 登机四步连点 / 单词翻牌记忆）
+ * → 第 06 章情境任务站（值机对话补全 / 安检提示配对 / 登机口广播听辨 / 入境问答 / 机场咖啡店）
+ * → 第 07 章拓展与复盘（航班时刻推算 / 机场礼仪 / 广播跟读打卡 / 全课复盘路线 / 高频句速查 / 自评护照）
  * → 课堂小结。内嵌原创 SVG 插画与 WAV 提示音，中英双语标注，登机牌与数据均为教学示例。
  */
 
@@ -555,14 +558,14 @@ function buildBoardingPassCard(): GroupNode {
 
 function buildCoverPage(): Page {
   const p = page(
-    'air-cover', '封面',
+    'air-cover', '登机口启程',
     { type: 'gradient', color: C.navyDeep, color2: '#1A3F57', angle: 135 },
     { type: 'fade', duration: 520, easing: 'easeOutCubic' },
   );
 
   // 底层装饰
   const haloRing = shape('ellipse', {
-    id: 'cv-halo-ring', name: '背景装饰圆环', x: 1480, y: 40, width: 500, height: 500,
+    id: 'cv-halo-ring', name: '背景装饰圆环', x: 1440, y: 70, width: 460, height: 460,
     fill: { type: 'none' }, stroke: { color: C.coral, width: 2, opacity: 0.2 },
   });
   const mintDot = shape('ellipse', {
@@ -591,7 +594,7 @@ function buildCoverPage(): Page {
   });
   const desc = t({
     id: 'cv-desc', name: '课程简介', x: 122, y: 436, width: 800, height: 120,
-    text: '从值机、安检到登机与到达，用 11 页互动情景，把机场里最常用的英文一次说清楚，让每一次出发都更从容。',
+    text: '从值机、安检到登机与到达，用 30 页互动情景，把机场里最常用的英文一次说清楚，让每一次出发都更从容。',
     style: { fontSize: 26, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.8, wrap: true },
   });
 
@@ -621,7 +624,7 @@ function buildCoverPage(): Page {
   interact(startBtn, 'click', [act.goto('air-vocab')]);
 
   const hint = t({
-    id: 'cv-hint', name: '操作提示', x: 544, y: 716, width: 420, height: 40, text: '点击开始 · 共 11 页 · 约 45 分钟',
+    id: 'cv-hint', name: '操作提示', x: 544, y: 716, width: 420, height: 40, text: '点击开始 · 共 30 页 · 约 83 分钟',
     style: { fontSize: 20, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
   });
 
@@ -668,11 +671,13 @@ function buildCoverPage(): Page {
   const routePlane = icon({
     id: 'cv-route-plane', name: '航线纸飞机', x: 1744, y: 974, width: 40, height: 40, icon: 'send', color: C.mint, strokeWidth: 2,
   });
+  const num = pageNum('cv-num', '01 / 30', C.onDarkMuted);
 
-  add(p, haloRing, mintDot, coralDot, kicker, title, passCard, sub, desc, ...chips, startBtn, hint, coverNote, coverFlip, audioBtn, fullBtn, startTip, audioTip, routeLabel, ...routeDashes, routePlane);
+  add(p, haloRing, mintDot, coralDot, kicker, num, title, passCard, sub, desc, ...chips, startBtn, hint, coverNote, coverFlip, audioBtn, fullBtn, startTip, audioTip, routeLabel, ...routeDashes, routePlane);
 
   // 入场节奏：先标题，再登机牌，随后副标题与按钮
   animate(kicker, 'fadeIn', { startMode: 'delay', delay: 0, duration: 480 });
+  animate(num, 'fadeIn', { startMode: 'delay', delay: 0, duration: 420 });
   animate(title, 'riseIn', { duration: 620 });
   animate(passCard, 'slideInRight', { startMode: 'withPrev', delay: 120, duration: 700 });
   animate(sub, 'riseIn', { duration: 480 });
@@ -711,8 +716,8 @@ function buildCoverPage(): Page {
   richNotes(p, {
     opening: true,
     minutes: 1,
-    script: '欢迎来到「At the Airport」机场出行英语情景课。先带学生看右侧这张示例登机牌：航司 SKYWAY、航班号 EN-2026、目的地 LONDON、登机口 Gate B12、登机时间 08:40、座位 18A（信息为教学示意）。本课共 11 页，约 45 分钟，从词汇、值机对话、安检情景、登机广播到到达与转机，一步一步学会机场出行高频表达。请学生猜一猜 Gate 和 Boarding time 分别是什么意思，再点击右侧翻卡核对「三看」，然后点击「Start your journey」进入词汇登机牌页；也可按 F 键全屏演示、点击「播放提示音」试听课堂提示音，双击登机牌同样会播放提示音。',
-    goal: '认识本课主题与登机牌关键字段，明确 11 页学习路线与课堂操作方式。',
+    script: '欢迎来到「At the Airport」机场出行英语情景课。先带学生看右侧这张示例登机牌：航司 SKYWAY、航班号 EN-2026、目的地 LONDON、登机口 Gate B12、登机时间 08:40、座位 18A（信息为教学示意）。本课共 30 页，约 83 分钟，从词汇、值机对话、安检情景、登机广播到到达与转机，一步一步学会机场出行高频表达。请学生猜一猜 Gate 和 Boarding time 分别是什么意思，再点击右侧翻卡核对「三看」，然后点击「Start your journey」进入词汇登机牌页；也可按 F 键全屏演示、点击「播放提示音」试听课堂提示音，双击登机牌同样会播放提示音。',
+    goal: '认识本课主题与登机牌关键字段，明确 30 页学习路线与课堂操作方式。',
     points: [
       '登机牌六个字段：Flight 航班号、Destination 目的地、Gate 登机口、Boarding time 登机时间、Seat 座位、Status 航班状态。',
       '本课路线：词汇登机牌 → 值机对话 → 信息读取 → 安检情景 → 登机与广播 → 行程时间线 → 角色扮演 → 随堂检测 → 到达与转机 → 课堂小结。',
@@ -722,7 +727,7 @@ function buildCoverPage(): Page {
     answer: 'Gate 是登机口，Boarding time 是开始登机的时间；08:40 开始登机，并不是飞机起飞时间。',
     operation: '点击「播放提示音」试听，双击登机牌卡片也可播放；点击翻卡查看「三看」要点；点击「全屏演示」或按 F 键进入全屏；再点「Start your journey」进入第 2 页。',
     transition: '接下来进入第 2 页「词汇登机牌」，先翻卡认识 6 个高频词，再用连线配对巩固。',
-    board: '本课 11 页 · 约 45 分钟；登机牌三看：Flight 航班号 · Gate 登机口 · Boarding time 登机时间。',
+    board: '本课 30 页 · 约 83 分钟；登机牌三看：Flight 航班号 · Gate 登机口 · Boarding time 登机时间。',
   });
   return p;
 }
@@ -774,7 +779,7 @@ function buildVocabPage(): Page {
   );
 
   const kicker = pageKicker('voc-kicker', '词汇登机牌 · WORD BOARDING PASS', C.coralInk, 900);
-  const num = pageNum('voc-num', '02 / 11', C.muted);
+  const num = pageNum('voc-num', '02 / 30', C.muted);
   const title = pageTitle('voc-title', '六个高频词，翻卡记住它', C.navy);
   const sub = pageSub('voc-sub', '点击卡片翻面：正面英文，背面音标、中文释义与例句；鼠标移入卡片会轻轻上浮。右侧把英文和中文释义配对。', C.body, 1480);
 
@@ -820,7 +825,7 @@ function buildVocabPage(): Page {
     ],
     shuffleRight: true, mode: 'click', variableName: 'quiz_match',
     explanation: 'boarding pass 登机牌；passport 护照；gate 登机口；luggage 行李。',
-    correctText: '配对全部正确！', wrongText: '有配对不正确，再检查一下吧。',
+    correctText: '机场配对全对！', wrongText: '有配对不正确，再检查一下吧。',
     style: {
       promptColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
       activeColor: C.coralPale, correctColor: C.ok, wrongColor: C.err, accent: C.coral,
@@ -966,7 +971,7 @@ function buildDialoguePage(): Page {
   );
 
   const kicker = pageKicker('dlg-kicker', '值机对话 · AT THE CHECK-IN DESK', C.mint, 1000);
-  const num = pageNum('dlg-num', '03 / 11', C.onDarkMuted);
+  const num = pageNum('dlg-num', '03 / 30', C.onDarkMuted);
   const title = pageTitle('dlg-title', '三幕情景对话：从值机到登机', C.onDark, 1320);
   const sub = pageSub('dlg-sub', '点击上方按钮或按键盘 1 / 2 / 3 切换 值机 / 安检 / 登机 三幕；点击右侧高频句型热点，查看用法与替换说法。', C.onDarkSoft, 1460);
 
@@ -1111,7 +1116,7 @@ function buildInfoPage(): Page {
   );
 
   const kicker = pageKicker('info-kicker', '信息读取 · READ YOUR BOARDING PASS', C.coralInk, 1000);
-  const num = pageNum('info-num', '04 / 11', C.muted);
+  const num = pageNum('info-num', '04 / 30', C.muted);
   const title = pageTitle('info-title', '读懂登机牌：6 个关键信息', C.navy, 1320);
   const sub = pageSub('info-sub', '把表格和登机牌对照着读：先看航班号和目的地，再核对登机口、登机时间、座位与状态。', C.body, 1420);
 
@@ -1273,7 +1278,7 @@ function buildTimelinePage(): Page {
   );
 
   const kicker = pageKicker('tl-kicker', '行程时间线 · YOUR AIRPORT JOURNEY', C.mint, 1000);
-  const num = pageNum('tl-num', '07 / 11', C.onDarkMuted);
+  const num = pageNum('tl-num', '07 / 30', C.onDarkMuted);
   const title = pageTitle('tl-title', '机场四步走：从值机到登机', C.onDark, 1320);
   const sub = pageSub('tl-sub', '用 First / Then / After that / Finally 把四个步骤串成一段行程；完成口语打卡，进度条会一步步前进。', C.onDarkSoft, 1450);
 
@@ -1527,7 +1532,7 @@ function buildRoleplayPage(): Page {
   );
 
   const kicker = pageKicker('rp-kicker', '角色扮演 · ROLE PLAY CHALLENGE', C.coralInk, 1000);
-  const num = pageNum('rp-num', '08 / 11', C.muted);
+  const num = pageNum('rp-num', '08 / 30', C.muted);
   const title = pageTitle('rp-title', '轮到你了：4 个登机任务挑战', C.navy, 1300);
   const sub = pageSub('rp-sub', '点击任务按钮完成挑战；每完成一项，已完成数 +1。全部完成即可领取起飞徽章。', C.body, 1250);
 
@@ -1748,13 +1753,13 @@ function buildRoleplayPage(): Page {
 
 function buildQuizPage(): Page {
   const p = page(
-    'air-quiz', '随堂检测',
+    'air-quiz', '登机小测',
     { type: 'gradient', color: '#F7F1E6', color2: '#EFE4D3', angle: 150 },
     { type: 'wipe', duration: 520, easing: 'easeInOutCubic' },
   );
 
-  const kicker = pageKicker('qz-kicker', '随堂检测 · QUICK CHECK', C.coralInk, 900);
-  const num = pageNum('qz-num', '09 / 11', C.muted);
+  const kicker = pageKicker('qz-kicker', '登机小测 · FLIGHT CHECK', C.coralInk, 900);
+  const num = pageNum('qz-num', '09 / 30', C.muted);
   const title = pageTitle('qz-title', '登机前，先过一遍英语小测', C.navy, 1300);
   const sub = pageSub('qz-sub', '限时 60 秒：独立完成两道选择题，点击选项即可看到即时反馈与解析。', C.body, 1220);
 
@@ -1915,7 +1920,7 @@ const SUMMARY_CARDS: SummaryCardSpec[] = [
 
 function buildSummaryPage(): Page {
   const p = page(
-    'air-summary', '课堂小结',
+    'air-summary', '航程复盘',
     { type: 'gradient', color: '#091A27', color2: '#163B52', angle: 140 },
     { type: 'cube', duration: 620, easing: 'easeInOutCubic' },
   );
@@ -1932,12 +1937,12 @@ function buildSummaryPage(): Page {
     fill: { type: 'none' }, stroke: { color: C.coral, width: 2, opacity: 0.18 },
   });
   const ringSmall = shape('ellipse', {
-    id: 'sum-ring-small', name: '背景装饰小圆环', x: 1040, y: 960, width: 180, height: 180,
+    id: 'sum-ring-small', name: '背景装饰小圆环', x: 1040, y: 900, width: 180, height: 180,
     fill: { type: 'none' }, stroke: { color: C.mint, width: 2, opacity: 0.16 },
   });
 
   const kicker = pageKicker('sum-kicker', '课堂小结 · WRAP-UP', C.mint, 900);
-  const num = pageNum('sum-num', '11 / 11', C.onDarkMuted);
+  const num = pageNum('sum-num', '30 / 30', C.onDarkMuted);
   const title = pageTitle('sum-title', '带这三句话，从容出发', C.onDark, 1340);
   const sub = pageSub('sum-sub', '三张句型速记卡，把机场最常用的礼貌表达装进口袋，再按课堂流程完成四段活动与课后作业。', C.onDarkSoft, 1300);
 
@@ -2040,7 +2045,7 @@ function buildSummaryPage(): Page {
   });
   const bottomNote = t({
     id: 'sum-bottom-note', name: '课程信息与离线说明', x: 120, y: 978, width: 1680, height: 30,
-    text: 'At the Airport · 共 11 页 · 约 45 分钟 · 全课含原创插画与提示音，支持离线导出 HTML 与全屏演示，导出后也可发给学生课后复习，建议 2 人一组轮换角色。',
+    text: 'At the Airport · 共 30 页 · 约 83 分钟 · 全课含原创插画与提示音，支持离线导出 HTML 与全屏演示，导出后也可发给学生课后复习，建议 2 人一组轮换角色。',
     style: { fontSize: 18, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
   });
 
@@ -2083,14 +2088,14 @@ function buildSummaryPage(): Page {
       'Could you...? 礼貌请求，回答 Sure. / Of course.',
       'Here you are. 递出物品，同义 Here you go.；对方常答 Thank you.',
       'May I see...? 请出示证件，回答 Here you are.；登机前核对航班号、登机口与时间。',
-      '全课 11 页覆盖：词汇、对话、信息、安检、广播、时间线、角色扮演、检测、到达与作业。',
+      '全课 30 页覆盖：词汇、对话、信息、安检、广播、时间线、角色扮演、检测、到达与作业。',
       '课后作业三档：基础跟读录音、提高对话表演、挑战英文播报。',
     ],
     question: '用 Could you...?、Here you are.、May I see...? 三句话编一段机场对话，你会怎么说？',
     answer: 'May I see your passport, please? — Here you are. — Could you tell me where Gate B12 is? — Go straight and turn left. Enjoy your flight!',
     operation: '点击三张卡片右上角热点查看更多例句，双击热点播放提示音；点击「再次练习」回第 8 页，「回到封面」回第 1 页，「重新开始」或按 R 键重置全部变量。',
     transition: '本课到此结束。课后请按分层作业要求完成录音、对话表演或英文播报，下次课带来分享。',
-    board: 'Could you...? · Here you are. · May I see...?；全课 11 页、约 45 分钟。',
+    board: 'Could you...? · Here you are. · May I see...?；全课 30 页、约 83 分钟。',
   });
   return p;
 }
@@ -2105,7 +2110,7 @@ function buildSecurityPage(): Page {
   );
 
   const kicker = pageKicker('sec-kicker', '安检情景 · SECURITY CHECK', C.mint, 900);
-  const num = pageNum('sec-num', '05 / 11', C.onDarkMuted);
+  const num = pageNum('sec-num', '05 / 30', C.onDarkMuted);
   const title = pageTitle('sec-title', '过安检：听懂指令，从容通过', C.onDark, 1340);
   const sub = pageSub('sec-sub', '先看安检情景图，点热点认识 4 个关键动作；再补全对话、排好流程、翻卡记词并完成小测，点「查看小测结果」核对三项闯关。', C.onDarkSoft, 1340);
 
@@ -2248,7 +2253,7 @@ function buildSecurityPage(): Page {
     orientation: 'vertical', shuffle: true, variableName: 'sec_sort',
     explanation: '先排队准备，再取物脱外套，行李过机，最后过门取回。',
     correctText: '排序正确！安检流程记清楚了。',
-    wrongText: '顺序还不对，想想哪一步应该先做。',
+    wrongText: '流程先后没排对，再理一理步骤。',
     style: {
       promptColor: C.onDark, itemBg: '#123A47', itemBorder: '#2E6272', itemTextColor: '#E4EEF3',
       activeBg: '#1D5261', activeBorder: C.mint, correctColor: '#5FE0A8', wrongColor: '#FF9B82',
@@ -2429,7 +2434,7 @@ function buildBoardingPage(): Page {
   );
 
   const kicker = pageKicker('brd-kicker', '登机与广播 · BOARDING & ANNOUNCEMENTS', C.coralInk, 1000);
-  const num = pageNum('brd-num', '06 / 11', C.muted);
+  const num = pageNum('brd-num', '06 / 30', C.muted);
   const title = pageTitle('brd-title', '登机与广播：听懂机场的每一次提醒', C.navy, 1360);
   const sub = pageSub('brd-sub', '切换 4 种常见广播句式，配对英文提示与中文含义，拖动滑块为自己打分，再看图认识 B12 登机口，最后看柱状图查漏补缺。', C.body, 1500);
 
@@ -2491,7 +2496,7 @@ function buildBoardingPage(): Page {
     ],
     shuffleRight: true, mode: 'click', variableName: 'brd_match',
     explanation: 'boarding 登机；final call 最后召集；delayed 延误；gate change 登机口变更。',
-    correctText: '配对全部正确！广播句式听懂了。',
+    correctText: '机场配对全对！广播句式听懂了。',
     wrongText: '有配对不正确，再听一遍广播关键词。',
     style: {
       promptColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
@@ -2696,7 +2701,7 @@ function buildArrivalPage(): Page {
   );
 
   const kicker = pageKicker('arr-kicker', '到达与转机 · ARRIVAL & DEPARTURE', C.mintDeep, 1000);
-  const num = pageNum('arr-num', '10 / 11', C.muted);
+  const num = pageNum('arr-num', '10 / 30', C.muted);
   const title = pageTitle('arr-title', '顺利抵达：入境、转机与课后作业', C.navy, 1360);
   const sub = pageSub('arr-sub', '切换到达与转机两段情景对话，完成登机牌补全、对话排序与转机小测，最后查看课堂流程并领取分层口语作业，用英文顺利通关，自信出发。', C.body, 1520);
 
@@ -3063,13 +3068,2648 @@ function buildArrivalPage(): Page {
     question: '在转机柜台，工作人员问 Are you transferring? 你应该怎么回答？',
     answer: 'Yes, I am transferring to EN-3088. 然后按工作人员指引跟随 Transfer 指示牌前往 B15 登机口；如有疑问可问 Do I need to check in again?',
     operation: '点击「到达 / 转机」切换对话；完成登机牌填空与对话排序；完成转机小测；点击流程步骤条回顾环节；点「完成打卡」查看反馈；点「提示音 / 停止」或按 S 试听与停止；按 R 重置本页。',
-    transition: '下一站进入第 11 页「课堂小结」，回看四段学习旅程与课后任务，并可直接回到封面重新开课。',
+    transition: '下一站进入第 30 页「课堂小结」，回看四段学习旅程与课后任务，并可直接回到封面重新开课。',
     board: 'arrival 到达 · transfer 转机 · passport 护照 · luggage 行李 · Transfer sign 转机指示牌 · Gate B15。',
   });
   return p;
 }
 
-/** 创建「At the Airport：机场出行英语情景课」内置模板项目（11 页，1920×1080） */
+// ---------------------------------------------------------------- 扩充章节（第 11–29 页）：通用构建助手
+
+/** 扩充页统一卡片底板（按位置传底色、描边、圆角与投影） */
+function extCard(
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fill: string = C.paper,
+  stroke: string = C.line,
+  radius = 24,
+  shadow: typeof shadowLight = shadowLight,
+): ShapeNode {
+  return shape('roundRect', {
+    id, name: `${id} 卡片底板`, x, y, width, height, radius,
+    fill: { type: 'solid', color: fill },
+    stroke: { color: stroke, width: 2 },
+    shadow,
+  });
+}
+
+/** 扩充页胶囊标签（带底色与圆角） */
+function extChip(id: string, text: string, x: number, y: number, width: number, height: number, bg: string, color: string, fontSize = 20): TextNode {
+  return t({
+    id, name: `胶囊标签 · ${text.slice(0, 12)}`, x, y, width, height, text,
+    style: { fontSize, fontWeight: 700, color, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+    background: { type: 'solid', color: bg }, padding: 8, radius: height / 2,
+  });
+}
+
+/** 扩充页小标题文字 */
+function extLabel(id: string, text: string, x: number, y: number, width: number, color: string, fontSize = 20, height = 32): TextNode {
+  return t({
+    id, name: `小标题 · ${text.slice(0, 12)}`, x, y, width, height, text,
+    style: { fontSize, fontWeight: 700, color, letterSpacing: 2, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+}
+
+/** 扩充页小号动作按钮 */
+function extActionBtn(
+  id: string, label: string, x: number, y: number, width: number, height: number,
+  bg: string, hover: string, textColor: string, icon = 'arrowRight', fontSize = 21,
+): ButtonNode {
+  return btn({
+    id, name: `${label}按钮`, x, y, width, height, label, icon, iconPosition: 'right', hoverEffect: 'lift',
+    style: { background: bg, hoverBackground: hover, textColor, fontSize, fontWeight: 700, radius: height / 2, borderColor: bg, borderWidth: 0, paddingX: 18 },
+  });
+}
+
+/** 扩充页页头（眉标 / 页码 / 主标题 / 导语） */
+function extHeader(
+  prefix: string, numText: string, kicker: string, title: string, sub: string,
+  options: { dark?: boolean; titleWidth?: number } = {},
+): { kicker: TextNode; num: TextNode; title: TextNode; sub: TextNode } {
+  const dark = options.dark === true;
+  return {
+    kicker: pageKicker(`${prefix}-kicker`, kicker, dark ? C.mint : C.coralInk, 1100),
+    num: pageNum(`${prefix}-num`, numText, dark ? C.onDarkMuted : C.muted),
+    title: pageTitle(`${prefix}-title`, title, dark ? C.onDark : C.navy, options.titleWidth ?? 1360),
+    sub: pageSub(`${prefix}-sub`, sub, dark ? C.onDarkSoft : C.body, 1500),
+  };
+}
+
+/** 扩充页页头入场：眉标 → 标题 → 导语同属首拍，首屏约 520ms 完成 */
+function extEnterHeader(header: { kicker: TextNode; title: TextNode; sub: TextNode }): void {
+  animate(header.kicker, 'fadeIn', { startMode: 'delay', delay: 0, duration: 480 });
+  animate(header.title, 'riseIn', { startMode: 'delay', delay: 0, duration: 540 });
+  animate(header.sub, 'fadeIn', { startMode: 'delay', delay: 0, duration: 420 });
+}
+
+/** 扩充页底部导航：上一页 / 下一页（自动绑定 gotoPage） */
+function extNav(
+  prefix: string, prevLabel: string, prevPageId: string, nextLabel: string, nextPageId: string,
+  options: { dark?: boolean; nextTone?: NavTone } = {},
+): { prevBtn: ButtonNode; nextBtn: ButtonNode } {
+  const dark = options.dark === true;
+  const prevBtn = navBtn({ id: `${prefix}-prev`, label: prevLabel, x: 120, y: 930, width: 330, icon: 'arrowLeft', tone: dark ? 'darkGhost' : 'light' });
+  interact(prevBtn, 'click', [act.goto(prevPageId)]);
+  const nextBtn = navBtn({ id: `${prefix}-next`, label: nextLabel, x: 1430, y: 930, width: 370, icon: 'arrowRight', iconPosition: 'right', tone: options.nextTone ?? (dark ? 'coral' : 'navy') });
+  interact(nextBtn, 'click', [act.goto(nextPageId)]);
+  return { prevBtn, nextBtn };
+}
+
+/** 扩充页「重新开始」按钮：重置指定变量并重播本页 */
+function extResetBtn(
+  prefix: string, resets: [string, string][], options: { dark?: boolean; x?: number; y?: number } = {},
+): ButtonNode {
+  const node = navBtn({
+    id: `${prefix}-reset`, label: '重新开始', x: options.x ?? 470, y: options.y ?? 930, width: 200, icon: 'refresh',
+    tone: options.dark ? 'darkGhost' : 'light', fontSize: 21,
+  });
+  interact(node, 'click', [...resets.map(([name, value]) => act.setVar(name, value)), act.resetPage()]);
+  return node;
+}
+
+// ---------------------------------------------------------------- 11 章节页 05 · 闯关游戏厅
+
+function buildExtChapter05(): Page {
+  const p = page(
+    'air-ext-ch05', '闯关游戏厅',
+    { type: 'gradient', color: '#0B2230', color2: '#1C4B5C', angle: 140 },
+    { type: 'chapter', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ech5', '11 / 30', 'CHAPTER 05 · 闯关游戏厅', '闯关游戏厅：四关挑战等你来', '算术、排序、称重、连点四个小游戏，把词汇、流程与数字表达玩着学会。', { dark: true });
+  const spark = effect({
+    id: 'ech5-spark', name: '章节星光粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'sparkles', colors: [C.mint, C.gold, C.coral, C.cream], count: 34, speed: 0.85, size: 0.9, loop: false, autoPlay: true,
+  });
+  const haloRing = shape('ellipse', { id: 'ech5-halo', name: '章节装饰圆环', x: 1440, y: 70, width: 400, height: 400, fill: { type: 'none' }, stroke: { color: C.coral, width: 2, opacity: 0.28 } });
+  const bigNum = t({
+    id: 'ech5-big', name: '章节大数字 05', x: 116, y: 244, width: 560, height: 256, text: '05',
+    style: { fontFamily: LATIN_SERIF, fontSize: 210, fontWeight: 800, color: C.coral, letterSpacing: 4, valign: 'middle', lineHeight: 1.1, wrap: false },
+  });
+  const chapterTitle = t({
+    id: 'ech5-chapter-title', name: '章节中文标题', x: 120, y: 510, width: 600, height: 88, text: '闯关游戏厅',
+    style: { fontFamily: SERIF_FONT, fontSize: 70, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+  const chapterSub = t({
+    id: 'ech5-chapter-sub', name: '章节副标题', x: 122, y: 606, width: 600, height: 44, text: '四关小游戏：算术、排序、称重、连点',
+    style: { fontSize: 27, fontWeight: 600, color: C.mint, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const desc = t({
+    id: 'ech5-desc', name: '章节导语', x: 122, y: 664, width: 540, height: 150,
+    text: '每一关都对应一个真实场景：数清单词字母、排好值机流程、称一称行李，再按顺序完成登机四步。每关都能重新开始，放心试错。',
+    style: { fontSize: 21, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.7, wrap: true },
+  });
+  const hot = hotspot({
+    id: 'ech5-hot', name: '章节玩法热点', x: 636, y: 286, width: 56, height: 56, label: '四关说明', tip: '四关依次是：① 打地鼠算术（数 CHECK-IN 的字母）② 值机流程排序 ③ 行李称重滑块 ④ 登机四步连点解锁。点击下方卡片可直接进入对应关卡。',
+    color: C.gold, labelColor: C.cream, labelPosition: 'right', pulse: true, tipWidth: 360,
+  });
+
+  const chapterCards = [
+    { id: 'ech5-card-1', title: '第 1 关 · 字母敲地鼠', desc: '数一数 CHECK-IN 有几个字母，再敲中同样数量的地鼠。', icon: 'target', tint: '#5A2E24', iconColor: C.coral, bg: C.coral, hover: C.coralHover, text: '#FFFFFF', pageId: 'air-ext-mole' },
+    { id: 'ech5-card-2', title: '第 2 关 · 四步排序', desc: '把打乱的值机 4 步拖成正确顺序，60 秒内挑战完成。', icon: 'drag', tint: '#184A3E', iconColor: C.mint, bg: C.mint, hover: '#9BE6D4', text: C.navy, pageId: 'air-ext-sort' },
+    { id: 'ech5-card-3', title: '第 3 关 · 行李称重', desc: '拖动滑块称行李，看懂免费托运、超重与分装三档。', icon: 'briefcase', tint: '#4A3D14', iconColor: C.gold, bg: C.gold, hover: '#FFD36B', text: C.navy, pageId: 'air-ext-weight' },
+    { id: 'ech5-card-4', title: '第 4 关 · 登机连点', desc: '按顺序依次解锁登机 4 步，点亮「登机成功」徽章。', icon: 'send', tint: '#1D4159', iconColor: C.cream, bg: C.navy, hover: '#1E425B', text: C.cream, pageId: 'air-ext-unlock' },
+  ].map((spec, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const goBtn = extActionBtn(`${spec.id}-go`, '去挑战', 28, 152, 176, 50, spec.bg, spec.hover, spec.text, 'arrowRight', 20);
+    interact(goBtn, 'click', [act.goto(spec.pageId)]);
+    return group([
+      extCard(`${spec.id}-bg`, 0, 0, 520, 220, '#12323D', '#2E6272', 24, shadowNavy),
+      icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 28, y: 26, width: 64, height: 64, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 18 }),
+      t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 112, y: 24, width: 390, height: 42, text: spec.title, style: { fontSize: 28, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+      t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 112, y: 68, width: 388, height: 68, text: spec.desc, style: { fontSize: 18, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.5, wrap: true } }),
+      goBtn,
+    ], { id: spec.id, name: `关卡入口卡 ${index + 1}`, x: 700 + col * 550, y: 240 + row * 236, width: 520, height: 220 });
+  });
+
+  const { prevBtn, nextBtn } = extNav('ech5', '上一页：到达与转机', 'air-arrival', '进入第 1 关：打地鼠', 'air-ext-mole', { dark: true });
+  const plane = icon({ id: 'ech5-plane', name: '纸飞机装饰', x: 1728, y: 152, width: 60, height: 60, icon: 'send', color: C.mint, strokeWidth: 2 });
+
+  add(p, spark, haloRing, header.kicker, header.num, header.title, header.sub, bigNum, chapterTitle, chapterSub, desc, ...chapterCards, hot, prevBtn, nextBtn, plane);
+
+  extEnterHeader(header);
+  animate(bigNum, 'zoomIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(chapterTitle, 'riseIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterSub, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  animate(desc, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  chapterCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+    animate(card, 'hoverLift');
+  });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 250, duration: 360 });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+  void hotClip;
+
+  richNotes(p, {
+    minutes: 2,
+    script: '欢迎来到第五章节「闯关游戏厅」。本页是章节导入：左边的大号 05 和四张关卡入口卡，说明接下来四个小游戏的玩法。请先点击「四关说明」热点或用一句话介绍：第 1 关打地鼠算术考单词字母计数，第 2 关四步排序考值机流程，第 3 关称重滑块考重量与托运规则，第 4 关连点解锁考登机顺序。可以让学生用 10 秒快速浏览四张卡，猜一猜每关的答案，再点击卡片上的「去挑战」或右下角「进入第 1 关：打地鼠」开始闯关；想回到上一章节可点「上一页：到达与转机」。',
+    goal: '明确第五章节四关小游戏的玩法与顺序，激发学生带着任务进入游戏化巩固环节。',
+    points: [
+      '第 1 关打地鼠算术：数清单词字母，把数字变成动作。',
+      '第 2 关四步排序：按真实值机顺序排列步骤。',
+      '第 3 关行李称重：理解 23 kg 免费额度与超重处理。',
+      '第 4 关登机连点：按顺序解锁登机四步，强化过程记忆。',
+    ],
+    question: '如果你在机场值机，最先要做的是哪一步？',
+    answer: '先到值机柜台出示护照与登机牌；再托运行李、确认登机口与登机时间，最后前往安检口。',
+    operation: '点击「四关说明」热点查看玩法；点击任意关卡卡片的「去挑战」直接进入该关；也可点右下角「进入第 1 关：打地鼠」按顺序闯关。',
+    transition: '接下来进入第 1 关「打地鼠算术」，数一数 CHECK-IN 一共有几个字母。',
+    board: '第 05 章 · 闯关游戏厅：算术 → 排序 → 称重 → 连点。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 12 打地鼠算术（闯关第 1 关）
+
+function buildExtMolePage(): Page {
+  const p = page(
+    'air-ext-mole', '打地鼠算术',
+    { type: 'gradient', color: '#FBF6EC', color2: '#F1E4CE', angle: 150 },
+    { type: 'zoom', duration: 380, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('emole', '12 / 30', '闯关第 1 关 · WHACK-A-MOLE MATH', '打地鼠算术：CHECK-IN 有几个字母？', '数清 CHECK-IN 的字母个数，再敲击同样数量的地鼠：敲满自动通关，敲多了就要重新开始。');
+
+  const questionPanel = group([
+    extCard('emole-q-bg', 0, 0, 620, 230),
+    extLabel('emole-q-label', '字母数一数 · HOW MANY', 28, 18, 420, C.coralInk),
+    t({
+      id: 'emole-q-text', name: '题目主文案', x: 28, y: 54, width: 564, height: 68, text: 'CHECK-IN 有几个字母？',
+      style: { fontFamily: LATIN_SERIF, fontSize: 46, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.2, wrap: false },
+    }),
+    t({
+      id: 'emole-q-hint', name: '题目提示', x: 28, y: 132, width: 564, height: 78,
+      text: '把 CHECK-IN 的字母一个一个数出来，连字符 - 不算字母。数到几，就敲几只地鼠。',
+      style: { fontSize: 21, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true },
+    }),
+  ], { id: 'emole-question', name: '题目卡片', x: 120, y: 236, width: 620, height: 230 });
+
+  const flipCard = flip({
+    id: 'emole-flip', name: '数一数提示翻卡', x: 120, y: 484, width: 620, height: 172, radius: 22, titleSize: 23, bodySize: 17, hint: '点击翻面',
+    front: { title: '数不清怎么办？', body: '点一下卡片，看看字母应该怎么数。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: 'C-H-E-C-K-I-N = 7 个字母', body: '连字符 - 不算字母；check-in 就是「办理登机手续」。', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const progressPanel = group([
+    extCard('emole-prog-bg', 0, 0, 620, 120, C.navy, C.navy, 24, shadowNavy),
+    extLabel('emole-prog-label', '敲中进度 · TAPS', 28, 10, 320, C.mint, 19),
+    t({
+      id: 'emole-prog-text', name: '敲击进度动态文本', x: 28, y: 42, width: 400, height: 56, text: '已敲击 {{air_mole_hits}} / 7',
+      style: { fontSize: 38, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.2, wrap: false },
+    }),
+    t({
+      id: 'emole-prog-note', name: '敲击剩余提示', x: 360, y: 58, width: 240, height: 34, text: '还差 {{air_mole_hits >= 7 ? 0 : 7 - air_mole_hits}} 只',
+      style: { fontSize: 20, fontWeight: 600, color: C.gold, align: 'right', valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+  ], { id: 'emole-progress', name: '敲击进度面板', x: 120, y: 672, width: 620, height: 120 });
+
+  const winBanner = group([
+    shape('roundRect', { x: 0, y: 0, width: 620, height: 92, radius: 46, fill: { type: 'solid', color: C.mint }, stroke: { color: C.mintDeep, width: 2 } }),
+    icon({ id: 'emole-win-icon', name: '通关奖杯图标', x: 20, y: 22, width: 48, height: 48, icon: 'trophy', color: C.navy, strokeWidth: 2.2 }),
+    t({
+      id: 'emole-win-text', name: '通关文案', x: 80, y: 14, width: 520, height: 64, text: '答对了！CHECK-IN 正好 7 个字母，7 只地鼠全部敲中！',
+      style: { fontSize: 21, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.4, wrap: true },
+    }),
+  ], { id: 'emole-win', name: '通关横幅', x: 120, y: 806, width: 620, height: 92, visible: false });
+
+  const overHint = t({
+    id: 'emole-over', name: '敲多提示', x: 800, y: 820, width: 1000, height: 48, visible: false,
+    text: '敲多啦！目标只有 7 只地鼠，点「重新开始」再数一遍 CHECK-IN。',
+    style: { fontSize: 21, fontWeight: 700, color: C.coralInk, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+    background: { type: 'solid', color: C.coralPale }, padding: 8, radius: 24,
+  });
+
+  const moleGroups: GroupNode[] = [];
+  for (let index = 0; index < 9; index += 1) {
+    const col = index % 3;
+    const row = Math.floor(index / 3);
+    const moleBtn = btn({
+      id: `emole-btn-${index + 1}`, name: `地鼠 ${index + 1} 敲击按钮`, x: 55, y: 100, width: 130, height: 42,
+      label: '敲它', icon: '', iconPosition: 'left', hoverEffect: 'scale',
+      style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 19, fontWeight: 700, radius: 21, borderColor: C.coral, borderWidth: 0, paddingX: 14 },
+    });
+    interact(moleBtn, 'click', [
+      act.audio(AUDIO_CHIME),
+      act.addVar('air_mole_hits', '1'),
+      act.hide(`emole-g-${index + 1}`, 'pop'),
+      act.branch(
+        when('air_mole_hits', 'eq', '7'),
+        [act.show('emole-win', 'pop'), act.show('emole-confetti', 'none'), act.audio(AUDIO_SUCCESS)],
+        [act.branch(when('air_mole_hits', 'gt', '7'), [act.show('emole-over', 'rise'), act.hide('emole-win', 'none')], [])],
+      ),
+    ]);
+    const mole = group([
+      shape('ellipse', { id: `emole-shadow-${index + 1}`, name: `地鼠影子 ${index + 1}`, x: 20, y: 116, width: 200, height: 24, fill: { type: 'solid', color: '#02101A', opacity: 0.42 } }),
+      shape('ellipse', { id: `emole-ear-l-${index + 1}`, name: `地鼠左耳 ${index + 1}`, x: 2, y: 2, width: 42, height: 42, fill: { type: 'solid', color: '#DBA77A' }, stroke: { color: '#7A4A2A', width: 2 } }),
+      shape('ellipse', { id: `emole-ear-r-${index + 1}`, name: `地鼠右耳 ${index + 1}`, x: 196, y: 2, width: 42, height: 42, fill: { type: 'solid', color: '#DBA77A' }, stroke: { color: '#7A4A2A', width: 2 } }),
+      shape('ellipse', { id: `emole-body-${index + 1}`, name: `地鼠身体 ${index + 1}`, x: 12, y: 0, width: 216, height: 118, fill: { type: 'solid', color: '#C98B5A' }, stroke: { color: '#7A4A2A', width: 2 } }),
+      shape('ellipse', { id: `emole-eye-l-${index + 1}`, name: `地鼠左眼 ${index + 1}`, x: 66, y: 34, width: 24, height: 24, fill: { type: 'solid', color: C.ink } }),
+      shape('ellipse', { id: `emole-eye-r-${index + 1}`, name: `地鼠右眼 ${index + 1}`, x: 150, y: 34, width: 24, height: 24, fill: { type: 'solid', color: C.ink } }),
+      shape('ellipse', { id: `emole-nose-${index + 1}`, name: `地鼠鼻子 ${index + 1}`, x: 108, y: 62, width: 24, height: 16, fill: { type: 'solid', color: C.coral } }),
+      shape('rect', { id: `emole-tooth-l-${index + 1}`, name: `地鼠门牙左 ${index + 1}`, x: 108, y: 82, width: 10, height: 12, radius: 3, fill: { type: 'solid', color: C.cream } }),
+      shape('rect', { id: `emole-tooth-r-${index + 1}`, name: `地鼠门牙右 ${index + 1}`, x: 122, y: 82, width: 10, height: 12, radius: 3, fill: { type: 'solid', color: C.cream } }),
+      moleBtn,
+    ], {
+      id: `emole-g-${index + 1}`, name: `地鼠 ${index + 1}`, x: 100 + col * 280, y: 56 + row * 172, width: 240, height: 145,
+    });
+    moleGroups.push(mole);
+  }
+
+  const board = group([
+    extCard('emole-board-bg', 0, 0, 1000, 570, '#0F2E3C', C.mint, 28, shadowNavy),
+    t({ id: 'emole-board-label', name: '敲击区标题', x: 34, y: 14, width: 500, height: 30, text: 'CHECK-IN TAP · 敲击区', style: { fontSize: 19, fontWeight: 700, color: C.mint, letterSpacing: 2, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    t({ id: 'emole-board-tip', name: '敲击区提示', x: 560, y: 14, width: 410, height: 30, text: '点一只地鼠，记一个字母', style: { fontSize: 17, fontWeight: 500, color: C.onDarkMuted, align: 'right', valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    ...moleGroups,
+  ], { id: 'emole-board', name: '地鼠敲击盘面', x: 800, y: 236, width: 1000, height: 570 });
+
+  const confetti = effect({
+    id: 'emole-confetti', name: '通关彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.coral, C.mint, C.gold, C.navy, '#FF9B82'], count: 54, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+  const ring = shape('ellipse', { id: 'emole-ring', name: '右上装饰圆环', x: 1560, y: 150, width: 240, height: 240, fill: { type: 'none' }, stroke: { color: C.coral, width: 2, opacity: 0.25 } });
+  const plane = icon({ id: 'emole-plane', name: '纸飞机装饰', x: 1734, y: 168, width: 56, height: 56, icon: 'send', color: C.coral, strokeWidth: 2 });
+
+  const { prevBtn, nextBtn } = extNav('emole', '上一页：闯关游戏厅', 'air-ext-ch05', '下一页：四步排序', 'air-ext-sort');
+  const resetBtn = extResetBtn('emole', [['air_mole_hits', '0']]);
+  const hint = t({
+    id: 'emole-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '点一下地鼠即可计数；敲满 7 只自动通关，按 R 可重新开始。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_mole_hits', '0'), act.hide('emole-win', 'none'), act.hide('emole-over', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_mole_hits', '0'), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, questionPanel, flipCard, progressPanel, winBanner, board, overHint, ring, plane, confetti, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(questionPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(progressPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(board, 'zoomIn', { startMode: 'delay', delay: 220, duration: 520 });
+  moleGroups.forEach((mole) => {
+    animate(mole, 'riseIn', { startMode: 'delay', delay: 280, duration: 460 });
+  });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是闯关第 1 关「打地鼠算术」。题目是：CHECK-IN 有几个字母？请学生一起用手指着数：C-H-E-C-K-I-N，一共 7 个字母，连字符 - 不算字母。接着请 7 位学生轮流上台点一下地鼠，每敲一只，动态文本「已敲击 x / 7」就加 1；敲到第 7 只时会出现通关横幅、彩带特效与通关提示音。如果敲多了，页面会提示敲多啦，此时点击「重新开始」或按 R 键，变量清零、地鼠全部复位。可以翻看左侧「数一数提示」卡，或追问学生：boarding pass 去掉空格有几个字母（11 个），把计数游戏延伸到新词。',
+    goal: '通过数 CHECK-IN 的字母并敲击对应数量的地鼠，练习英文单词的字母计数，体验「数字—动作」联动。',
+    points: [
+      'CHECK-IN 由 C-H-E-C-K-I-N 组成，共 7 个字母；连字符 - 不算字母。',
+      '变量 air_mole_hits 每次点地鼠 +1，动态文本实时显示「已敲击 x / 7」。',
+      '敲到 7 只触发通关横幅与彩带；超过 7 只提示敲多，需要重新开始。',
+      '拓展：boarding pass 去掉空格是 11 个字母，可以继续用同样的方法数一数。',
+    ],
+    question: 'CHECK-IN 一共有几个字母？你是怎么数的？',
+    answer: '7 个：C、H、E、C、K、I、N；连字符 - 不是字母，不计入数量。',
+    operation: '点击地鼠计数；敲满 7 只自动通关并出现彩带；点击「重新开始」或按 R 重置计数与地鼠；点击左侧翻卡可查看数法提示。',
+    transition: '数完字母，下一关进入第 2 关「值机流程排序」，把值机的四步排成正确顺序。',
+    board: 'CHECK-IN = 7 个字母（C-H-E-C-K-I-N）；敲 7 只地鼠通关。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 13 值机流程拖拽排序（闯关第 2 关）
+
+function buildExtSortPage(): Page {
+  const p = page(
+    'air-ext-sort', '值机流程排序',
+    { type: 'gradient', color: '#0E2C3A', color2: '#1C4B5C', angle: 150 },
+    { type: 'slideRight', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('esort', '13 / 30', '闯关第 2 关 · FLOW ORDER CHALLENGE', '值机流程排序：四步走对不迷路', '把被打乱的 4 个值机步骤拖成正确顺序，拖好后点「核对顺序」；也可以开 60 秒计时，挑战一下自己。', { dark: true });
+
+  const sortNode = sortable({
+    id: 'esort-node', name: '值机流程拖拽排序', x: 120, y: 236, width: 760, height: 560,
+    prompt: '把值机流程按正确顺序排好：',
+    items: [
+      { id: 'esort-i1', text: '在值机柜台出示护照与登机牌' },
+      { id: 'esort-i2', text: '把行李放上传送带办理托运' },
+      { id: 'esort-i3', text: '确认登机口与登机时间，收好登机牌' },
+      { id: 'esort-i4', text: '走向安检口，准备安全检查' },
+    ],
+    correctOrder: ['esort-i1', 'esort-i2', 'esort-i3', 'esort-i4'],
+    orientation: 'vertical', shuffle: true, variableName: 'air_sort_flow',
+    explanation: '先递证件 → 托运行李 → 确认登机口与时间 → 前往安检口。',
+    correctText: '排序正确！值机四步记住了。', wrongText: '流程先后没排对，再理一理步骤。',
+    style: {
+      promptColor: C.onDark, itemBg: '#123A47', itemBorder: '#2E6272', itemTextColor: '#E4EEF3',
+      activeBg: '#1D5261', activeBorder: C.mint, correctColor: '#5FE0A8', wrongColor: '#FF9B82',
+      accent: C.coral, fontSize: 19, radius: 16,
+    },
+    shadow: shadowDark,
+  });
+  const sortNote = t({
+    id: 'esort-note', name: '排序提示', x: 122, y: 812, width: 756, height: 36,
+    text: '小提示：先递证件，再托运行李；拿到登机牌后先看登机口和时间，再前往安检。',
+    style: { fontSize: 18, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  const flipCard = flip({
+    id: 'esort-flip', name: '值机开场白翻卡', x: 920, y: 236, width: 480, height: 230, radius: 22, titleSize: 22, bodySize: 17, hint: '点击翻面',
+    front: { title: '值机第一句说什么？', body: '点一下卡片，学一句最实用的开场白。', background: '#123A47', color: C.cream, accent: C.mint },
+    back: { title: 'Good morning! I would like to check in.', body: '早上好！我要办理值机。\n接着递上护照：Here is my passport.', background: C.cream, color: C.navy, accent: C.coral },
+    shadow: shadowDark,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const countdown = timer({
+    id: 'esort-timer', name: '60 秒排序挑战倒计时', x: 1440, y: 236, width: 360, height: 130,
+    mode: 'countdown', duration: 60, autoStart: false, showControls: true, finishedText: '时间到！',
+    style: { color: C.cream, bg: '#103440', borderColor: C.coral, accent: C.mint, fontSize: 38, radius: 24 },
+  });
+  const timerHint = t({
+    id: 'esort-timer-hint', name: '计时器说明', x: 1440, y: 372, width: 360, height: 32, text: '60 秒挑战 · 点击开始计时',
+    style: { fontSize: 18, fontWeight: 500, color: C.onDarkMuted, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+
+  const checkBtn = btn({
+    id: 'esort-check', name: '查看排序结果按钮', x: 20, y: 56, width: 224, height: 50,
+    label: '查看排序结果', icon: 'target', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 21, fontWeight: 700, radius: 25, borderColor: C.coral, borderWidth: 0, paddingX: 18 },
+  });
+  const feedbackPanel = group([
+    extCard('esort-panel-bg', 0, 0, 880, 176, '#12323D', C.lineDark, 24, shadowNavy),
+    extLabel('esort-panel-label', '排序反馈 · CHECK', 20, 12, 320, C.mint, 20),
+    t({ id: 'esort-panel-sub', name: '排序反馈说明', x: 540, y: 12, width: 320, height: 30, text: '先点排序卡里的「检查顺序」', style: { fontSize: 16, fontWeight: 500, color: C.onDarkMuted, align: 'right', valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    checkBtn,
+    t({
+      id: 'esort-default', name: '排序反馈默认提示', x: 258, y: 54, width: 600, height: 54, text: '先在左侧排好顺序，点卡片里的「检查顺序」，再点这里看结果。',
+      style: { fontSize: 17, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+    t({
+      id: 'esort-ok', name: '排序正确反馈', x: 258, y: 54, width: 600, height: 54, visible: false, text: '顺序正确！值机四步已经排好，去下一关试试称重吧。',
+      style: { fontSize: 17.5, fontWeight: 700, color: '#8FF0D0', valign: 'middle', lineHeight: 1.35, wrap: false },
+      background: { type: 'solid', color: '#184A3E' }, padding: 6, radius: 14,
+    }),
+    t({
+      id: 'esort-retry', name: '排序待重试反馈', x: 258, y: 54, width: 600, height: 54, visible: false, text: '顺序还不对：先递证件，再托运行李，最后才去安检。',
+      style: { fontSize: 17.5, fontWeight: 700, color: '#FFC0AE', valign: 'middle', lineHeight: 1.35, wrap: false },
+      background: { type: 'solid', color: '#5A2E24' }, padding: 6, radius: 14,
+    }),
+    t({
+      id: 'esort-panel-hint', name: '排序反馈操作提示', x: 20, y: 120, width: 840, height: 36, text: '排序题也可以直接点「核对」查看解析；按 R 可重置本页。',
+      style: { fontSize: 16.5, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+  ], { id: 'esort-panel', name: '排序反馈面板', x: 920, y: 486, width: 880, height: 176 });
+
+  const linkingWords = ['First', 'Then', 'After that', 'Finally'];
+  const wordChips = linkingWords.map((word, index) => extChip(
+    `esort-word-${index + 1}`, word, 24 + index * 212, 52, 198, 52, index % 2 === 0 ? '#1D4350' : '#2A4C3C', index % 2 === 0 ? C.mint : '#B6E8C9', 21,
+  ));
+  const wordsPanel = group([
+    extCard('esort-words-bg', 0, 0, 880, 158, '#102E39', C.lineDark, 24, shadowNavy),
+    extLabel('esort-words-label', '顺序连接词 · LINKING WORDS', 24, 12, 500, C.mint, 20),
+    ...wordChips,
+    t({
+      id: 'esort-words-note', name: '连接词例句', x: 24, y: 112, width: 840, height: 34, text: '例：First, show your passport. → Then, check in. → After that, confirm your gate. → Finally, security.',
+      style: { fontSize: 15.5, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+  ], { id: 'esort-words', name: '顺序连接词面板', x: 920, y: 682, width: 880, height: 158 });
+
+  const confetti = effect({
+    id: 'esort-confetti', name: '排序通关彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.coral, C.mint, C.gold, C.cream, '#FF9B82'], count: 46, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+  const plane = icon({ id: 'esort-plane', name: '纸飞机装饰', x: 1730, y: 150, width: 56, height: 56, icon: 'send', color: C.mint, strokeWidth: 2 });
+
+  const { prevBtn, nextBtn } = extNav('esort', '上一页：打地鼠算术', 'air-ext-mole', '下一页：行李称重', 'air-ext-weight', { dark: true });
+  const resetBtn = extResetBtn('esort', [['air_sort_flow', '0']], { dark: true });
+  const hint = t({
+    id: 'esort-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '拖动卡片排序并点「检查顺序」，再点右侧「查看排序结果」；按 R 重置。',
+    style: { fontSize: 19, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(checkBtn, 'click', [
+    act.hide('esort-default', 'fade'),
+    act.hide('esort-ok', 'fade'),
+    act.hide('esort-retry', 'fade'),
+    act.wait(180),
+    act.branch(
+      when('air_sort_flow', 'eq', '1'),
+      [act.show('esort-ok', 'pop'), act.show('esort-confetti', 'none'), act.audio(AUDIO_SUCCESS)],
+      [act.show('esort-retry', 'rise'), act.audio(AUDIO_CHIME)],
+    ),
+  ]);
+  interact(checkBtn, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  interact(sortNode, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  interact(p, 'pageEnter', [act.setVar('air_sort_flow', '0')]);
+  interact(p, 'keyDown', [act.setVar('air_sort_flow', '0'), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, sortNode, sortNote, flipCard, countdown, timerHint, feedbackPanel, wordsPanel, plane, confetti, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(sortNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(countdown, 'riseIn', { startMode: 'delay', delay: 140, duration: 480 });
+  animate(timerHint, 'fadeIn', { startMode: 'delay', delay: 140, duration: 340 });
+  animate(feedbackPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(wordsPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是闯关第 2 关「值机流程排序」。请学生先看左侧四张被打乱的卡片，拖成正确顺序：先到值机柜台出示护照与登机牌，再把行李放上传送带办理托运，然后确认登机口与登机时间并收好登机牌，最后走向安检口。排好后先点排序卡里的「检查顺序」，再点右侧「查看排序结果」：变量 air_sort_flow 为 1 时出现成功反馈、彩带和通关提示音，否则提示重试。可以点击右上角计时器开始 60 秒挑战，也可以在完成后翻看「值机开场白」翻卡，带读 Good morning! I would like to check in. 并用 First / Then / After that / Finally 复述流程。',
+    goal: '能按真实顺序排列值机四步，并用 First / Then / After that / Finally 口头复述流程。',
+    points: [
+      '第一步在值机柜台出示护照与登机牌（Here you are.）。',
+      '第二步把行李放上传送带办理托运（I have one bag to check in.）。',
+      '第三步确认登机口与登机时间并收好登机牌。',
+      '第四步前往安检口，准备安全检查。',
+      '顺序连接词：First → Then → After that → Finally。',
+    ],
+    question: '值机时，出示证件和托运行李，哪一步在前？',
+    answer: '先出示护照与登机牌，再托运行李；工作人员确认后会把登机牌递还给你。',
+    operation: '拖动左侧 4 张卡片排序，或使用卡片上的上移 / 下移按钮；点排序卡里的「检查顺序」判题，再点右侧「查看排序结果」查看反馈；点右上角计时器开始 60 秒挑战；点「重新开始」或按 R 重置本页。',
+    transition: '流程排好后，进入第 3 关「行李称重」，拖动滑块看看 23 kg 的免费额度怎么算。',
+    board: 'First 出示证件 → Then 托运行李 → After that 确认登机口 → Finally 前往安检。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 14 行李称重滑块（闯关第 3 关）
+
+function buildExtWeightPage(): Page {
+  const p = page(
+    'air-ext-weight', '行李称重探究',
+    { type: 'gradient', color: '#FBF6EC', color2: '#F0E3CF', angle: 150 },
+    { type: 'slideUp', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ewt', '14 / 30', '闯关第 3 关 · LUGGAGE WEIGH-IN', '行李称重：拖动滑块，看看行李怎么托运', '拖动滑块调整行李重量（0–40 kg），点「称重判定」看它属于哪一档：≤23 kg 免费托运，24–32 kg 加收超重费，超过 32 kg 需要分装。');
+
+  const scalePanel = group([
+    extCard('ewt-scale-bg', 0, 0, 640, 640, C.navy, C.navy, 28, shadowNavy),
+    extLabel('ewt-scale-label', '行李称重台 · LUGGAGE SCALE', 32, 18, 460, C.mint, 20),
+    icon({ id: 'ewt-scale-icon', name: '行李图标', x: 544, y: 18, width: 64, height: 64, icon: 'briefcase', color: C.gold, strokeWidth: 2.1, background: { type: 'solid', color: '#1D4350' }, radius: 18 }),
+    t({
+      id: 'ewt-weight-text', name: '行李重量大数字', x: 32, y: 72, width: 576, height: 116, text: '{{air_weight}} kg',
+      style: { fontFamily: LATIN_SERIF, fontSize: 96, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.15, wrap: false },
+    }),
+    t({
+      id: 'ewt-weight-note', name: '免费额度说明', x: 32, y: 190, width: 576, height: 32, text: '经济舱常见免费额度：23 kg（具体以航空公司规定为准）',
+      style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.35, wrap: false },
+    }),
+    slider({
+      id: 'ewt-slider', name: '行李重量滑块', x: 36, y: 232, width: 568, height: 120,
+      label: '拖动调节行李重量', min: 0, max: 40, step: 1, value: 20, unit: 'kg', decimals: 0,
+      showValue: true, variableName: 'air_weight', syncFromVariable: true,
+      trackColor: '#234754', fillColor: C.coral, thumbColor: C.gold, textColor: C.cream, fontSize: 20,
+    }),
+    extChip('ewt-chip-1', '0–23 免费', 36, 366, 176, 46, '#184A3E', '#8FF0D0', 19),
+    extChip('ewt-chip-2', '24–32 超重', 224, 366, 176, 46, '#4A3D14', C.gold, 19),
+    extChip('ewt-chip-3', '33–40 分装', 412, 366, 176, 46, '#5A2E24', '#FFC0AE', 19),
+    t({
+      id: 'ewt-band-text', name: '当前档位动态文本', x: 36, y: 420, width: 568, height: 42,
+      text: "当前档位：{{air_weight <= 23 ? '免费托运' : (air_weight <= 32 ? '超重加费' : '需要分装')}}",
+      style: { fontSize: 23, fontWeight: 800, color: C.gold, valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+    t({
+      id: 'ewt-read-tip', name: 'kg 读法提示', x: 36, y: 540, width: 568, height: 40,
+      text: '读法：23 kg = twenty-three kilograms；kg 是 kilogram 的缩写。',
+      style: { fontSize: 17, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+  ], { id: 'ewt-scale', name: '行李称重面板', x: 120, y: 236, width: 640, height: 640 });
+
+  const checkBtn = btn({
+    id: 'ewt-check', name: '称重判定按钮', x: 36, y: 474, width: 260, height: 58,
+    label: '称重判定', icon: 'target', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 22, fontWeight: 700, radius: 29, borderColor: C.coral, borderWidth: 0, paddingX: 20 },
+  });
+  const resetScaleBtn = btn({
+    id: 'ewt-reset-scale', name: '重置 20 kg 按钮', x: 316, y: 474, width: 204, height: 58,
+    label: '重置 20 kg', icon: 'refresh', iconPosition: 'left', hoverEffect: 'lift',
+    style: { background: '#1D4350', hoverBackground: '#2A5A6D', textColor: C.cream, fontSize: 20, fontWeight: 600, radius: 29, borderColor: C.mint, borderWidth: 2, paddingX: 16 },
+  });
+  interact(resetScaleBtn, 'click', [act.setVar('air_weight', '20'), act.resetPage()]);
+  // 两个按钮挂到称重面板内部坐标
+  scalePanel.children.push(checkBtn, resetScaleBtn);
+
+  const tierSpecs = [
+    { id: 'ewt-tier-1', title: '0 – 23 kg · 免费托运', desc: '在免费额度内，直接放上传送带即可：Here is my luggage. / How much can I check in?', icon: 'check', iconBg: C.mintDeep, iconColor: '#FFFFFF', fill: C.mintSoft, stroke: C.borderMint },
+    { id: 'ewt-tier-2', title: '24 – 32 kg · 加收超重费', desc: '超出免费额度需要额外付费：Your bag is over the limit. You need to pay extra.', icon: 'warning', iconBg: '#E9B93F', iconColor: '#5C4405', fill: C.goldSoft, stroke: '#E8D39A' },
+    { id: 'ewt-tier-3', title: '33 – 40 kg · 需要分装', desc: '过重行李请分装或改走货运：Sorry, this bag is too heavy. Please repack it.', icon: 'close', iconBg: C.coral, iconColor: '#FFFFFF', fill: C.coralSoft, stroke: '#F3C3B4' },
+  ];
+  const tierCards = tierSpecs.map((spec, index) => group([
+    extCard(`${spec.id}-bg`, 0, 0, 1000, 152, spec.fill, spec.stroke, 24, shadowLight),
+    icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 24, y: 40, width: 68, height: 68, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.3, background: { type: 'solid', color: spec.iconBg }, radius: 20 }),
+    t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 116, y: 18, width: 850, height: 44, text: spec.title, style: { fontSize: 28, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+    t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 116, y: 64, width: 856, height: 72, text: spec.desc, style: { fontSize: 20, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true } }),
+  ], { id: spec.id, name: `托运档位卡 ${index + 1}`, x: 800, y: 236 + index * 168, width: 1000, height: 152 }));
+  tierCards.forEach((card) => animate(card, 'hoverLift'));
+
+  const resultTexts = [
+    t({ id: 'ewt-fb-1', name: '免费托运反馈', x: 24, y: 14, width: 860, height: 104, visible: false, text: '免费托运！在 23 kg 以内，你可以说：Here is my luggage. — Thank you.', style: { fontSize: 23, fontWeight: 800, color: C.mintDeep, valign: 'middle', lineHeight: 1.4, wrap: true }, background: { type: 'solid', color: C.mintPale }, padding: 10, radius: 16 }),
+    t({ id: 'ewt-fb-2', name: '超重加费反馈', x: 24, y: 14, width: 860, height: 104, visible: false, text: '超重啦！24–32 kg 需要支付超重费：Your bag is over the limit. You need to pay extra.', style: { fontSize: 23, fontWeight: 800, color: C.goldDeep, valign: 'middle', lineHeight: 1.4, wrap: true }, background: { type: 'solid', color: C.goldSoft }, padding: 10, radius: 16 }),
+    t({ id: 'ewt-fb-3', name: '需要分装反馈', x: 24, y: 14, width: 860, height: 104, visible: false, text: '超过 32 kg，需要分装行李：Sorry, this bag is too heavy. Please repack it.', style: { fontSize: 23, fontWeight: 800, color: C.coralInk, valign: 'middle', lineHeight: 1.4, wrap: true }, background: { type: 'solid', color: C.coralPale }, padding: 10, radius: 16 }),
+  ];
+  const feedbackPanel = group([
+    extCard('ewt-fb-bg', 0, 0, 1000, 132),
+    t({ id: 'ewt-fb-default', name: '称重反馈默认提示', x: 24, y: 20, width: 860, height: 92, text: '拖动左侧滑块选好重量，再点「称重判定」，看看你的行李能怎么托运。', style: { fontSize: 21, fontWeight: 500, color: C.body, valign: 'middle', lineHeight: 1.55, wrap: true } }),
+    ...resultTexts,
+  ], { id: 'ewt-feedback', name: '称重结果反馈面板', x: 800, y: 744, width: 1000, height: 132 });
+
+  const hot = hotspot({
+    id: 'ewt-hot', name: '称重规则热点', x: 1736, y: 790, width: 48, height: 48, label: '规则说明', tip: '免费额度由航空公司规定：多数国际航线经济舱为 23 kg，部分为 30 kg；超重费按航司标准收取，出发前可在官网查询。',
+    color: C.gold, labelColor: C.goldDeep, labelPosition: 'top', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const { prevBtn, nextBtn } = extNav('ewt', '上一页：流程排序', 'air-ext-sort', '下一页：登机连点', 'air-ext-unlock');
+  const hint = t({
+    id: 'ewt-hint', name: '操作提示', x: 480, y: 940, width: 920, height: 36, text: '拖动滑块改变重量，观察大数字与档位文本变化；点「称重判定」查看三档反馈。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(checkBtn, 'click', [
+    act.hide('ewt-fb-default', 'fade'),
+    act.hide('ewt-fb-1', 'fade'),
+    act.hide('ewt-fb-2', 'fade'),
+    act.hide('ewt-fb-3', 'fade'),
+    act.wait(150),
+    act.branch(
+      when('air_weight', 'lte', '23'),
+      [act.show('ewt-fb-1', 'pop'), act.audio(AUDIO_SUCCESS)],
+      [act.branch(
+        when('air_weight', 'lte', '32'),
+        [act.show('ewt-fb-2', 'rise'), act.audio(AUDIO_CHIME)],
+        [act.show('ewt-fb-3', 'rise'), act.audio(AUDIO_CHIME)],
+      )],
+    ),
+  ]);
+  interact(checkBtn, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  interact(p, 'pageEnter', [act.setVar('air_weight', '20'), act.hide('ewt-fb-1', 'none'), act.hide('ewt-fb-2', 'none'), act.hide('ewt-fb-3', 'none'), act.show('ewt-fb-default', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_weight', '20'), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, scalePanel, ...tierCards, feedbackPanel, hot, prevBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(scalePanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  tierCards.forEach((card) => animate(card, 'riseIn', { startMode: 'delay', delay: 140, duration: 480 }));
+  animate(feedbackPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是闯关第 3 关「行李称重」。左侧是一台行李称重台，拖动滑块可以改变行李重量（0–40 kg），大数字与「当前档位」动态文本会同步变化。请学生先猜一猜：23 kg 是免费额度吗？然后依次拖动到 18 kg、28 kg、35 kg，每次点击「称重判定」，观察三档反馈：≤23 kg 免费托运（Here is my luggage.）；24–32 kg 需要支付超重费（Your bag is over the limit.）；超过 32 kg 需要分装（Please repack it.）。顺便带读 23 kg 的英文读法 twenty-three kilograms，并提醒学生：不同航空公司免费额度可能不同，出发前先查官网。点击「重置 20 kg」或按 R 可以回到初始重量。',
+    goal: '通过滑块探究行李重量与托运规则的关系，能用简单英语表达免费托运、超重与分装。',
+    points: [
+      '经济舱常见免费托运额度为 23 kg，具体以航空公司规定为准。',
+      '0–23 kg：免费托运，Here is my luggage.',
+      '24–32 kg：超重加收费用，Your bag is over the limit.',
+      '33–40 kg：需要分装或改走货运，Please repack it.',
+      '23 kg 读作 twenty-three kilograms；kg 是 kilogram 的缩写。',
+    ],
+    question: '行李称出来是 28 kg，会属于哪一档？应该怎么和工作人员说？',
+    answer: '属于 24–32 kg 的超重档，需要支付超重费；可以说 My bag is over the limit. How much should I pay?',
+    operation: '拖动滑块改变行李重量；点「称重判定」查看三档反馈；点「重置 20 kg」或按 R 回到初始重量；点击右侧热点查看航空公司额度说明。',
+    transition: '称好行李，进入第 4 关「登机四步连点解锁」，按顺序完成登机流程。',
+    board: '≤23 kg 免费 · 24–32 kg 超重加费 · >32 kg 分装；23 kg = twenty-three kilograms。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 15 登机四步连点解锁（闯关第 4 关）
+
+function buildExtUnlockPage(): Page {
+  const p = page(
+    'air-ext-unlock', '登机四步连点解锁',
+    { type: 'gradient', color: '#0B2230', color2: '#1D4558', angle: 150 },
+    { type: 'flip', duration: 360, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('eunlock', '15 / 30', '闯关第 4 关 · BOARDING UNLOCK', '登机四步连点解锁：按顺序点亮流程', '从出示登机牌到找到座位，按正确顺序依次点击 4 个步骤按钮；每解锁一步进度 +1，全部点亮解锁「登机成功」徽章。', { dark: true });
+
+  const stepSpecs = [
+    { title: '出示登机牌', desc: 'May I see your boarding pass? — Here you are.', icon: 'tag', accent: C.coral },
+    { title: '扫描登机牌', desc: 'Please scan your boarding pass here. — Sure.', icon: 'target', accent: C.mint },
+    { title: '走过廊桥', desc: 'Welcome on board! Your seat is 18A.', icon: 'send', accent: C.gold },
+    { title: '找到座位', desc: 'Excuse me, this is my seat. / Enjoy your flight!', icon: 'user', accent: '#FF9B82' },
+  ];
+
+  const stepCards: GroupNode[] = stepSpecs.map((spec, index) => {
+    const n = index + 1;
+    const stepBtn = btn({
+      id: `eunlock-btn-${n}`, name: `第 ${n} 步解锁按钮`, x: 26, y: 232, width: 348, height: 52, visible: n === 1,
+      label: '解锁这一步', icon: 'unlock', iconPosition: 'left', hoverEffect: 'lift',
+      style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 21, fontWeight: 700, radius: 26, borderColor: C.coral, borderWidth: 0, paddingX: 18 },
+    });
+    interact(stepBtn, 'click', [
+      act.audio(AUDIO_CHIME),
+      act.addVar('air_board_step', '1'),
+      act.hide(`eunlock-btn-${n}`, 'none'),
+      act.show(`eunlock-done-${n}`, 'pop'),
+      act.show(`eunlock-seg-${n}`, 'fade'),
+      ...(n < 4
+        ? [
+            act.hide(`eunlock-lock-${n + 1}`, 'fade'),
+            act.hide(`eunlock-wait-${n + 1}`, 'fade'),
+            act.show(`eunlock-btn-${n + 1}`, 'pop'),
+          ]
+        : [act.show('eunlock-win', 'pop'), act.show('eunlock-confetti', 'none'), act.audio(AUDIO_SUCCESS)]),
+    ]);
+    const children: SceneNode[] = [
+      extCard(`eunlock-card-bg-${n}`, 0, 0, 400, 300, '#11323F', C.lineDark, 24, shadowNavy),
+      t({ id: `eunlock-step-${n}`, name: `第 ${n} 步编号`, x: 26, y: 16, width: 200, height: 28, text: `STEP 0${n}`, style: { fontSize: 18, fontWeight: 700, color: C.coral, letterSpacing: 2, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+      icon({ id: `eunlock-icon-${n}`, name: `第 ${n} 步图标`, x: 314, y: 18, width: 60, height: 60, icon: spec.icon, color: spec.accent, strokeWidth: 2.1, background: { type: 'solid', color: '#1D4350' }, radius: 18 }),
+      t({ id: `eunlock-title-${n}`, name: `第 ${n} 步标题`, x: 26, y: 84, width: 350, height: 44, text: spec.title, style: { fontSize: 28, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+      t({ id: `eunlock-desc-${n}`, name: `第 ${n} 步例句`, x: 26, y: 134, width: 350, height: 84, text: spec.desc, style: { fontSize: 18, fontWeight: 400, color: '#C3D8DF', lineHeight: 1.5, wrap: true } }),
+      stepBtn,
+      t({ id: `eunlock-done-${n}`, name: `第 ${n} 步已完成状态`, x: 26, y: 232, width: 348, height: 52, visible: false, text: '已解锁 · Unlocked', style: { fontSize: 21, fontWeight: 800, color: '#8FF0D0', align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false }, background: { type: 'solid', color: '#184A3E' }, padding: 6, radius: 26 }),
+    ];
+    if (n > 1) {
+      children.push(
+        icon({ id: `eunlock-lock-${n}`, name: `第 ${n} 步锁图标`, x: 136, y: 240, width: 38, height: 38, icon: 'lock', color: C.onDarkMuted, strokeWidth: 2 }),
+        t({ id: `eunlock-wait-${n}`, name: `第 ${n} 步等待解锁提示`, x: 186, y: 240, width: 170, height: 38, text: '等待上一步解锁', style: { fontSize: 18, fontWeight: 600, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+      );
+    }
+    return group(children, { id: `eunlock-card-${n}`, name: `登机步骤卡 ${n} · ${spec.title}`, x: 120 + index * 430, y: 236, width: 400, height: 300 });
+  });
+
+  const segBases: ShapeNode[] = [0, 1, 2, 3].map((index) => shape('roundRect', {
+    id: `eunlock-seg-base-${index + 1}`, name: `解锁进度底槽 ${index + 1}`, x: 640 + index * 220, y: 56, width: 190, height: 24, radius: 12,
+    fill: { type: 'solid', color: '#234754' },
+  }));
+  const segFills: ShapeNode[] = [0, 1, 2, 3].map((index) => shape('roundRect', {
+    id: `eunlock-seg-${index + 1}`, name: `解锁进度点亮 ${index + 1}`, x: 640 + index * 220, y: 56, width: 190, height: 24, radius: 12,
+    fill: { type: 'solid', color: C.mint }, visible: false,
+  }));
+  const progressPanel = group([
+    extCard('eunlock-progress-bg', 0, 0, 1680, 160, '#12323D', C.lineDark, 24, shadowNavy),
+    extLabel('eunlock-progress-label', '解锁进度 · UNLOCK PROGRESS', 32, 14, 480, C.mint, 20),
+    t({ id: 'eunlock-count', name: '已解锁步骤动态文本', x: 32, y: 48, width: 560, height: 64, text: '已解锁 {{air_board_step}} / 4', style: { fontSize: 42, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    ...segBases,
+    ...segFills,
+    t({ id: 'eunlock-progress-note', name: '进度面板说明', x: 640, y: 96, width: 1000, height: 36, text: '按顺序解锁才能点亮下一格；全部点亮即触发「登机成功」徽章。', style: { fontSize: 19, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+  ], { id: 'eunlock-progress', name: '解锁进度面板', x: 120, y: 572, width: 1680, height: 160 });
+
+  const winBanner = group([
+    shape('roundRect', { x: 0, y: 0, width: 1680, height: 112, radius: 56, fill: { type: 'solid', color: C.mint }, stroke: { color: C.mintDeep, width: 2 } }),
+    icon({ id: 'eunlock-win-icon', name: '登机成功奖杯', x: 30, y: 26, width: 60, height: 60, icon: 'trophy', color: C.navy, strokeWidth: 2.2 }),
+    t({ id: 'eunlock-win-text', name: '登机成功文案', x: 110, y: 18, width: 1540, height: 76, text: '登机成功！Welcome on board · Seat 18A，你已顺利解锁登机四步。', style: { fontSize: 32, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+  ], { id: 'eunlock-win', name: '登机成功横幅', x: 120, y: 752, width: 1680, height: 112, visible: false });
+
+  const tip = t({
+    id: 'eunlock-tip', name: '登机小贴士', x: 122, y: 878, width: 1676, height: 32,
+    text: '小贴士：登机时请准备好登机牌，按座位排号分批登机；上飞机后把随身行李放进行李架。',
+    style: { fontSize: 18, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+  const confetti = effect({
+    id: 'eunlock-confetti', name: '登机成功彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.coral, C.mint, C.gold, C.cream, '#FF9B82'], count: 56, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+  const plane = icon({ id: 'eunlock-plane', name: '纸飞机装饰', x: 1730, y: 150, width: 56, height: 56, icon: 'send', color: C.gold, strokeWidth: 2 });
+
+  const { prevBtn, nextBtn } = extNav('eunlock', '上一页：行李称重', 'air-ext-weight', '下一页：翻牌记忆', 'air-ext-memory', { dark: true });
+  const resetBtn = extResetBtn('eunlock', [['air_board_step', '0']], { dark: true });
+  const hint = t({
+    id: 'eunlock-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '按顺序点击出现的「解锁这一步」按钮；按 R 可重新挑战本关。',
+    style: { fontSize: 19, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_board_step', '0'), act.hide('eunlock-win', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_board_step', '0'), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, ...stepCards, progressPanel, winBanner, tip, plane, confetti, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  stepCards.forEach((card) => animate(card, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 }));
+  animate(progressPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 520 });
+  animate(tip, 'fadeIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float-x', { startMode: 'delay', delay: 900, duration: 3000 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是闯关第 4 关「登机四步连点解锁」。四个步骤卡依次是：出示登机牌（May I see your boarding pass? — Here you are.）、扫描登机牌、走过廊桥（Welcome on board! Your seat is 18A.）、找到座位。请学生按顺序点击当前出现的「解锁这一步」按钮：每点一次，air_board_step 变量 +1，动态文本「已解锁 x / 4」刷新，进度面板点亮一格；点错顺序是点不到的，因为下一步按钮只有解锁后才会出现。全部 4 步点亮后弹出「登机成功」横幅、彩带和通关提示音。可请 4 位学生接力，每人解锁一步并说一句对应英语；点「重新开始」或按 R 可以重新挑战。',
+    goal: '按正确顺序复述并点亮登机四步，掌握登机环节的关键英语表达。',
+    points: [
+      '出示登机牌：May I see your boarding pass? — Here you are.',
+      '扫描登机牌：Please scan your boarding pass here.',
+      '走过廊桥：Welcome on board! Your seat is 18A.',
+      '找到座位：Excuse me, this is my seat. / Enjoy your flight!',
+      'air_board_step 每解锁一步 +1，达到 4 时出现登机成功横幅与彩带。',
+    ],
+    question: '上飞机后，怎么用英文请别人让一下，让自己坐进 18A 座位？',
+    answer: 'Excuse me, this is my seat — 18A. Could I get to my seat, please? 对方让开后记得说 Thank you.',
+    operation: '依次点击卡片中出现的第一、二、三、四步「解锁这一步」按钮；完成 4 步查看登机成功横幅；点「重新开始」或按 R 重置本页。',
+    transition: '登机成功后，最后一关是「单词翻牌记忆」，用翻卡把 4 组机场词汇记牢。',
+    board: '登机四步：出示登机牌 → 扫描登机牌 → 走过廊桥 → 找到座位。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 16 单词翻牌记忆（闯关第 5 关）
+
+interface ExtMemoryPair {
+  en: string;
+  zh: string;
+  example: string;
+}
+
+const EXT_MEMORY_PAIRS: ExtMemoryPair[] = [
+  { en: 'boarding pass', zh: '登机牌', example: 'Please show your boarding pass.' },
+  { en: 'luggage', zh: '行李', example: 'How much luggage can I check in?' },
+  { en: 'security check', zh: '安全检查', example: 'Please go through security check.' },
+  { en: 'departure', zh: '出发；离境', example: 'Departure is at 09:10.' },
+];
+
+function buildExtMemoryPage(): Page {
+  const p = page(
+    'air-ext-memory', '单词翻牌记忆',
+    { type: 'gradient', color: '#F7F4EA', color2: '#E4F2EC', angle: 150 },
+    { type: 'circle', duration: 360, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('emem', '16 / 30', '闯关第 5 关 · MEMORY MATCH', '单词翻牌记忆：把 4 组机场词汇翻出来', '每张卡片正面是英文或中文，点击翻面；先翻一翻记住 4 组词，再到右侧完成配对检测，45 秒内完成更棒。');
+
+  const spark = effect({
+    id: 'emem-spark', name: '词汇星光粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'sparkles', colors: [C.mint, C.gold, C.coral, C.cream], count: 28, speed: 0.8, size: 0.9, loop: false, autoPlay: true,
+  });
+
+  const memoryCards: FlipCardNode[] = [];
+  EXT_MEMORY_PAIRS.forEach((pair, pairIndex) => {
+    const n = pairIndex + 1;
+    const isEnFirst = pairIndex % 2 === 0;
+    const cardSpecs = [
+      {
+        suffix: 'en', frontTitle: pair.en, frontBody: 'English · 点击翻面看中文',
+        backTitle: pair.zh, backBody: `例：${pair.example}`,
+      },
+      {
+        suffix: 'zh', frontTitle: pair.zh, frontBody: '中文 · 点击翻面看英文',
+        backTitle: pair.en, backBody: `例：${pair.example}`,
+      },
+    ];
+    cardSpecs.forEach((spec, faceIndex) => {
+      const order = memoryCards.length;
+      const col = order % 4;
+      const row = Math.floor(order / 4);
+      const card = flip({
+        id: `emem-flip-${spec.suffix}-${n}`, name: `记忆词卡 ${n} · ${spec.frontTitle}`,
+        x: 120 + col * 276, y: 268 + row * 216, width: 260, height: 200, radius: 20, titleSize: 22, bodySize: 15, hint: '点击翻面',
+        front: { title: spec.frontTitle, body: spec.frontBody, background: C.paper, color: C.navy, accent: isEnFirst ? C.coral : C.mintDeep },
+        back: { title: spec.backTitle, body: spec.backBody, background: C.navy, color: C.cream, accent: isEnFirst ? C.mint : C.coral },
+        shadow: shadowLight,
+      });
+      animate(card, 'hoverLift');
+      memoryCards.push(card);
+      void faceIndex;
+    });
+  });
+
+  const tipPanel = group([
+    extCard('emem-tip-bg', 0, 0, 1090, 200),
+    extLabel('emem-tip-label', '巧记小卡片 · MEMORY TIPS', 24, 14, 500, C.coralInk, 20),
+    extChip('emem-tip-chip-1', 'boarding board 登机 + pass 通行证', 24, 58, 340, 50, C.coralPale, C.navy, 18),
+    extChip('emem-tip-chip-2', 'security 安全 + check 检查', 378, 58, 340, 50, C.mintSoft, C.navy, 18),
+    extChip('emem-tip-chip-3', 'departure = depart 出发 + -ure', 732, 58, 334, 50, C.goldSoft, C.navy, 18),
+    t({
+      id: 'emem-tip-note', name: '记忆方法说明', x: 24, y: 124, width: 1040, height: 62,
+      text: '合成词拆开记更快：boarding pass 是「登机凭证」，security check 是「安全检查」；departure 是动词 depart 加后缀 -ure 变成的名词。',
+      style: { fontSize: 19, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true },
+    }),
+  ], { id: 'emem-tips', name: '巧记小卡片面板', x: 120, y: 704, width: 1090, height: 200 });
+
+  const countdown = timer({
+    id: 'emem-timer', name: '45 秒记忆倒计时', x: 1250, y: 236, width: 340, height: 130,
+    mode: 'countdown', duration: 45, autoStart: false, showControls: true, finishedText: '时间到！',
+    style: { color: C.navy, bg: C.paper, borderColor: C.line, accent: C.coralInk, fontSize: 38, radius: 24 },
+  });
+  const timerHint = t({
+    id: 'emem-timer-hint', name: '计时器说明', x: 1250, y: 372, width: 340, height: 30, text: '45 秒记忆倒计时 · 点击开始',
+    style: { fontSize: 17, fontWeight: 500, color: C.muted, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+
+  const matchNode = matching({
+    id: 'emem-match', name: '词汇记忆配对检测', x: 1250, y: 412, width: 550, height: 470,
+    prompt: '把英文词汇与中文释义配对', leftTitle: 'English', rightTitle: '中文释义',
+    pairs: EXT_MEMORY_PAIRS.map((pair, index) => ({ id: `emem-pair-${index + 1}`, left: pair.en, right: pair.zh })),
+    shuffleRight: true, mode: 'click', variableName: 'air_match_memory',
+    explanation: 'boarding pass 登机牌；luggage 行李；security check 安全检查；departure 出发；离境。',
+    correctText: '机场配对全对！词汇记忆满分。', wrongText: '有配对不正确，再翻一次词卡记一记。',
+    style: {
+      promptColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      activeColor: C.coralPale, correctColor: C.ok, wrongColor: C.err, accent: C.coral,
+      fontSize: 19, radius: 16,
+    },
+    shadow: shadowLight,
+  });
+
+  const { prevBtn, nextBtn } = extNav('emem', '上一页：登机连点', 'air-ext-unlock', '下一页：情境任务站', 'air-ext-ch06');
+  const resetBtn = extResetBtn('emem', [['air_match_memory', '']]);
+  const hint = t({
+    id: 'emem-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '先翻开 8 张词卡记一记，再在右侧把 4 组英文与中文配对；按 R 重置本页。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_match_memory', '')]);
+  interact(p, 'keyDown', [act.setVar('air_match_memory', ''), act.resetPage()], { key: 'r' });
+
+  add(p, spark, header.kicker, header.num, header.title, header.sub, ...memoryCards, tipPanel, countdown, timerHint, matchNode, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  memoryCards.forEach((card) => animate(card, 'riseIn', { startMode: 'delay', delay: 140, duration: 460 }));
+  animate(tipPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(countdown, 'riseIn', { startMode: 'delay', delay: 140, duration: 480 });
+  animate(timerHint, 'fadeIn', { startMode: 'delay', delay: 140, duration: 340 });
+  animate(matchNode, 'riseIn', { startMode: 'delay', delay: 300, duration: 520 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是闯关第 5 关「单词翻牌记忆」。左侧 8 张卡片分别对应 4 组词：boarding pass 登机牌、luggage 行李、security check 安全检查、departure 出发；每张卡正面是英文或中文，点击翻面就能看到另一种语言和例句。可以先点右上角计时器，给学生 45 秒翻看记忆时间。记忆时建议用拆词法：boarding（登机）+ pass（通行证）、security（安全）+ check（检查）、departure 由 depart 加 -ure 构成。随后请学生完成右侧配对检测，把 4 组英文与中文一一配对，全部正确会显示成功提示；配对完成后再点击「下一页：情境任务站」进入下一章节。',
+    goal: '借由翻牌记忆与配对检测，巩固 4 个机场核心词汇的拼写、读音与中文释义。',
+    points: [
+      'boarding pass 登机牌；boarding 登机 + pass 通行证。',
+      'luggage 行李（不可数名词）；security check 安全检查。',
+      'departure 出发；离境，由动词 depart 加 -ure 构成。',
+      '拆词记忆 + 例句记忆：Please show your boarding pass.',
+    ],
+    question: 'boarding pass 和 security check 分别可以拆成哪两个词来记？',
+    answer: 'boarding pass = boarding（登机）+ pass（通行证）；security check = security（安全）+ check（检查）。',
+    operation: '点击左侧 8 张翻卡查看正反面；点右上角计时器开始 45 秒记忆；在右侧完成 4 组配对检测；点「重新开始」或按 R 重置本页。',
+    transition: '五关游戏全部完成，下一站进入第六章节「情境任务站」，在真实场景里继续练习。',
+    board: 'boarding pass 登机牌 · luggage 行李 · security check 安全检查 · departure 出发。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 17 章节页 06 · 情境任务站
+
+function buildExtChapter06(): Page {
+  const p = page(
+    'air-ext-ch06', '情境任务站',
+    { type: 'gradient', color: '#FBF6EC', color2: '#F3E4CE', angle: 150 },
+    { type: 'chapter', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ech6', '17 / 30', 'CHAPTER 06 · 情境任务站', '情境任务站：四站闯关，真实开口', '把英语放进值机、安检、登机与入境的真实场景：补全对话、配对提示、听辨广播、回答入境官，再去机场咖啡店点一杯饮品。');
+  const bubbles = effect({
+    id: 'ech6-bubbles', name: '章节气泡粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'bubbles', colors: [C.coral, C.mint, C.gold, '#FFB199'], count: 26, speed: 0.7, size: 0.9, loop: false, autoPlay: true,
+  });
+  const haloRing = shape('ellipse', { id: 'ech6-halo', name: '章节装饰圆环', x: 1440, y: 70, width: 400, height: 400, fill: { type: 'none' }, stroke: { color: C.coral, width: 2, opacity: 0.28 } });
+  const bigNum = t({
+    id: 'ech6-big', name: '章节大数字 06', x: 116, y: 244, width: 520, height: 256, text: '06',
+    style: { fontFamily: LATIN_SERIF, fontSize: 210, fontWeight: 800, color: C.coral, letterSpacing: 4, valign: 'middle', lineHeight: 1.1, wrap: false },
+  });
+  const chapterTitle = t({
+    id: 'ech6-chapter-title', name: '章节中文标题', x: 120, y: 510, width: 600, height: 88, text: '情境任务站',
+    style: { fontFamily: SERIF_FONT, fontSize: 70, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+  const chapterSub = t({
+    id: 'ech6-chapter-sub', name: '章节副标题', x: 122, y: 606, width: 560, height: 44, text: '值机、安检、登机、入境四站闯关',
+    style: { fontSize: 27, fontWeight: 700, color: C.coralInk, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const desc = t({
+    id: 'ech6-desc', name: '章节导语', x: 122, y: 664, width: 500, height: 150,
+    text: '四站任务分别对应补全对话、提示配对、广播听辨与入境问答；每一站完成后都有即时反馈，最后还有彩蛋关卡「机场咖啡店」。',
+    style: { fontSize: 21, fontWeight: 400, color: C.body, lineHeight: 1.7, wrap: true },
+  });
+  const hot = hotspot({
+    id: 'ech6-hot', name: '章节任务热点', x: 596, y: 286, width: 56, height: 56, label: '任务说明', tip: '四站任务：① 值机柜台 · 对话补全 ② 安检通道 · 提示配对 ③ 登机口 · 广播听辨 ④ 入境大厅 · 问答挑战；另有彩蛋关卡「机场咖啡店」。',
+    color: C.coral, labelColor: C.navy, labelPosition: 'right', pulse: true, tipWidth: 340,
+  });
+
+  const stationCards = [
+    { id: 'ech6-card-1', title: '第 1 站 · 值机柜台', desc: '补全 3 句值机对话，学会递证件、托运行李与选座位。', icon: 'tag', tint: C.coralSoft, iconColor: C.coralInk, bg: C.coral, hover: C.coralHover, text: '#FFFFFF', pageId: 'air-ext-checkin' },
+    { id: 'ech6-card-2', title: '第 2 站 · 安检通道', desc: '配对 4 句安检指令与中文动作，完成 1 道情景选择题。', icon: 'shield', tint: C.mintSoft, iconColor: C.mintDeep, bg: C.mintDeep, hover: '#27A88E', text: '#FFFFFF', pageId: 'air-ext-security' },
+    { id: 'ech6-card-3', title: '第 3 站 · 登机口', desc: '切换 4 条广播，抓住航班号、登机口与时间三个关键信息。', icon: 'bell', tint: C.goldSoft, iconColor: C.goldDeep, bg: C.gold, hover: '#FFD36B', text: C.navy, pageId: 'air-ext-radio' },
+    { id: 'ech6-card-4', title: '第 4 站 · 入境大厅', desc: '补全入境三问，把下飞机到出关的四步排好顺序。', icon: 'user', tint: '#DCE8EF', iconColor: C.navy, bg: C.navy, hover: '#1E425B', text: C.cream, pageId: 'air-ext-arrival' },
+  ].map((spec, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const goBtn = extActionBtn(`${spec.id}-go`, '去完成', 28, 148, 170, 48, spec.bg, spec.hover, spec.text, 'arrowRight', 20);
+    interact(goBtn, 'click', [act.goto(spec.pageId)]);
+    return group([
+      extCard(`${spec.id}-bg`, 0, 0, 520, 214, C.paper, C.line, 24, shadowLight),
+      icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 26, y: 24, width: 62, height: 62, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 18 }),
+      t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 104, y: 22, width: 390, height: 42, text: spec.title, style: { fontSize: 27, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+      t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 104, y: 66, width: 392, height: 68, text: spec.desc, style: { fontSize: 18, fontWeight: 400, color: C.body, lineHeight: 1.5, wrap: true } }),
+      goBtn,
+    ], { id: spec.id, name: `任务站入口卡 ${index + 1}`, x: 680 + col * 560, y: 240 + row * 232, width: 520, height: 214 });
+  });
+
+  const cafeBtn = extActionBtn('ech6-cafe-go', '去咖啡店', 860, 28, 200, 52, C.coral, C.coralHover, '#FFFFFF', 'arrowRight', 21);
+  interact(cafeBtn, 'click', [act.goto('air-ext-cafe')]);
+  const cafeStrip = group([
+    extCard('ech6-cafe-bg', 0, 0, 1100, 108, C.navy, C.navy, 24, shadowNavy),
+    icon({ id: 'ech6-cafe-icon', name: '咖啡店彩蛋图标', x: 24, y: 24, width: 60, height: 60, icon: 'music', color: C.gold, strokeWidth: 2.1, background: { type: 'solid', color: '#1D4350' }, radius: 18 }),
+    t({ id: 'ech6-cafe-title', name: '咖啡店彩蛋标题', x: 104, y: 16, width: 520, height: 38, text: '彩蛋关卡 · 机场咖啡店', style: { fontSize: 25, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+    t({ id: 'ech6-cafe-desc', name: '咖啡店彩蛋说明', x: 104, y: 54, width: 660, height: 40, text: '看菜单点一杯饮品，练一练点单、外带与结账三句英文。', style: { fontSize: 18, fontWeight: 400, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+    cafeBtn,
+  ], { id: 'ech6-cafe', name: '咖啡店彩蛋入口条', x: 680, y: 712, width: 1100, height: 108 });
+
+  const { prevBtn, nextBtn } = extNav('ech6', '上一页：翻牌记忆', 'air-ext-memory', '进入第 1 站：值机补全', 'air-ext-checkin');
+  const plane = icon({ id: 'ech6-plane', name: '纸飞机装饰', x: 1728, y: 152, width: 60, height: 60, icon: 'send', color: C.coral, strokeWidth: 2 });
+
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  add(p, bubbles, haloRing, header.kicker, header.num, header.title, header.sub, bigNum, chapterTitle, chapterSub, desc, ...stationCards, cafeStrip, hot, prevBtn, nextBtn, plane);
+
+  extEnterHeader(header);
+  animate(bigNum, 'zoomIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(chapterTitle, 'riseIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterSub, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  animate(desc, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  stationCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+    animate(card, 'hoverLift');
+  });
+  animate(cafeStrip, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 250, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是第六章节「情境任务站」。四张任务站入口卡对应四个情景任务：值机柜台对话补全、安检通道提示配对、登机口广播听辨、入境大厅问答挑战；下方深色条是彩蛋关卡「机场咖啡店」。请学生用一分钟预览四站任务，猜一猜每一站会考哪句英文，再点击任意卡片的「去完成」直接进入该站，或点右下角「进入第 1 站：值机补全」按顺序完成；点击「任务说明」热点可再次查看四站玩法。提示学生：这一章的重点是「在情景里用出来」，每站都有即时反馈，答错可以重做。',
+    goal: '明确第六章节四站情境任务与彩蛋关卡的内容与顺序，准备在真实场景中完成任务。',
+    points: [
+      '第 1 站值机柜台：补全 3 句值机对话，学习递证件、托运行李与选座位。',
+      '第 2 站安检通道：配对 4 句安检指令，分清 take out / put / take off。',
+      '第 3 站登机口：听辨 4 条广播，抓住航班号、登机口与时间。',
+      '第 4 站入境大厅：补全入境三问，排序下飞机到出关四步。',
+      '彩蛋关卡机场咖啡店：点单、外带与结账表达。',
+    ],
+    question: '入境官问 What is the purpose of your visit? 时，你要回答哪一类信息？',
+    answer: '回答来访目的：Sightseeing. / Business. / Study. 例如观光就答 Sightseeing.',
+    operation: '点击任意任务站卡片的「去完成」若进入对应页面；点击「去咖啡店」进入彩蛋关卡；点击「任务说明」热点查看四站玩法；点右下角按顺序进入第 1 站。',
+    transition: '接下来进入第 1 站「值机柜台 · 对话补全」，把 3 个空填完整。',
+    board: '第 06 章 · 情境任务站：值机 → 安检 → 登机 → 入境；彩蛋：机场咖啡店。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 18 值机对话补全（情境任务站第 1 站）
+
+function buildExtCheckinPage(): Page {
+  const p = page(
+    'air-ext-checkin', '值机对话补全',
+    { type: 'gradient', color: '#FBF6EC', color2: '#EFE4D3', angle: 150 },
+    { type: 'slideLeft', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('echeck', '18 / 30', '情境任务站 · STATION 1 · CHECK-IN', '值机柜台：把 3 句对话补完整', '旅客正在 SKYWAY 值机柜台办理手续。先补全 3 个空，再切换标签听柜台高频句，最后翻卡学一段完整开场白。');
+
+  const fillNode = fillBlank({
+    id: 'echeck-fill', name: '值机对话补全填空', x: 120, y: 236, width: 730, height: 420,
+    prefix: '值机对话补全 · FILL IN THE BLANKS',
+    question: '补全值机对话，把 3 个空填完整：',
+    blanks: [
+      { id: 'echeck-blank-1', label: '① May I see your ______ and boarding pass?', placeholder: '如 passport', answers: ['passport'], width: 180 },
+      { id: 'echeck-blank-2', label: '② How many bags will you ______?', placeholder: '如 check', answers: ['check'], width: 160 },
+      { id: 'echeck-blank-3', label: '③ Your gate is B12 and your ______ is 18A.', placeholder: '如 seat', answers: ['seat'], width: 150 },
+    ],
+    explanation: 'passport 护照；check 托运（check in）；seat 座位号。',
+    correctText: '全部填对！值机对话说得很顺。', wrongText: '还有空没填对，再读一遍句子找线索。',
+    variableName: 'air_fill_checkin',
+    style: {
+      questionColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      inputBg: '#FFFDF8', inputBorder: '#D9C9AE', focusColor: C.coral, accent: C.coralInk,
+      correctColor: C.ok, wrongColor: C.err, fontSize: 18, questionSize: 22, radius: 20,
+    },
+    shadow: shadowLight,
+  });
+
+  const tabsNode = tabs({
+    id: 'echeck-tabs', name: '值机柜台高频句标签页', x: 880, y: 236, width: 490, height: 340,
+    activeIndex: 0, layout: 'top',
+    items: [
+      { id: 'echeck-tab-1', label: '递证件', icon: 'tag', title: '递出证件 · Here you are', body: 'May I see your passport, please? — Here you are.\n请出示护照。— 给您。' },
+      { id: 'echeck-tab-2', label: '托运行李', icon: 'briefcase', title: '托运行李 · Check in luggage', body: 'I have one suitcase to check in.\n我有一件行李箱要托运。' },
+      { id: 'echeck-tab-3', label: '选座位', icon: 'flag', title: '选座位 · Window or aisle?', body: 'Would you like a window seat or an aisle seat? — A window seat, please.\n您要靠窗还是靠过道？— 靠窗，谢谢。' },
+    ],
+    style: {
+      accent: C.coral, cardBg: C.paper, cardBorder: C.line, tabBg: '#F0E5D2',
+      activeTabColor: C.navy, tabColor: C.muted, titleColor: C.navy, bodyColor: C.body,
+      tabRadius: 12, cardRadius: 20, fontSize: 16.5, titleSize: 20, tabSize: 16,
+    },
+    shadow: shadowLight,
+  });
+
+  const numbersCard = group([
+    extCard('echeck-numbers-bg', 0, 0, 400, 340, C.navy, C.navy, 24, shadowNavy),
+    extLabel('echeck-numbers-label', '值机三数字 · 三看', 24, 16, 300, C.mint, 19),
+    t({ id: 'echeck-numbers-1', name: '航班号信息', x: 24, y: 64, width: 340, height: 40, text: 'Flight 航班号：EN-2026', style: { fontSize: 21, fontWeight: 700, color: C.cream, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    t({ id: 'echeck-numbers-2', name: '登机口信息', x: 24, y: 118, width: 340, height: 40, text: 'Gate 登机口：B12', style: { fontSize: 21, fontWeight: 700, color: C.cream, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    t({ id: 'echeck-numbers-3', name: '座位号信息', x: 24, y: 172, width: 340, height: 40, text: 'Seat 座位号：18A', style: { fontSize: 21, fontWeight: 700, color: C.cream, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    t({ id: 'echeck-numbers-note', name: '三看提示', x: 24, y: 228, width: 340, height: 84, text: '拿到登机牌先看三样：航班号、登机口与登机时间，确认无误再收好。', style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, lineHeight: 1.55, wrap: true } }),
+  ], { id: 'echeck-numbers', name: '值机数字卡片', x: 1400, y: 236, width: 400, height: 340 });
+
+  const flipCard = flip({
+    id: 'echeck-flip', name: '值机三步开场白翻卡', x: 880, y: 600, width: 920, height: 240, radius: 22, titleSize: 22, bodySize: 18, hint: '点击翻面',
+    front: { title: '值机三步怎么开口？', body: '点一下卡片，看看递证件、托运行李和选座位的三句英文。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: '1 递证件 · 2 托运行李 · 3 选座位', body: 'Here you are. / I have one suitcase to check in. / A window seat, please.', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const audioBtn = btn({
+    id: 'echeck-audio', name: '播放值机提示音按钮', x: 512, y: 12, width: 194, height: 42,
+    label: '播放提示音', icon: 'bell', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: C.navy, hoverBackground: '#1D4159', textColor: C.cream, fontSize: 17, fontWeight: 600, radius: 21, borderColor: C.navy, borderWidth: 0, paddingX: 14 },
+  });
+  interact(audioBtn, 'click', [act.audio(AUDIO_CHIME)]);
+  interact(audioBtn, 'doubleClick', [act.audio(AUDIO_SUCCESS)]);
+
+  const tipPanel = group([
+    extCard('echeck-tip-bg', 0, 0, 730, 162, C.mintSoft, C.borderMint, 24, shadowLight),
+    extLabel('echeck-tip-label', '词块速记 · WORD CHUNKS', 24, 12, 440, C.mintDeep, 19),
+    audioBtn,
+    extChip('echeck-tip-chip-1', 'passport 护照', 24, 56, 214, 46, C.paper, C.navy, 18),
+    extChip('echeck-tip-chip-2', 'boarding pass 登机牌', 250, 56, 232, 46, C.paper, C.navy, 18),
+    extChip('echeck-tip-chip-3', 'seat 座位', 494, 56, 212, 46, C.paper, C.navy, 18),
+    t({ id: 'echeck-tip-note', name: '词块补充', x: 24, y: 110, width: 684, height: 40, text: 'check in 办理值机 · luggage 行李 · window seat 靠窗座位 · aisle seat 靠过道座位', style: { fontSize: 17, fontWeight: 500, color: C.body, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+  ], { id: 'echeck-tip', name: '值机词块速记面板', x: 120, y: 676, width: 730, height: 162 });
+
+  const hot = hotspot({
+    id: 'echeck-hot', name: '登机牌三看热点', x: 1744, y: 248, width: 48, height: 48, label: '登机牌三看', tip: '登机牌三看：Flight 航班号 EN-2026、Gate 登机口 B12、Boarding time 登机时间 08:40；另外 Seat 座位 18A 也要核对。',
+    color: C.gold, labelColor: C.goldDeep, labelPosition: 'top', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const { prevBtn, nextBtn } = extNav('echeck', '上一页：情境任务站', 'air-ext-ch06', '下一页：安检配对', 'air-ext-security');
+  const resetBtn = extResetBtn('echeck', [['air_fill_checkin', '']]);
+  const hint = t({
+    id: 'echeck-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '在 3 个空里填入英文单词后提交判题；切换标签学高频句，翻卡看三句开场白。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_fill_checkin', '')]);
+  interact(p, 'keyDown', [act.setVar('air_fill_checkin', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, fillNode, tabsNode, numbersCard, flipCard, tipPanel, hot, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(fillNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(numbersCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(tipPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是情境任务站第 1 站「值机对话补全」。请学生读左侧三句对话并填空：① May I see your passport and boarding pass? 填 passport；② How many bags will you check? 填 check，表示托运行李；③ Your gate is B12 and your seat is 18A. 填 seat。填完提交即可看到判题反馈，答错会给出提示，可再试。随后切换右侧标签页，带读「递出证件 Here you are」「托运行李 I have one suitcase to check in」「选座位 A window seat, please」三组高频句，并点击「播放提示音」营造柜台场景；最后翻看「值机三步开场白」翻卡，请同桌两人分角色把三步连起来说一遍。',
+    goal: '在值机对话语境中正确使用 passport、check、seat 三个关键词，并掌握三组值机高频句。',
+    points: [
+      'May I see your passport and boarding pass? 是工作人员请出示证件。',
+      'check 在值机语境里表示「托运」：check in luggage / check a bag。',
+      'seat 座位号：Your seat is 18A.；gate 登机口：Your gate is B12.',
+      '选座问答：Would you like a window seat or an aisle seat? — A window seat, please.',
+    ],
+    question: '工作人员问 Would you like a window seat or an aisle seat? 你想靠窗，应该怎么说？',
+    answer: 'A window seat, please. 如果喜欢方便进出，也可以说 An aisle seat, please.',
+    operation: '在 3 个空格输入英文单词并提交判题；切换 3 个标签查看高频句；点「播放提示音」试听，双击可听通关提示音；点击翻卡查看三句开场白；点「重新开始」或按 R 重置本页。',
+    transition: '值机完成后，进入第 2 站「安检通道」，把 4 句安检指令与中文动作配对。',
+    board: 'passport 护照 · check 托运 · seat 座位；Here you are. / A window seat, please.',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 19 安检提示配对（情境任务站第 2 站）
+
+function buildExtSecurityPage(): Page {
+  const p = page(
+    'air-ext-security', '安检提示配对',
+    { type: 'gradient', color: '#FBF6EC', color2: '#EFE2CF', angle: 150 },
+    { type: 'push', duration: 320, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('esec', '19 / 30', '情境任务站 · STATION 2 · SECURITY', '安检通道：听懂 4 句现场指令', '把安检员常说的英文指令与中文动作配对；再完成 1 道情景选择题，翻卡查看哪些东西要随身带。');
+
+  const matchNode = matching({
+    id: 'esec-match', name: '安检指令配对练习', x: 120, y: 236, width: 760, height: 520,
+    prompt: '把安检指令与中文含义配对', leftTitle: 'Officer 安检员说', rightTitle: '你的动作 / 含义',
+    pairs: [
+      { id: 'esec-p1', left: 'Please take out your laptop.', right: '请取出笔记本电脑' },
+      { id: 'esec-p2', left: 'Put your bag on the belt.', right: '把包放上传送带' },
+      { id: 'esec-p3', left: 'Please take off your coat.', right: '请脱下外套' },
+      { id: 'esec-p4', left: 'Any liquids in your bag?', right: '包里有液体吗？' },
+    ],
+    shuffleRight: true, mode: 'click', variableName: 'air_match_sec',
+    explanation: 'take out 取出；belt 传送带；take off 脱下；liquids 液体。',
+    correctText: '机场配对全对！安检指令听懂了。', wrongText: '有配对不正确，再读一遍指令里的关键词。',
+    style: {
+      promptColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      activeColor: C.coralPale, correctColor: C.ok, wrongColor: C.err, accent: C.coral,
+      fontSize: 18, radius: 16,
+    },
+    shadow: shadowLight,
+  });
+
+  const quizNode = quiz({
+    id: 'esec-quiz', name: '安检情景选择题', x: 920, y: 236, width: 460, height: 450,
+    prefix: '安检小测 · SECURITY CHECK',
+    question: '听到 Please take out your laptop. 你应该怎么做？',
+    options: [
+      { id: 'esec-quiz-a', text: '把笔记本电脑单独取出放托盘', correct: true },
+      { id: 'esec-quiz-b', text: '把电脑放进托运行李箱', correct: false },
+      { id: 'esec-quiz-c', text: '脱掉外套再进安检门', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'air_quiz_sec',
+    explanation: 'take out 是「取出」：把笔记本电脑单独取出放托盘过 X 光机；脱外套是 take off your coat。',
+    correctText: '答对了！take out 就是把电脑取出来。', wrongText: '再听一次：take out your laptop 是取出笔记本电脑。',
+    style: {
+      questionColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      optionBg: '#F7EFE2', optionHoverBg: C.coralSoft, accent: C.coralInk,
+      correctColor: C.ok, wrongColor: C.err, fontSize: 19, questionSize: 21, radius: 20,
+    },
+    shadow: shadowLight,
+  });
+
+  const flipCard = flip({
+    id: 'esec-flip', name: '随身与托运翻卡', x: 1400, y: 236, width: 400, height: 250, radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面',
+    front: { title: '哪些东西要随身带？', body: '点一下卡片，分清随身携带与托运的物品。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: '随身：电脑 · 锂电池 · 充电宝 · 小液体', body: '托运：大瓶液体、剪刀、日常用品。\n小液体每瓶 ≤100ml，放透明袋。', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const packPanel = group([
+    extCard('esec-pack-bg', 0, 0, 400, 180, C.goldSoft, '#E8D39A', 24, shadowLight),
+    extLabel('esec-pack-label', '安检口诀', 24, 14, 300, C.goldDeep, 19),
+    t({ id: 'esec-pack-text', name: '安检口诀正文', x: 24, y: 52, width: 352, height: 100, text: '取电脑 · 放托盘\n脱外套 · 过安检门\n有液体 · 主动说', style: { fontSize: 25, fontWeight: 800, color: C.navy, lineHeight: 1.5, wrap: true } }),
+  ], { id: 'esec-pack', name: '安检口诀面板', x: 1400, y: 506, width: 400, height: 180 });
+
+  const phrasesPanel = group([
+    extCard('esec-phrases-bg', 0, 0, 1680, 170, C.navy, C.navy, 24, shadowNavy),
+    extLabel('esec-phrases-label', '安检四句 · SECURITY PHRASES', 24, 14, 600, C.mint, 20),
+    t({
+      id: 'esec-phrases-text', name: '安检四句正文', x: 24, y: 54, width: 1200, height: 100,
+      text: 'Take out your laptop. · Put your bag on the belt.\nTake off your coat. · Any liquids in your bag?',
+      style: { fontSize: 23, fontWeight: 600, color: C.cream, lineHeight: 1.7, wrap: true },
+    }),
+  ], { id: 'esec-phrases', name: '安检四句面板', x: 120, y: 710, width: 1680, height: 170 });
+
+  const hot = hotspot({
+    id: 'esec-hot', name: '安检小规则热点', x: 1720, y: 764, width: 50, height: 50, label: '100ml 规则', tip: '随身液体每瓶不超过 100ml，并放在透明袋中；电脑、锂电池与充电宝要单独取出，充电宝不能托运。',
+    color: C.mint, labelColor: C.mint, labelPosition: 'left', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const { prevBtn, nextBtn } = extNav('esec', '上一页：值机补全', 'air-ext-checkin', '下一页：广播听辨', 'air-ext-radio');
+  const resetBtn = extResetBtn('esec', [['air_match_sec', ''], ['air_quiz_sec', '']]);
+  const hint = t({
+    id: 'esec-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '先在左侧把 4 组指令配对，再完成右侧选择题；翻卡分清随身与托运。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_match_sec', ''), act.setVar('air_quiz_sec', '')]);
+  interact(p, 'keyDown', [act.setVar('air_match_sec', ''), act.setVar('air_quiz_sec', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, matchNode, quizNode, flipCard, packPanel, phrasesPanel, hot, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(matchNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(quizNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(packPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(phrasesPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是情境任务站第 2 站「安检提示配对」。请学生先读左侧 4 句安检员指令，再与右侧中文含义逐一配对：take out your laptop = 取出笔记本电脑，put your bag on the belt = 把包放上传送带，take off your coat = 脱下外套，any liquids in your bag = 包里有液体吗。机场配对全对后会出现成功提示。接着完成右侧选择题：听到 Please take out your laptop. 应该把笔记本电脑单独取出放托盘，而不是放进托运行李。最后翻看「随身与托运」翻卡，记住电脑、锂电池、充电宝要随身带，小液体每瓶不超过 100ml，大瓶液体和剪刀要托运；可点击热点查看 100ml 规则。',
+    goal: '听懂并配对 4 句安检现场指令，区分 take out / put ... on / take off 等动作表达，了解随身与托运物品规则。',
+    points: [
+      'take out your laptop：把笔记本电脑单独取出放托盘。',
+      'put your bag on the belt：把包放上传送带。',
+      'take off your coat：脱下外套；take off 与 put on 相反。',
+      'Any liquids in your bag? 是询问包里有没有液体。',
+      '随身：电脑、锂电池、充电宝、≤100ml 小液体；托运：大瓶液体、剪刀等。',
+    ],
+    question: '安检员说 Take off your coat, please. 是什么意思？你要怎么做？',
+    answer: '请脱下外套；把外套放进托盘过 X 光机，然后走过安检门。',
+    operation: '在左侧点选英文再点中文完成 4 组配对；完成右侧选择题查看解析；点击翻卡与热点查看随身 / 托运规则；点「重新开始」或按 R 重置本页。',
+    transition: '安检过关后，进入第 3 站「登机口广播听辨」，抓住广播里的航班号、登机口与时间。',
+    board: 'take out 取出 · put on the belt 放上传送带 · take off 脱下 · liquids 液体。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 20 登机口广播听辨（情境任务站第 3 站）
+
+function buildExtRadioPage(): Page {
+  const p = page(
+    'air-ext-radio', '广播听辨',
+    { type: 'gradient', color: '#0C2832', color2: '#1A464C', angle: 150 },
+    { type: 'blinds', duration: 360, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('eradio', '20 / 30', '情境任务站 · STATION 3 · GATE ANNOUNCEMENTS', '登机口广播：听关键词，选对信息', '切换 4 条广播，圈出航班号、登机口与时间；再完成 1 道听辨题，看看能不能抓住关键信息。', { dark: true });
+
+  const tabsNode = tabs({
+    id: 'eradio-tabs', name: '登机口广播标签页', x: 120, y: 236, width: 820, height: 400,
+    activeIndex: 0, layout: 'top',
+    items: [
+      { id: 'eradio-tab-1', label: '登机', icon: 'bell', title: 'Now boarding · Gate B12', body: 'Attention please. Flight EN-2026 to London is now boarding at Gate B12.\n请注意：前往伦敦的 EN-2026 航班正在 B12 登机口登机。' },
+      { id: 'eradio-tab-2', label: '延误', icon: 'clock', title: 'Delayed · 30 minutes', body: 'Flight EN-2026 is delayed by 30 minutes. New boarding time is 09:10.\nEN-2026 航班延误 30 分钟，新的登机时间是 09:10。' },
+      { id: 'eradio-tab-3', label: '改口', icon: 'flag', title: 'Gate change · B15', body: 'Gate B12 has changed to Gate B15. Please check the screen again.\nB12 登机口变更为 B15，请再次核对屏幕。' },
+      { id: 'eradio-tab-4', label: '召集', icon: 'warning', title: 'Final call · Proceed now', body: 'This is the final call for Flight EN-2026. Please proceed to Gate B15 immediately.\n这是 EN-2026 最后一次登机广播，请立即前往 B15 登机口。' },
+    ],
+    style: {
+      accent: C.coral, cardBg: '#12323D', cardBorder: '#2E6272', tabBg: '#0A222C',
+      activeTabColor: C.mint, tabColor: C.onDarkMuted, titleColor: C.cream, bodyColor: '#C3D8DF',
+      tabRadius: 12, cardRadius: 20, fontSize: 16.5, titleSize: 21, tabSize: 16,
+    },
+    shadow: shadowNavy,
+  });
+
+  const keysPanel = group([
+    extCard('eradio-keys-bg', 0, 0, 820, 220, '#102E39', C.lineDark, 24, shadowNavy),
+    extLabel('eradio-keys-label', '广播三听 · LISTEN FOR', 24, 14, 420, C.mint, 20),
+    extChip('eradio-key-1', '① 航班号 Flight EN-2026', 24, 54, 254, 54, '#1D4350', C.cream, 18),
+    extChip('eradio-key-2', '② 登机口 Gate B12', 292, 54, 244, 54, '#1D4350', C.cream, 18),
+    extChip('eradio-key-3', '③ 时间 Boarding 08:40', 550, 54, 246, 54, '#1D4350', C.cream, 18),
+    t({
+      id: 'eradio-keys-note', name: '广播三听说明', x: 24, y: 122, width: 772, height: 84,
+      text: '听到 Gate change 要立刻看屏幕确认新登机口；听到 Final call 请马上前往登机口，不要错过最后召集。',
+      style: { fontSize: 19, fontWeight: 500, color: C.onDarkSoft, lineHeight: 1.55, wrap: true },
+    }),
+  ], { id: 'eradio-keys', name: '广播关键词面板', x: 120, y: 660, width: 820, height: 220 });
+
+  const quizNode = quiz({
+    id: 'eradio-quiz', name: '广播听辨小测', x: 980, y: 236, width: 820, height: 480,
+    prefix: '听辨小测 · LISTENING CHECK',
+    question: '广播说：Gate B12 has changed to Gate B15. 你应该去哪里登机？',
+    options: [
+      { id: 'eradio-quiz-a', text: 'Gate B15', correct: true },
+      { id: 'eradio-quiz-b', text: 'Gate B12', correct: false },
+      { id: 'eradio-quiz-c', text: 'Gate 18A', correct: false },
+      { id: 'eradio-quiz-d', text: 'Gate EN-2026', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'air_quiz_board',
+    explanation: 'Gate change 表示登机口变更：B12 → B15，请前往 B15 登机口并再次核对屏幕。',
+    correctText: '答对了！登机口变更要去 B15。', wrongText: '再听一次：has changed to Gate B15，目的地是 B15。',
+    style: {
+      questionColor: C.onDark, textColor: '#E4EEF3', cardBg: C.tealCard, cardBorder: C.mint,
+      optionBg: '#123A47', optionHoverBg: '#1D5261', accent: C.coral,
+      correctColor: '#5FE0A8', wrongColor: '#FF9B82', fontSize: 19, questionSize: 23, radius: 20,
+    },
+    shadow: shadowDark,
+  });
+
+  const audioBtn = btn({
+    id: 'eradio-audio', name: '播放广播提示音按钮', x: 980, y: 744, width: 250, height: 56,
+    label: '播放提示音', icon: 'bell', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: '#173A4B', hoverBackground: '#22506A', textColor: C.cream, fontSize: 20, fontWeight: 600, radius: 28, borderColor: C.mint, borderWidth: 2, paddingX: 18 },
+  });
+  const audioNote = t({
+    id: 'eradio-note', name: '广播提示音说明', x: 1250, y: 744, width: 550, height: 56, text: '点击提示音模拟机场广播，双击可听通关提示音。',
+    style: { fontSize: 18, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+  const playNote = t({
+    id: 'eradio-play-note', name: '广播播放提示文本', x: 980, y: 814, width: 820, height: 52, visible: false,
+    text: 'Airport announcement: Please listen carefully and check the screen.',
+    style: { fontSize: 20, fontWeight: 700, color: C.mint, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+    background: { type: 'solid', color: '#173A4B' }, padding: 8, radius: 26,
+  });
+  interact(audioBtn, 'click', [act.audio(AUDIO_CHIME), act.show('eradio-play-note', 'fade')]);
+  interact(audioBtn, 'doubleClick', [act.audio(AUDIO_SUCCESS)]);
+  interact(quizNode, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+
+  const { prevBtn, nextBtn } = extNav('eradio', '上一页：安检配对', 'air-ext-security', '下一页：入境问答', 'air-ext-arrival', { dark: true });
+  const resetBtn = extResetBtn('eradio', [['air_quiz_board', '']], { dark: true });
+  const hint = t({
+    id: 'eradio-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '切换左侧 4 条广播，抓住航班号、登机口与时间；完成右侧听辨题。',
+    style: { fontSize: 19, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+  const plane = icon({ id: 'eradio-plane', name: '纸飞机装饰', x: 1734, y: 150, width: 56, height: 56, icon: 'send', color: C.gold, strokeWidth: 2 });
+
+  interact(p, 'pageEnter', [act.setVar('air_quiz_board', ''), act.hide('eradio-play-note', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_quiz_board', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, tabsNode, keysPanel, quizNode, audioBtn, audioNote, playNote, plane, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(keysPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(quizNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(audioBtn, 'riseIn', { startMode: 'delay', delay: 300, duration: 480 });
+  animate(audioNote, 'fadeIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是情境任务站第 3 站「登机口广播听辨」。请学生依次切换左侧 4 个标签：登机 Now boarding at Gate B12、延误 Delayed 30 minutes、改登机口 Gate change to B15、最后召集 Final call。每读一条，请学生圈出航班号 EN-2026、登机口 B12 / B15 与时间 08:40 / 09:10，并把中文意思说出来。然后用右侧听辨题检测：广播说 Gate B12 has changed to Gate B15，正确登机口是 B15。可以点击「播放提示音」模拟机场广播，或双击听通关提示音。最后请学生用中文总结「广播三听」：先听航班号，再找登机口，最后核对时间。',
+    goal: '能在 4 条常见登机口广播中提取航班号、登机口与时间信息，并正确应答登机口变更类问题。',
+    points: [
+      'Now boarding：正在登机；Final call：最后召集，需立即前往登机口。',
+      'Delayed：延误；new boarding time 是新的登机时间。',
+      'Gate change：登机口变更，要立即核对屏幕上的新登机口。',
+      '广播三听：航班号 Flight、登机口 Gate、时间 Boarding time。',
+    ],
+    question: '广播说 This is the final call for Flight EN-2026. 你应该怎么做？',
+    answer: '这是最后召集，要立即前往登机口（Gate B15）登机，不能再停留或购物。',
+    operation: '点击 4 个标签切换广播并朗读；完成右侧听辨选择题；点击「播放提示音」试听，双击可听通关提示音；点「重新开始」或按 R 重置本页。',
+    transition: '登机广播听完，进入第 4 站「入境大厅」，准备回答入境官的三个问题。',
+    board: 'Now boarding · Delayed · Gate change · Final call；三听：航班号、登机口、时间。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 21 入境问答挑战（情境任务站第 4 站）
+
+function buildExtArrivalPage(): Page {
+  const p = page(
+    'air-ext-arrival', '入境问答挑战',
+    { type: 'gradient', color: '#F6F6EE', color2: '#E3EFE9', angle: 150 },
+    { type: 'slideDown', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('earr', '21 / 30', '情境任务站 · STATION 4 · ARRIVAL & TRANSFER', '入境大厅：3 句问答，顺利过关', '入境官只问 3 个问题：来做什么、待多久、住在哪里。先补全回答，再把旅客的行程按顺序排好，最后读一读标准回答。');
+
+  const fillNode = fillBlank({
+    id: 'earr-fill', name: '入境问答补全填空', x: 120, y: 236, width: 760, height: 420,
+    prefix: '入境问答补全 · FILL IN THE BLANKS',
+    question: '补全入境问答，把 3 个空填完整：',
+    blanks: [
+      { id: 'earr-blank-1', label: '① What is the ______ of your visit?', placeholder: '如 purpose', answers: ['purpose'], width: 170 },
+      { id: 'earr-blank-2', label: '② How long will you ______?', placeholder: '如 stay', answers: ['stay'], width: 150 },
+      { id: 'earr-blank-3', label: '③ Where are you staying? — At the Hilton ______.', placeholder: '如 Hotel', answers: ['hotel'], width: 150 },
+    ],
+    explanation: 'purpose 目的；stay 停留；hotel 酒店。入境三问：purpose / how long / where staying。',
+    correctText: '全部填对！入境问答很流利。', wrongText: '还有空没填对，看看问句里的关键词。',
+    variableName: 'air_fill_arrival',
+    style: {
+      questionColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      inputBg: '#FFFDF8', inputBorder: '#D9C9AE', focusColor: C.coral, accent: C.coralInk,
+      correctColor: C.ok, wrongColor: C.err, fontSize: 18, questionSize: 22, radius: 20,
+    },
+    shadow: shadowLight,
+  });
+
+  const sortNode = sortable({
+    id: 'earr-sort', name: '入境行程四步排序', x: 920, y: 236, width: 880, height: 420,
+    prompt: '把入境旅客的 4 个步骤按先后顺序排好：',
+    items: [
+      { id: 'earr-i1', text: '下飞机后跟随 Arrivals 指示牌' },
+      { id: 'earr-i2', text: '在入境柜台回答入境官的问题' },
+      { id: 'earr-i3', text: '到 Baggage claim 行李提取处取行李' },
+      { id: 'earr-i4', text: '走绿色通道出关，前往到达大厅' },
+    ],
+    correctOrder: ['earr-i1', 'earr-i2', 'earr-i3', 'earr-i4'],
+    orientation: 'vertical', shuffle: true, variableName: 'air_sort_arrival',
+    explanation: '下飞机 → 入境问答 → 提取行李 → 出关到到达大厅。',
+    correctText: '排序正确！入境流程记清楚了。', wrongText: '顺序还不对，想想是先取行李还是先过入境柜台。',
+    style: {
+      promptColor: C.navy, itemBg: C.paper, itemBorder: C.line, itemTextColor: C.ink,
+      activeBg: C.coralPale, activeBorder: C.coral, correctColor: C.ok, wrongColor: C.err,
+      accent: C.coral, fontSize: 18, radius: 14,
+    },
+    shadow: shadowLight,
+  });
+
+  const modelPanel = group([
+    extCard('earr-model-bg', 0, 0, 840, 204, C.navy, C.navy, 24, shadowNavy),
+    extLabel('earr-model-label', '标准回答 · MODEL ANSWERS', 28, 14, 520, C.mint, 20),
+    t({
+      id: 'earr-model-text', name: '入境标准回答正文', x: 28, y: 52, width: 790, height: 132,
+      text: 'What is the purpose of your visit? — Sightseeing.\nHow long will you stay? — For ten days.\nWhere are you staying? — At the Hilton Hotel.',
+      style: { fontSize: 21, fontWeight: 600, color: C.cream, lineHeight: 1.7, wrap: true },
+    }),
+  ], { id: 'earr-model', name: '入境标准回答面板', x: 120, y: 676, width: 840, height: 204 });
+
+  const flipCard = flip({
+    id: 'earr-flip', name: '转机旅客翻卡', x: 980, y: 676, width: 820, height: 204, radius: 22, titleSize: 21, bodySize: 16, hint: '点击翻面',
+    front: { title: '转机旅客怎么说？', body: '点一下卡片，看看转机时最常用的两句英文。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: 'I am transferring to Flight EN-3088 to Manchester.', body: 'Where is the transfer desk? 转机柜台在哪里？', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const hot = hotspot({
+    id: 'earr-hot', name: '入境礼仪热点', x: 906, y: 694, width: 46, height: 46, label: '入境礼仪', tip: '回答入境官问题时保持简明、如实：purpose 答 sightseeing / business / study；how long 答 for ten days；where 答 at the Hilton Hotel。',
+    color: C.gold, labelColor: C.coralInk, labelPosition: 'top', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const { prevBtn, nextBtn } = extNav('earr', '上一页：广播听辨', 'air-ext-radio', '下一页：机场咖啡店', 'air-ext-cafe');
+  const resetBtn = extResetBtn('earr', [['air_fill_arrival', ''], ['air_sort_arrival', '']]);
+  const hint = t({
+    id: 'earr-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '先补全入境问答，再给右侧四个步骤排序；点击热点看入境礼仪小贴士。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_fill_arrival', ''), act.setVar('air_sort_arrival', '')]);
+  interact(p, 'keyDown', [act.setVar('air_fill_arrival', ''), act.setVar('air_sort_arrival', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, fillNode, sortNode, modelPanel, flipCard, hot, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(fillNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(sortNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(modelPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是情境任务站第 4 站「入境问答挑战」。先请学生补全三句入境问答：What is the purpose of your visit? 填 purpose（目的）；How long will you stay? 填 stay（停留）；Where are you staying? — At the Hilton Hotel. 填 hotel。提交后查看判题反馈。接着把右侧四步按顺序排好：下飞机跟随 Arrivals 指示牌 → 在入境柜台回答问题 → 到 Baggage claim 取行李 → 走绿色通道出关。最后带读底部「标准回答」三句：Sightseeing. / For ten days. / At the Hilton Hotel.，并翻看转机翻卡，学一句 I am transferring to Flight EN-3088 to Manchester. 提醒学生回答入境官问题时简明、如实。',
+    goal: '能在入境场景中听懂并回答 purpose / how long / where 三类问题，并正确排序到达后的四个步骤。',
+    points: [
+      'purpose 目的：Sightseeing. / Business. / Study.',
+      'How long will you stay? — For ten days.',
+      'Where are you staying? — At the Hilton Hotel.',
+      '入境流程：下飞机 → 入境问答 → 提取行李 → 出关到达。',
+      '转机：I am transferring to Flight EN-3088 to Manchester.',
+    ],
+    question: '入境官问 Where are you staying? 你应该怎么回答？',
+    answer: 'At the Hilton Hotel. 也可以补一句 I have a booking. 出示酒店预订信息。',
+    operation: '补全 3 个空并提交判题；在右侧拖动 4 个步骤排序；点击「入境礼仪」热点查看小贴士；翻卡查看转机例句；点「重新开始」或按 R 重置本页。',
+    transition: '入境顺利过关！下一站是彩蛋关卡「机场咖啡店」，学一学点单、外带与结账。',
+    board: 'purpose 目的 · stay 停留 · hotel 酒店；下飞机 → 入境问答 → 取行李 → 出关。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 22 机场咖啡店（情境任务站彩蛋关卡）
+
+function buildExtCafePage(): Page {
+  const p = page(
+    'air-ext-cafe', '机场咖啡店',
+    { type: 'gradient', color: '#FFF6EE', color2: '#F9E4D2', angle: 150 },
+    { type: 'cube', duration: 400, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ecafe', '22 / 30', '情境任务站 · STATION 5 · AIRPORT CAFÉ', '机场咖啡店：点一杯咖啡要说什么？', '看菜单点一杯饮品，用英文完成点单；再切换 3 个点单场景标签，最后完成 1 道点单小测。');
+
+  const menuSpecs = [
+    { label: 'Americano', zh: '美式', price: '¥28', value: 'an Americano', bg: C.coral, hover: C.coralHover, text: '#FFFFFF', tint: C.coralSoft },
+    { label: 'Latte', zh: '拿铁', price: '¥32', value: 'a latte', bg: C.coral, hover: C.coralHover, text: '#FFFFFF', tint: C.coralSoft },
+    { label: 'Green tea', zh: '绿茶', price: '¥22', value: 'a green tea', bg: C.mintDeep, hover: '#27A88E', text: '#FFFFFF', tint: C.mintSoft },
+    { label: 'Sandwich', zh: '三明治', price: '¥38', value: 'a sandwich', bg: C.gold, hover: '#FFD36B', text: C.navy, tint: C.goldSoft },
+  ];
+  const menuRows: SceneNode[] = [];
+  menuSpecs.forEach((item, index) => {
+    const rowY = 92 + index * 74;
+    const orderBtn = extActionBtn(`ecafe-item-${index + 1}`, '点这个', 362, rowY, 162, 54, item.bg, item.hover, item.text, 'plus', 19);
+    interact(orderBtn, 'click', [
+      act.setVar('air_cafe_pick', item.value),
+      act.audio(AUDIO_CHIME),
+      act.show('ecafe-toast', 'pop'),
+      act.wait(1100),
+      act.hide('ecafe-toast', 'fade'),
+    ]);
+    menuRows.push(
+      t({ id: `ecafe-item-${index + 1}-name`, name: `菜单项 · ${item.label}`, x: 28, y: rowY, width: 330, height: 54, text: `${item.label}  ${item.zh}  ${item.price}`, style: { fontSize: 24, fontWeight: 700, color: C.cream, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+      orderBtn,
+    );
+  });
+  const menuToast = t({
+    id: 'ecafe-toast', name: '点单成功提示', x: 26, y: 398, width: 508, height: 44, visible: false,
+    text: '已加入订单 · Added to your order!',
+    style: { fontSize: 19, fontWeight: 800, color: C.navy, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false },
+    background: { type: 'solid', color: C.mint }, padding: 6, radius: 22,
+  });
+  const menuPanel = group([
+    extCard('ecafe-menu-bg', 0, 0, 560, 470, C.navy, C.navy, 28, shadowNavy),
+    extLabel('ecafe-menu-label', 'AIRPORT CAFÉ · 今日菜单', 28, 14, 400, C.gold, 22),
+    t({ id: 'ecafe-menu-note', name: '咖啡店问候语', x: 28, y: 48, width: 500, height: 30, text: 'Hi, what would you like? 你好，要点什么？', style: { fontSize: 17, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    ...menuRows,
+    menuToast,
+  ], { id: 'ecafe-menu', name: '咖啡店菜单面板', x: 120, y: 236, width: 560, height: 470 });
+
+  const orderPanel = group([
+    extCard('ecafe-order-bg', 0, 0, 560, 154),
+    extLabel('ecafe-order-label', '已点单 · YOUR ORDER', 24, 12, 320, C.coralInk, 19),
+    t({ id: 'ecafe-order-text', name: '已点饮品动态文本', x: 24, y: 46, width: 512, height: 52, text: '已点：{{air_cafe_pick}}', style: { fontSize: 28, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    t({ id: 'ecafe-order-note', name: '点单句型提示', x: 24, y: 104, width: 512, height: 36, text: '英文点单：I would like a latte, please. — Sure.', style: { fontSize: 17, fontWeight: 500, color: C.body, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+  ], { id: 'ecafe-order', name: '已点单面板', x: 120, y: 722, width: 560, height: 154 });
+
+  const tabsNode = tabs({
+    id: 'ecafe-tabs', name: '咖啡店点单场景标签页', x: 700, y: 236, width: 520, height: 324,
+    activeIndex: 0, layout: 'top',
+    items: [
+      { id: 'ecafe-tab-1', label: '点单', icon: 'message', title: '点单 · Ordering', body: 'Hi, could I have a latte, please? — Sure. Anything else?\n你好，我要一杯拿铁。— 好的，还要别的吗？' },
+      { id: 'ecafe-tab-2', label: '外带', icon: 'briefcase', title: '外带 · To go', body: 'For here or to go? — To go, please.\n在这儿喝还是带走？— 带走，谢谢。' },
+      { id: 'ecafe-tab-3', label: '结账', icon: 'tag', title: '结账 · Paying', body: 'That will be 32 yuan. — Can I pay by card?\n一共 32 元。— 可以刷卡吗？' },
+    ],
+    style: {
+      accent: C.coral, cardBg: C.paper, cardBorder: C.line, tabBg: '#F0E5D2',
+      activeTabColor: C.navy, tabColor: C.muted, titleColor: C.navy, bodyColor: C.body,
+      tabRadius: 12, cardRadius: 20, fontSize: 16, titleSize: 20, tabSize: 16,
+    },
+    shadow: shadowLight,
+  });
+
+  const flipCard = flip({
+    id: 'ecafe-flip', name: '外带问答翻卡', x: 700, y: 580, width: 520, height: 296, radius: 22, titleSize: 22, bodySize: 17, hint: '点击翻面',
+    front: { title: 'For here or to go? 怎么答？', body: '点一下卡片，看看堂食和外带分别怎么说。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: '堂食 For here, please. · 外带 To go, please.', body: '店员还会问 Anything else? 可以答 No, that is all. Thank you.', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const quizNode = quiz({
+    id: 'ecafe-quiz', name: '咖啡店点单小测', x: 1240, y: 236, width: 560, height: 540,
+    prefix: '点单小测 · ORDERING CHECK',
+    question: '店员问 For here or to go?，你想外带，应该怎么说？',
+    options: [
+      { id: 'ecafe-quiz-a', text: 'To go, please.', correct: true },
+      { id: 'ecafe-quiz-b', text: 'For here, please.', correct: false },
+      { id: 'ecafe-quiz-c', text: 'Here you are.', correct: false },
+      { id: 'ecafe-quiz-d', text: 'Enjoy your flight!', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'air_quiz_cafe',
+    explanation: 'For here or to go? 是问堂食还是外带；外带回答 To go, please.，堂食回答 For here, please.。',
+    correctText: '答对了！外带就说 To go, please.', wrongText: '注意：for here 是堂食，to go 是外带。',
+    style: {
+      questionColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      optionBg: '#F7EFE2', optionHoverBg: C.coralSoft, accent: C.coralInk,
+      correctColor: C.ok, wrongColor: C.err, fontSize: 19, questionSize: 21, radius: 20,
+    },
+    shadow: shadowLight,
+  });
+  const quizNote = t({
+    id: 'ecafe-quiz-note', name: '点单流程提示', x: 1240, y: 792, width: 560, height: 80,
+    text: '点单三步：先问候 → 说饮品（I would like ...）→ 确认堂食 / 外带再付款。',
+    style: { fontSize: 19, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true },
+  });
+
+  const { prevBtn, nextBtn } = extNav('ecafe', '上一页：入境问答', 'air-ext-arrival', '下一页：拓展与复盘', 'air-ext-ch07');
+  const resetBtn = extResetBtn('ecafe', [['air_cafe_pick', '还未点单'], ['air_quiz_cafe', '']]);
+  const hint = t({
+    id: 'ecafe-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '点菜单里的「点这个」完成英文点单；切换标签学句型，翻卡区分堂食与外带。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_cafe_pick', '还未点单'), act.setVar('air_quiz_cafe', ''), act.hide('ecafe-toast', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_cafe_pick', '还未点单'), act.setVar('air_quiz_cafe', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, menuPanel, orderPanel, tabsNode, flipCard, quizNode, quizNote, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(menuPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(orderPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(quizNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(quizNote, 'fadeIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是情境任务站彩蛋关卡「机场咖啡店」。先请学生看左侧菜单：Americano 美式 ¥28、Latte 拿铁 ¥32、Green tea 绿茶 ¥22、Sandwich 三明治 ¥38。每点一行「点这个」，变量 air_cafe_pick 就会更新，下方「已点」动态文本实时显示你点的饮品，并弹出提示「已加入订单」。接着切换 3 个标签学三组对话：点单 Hi, could I have a latte, please?、外带 For here or to go? — To go, please.、结账 That will be 32 yuan. — Can I pay by card?。翻看「外带问答」翻卡，区分 for here 与 to go；最后完成点单小测，确认外带要答 To go, please.。',
+    goal: '能在机场咖啡店用英文完成点单、选择堂食或外带并结账的基本对话。',
+    points: [
+      '点单：Hi, could I have a latte, please? / I would like a latte, please.',
+      '确认堂食或外带：For here or to go? — For here, please. / To go, please.',
+      '结账：That will be 32 yuan. — Can I pay by card?',
+      '追加询问：Anything else? — No, that is all. Thank you.',
+    ],
+    question: '在咖啡店想点一杯拿铁并外带，完整说法是什么？',
+    answer: 'Hi, could I have a latte, please? — For here or to go? — To go, please.',
+    operation: '点击菜单每行的「点这个」完成点单并观察动态文本变化；切换 3 个标签学句型；翻卡区分堂食与外带；完成点单小测；点「重新开始」或按 R 重置本页。',
+    transition: '咖啡喝完，机场情境任务全部完成！下一站进入第七章节「拓展与复盘」，做一次跨学科推算与全课复盘。',
+    board: '点单 I would like ... · 外带 To go, please. · 堂食 For here, please. · 结账 That will be 32 yuan.',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 23 章节页 07 · 拓展与复盘
+
+function buildExtChapter07(): Page {
+  const p = page(
+    'air-ext-ch07', '拓展与复盘',
+    { type: 'gradient', color: '#0C2832', color2: '#234F56', angle: 140 },
+    { type: 'chapter', duration: 480, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ech7', '23 / 30', 'CHAPTER 07 · 拓展与复盘', '拓展与复盘：跨学科推算，全课复盘', '用数学推算航班到达时间，学机场礼仪与广播跟读，走一遍全课通关路线，最后给自己写一份机场英语护照。', { dark: true });
+  const fireflies = effect({
+    id: 'ech7-fireflies', name: '章节萤火粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'fireflies', colors: [C.mint, C.gold, C.cream, C.coral], count: 26, speed: 0.8, size: 1, loop: false, autoPlay: true,
+  });
+  const haloRing = shape('ellipse', { id: 'ech7-halo', name: '章节装饰圆环', x: 1440, y: 70, width: 400, height: 400, fill: { type: 'none' }, stroke: { color: C.gold, width: 2, opacity: 0.3 } });
+  const bigNum = t({
+    id: 'ech7-big', name: '章节大数字 07', x: 116, y: 244, width: 560, height: 256, text: '07',
+    style: { fontFamily: LATIN_SERIF, fontSize: 210, fontWeight: 800, color: C.gold, letterSpacing: 4, valign: 'middle', lineHeight: 1.1, wrap: false },
+  });
+  const chapterTitle = t({
+    id: 'ech7-chapter-title', name: '章节中文标题', x: 120, y: 510, width: 600, height: 88, text: '拓展与复盘',
+    style: { fontFamily: SERIF_FONT, fontSize: 70, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.2, wrap: false },
+  });
+  const chapterSub = t({
+    id: 'ech7-chapter-sub', name: '章节副标题', x: 122, y: 606, width: 560, height: 44, text: '跨学科推算、礼仪、跟读与复盘自评',
+    style: { fontSize: 27, fontWeight: 700, color: C.mint, valign: 'middle', lineHeight: 1.3, wrap: false },
+  });
+  const desc = t({
+    id: 'ech7-desc', name: '章节导语', x: 122, y: 664, width: 520, height: 150,
+    text: '把机场英语用在更多地方：和数学一起算到达时间，和礼仪一起学礼貌表达，用影子跟读练语音，再走一遍通关路线给自己打分。',
+    style: { fontSize: 21, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.7, wrap: true },
+  });
+  const hot = hotspot({
+    id: 'ech7-hot', name: '章节说明热点', x: 640, y: 286, width: 56, height: 56, label: '章节说明', tip: '本章路线：① 跨学科航班时刻推算 ② 机场礼仪与礼貌表达 ③ 广播跟读打卡 ④ 全课复盘路线 ⑤ 高频句速查 ⑥ 我的机场英语护照。',
+    color: C.gold, labelColor: C.cream, labelPosition: 'right', pulse: true, tipWidth: 360,
+  });
+
+  const chapterCards = [
+    { id: 'ech7-card-1', title: '跨学科 · 航班时刻推算', desc: '上海 09:10 起飞，飞行 12 小时 30 分，伦敦几点到？', icon: 'clock', tint: '#4A3D14', iconColor: C.gold, bg: C.gold, hover: '#FFD36B', text: C.navy, pageId: 'air-ext-clock' },
+    { id: 'ech7-card-2', title: '文化拓展 · 机场礼仪', desc: '排队、安检、求助、道别四个场景的礼貌表达。', icon: 'users', tint: '#5A2E24', iconColor: C.coral, bg: C.coral, hover: C.coralHover, text: '#FFFFFF', pageId: 'air-ext-etiquette' },
+    { id: 'ech7-card-3', title: '口语进阶 · 广播跟读', desc: '影子跟读 3 句机场广播，逐句打卡领徽章。', icon: 'mic', tint: '#184A3E', iconColor: C.mint, bg: C.mintDeep, hover: '#27A88E', text: '#FFFFFF', pageId: 'air-ext-shadow' },
+    { id: 'ech7-card-4', title: '全课复盘 · 通关路线', desc: '六站路线回顾 + 复盘题，检验全课掌握度。', icon: 'trophy', tint: '#1D4159', iconColor: C.cream, bg: C.navy, hover: '#1E425B', text: C.cream, pageId: 'air-ext-review' },
+  ].map((spec, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const goBtn = extActionBtn(`${spec.id}-go`, '去完成', 28, 148, 170, 48, spec.bg, spec.hover, spec.text, 'arrowRight', 20);
+    interact(goBtn, 'click', [act.goto(spec.pageId)]);
+    return group([
+      extCard(`${spec.id}-bg`, 0, 0, 520, 214, '#12323D', '#2E6272', 24, shadowNavy),
+      icon({ id: `${spec.id}-icon`, name: `${spec.title}图标`, x: 26, y: 24, width: 62, height: 62, icon: spec.icon, color: spec.iconColor, strokeWidth: 2.1, background: { type: 'solid', color: spec.tint }, radius: 18 }),
+      t({ id: `${spec.id}-title`, name: `${spec.title}标题`, x: 104, y: 22, width: 392, height: 42, text: spec.title, style: { fontSize: 26, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+      t({ id: `${spec.id}-desc`, name: `${spec.title}说明`, x: 104, y: 66, width: 392, height: 68, text: spec.desc, style: { fontSize: 18, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.5, wrap: true } }),
+      goBtn,
+    ], { id: spec.id, name: `拓展入口卡 ${index + 1}`, x: 680 + col * 560, y: 240 + row * 232, width: 520, height: 214 });
+  });
+
+  const phraseGo = extActionBtn('ech7-phrase-go', '高频句速查', 500, 28, 220, 52, C.gold, '#FFD36B', C.navy, 'book', 20);
+  interact(phraseGo, 'click', [act.goto('air-ext-phrases')]);
+  const passGo = extActionBtn('ech7-pass-go', '我的口语护照', 740, 28, 240, 52, C.coral, C.coralHover, '#FFFFFF', 'trophy', 20);
+  interact(passGo, 'click', [act.goto('air-ext-passport')]);
+  const extraStrip = group([
+    extCard('ech7-extra-bg', 0, 0, 1100, 108, '#102E39', C.lineDark, 24, shadowNavy),
+    t({ id: 'ech7-extra-title', name: '速查与自评入口标题', x: 24, y: 12, width: 440, height: 34, text: '最后两站 · 速查与自评', style: { fontSize: 23, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.25, wrap: false } }),
+    t({ id: 'ech7-extra-desc', name: '速查与自评入口说明', x: 24, y: 50, width: 450, height: 44, text: '8 句高频表达随身速查，再给自己的表现打一个分。', style: { fontSize: 17, fontWeight: 400, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+    phraseGo,
+    passGo,
+  ], { id: 'ech7-extra', name: '速查与自评入口条', x: 680, y: 712, width: 1100, height: 108 });
+
+  const { prevBtn, nextBtn } = extNav('ech7', '上一页：机场咖啡店', 'air-ext-cafe', '进入第 1 站：航班推算', 'air-ext-clock', { dark: true });
+  const plane = icon({ id: 'ech7-plane', name: '纸飞机装饰', x: 1728, y: 152, width: 60, height: 60, icon: 'send', color: C.gold, strokeWidth: 2 });
+
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  add(p, fireflies, haloRing, header.kicker, header.num, header.title, header.sub, bigNum, chapterTitle, chapterSub, desc, ...chapterCards, extraStrip, hot, prevBtn, nextBtn, plane);
+
+  extEnterHeader(header);
+  animate(bigNum, 'zoomIn', { startMode: 'delay', delay: 0, duration: 520 });
+  animate(chapterTitle, 'riseIn', { startMode: 'delay', delay: 110, duration: 520 });
+  animate(chapterSub, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  animate(desc, 'fadeIn', { startMode: 'delay', delay: 110, duration: 420 });
+  chapterCards.forEach((card) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+    animate(card, 'hoverLift');
+  });
+  animate(extraStrip, 'riseIn', { startMode: 'delay', delay: 250, duration: 480 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 250, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 480, duration: 440 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是第七章节「拓展与复盘」。四张入口卡带学生进入本章前四站：跨学科航班时刻推算（上海 09:10 起飞、飞行 12 小时 30 分、伦敦比上海晚 8 小时，算一算几点到）、机场礼仪与礼貌表达、广播跟读打卡、全课复盘路线；下方入口条还有「高频句速查」与「我的口语护照」两站。请学生先用 15 秒扫一眼四张卡的标题与描述，猜一猜航班推算的答案，再点击「去完成」或右下角「进入第 1 站：航班推算」开始本章。点击「章节说明」热点可以随时回看本章路线。',
+    goal: '明确第七章节的拓展内容与复盘安排，了解跨学科、文化、口语与复盘四条学习线索。',
+    points: [
+      '跨学科航班时刻推算：起飞时间 + 飞行时长 − 时差 = 到达当地时间。',
+      '机场礼仪：排队、安检、求助、道别四个场景的礼貌表达。',
+      '广播跟读：影子跟读 3 句广播并打卡，领取「广播达人」徽章。',
+      '全课复盘：六站通关路线 + 复盘题；高频句速查与口语护照自评。',
+    ],
+    question: '飞机 09:10 从上海起飞，飞行 12 小时 30 分，到达时上海时间是几点？',
+    answer: '09:10 加 12 小时 30 分等于 21:40（上海时间）；如果伦敦比上海晚 8 小时，伦敦当地就是 13:40。',
+    operation: '点击任意入口卡片的「去完成」进入对应页面；点「高频句速查」「我的口语护照」直达后两站；点「章节说明」热点查看全章路线；点右下角进入第 1 站。',
+    transition: '先进入第 1 站「跨学科 · 航班时刻推算」，一起算一算飞机会几点到伦敦。',
+    board: '第 07 章 · 拓展与复盘：航班推算 → 机场礼仪 → 广播跟读 → 全课复盘 → 速查 → 自评护照。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 24 跨学科 · 航班时刻推算
+
+function buildExtClockPage(): Page {
+  const p = page(
+    'air-ext-clock', '航班时刻推算',
+    { type: 'gradient', color: '#FBF6EC', color2: '#EFE4D3', angle: 150 },
+    { type: 'wipe', duration: 360, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('eclock', '24 / 30', '拓展 · CROSS-CURRICULAR · TIME & MATH', '跨学科推算：飞机几点到伦敦？', '已知：上海 09:10 起飞，飞行 12 小时 30 分，伦敦比上海晚 8 小时。跟着三步算一算，再选出伦敦当地到达时间。');
+
+  const stepSpecs = [
+    {
+      title: '先加飞行时长',
+      prompt: '09:10 + 12 小时 30 分 = ?',
+      button: '算一算',
+      result: '= 21:40（上海时间）',
+      resultSize: 24,
+      step: 'STEP 1',
+    },
+    {
+      title: '再减时差 8 小时',
+      prompt: '21:40 − 8 小时 = ?',
+      button: '算一算',
+      result: '= 13:40（伦敦时间）',
+      resultSize: 24,
+      step: 'STEP 2',
+    },
+    {
+      title: '写成完整英文句',
+      prompt: '到达时间用英文怎么说？',
+      button: '看英文',
+      result: 'The flight arrives in London at 13:40 local time.',
+      resultSize: 17,
+      step: 'STEP 3',
+    },
+  ];
+  const stepCards: GroupNode[] = stepSpecs.map((spec, index) => {
+    const n = index + 1;
+    const stepBtn = btn({
+      id: `eclock-step-btn-${n}`, name: `第 ${n} 步计算按钮`, x: 22, y: 136, width: 190, height: 50,
+      label: spec.button, icon: 'plus', iconPosition: 'left', hoverEffect: 'glow',
+      style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 20, fontWeight: 700, radius: 25, borderColor: C.coral, borderWidth: 0, paddingX: 16 },
+    });
+    const resultText = t({
+      id: `eclock-step-res-${n}`, name: `第 ${n} 步计算结果`, x: 22, y: 136, width: 306, height: 50, visible: false, text: spec.result,
+      style: { fontSize: spec.resultSize, fontWeight: 800, color: C.mintDeep, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: true },
+      background: { type: 'solid', color: C.mintPale }, padding: 6, radius: 14,
+    });
+    interact(stepBtn, 'click', [act.hide(`eclock-step-btn-${n}`, 'fade'), act.show(`eclock-step-res-${n}`, 'pop'), act.audio(AUDIO_CHIME)]);
+    return group([
+      extCard(`eclock-step-bg-${n}`, 0, 0, 350, 204),
+      extLabel(`eclock-step-label-${n}`, `${spec.step} · ${spec.title}`, 22, 14, 306, C.coralInk, 18),
+      t({ id: `eclock-step-text-${n}`, name: `第 ${n} 步算式`, x: 22, y: 52, width: 306, height: 72, text: spec.prompt, style: { fontSize: 23, fontWeight: 700, color: C.navy, lineHeight: 1.4, wrap: true } }),
+      stepBtn,
+      resultText,
+    ], { id: `eclock-step-${n}`, name: `推算步骤卡 ${n}`, x: 120 + index * 375, y: 236, width: 350, height: 204 });
+  });
+
+  const planeIcon = icon({ id: 'eclock-plane', name: '时间轴小飞机', x: 520, y: 58, width: 48, height: 48, icon: 'send', color: C.mint, strokeWidth: 2.1 });
+  const timeline = group([
+    extCard('eclock-timeline-bg', 0, 0, 1100, 210, C.navy, C.navy, 24, shadowNavy),
+    extLabel('eclock-timeline-label', '时间轴 · TIMELINE', 28, 14, 400, C.mint, 20),
+    extChip('eclock-dep', '上海 PVG · 09:10 起飞', 28, 64, 260, 56, '#1D4350', C.cream, 20),
+    shape('arrow', { id: 'eclock-arrow', name: '航程箭头线', x: 300, y: 76, width: 490, height: 30, fill: { type: 'none', color: C.mint }, stroke: { color: C.mint, width: 4 }, arrowEnd: true }),
+    planeIcon,
+    extChip('eclock-arr', '伦敦 LHR · 13:40 到达', 812, 64, 260, 56, C.coral, '#FFFFFF', 20),
+    t({
+      id: 'eclock-timeline-note', name: '时间轴说明', x: 28, y: 142, width: 1044, height: 44,
+      text: '飞行 12 小时 30 分 · 时差 −8 小时 · 09:10 + 12h30m = 21:40（上海）→ 21:40 − 8h = 13:40（伦敦）',
+      style: { fontSize: 19, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+  ], { id: 'eclock-timeline', name: '航程时间轴面板', x: 120, y: 470, width: 1100, height: 210 });
+
+  const formulaPanel = group([
+    extCard('eclock-formula-bg', 0, 0, 1100, 156, C.goldSoft, '#E8D39A', 24, shadowLight),
+    extLabel('eclock-formula-label', '计算口诀 · THREE STEPS', 24, 12, 480, C.goldDeep, 19),
+    extChip('eclock-formula-chip-1', '① 起飞时间 + 飞行时长', 24, 54, 316, 50, C.paper, C.navy, 19),
+    extChip('eclock-formula-chip-2', '② 减去时差', 356, 54, 250, 50, C.paper, C.navy, 19),
+    extChip('eclock-formula-chip-3', '③ 得到当地时间', 622, 54, 300, 50, C.paper, C.navy, 19),
+    t({
+      id: 'eclock-formula-note', name: '时差说明', x: 24, y: 110, width: 1044, height: 36,
+      text: '为什么要减 8 小时？伦敦在零时区（UTC+0），上海在东八区（UTC+8），伦敦比上海晚 8 小时。',
+      style: { fontSize: 17.5, fontWeight: 500, color: C.body, valign: 'middle', lineHeight: 1.4, wrap: false },
+    }),
+  ], { id: 'eclock-formula', name: '计算口诀面板', x: 120, y: 704, width: 1100, height: 156 });
+
+  const hot = hotspot({
+    id: 'eclock-hot', name: '时差小贴士热点', x: 1150, y: 482, width: 48, height: 48, label: '时差小贴士', tip: '上海在东八区（UTC+8），伦敦在零时区（UTC+0），伦敦比上海晚 8 小时；所以用上海时间减去 8 小时，得到伦敦当地时间。',
+    color: C.gold, labelColor: C.mint, labelPosition: 'top', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const quizNode = quiz({
+    id: 'eclock-quiz', name: '到达时间推算选择题', x: 1300, y: 236, width: 500, height: 510,
+    prefix: '推算小测 · TIME CHECK',
+    question: '伦敦当地到达时间是几点？',
+    options: [
+      { id: 'eclock-quiz-a', text: '13:40', correct: true },
+      { id: 'eclock-quiz-b', text: '21:40', correct: false },
+      { id: 'eclock-quiz-c', text: '17:40', correct: false },
+      { id: 'eclock-quiz-d', text: '05:10', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'air_quiz_clock',
+    explanation: '09:10 + 12 小时 30 分 = 21:40（上海时间）；伦敦比上海晚 8 小时，21:40 − 8 小时 = 13:40（伦敦时间）。',
+    correctText: '答对了！伦敦当地 13:40 到达。', wrongText: '别忘了先加飞行时长，再减去 8 小时时差。',
+    style: {
+      questionColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      optionBg: '#F7EFE2', optionHoverBg: C.coralSoft, accent: C.coralInk,
+      correctColor: C.ok, wrongColor: C.err, fontSize: 20, questionSize: 22, radius: 20,
+    },
+    shadow: shadowLight,
+  });
+  const quizNote = t({
+    id: 'eclock-quiz-note', name: '推算提示', x: 1300, y: 766, width: 500, height: 100,
+    text: '小贴士：跨时区计算分两步——先加飞行时间，再换算时差；记口诀「东加西减」，向东飞加时差，向西飞减时差。',
+    style: { fontSize: 18, fontWeight: 500, color: C.body, lineHeight: 1.6, wrap: true },
+  });
+
+  const { prevBtn, nextBtn } = extNav('eclock', '上一页：拓展与复盘', 'air-ext-ch07', '下一页：机场礼仪', 'air-ext-etiquette');
+  const resetBtn = extResetBtn('eclock', [['air_quiz_clock', '']]);
+  const hint = t({
+    id: 'eclock-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '依次点三步的「算一算」看结果，再完成右侧选择题；点热点看时差说明。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_quiz_clock', '')]);
+  interact(p, 'keyDown', [act.setVar('air_quiz_clock', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, ...stepCards, timeline, formulaPanel, hot, quizNode, quizNote, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  stepCards.forEach((card) => animate(card, 'riseIn', { startMode: 'delay', delay: 140, duration: 480 }));
+  animate(timeline, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(formulaPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(quizNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(quizNote, 'fadeIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(planeIcon, 'float-x', { startMode: 'delay', delay: 900, duration: 3000 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是跨学科拓展「航班时刻推算」。题目给出三个条件：上海 09:10 起飞（东八区）、飞行 12 小时 30 分、伦敦比上海晚 8 小时（零时区）。请学生依次点击左侧三步的「算一算」：第一步 09:10 + 12 小时 30 分 = 21:40（上海时间）；第二步 21:40 − 8 小时 = 13:40（伦敦当地时间）；第三步看英文完整句 The flight arrives in London at 13:40 local time.。然后用右侧选择题检验：正确选项是 13:40。提醒学生易错点是直接用 09:10 加 12 小时 30 分就当成到达时间，忘了换算时差；口诀是「东加西减」。最后可让学生把 13:40 用英文读出来：thirteen forty。',
+    goal: '能结合飞行时长与时差推算到达时间，并用英文完整表达到达时间。',
+    points: [
+      '第一步：09:10 + 12 小时 30 分 = 21:40（上海时间）。',
+      '第二步：伦敦比上海晚 8 小时，21:40 − 8 小时 = 13:40（伦敦时间）。',
+      '易错点：忘记换算时差，直接答 21:40。',
+      '英文表达：The flight arrives in London at 13:40 local time.',
+      '时区口诀：东加西减（向东飞加时差，向西飞减时差）。',
+    ],
+    question: '为什么用上海时间减去 8 小时才是伦敦当地时间？',
+    answer: '因为上海在东八区（UTC+8），伦敦在零时区（UTC+0），伦敦比上海晚 8 小时，所以上海时间减 8 小时就是伦敦当地时间。',
+    operation: '依次点击三步的「算一算」按钮查看结果；点击右侧选择题作答；点时间轴上的热点查看时差说明；点「重新开始」或按 R 重置本页。',
+    transition: '算清到达时间后，进入「机场礼仪」页，学一学如何在机场礼貌表达。',
+    board: '09:10 + 12h30m = 21:40（上海）→ −8h → 13:40（伦敦）；口诀：东加西减。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 25 文化拓展 · 机场礼仪与礼貌表达
+
+function buildExtEtiquettePage(): Page {
+  const p = page(
+    'air-ext-etiquette', '机场礼仪与礼貌',
+    { type: 'gradient', color: '#FBF6EC', color2: '#F2E5D2', angle: 150 },
+    { type: 'slideRight', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('eetic', '25 / 30', '文化拓展 · AIRPORT ETIQUETTE', '机场礼仪：礼貌表达，让你更从容', '切换 4 个情境标签，看看在排队、安检、求助和道别时怎么说更得体；再把英文礼貌表达与中文配对。');
+
+  const tabsNode = tabs({
+    id: 'eetic-tabs', name: '机场礼仪场景标签页', x: 120, y: 236, width: 820, height: 420,
+    activeIndex: 0, layout: 'top',
+    items: [
+      { id: 'eetic-tab-1', label: '排队', icon: 'users', title: '排队与等候 · Queue politely', body: 'Please wait in line. · Keep behind the yellow line.\n请排队等候，站在黄线后面；办完手续及时收好证件，不要挡住后面的人。' },
+      { id: 'eetic-tab-2', label: '安检', icon: 'shield', title: '配合安检 · Cooperate', body: 'Sure, I will take out my laptop and liquids.\n主动配合并把托盘整理好；回答 Sure. / Of course. 会显得更礼貌。' },
+      { id: 'eetic-tab-3', label: '求助', icon: 'help', title: '寻求帮助 · Ask for help', body: 'Excuse me, could you tell me where Gate B12 is?\n用 Excuse me 开头、Could you ...? 提出请求，比直接发问更礼貌。' },
+      { id: 'eetic-tab-4', label: '道别', icon: 'thumbsUp', title: '感谢与道别 · Thank & say goodbye', body: 'Thank you for your help. Have a nice day! / Enjoy your flight!\n对方帮你递票或指路后，记得说 Thank you.。' },
+    ],
+    style: {
+      accent: C.coral, cardBg: C.paper, cardBorder: C.line, tabBg: '#F0E5D2',
+      activeTabColor: C.navy, tabColor: C.muted, titleColor: C.navy, bodyColor: C.body,
+      tabRadius: 12, cardRadius: 20, fontSize: 17, titleSize: 21, tabSize: 16,
+    },
+    shadow: shadowLight,
+  });
+
+  const matchNode = matching({
+    id: 'eetic-match', name: '礼貌表达配对练习', x: 980, y: 236, width: 820, height: 420,
+    prompt: '把英文礼貌表达与中文含义配对', leftTitle: 'Polite English', rightTitle: '中文含义',
+    pairs: [
+      { id: 'eetic-p1', left: 'Excuse me, could you help me?', right: '打扰一下，您能帮我吗？' },
+      { id: 'eetic-p2', left: 'Please wait behind the yellow line.', right: '请站在黄线后面等候。' },
+      { id: 'eetic-p3', left: 'Thank you for your help.', right: '谢谢您的帮助。' },
+      { id: 'eetic-p4', left: 'Have a nice day!', right: '祝您愉快！' },
+    ],
+    shuffleRight: true, mode: 'click', variableName: 'air_match_polite',
+    explanation: 'Excuse me 打扰一下；wait in line 排队；Thank you for your help. 谢谢您的帮助；Have a nice day! 祝您愉快。',
+    correctText: '机场配对全对！礼貌表达记住了。', wrongText: '有配对不正确，再读一遍英文关键词。',
+    style: {
+      promptColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      activeColor: C.coralPale, correctColor: C.ok, wrongColor: C.err, accent: C.coral,
+      fontSize: 18, radius: 16,
+    },
+    shadow: shadowLight,
+  });
+
+  const flipCard = flip({
+    id: 'eetic-flip', name: '说错了怎么补救翻卡', x: 120, y: 676, width: 540, height: 204, radius: 22, titleSize: 22, bodySize: 17, hint: '点击翻面',
+    front: { title: '说错了怎么补救？', body: '点一下卡片，学两句化解尴尬的礼貌表达。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: 'Could you say that again, please?', body: '能再说一遍吗？\nCould you speak slowly? 能说慢一点吗？', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const magicPanel = group([
+    extCard('eetic-magic-bg', 0, 0, 1120, 204, C.mintSoft, C.borderMint, 24, shadowLight),
+    extLabel('eetic-magic-label', '礼貌三件套 · MAGIC WORDS', 24, 12, 480, C.mintDeep, 20),
+    extChip('eetic-magic-1', 'Please · 请', 24, 56, 208, 50, C.paper, C.navy, 19),
+    extChip('eetic-magic-2', 'Thank you · 谢谢', 246, 56, 244, 50, C.paper, C.navy, 19),
+    extChip('eetic-magic-3', 'Excuse me · 打扰一下', 504, 56, 280, 50, C.paper, C.navy, 19),
+    extChip('eetic-magic-4', 'Sorry · 对不起', 798, 56, 230, 50, C.paper, C.navy, 19),
+    t({
+      id: 'eetic-magic-note', name: '礼貌表达补充', x: 24, y: 118, width: 1040, height: 66,
+      text: '说英文时放慢语速、看着对方；递东西用双手并说 Here you are.；对方帮忙后说 Thank you for your help.。',
+      style: { fontSize: 18.5, fontWeight: 500, color: C.body, lineHeight: 1.55, wrap: true },
+    }),
+  ], { id: 'eetic-magic', name: '礼貌三件套面板', x: 680, y: 676, width: 1120, height: 204 });
+
+  const hot = hotspot({
+    id: 'eetic-hot', name: '礼仪小贴士热点', x: 1728, y: 698, width: 48, height: 48, label: '礼仪小贴士', tip: '在机场排队保持距离、不越过黄线；安检时主动配合把物品放进托盘；遇到问题先说 Excuse me，再用 Could you ...? 提出请求。',
+    color: C.coral, labelColor: C.mintDeep, labelPosition: 'top', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const { prevBtn, nextBtn } = extNav('eetic', '上一页：航班推算', 'air-ext-clock', '下一页：广播跟读', 'air-ext-shadow');
+  const resetBtn = extResetBtn('eetic', [['air_match_polite', '']]);
+  const hint = t({
+    id: 'eetic-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '切换标签看 4 个礼仪场景，在右侧完成 4 组配对；翻卡学补救表达，点热点看礼仪贴士。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_match_polite', '')]);
+  interact(p, 'keyDown', [act.setVar('air_match_polite', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, tabsNode, matchNode, flipCard, magicPanel, hot, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(matchNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(magicPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是文化拓展「机场礼仪与礼貌表达」。先请学生依次切换左侧 4 个标签：排队 Please wait in line. / Keep behind the yellow line.、安检 Sure, I will take out my laptop and liquids.、求助 Excuse me, could you tell me where Gate B12 is?、道别 Thank you for your help. / Enjoy your flight!。每读一个场景，请学生说说「这样说为什么更礼貌」。接着完成右侧配对：Excuse me, could you help me?、Please wait behind the yellow line.、Thank you for your help.、Have a nice day!。最后翻看「说错了怎么补救」翻卡，带读 Could you say that again, please? / Could you speak slowly?，并点热点补充排队、安检与求助的礼仪细节。',
+    goal: '了解机场常见场景的礼仪规范，能用 Please / Thank you / Excuse me 等礼貌表达得体交流。',
+    points: [
+      '排队：Please wait in line. / Keep behind the yellow line.',
+      '安检：Sure. / Of course. 主动配合，把物品放托盘。',
+      '求助：Excuse me, could you ...? 比直接发问更礼貌。',
+      '道别与感谢：Thank you for your help. / Have a nice day! / Enjoy your flight!',
+      '没听清时：Could you say that again, please?',
+    ],
+    question: '你想问路，开口第一句应该怎么说更礼貌？',
+    answer: '先说 Excuse me,，再用 Could you tell me where Gate B12 is? 提出请求，比直接说 Where is Gate B12? 更礼貌。',
+    operation: '点击 4 个标签切换礼仪场景；在右侧完成 4 组礼貌表达配对；点击翻卡查看补救表达；点击热点查看礼仪小贴士；点「重新开始」或按 R 重置本页。',
+    transition: '礼仪学会了，下一站用「影子跟读」把 3 句机场广播读得更地道。',
+    board: 'Please · Thank you · Excuse me · Could you ...? · Here you are.',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 26 口语进阶 · 广播跟读打卡
+
+interface ShadowSentenceSpec {
+  en: string;
+  pause: string;
+  zh: string;
+  tip: string;
+  icon: string;
+  accent: string;
+}
+
+const SHADOW_SENTENCES: ShadowSentenceSpec[] = [
+  {
+    en: 'Attention please. Flight EN-2026 to London is now boarding at Gate B12.',
+    pause: 'Attention please. / Flight EN-2026 / to London / is now boarding at Gate B12.',
+    zh: '请注意：前往伦敦的 EN-2026 航班正在 B12 登机口登机。',
+    tip: '重读 EN-2026 与 B12；在斜线处稍作停顿。',
+    icon: 'bell', accent: C.coral,
+  },
+  {
+    en: 'This is the final call for Flight EN-2026. Please proceed to Gate B15 immediately.',
+    pause: 'This is the final call / for Flight EN-2026. / Please proceed to Gate B15 / immediately.',
+    zh: '这是 EN-2026 的最后召集，请立即前往 B15 登机口。',
+    tip: '重读 final call 与 immediately；proceed to 连读。',
+    icon: 'warning', accent: C.gold,
+  },
+  {
+    en: 'We apologize for the delay. Boarding will begin at 09:10.',
+    pause: 'We apologize for the delay. / Boarding will begin / at 09:10.',
+    zh: '我们对延误深表歉意，将在 09:10 开始登机。',
+    tip: 'apologize 重音在 -pol-；delay 与 begin 读清楚。',
+    icon: 'clock', accent: C.mint,
+  },
+];
+
+function buildExtShadowPage(): Page {
+  const p = page(
+    'air-ext-shadow', '广播跟读打卡',
+    { type: 'gradient', color: '#0C2832', color2: '#1B4750', angle: 150 },
+    { type: 'slideUp', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('eshadow', '26 / 30', '口语进阶 · SHADOWING PRACTICE', '影子跟读：跟读 3 句机场广播', '先看停顿与重音提示，再逐句跟读并打卡；3 句全部打卡成功，获得「广播达人」徽章。', { dark: true });
+
+  const sentenceCards: GroupNode[] = SHADOW_SENTENCES.map((spec, index) => {
+    const n = index + 1;
+    const speakBtn = btn({
+      id: `eshadow-btn-${n}`, name: `第 ${n} 句跟读打卡按钮`, x: 24, y: 298, width: 372, height: 56,
+      label: '跟读打卡', icon: 'mic', iconPosition: 'left', hoverEffect: 'lift',
+      style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 22, fontWeight: 700, radius: 28, borderColor: C.coral, borderWidth: 0, paddingX: 20 },
+    });
+    interact(speakBtn, 'click', [
+      act.audio(AUDIO_CHIME),
+      act.addVar('air_shadow_done', '1'),
+      act.hide(`eshadow-btn-${n}`, 'none'),
+      act.show(`eshadow-done-${n}`, 'pop'),
+      act.show(`eshadow-seg-${n}`, 'fade'),
+      act.branch(
+        when('air_shadow_done', 'gte', '3'),
+        [act.show('eshadow-badge', 'pop'), act.show('eshadow-confetti', 'none'), act.audio(AUDIO_SUCCESS)],
+        [],
+      ),
+    ]);
+    return group([
+      extCard(`eshadow-card-bg-${n}`, 0, 0, 420, 400, '#11323F', C.lineDark, 24, shadowNavy),
+      t({ id: `eshadow-step-${n}`, name: `第 ${n} 句编号`, x: 24, y: 14, width: 240, height: 28, text: `SENTENCE 0${n}`, style: { fontSize: 18, fontWeight: 700, color: spec.accent, letterSpacing: 2, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+      icon({ id: `eshadow-icon-${n}`, name: `第 ${n} 句场景图标`, x: 342, y: 14, width: 54, height: 54, icon: spec.icon, color: spec.accent, strokeWidth: 2.1, background: { type: 'solid', color: '#1D4350' }, radius: 16 }),
+      t({ id: `eshadow-pause-${n}`, name: `第 ${n} 句停顿标记`, x: 24, y: 52, width: 372, height: 122, text: spec.pause, style: { fontSize: 21, fontWeight: 700, color: C.cream, lineHeight: 1.45, wrap: true } }),
+      t({ id: `eshadow-zh-${n}`, name: `第 ${n} 句中文`, x: 24, y: 176, width: 372, height: 56, text: spec.zh, style: { fontSize: 16.5, fontWeight: 400, color: C.onDarkSoft, lineHeight: 1.45, wrap: true } }),
+      t({ id: `eshadow-tip-${n}`, name: `第 ${n} 句跟读要点`, x: 24, y: 238, width: 372, height: 46, text: `跟读要点：${spec.tip}`, style: { fontSize: 15.5, fontWeight: 600, color: spec.accent, lineHeight: 1.45, wrap: true } }),
+      speakBtn,
+      t({ id: `eshadow-done-${n}`, name: `第 ${n} 句已完成状态`, x: 24, y: 298, width: 372, height: 56, visible: false, text: '已跟读 · Done', style: { fontSize: 22, fontWeight: 800, color: '#8FF0D0', align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false }, background: { type: 'solid', color: '#184A3E' }, padding: 6, radius: 28 }),
+    ], { id: `eshadow-card-${n}`, name: `跟读句子卡 ${n}`, x: 120 + index * 440, y: 240, width: 420, height: 400 });
+  });
+
+  const stepsPanel = group([
+    extCard('eshadow-steps-bg', 0, 0, 340, 400, '#102E39', C.lineDark, 24, shadowNavy),
+    extLabel('eshadow-steps-label', '跟读三步 · HOW TO', 24, 14, 292, C.mint, 19),
+    extChip('eshadow-steps-1', '① 听：看停顿斜线', 24, 60, 292, 50, '#1D4350', C.cream, 18),
+    extChip('eshadow-steps-2', '② 跟：慢半拍跟读', 24, 124, 292, 50, '#1D4350', C.cream, 18),
+    extChip('eshadow-steps-3', '③ 说：完整说一遍', 24, 188, 292, 50, '#1D4350', C.cream, 18),
+    t({ id: 'eshadow-steps-note', name: '影子跟读说明', x: 24, y: 256, width: 292, height: 120, text: '影子跟读就是「慢半拍」模仿：听清重音与停顿，再跟着说；读不顺就放慢速度多读两遍。', style: { fontSize: 17, fontWeight: 500, color: C.onDarkSoft, lineHeight: 1.55, wrap: true } }),
+  ], { id: 'eshadow-steps', name: '跟读三步面板', x: 1460, y: 240, width: 340, height: 400 });
+
+  const segBases: ShapeNode[] = [0, 1, 2].map((index) => shape('roundRect', {
+    id: `eshadow-seg-base-${index + 1}`, name: `跟读进度底槽 ${index + 1}`, x: 520 + index * 150, y: 58, width: 128, height: 24, radius: 12,
+    fill: { type: 'solid', color: '#234754' },
+  }));
+  const segFills: ShapeNode[] = [0, 1, 2].map((index) => shape('roundRect', {
+    id: `eshadow-seg-${index + 1}`, name: `跟读进度点亮 ${index + 1}`, x: 520 + index * 150, y: 58, width: 128, height: 24, radius: 12,
+    fill: { type: 'solid', color: C.mint }, visible: false,
+  }));
+  const badge = group([
+    shape('roundRect', { x: 0, y: 0, width: 600, height: 108, radius: 54, fill: { type: 'solid', color: C.mint }, stroke: { color: C.mintDeep, width: 2 } }),
+    icon({ id: 'eshadow-badge-icon', name: '广播达人奖杯', x: 22, y: 26, width: 56, height: 56, icon: 'trophy', color: C.navy, strokeWidth: 2.2 }),
+    t({ id: 'eshadow-badge-text', name: '广播达人徽章文案', x: 92, y: 18, width: 490, height: 72, text: '广播达人！3 句广播全部跟读完成', style: { fontSize: 26, fontWeight: 800, color: C.navy, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+  ], { id: 'eshadow-badge', name: '广播达人徽章', x: 1040, y: 24, width: 600, height: 108, visible: false });
+
+  const progressPanel = group([
+    extCard('eshadow-progress-bg', 0, 0, 1680, 156, '#12323D', C.lineDark, 24, shadowNavy),
+    extLabel('eshadow-progress-label', '跟读进度 · SHADOWING PROGRESS', 32, 14, 480, C.mint, 20),
+    t({ id: 'eshadow-count', name: '已跟读句数动态文本', x: 32, y: 46, width: 480, height: 62, text: '已跟读 {{air_shadow_done}} / 3', style: { fontSize: 40, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    ...segBases,
+    ...segFills,
+    t({ id: 'eshadow-progress-note', name: '跟读进度说明', x: 520, y: 96, width: 500, height: 36, text: '每读完一句点「跟读打卡」，3 句点亮领取徽章。', style: { fontSize: 18, fontWeight: 500, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+    badge,
+  ], { id: 'eshadow-progress', name: '跟读进度面板', x: 120, y: 666, width: 1680, height: 156 });
+
+  const hot = hotspot({
+    id: 'eshadow-hot', name: '跟读小贴士热点', x: 1724, y: 598, width: 48, height: 48, label: '跟读小贴士', tip: '跟读时先听一遍原句，再慢半拍模仿；注意斜线处的停顿与加粗词的重读，录音回听更容易发现进步。',
+    color: C.gold, labelColor: C.gold, labelPosition: 'left', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const confetti = effect({
+    id: 'eshadow-confetti', name: '跟读通关彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.coral, C.mint, C.gold, C.cream, '#FF9B82'], count: 52, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+  const plane = icon({ id: 'eshadow-plane', name: '纸飞机装饰', x: 1734, y: 150, width: 56, height: 56, icon: 'send', color: C.mint, strokeWidth: 2 });
+
+  const { prevBtn, nextBtn } = extNav('eshadow', '上一页：机场礼仪', 'air-ext-etiquette', '下一页：全课复盘', 'air-ext-review', { dark: true });
+  const resetBtn = extResetBtn('eshadow', [['air_shadow_done', '0']], { dark: true });
+  const hint = t({
+    id: 'eshadow-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '按停顿提示逐句跟读，读完点「跟读打卡」；按 R 可重新跟读。',
+    style: { fontSize: 19, fontWeight: 400, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(p, 'pageEnter', [act.setVar('air_shadow_done', '0'), act.hide('eshadow-badge', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_shadow_done', '0'), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, ...sentenceCards, stepsPanel, progressPanel, hot, plane, confetti, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  sentenceCards.forEach((card) => animate(card, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 }));
+  animate(stepsPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
+  animate(progressPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 520 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是口语进阶「影子跟读」。三张句子卡分别是开始登机、最后召集与延误广播；每张卡上都用斜线标出停顿位置，并给出重读要点。请学生先看停顿读一遍，再慢半拍跟着模仿：① Attention please. / Flight EN-2026 / to London / is now boarding at Gate B12. ② This is the final call / for Flight EN-2026. / Please proceed to Gate B15 / immediately. ③ We apologize for the delay. / Boarding will begin / at 09:10.。每读完一句点击「跟读打卡」，air_shadow_done 变量 +1，进度文本与进度格同步更新；3 句全部打卡后出现「广播达人」徽章、彩带与通关提示音。可以请学生两人一组互读互评，再用「重新开始」或 R 键重来。',
+    goal: '通过影子跟读掌握 3 句机场广播的停顿与重音，提升语音语调与口语流利度。',
+    points: [
+      '斜线 / 表示停顿处；重读航班号 EN-2026、登机口 B12 / B15 等关键信息。',
+      'proceed to 连读；apologize 重音在 -pol-，delay 与 begin 读饱满。',
+      '每读完一句点「跟读打卡」，air_shadow_done 累加到 3 即通关。',
+      '影子跟读要领：先听、慢半拍跟、再自己完整说一遍。',
+    ],
+    question: '跟读时遇到读不顺的长句，应该怎么办？',
+    answer: '放慢速度，按斜线停顿把句子拆成小块，先读顺每一小块，再连起来完整读一遍。',
+    operation: '逐张读句子卡上的停顿标记；每读完一句点击「跟读打卡」；3 句完成后领取「广播达人」徽章与彩带；点「重新开始」或按 R 重置本页。',
+    transition: '跟读完成后，进入「全课复盘」，走一遍六站通关路线检验掌握度。',
+    board: '跟读三句：Now boarding at B12 · Final call to B15 · Delayed · Boarding at 09:10。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 27 全课复盘 · 机场通关路线
+
+function buildExtReviewPage(): Page {
+  const p = page(
+    'air-ext-review', '全课复盘路线',
+    { type: 'gradient', color: '#FBF6EC', color2: '#EFE4D3', angle: 150 },
+    { type: 'slideLeft', duration: 300, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ereview', '27 / 30', '全课复盘 · ROUTE REVIEW', '全课复盘：从出发到到达，六站通关', '点击路线上的站点回到对应页面复习；再完成 1 道复盘题，检验你是否真的掌握了机场英语全流程。');
+
+  const stationSpecs = [
+    { label: '① 词汇登机牌', icon: 'tag', pageId: 'air-vocab', bg: C.navy, hover: '#1D4159', text: C.cream },
+    { label: '② 值机对话', icon: 'message', pageId: 'air-dialogue', bg: C.coral, hover: C.coralHover, text: '#FFFFFF' },
+    { label: '③ 安检情景', icon: 'shield', pageId: 'air-security', bg: C.mintDeep, hover: '#27A88E', text: '#FFFFFF' },
+    { label: '④ 登机与广播', icon: 'bell', pageId: 'air-boarding', bg: C.gold, hover: '#FFD36B', text: C.navy },
+    { label: '⑤ 到达与转机', icon: 'send', pageId: 'air-arrival', bg: C.navy, hover: '#1D4159', text: C.cream },
+    { label: '⑥ 游戏闯关', icon: 'target', pageId: 'air-ext-mole', bg: C.coral, hover: C.coralHover, text: '#FFFFFF' },
+  ];
+  const stationButtons: ButtonNode[] = stationSpecs.map((spec, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const stationBtn = btn({
+      id: `ereview-station-${index + 1}`, name: `复习站点 ${index + 1} · ${spec.label}`, x: 28 + col * 354, y: 88 + row * 158, width: 330, height: 126,
+      label: spec.label, icon: spec.icon, iconPosition: 'left', hoverEffect: 'lift',
+      style: { background: spec.bg, hoverBackground: spec.hover, textColor: spec.text, fontSize: 23, fontWeight: 700, radius: 20, borderColor: spec.bg, borderWidth: 0, paddingX: 20 },
+    });
+    interact(stationBtn, 'click', [act.goto(spec.pageId)]);
+    return stationBtn;
+  });
+  const routeMap = group([
+    extCard('ereview-map-bg', 0, 0, 760, 620, C.paper, C.line, 28, shadowLight),
+    extLabel('ereview-map-label', '通关路线 · YOUR ROUTE', 28, 14, 460, C.coralInk, 20),
+    t({ id: 'ereview-map-sub', name: '路线说明', x: 28, y: 48, width: 700, height: 30, text: '点击任意站点可回到对应页面复习，再回来继续复盘。', style: { fontSize: 17, fontWeight: 500, color: C.muted, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    ...stationButtons,
+    t({ id: 'ereview-map-note', name: '路线站点说明', x: 28, y: 556, width: 704, height: 50, text: '六站对应全课六个环节：出发大厅、值机对话、安检情景、登机广播、到达转机与游戏闯关。', style: { fontSize: 16.5, fontWeight: 500, color: C.body, lineHeight: 1.5, wrap: true } }),
+  ], { id: 'ereview-map', name: '全课通关路线图', x: 120, y: 236, width: 760, height: 620 });
+
+  const quizNode = quiz({
+    id: 'ereview-quiz', name: '全课复盘选择题', x: 920, y: 236, width: 880, height: 480,
+    prefix: '复盘小测 · REVIEW CHECK',
+    question: '以下哪一句是在通知「登机口变更」？',
+    options: [
+      { id: 'ereview-quiz-a', text: 'Gate B12 has changed to Gate B15.', correct: true },
+      { id: 'ereview-quiz-b', text: 'Please put your bag on the belt.', correct: false },
+      { id: 'ereview-quiz-c', text: 'Here is my passport.', correct: false },
+      { id: 'ereview-quiz-d', text: 'Enjoy your flight!', correct: false },
+    ],
+    multi: false, checkMode: 'instant', variableName: 'air_quiz_review',
+    explanation: 'Gate change 表示登机口变更；put your bag on the belt 是安检指令，Here is my passport 是递证件，Enjoy your flight 是道别祝福。',
+    correctText: '答对了！Gate B12 has changed to Gate B15. 就是登机口变更。', wrongText: '再读一遍选项：哪一句里出现了 gate change / has changed？',
+    style: {
+      questionColor: C.navy, textColor: C.ink, cardBg: C.paper, cardBorder: C.line,
+      optionBg: '#F7EFE2', optionHoverBg: C.coralSoft, accent: C.coralInk,
+      correctColor: C.ok, wrongColor: C.err, fontSize: 19, questionSize: 22, radius: 20,
+    },
+    shadow: shadowLight,
+  });
+
+  const takeawayPanel = group([
+    extCard('ereview-takeaway-bg', 0, 0, 880, 144, C.navy, C.navy, 24, shadowNavy),
+    extLabel('ereview-takeaway-label', '通关口诀 · TAKEAWAYS', 24, 12, 420, C.mint, 20),
+    t({
+      id: 'ereview-takeaway-text', name: '通关口诀正文', x: 24, y: 46, width: 830, height: 90,
+      text: '① 证件与登机牌随手可取：Here you are.   ② 安检听关键词：take out / belt / take off.\n③ 广播三听：航班号、登机口、时间。',
+      style: { fontSize: 19.5, fontWeight: 600, color: C.cream, lineHeight: 1.65, wrap: true },
+    }),
+  ], { id: 'ereview-takeaway', name: '通关口诀面板', x: 920, y: 736, width: 880, height: 144 });
+
+  const { prevBtn, nextBtn } = extNav('ereview', '上一页：广播跟读', 'air-ext-shadow', '下一页：高频句速查', 'air-ext-phrases');
+  const resetBtn = extResetBtn('ereview', [['air_quiz_review', '']]);
+  const hint = t({
+    id: 'ereview-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '点击 6 个站点回到对应页面复习；完成右侧复盘选择题，读一读通关口诀。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+  const plane = icon({ id: 'ereview-plane', name: '纸飞机装饰', x: 1734, y: 150, width: 56, height: 56, icon: 'send', color: C.coral, strokeWidth: 2 });
+
+  interact(p, 'pageEnter', [act.setVar('air_quiz_review', '')]);
+  interact(p, 'keyDown', [act.setVar('air_quiz_review', ''), act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, routeMap, quizNode, takeawayPanel, plane, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(routeMap, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(quizNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(takeawayPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是「全课复盘 · 机场通关路线」。左侧六个站点按钮分别对应全课六个环节：词汇登机牌、值机对话、安检情景、登机与广播、到达与转机、游戏闯关；点击任意站点可以跳回对应页面复习，复习完再点浏览器返回或本页按钮回来。请学生先快速过一遍六个站点，说说每一站学到了哪一句英文。接着完成右侧复盘选择题：以下哪一句是在通知「登机口变更」？正确答案 Gate B12 has changed to Gate B15.；其余三项分别是安检指令、递证件和道别祝福。最后齐读底部通关口诀，把全课要点收进脑袋。',
+    goal: '回顾全课六个学习环节，能辨别并说出各环节的代表句型，完成复盘检测。',
+    points: [
+      '词汇：boarding pass / passport / gate / luggage / security check / departure。',
+      '值机：Here you are. / I have one suitcase to check in.',
+      '安检：take out your laptop / put your bag on the belt / take off your coat。',
+      '登机与到达：Now boarding · Gate change · Final call；Are you transferring?',
+      'Gate change 类句子用于通知登机口变更。',
+    ],
+    question: '听到 Gate B12 has changed to Gate B15. 乘客需要做什么？',
+    answer: '立即前往新的 B15 登机口，并再次核对机场屏幕上的航班信息。',
+    operation: '点击左侧 6 个站点按钮回到对应页面复习；完成右侧复盘选择题；齐读通关口诀；点「重新开始」或按 R 重置本页。',
+    transition: '复盘完成后，进入「高频句速查」，把 8 句最常用的机场表达随身带走。',
+    board: '六站：词汇 → 值机 → 安检 → 登机 → 到达 → 游戏；Gate change = 登机口变更。',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 28 随身速查 · 机场高频句速查卡
+
+interface PhraseCardSpec {
+  en: string;
+  zh: string;
+  scene: string;
+}
+
+const EXT_PHRASE_CARDS: PhraseCardSpec[] = [
+  { en: 'Where is Gate B12?', zh: 'B12 登机口在哪里？', scene: '问路 · 登机口' },
+  { en: 'Here is my passport.', zh: '这是我的护照。', scene: '递证件 · 值机与安检' },
+  { en: 'I have one bag to check in.', zh: '我有一件行李要托运。', scene: '值机柜台' },
+  { en: 'Could you help me, please?', zh: '您能帮我一下吗？', scene: '寻求帮助' },
+  { en: 'What time is boarding?', zh: '几点开始登机？', scene: '核对登机时间' },
+  { en: 'Please take out your laptop.', zh: '请取出笔记本电脑。', scene: '安检指令' },
+  { en: 'I am transferring to EN-3088.', zh: '我要转乘 EN-3088。', scene: '转机' },
+  { en: 'Enjoy your flight!', zh: '祝您旅途愉快！', scene: '登机与道别' },
+];
+
+function buildExtPhrasesPage(): Page {
+  const p = page(
+    'air-ext-phrases', '机场高频句速查',
+    { type: 'gradient', color: '#FBF6EC', color2: '#F1E4CF', angle: 150 },
+    { type: 'circle', duration: 360, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('ephrase', '28 / 30', '速查卡 · POCKET PHRASEBOOK', '随身速查：8 句机场高频表达', '点击卡片翻面看中文与使用场景；把最常用的 4 句读熟，出行时大声说出来。');
+
+  const phraseCards: FlipCardNode[] = EXT_PHRASE_CARDS.map((spec, index) => {
+    const col = index % 4;
+    const row = Math.floor(index / 4);
+    const card = flip({
+      id: `ephrase-flip-${index + 1}`, name: `高频句翻卡 ${index + 1} · ${spec.scene}`,
+      x: 120 + col * 420, y: 250 + row * 262, width: 400, height: 240, radius: 22, titleSize: 22, bodySize: 16, hint: '点击翻面',
+      front: { title: spec.en, body: `点击翻面看中文与场景\n场景：${spec.scene}`, background: C.paper, color: C.navy, accent: C.coral },
+      back: { title: spec.zh, body: `场景：${spec.scene}\n例：${spec.en}`, background: C.navy, color: C.cream, accent: C.mint },
+      shadow: shadowLight,
+    });
+    animate(card, 'hoverLift');
+    return card;
+  });
+  interact(phraseCards[0], 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  interact(phraseCards[7], 'doubleClick', [act.audio(AUDIO_SUCCESS)]);
+
+  const strip = group([
+    extCard('ephrase-strip-bg', 0, 0, 1680, 108, C.navy, C.navy, 24, shadowNavy),
+    extLabel('ephrase-strip-label', '使用场景 · CONTEXTS', 24, 10, 420, C.mint, 18),
+    extChip('ephrase-ctx-1', '① 问路 Where is ...?', 24, 50, 300, 44, '#1D4350', C.cream, 16.5),
+    extChip('ephrase-ctx-2', '② 递证件 Here is ...', 340, 50, 370, 44, '#1D4350', C.cream, 16.5),
+    extChip('ephrase-ctx-3', '③ 求助 Could you ...?', 726, 50, 290, 44, '#1D4350', C.cream, 16.5),
+    extChip('ephrase-ctx-4', '④ 安检 Take out / Take off', 1032, 50, 330, 44, '#1D4350', C.cream, 16.5),
+    extChip('ephrase-ctx-5', '⑤ 转机 I am transferring to ...', 1378, 50, 278, 44, '#1D4350', C.cream, 15.5),
+  ], { id: 'ephrase-strip', name: '高频句场景条', x: 120, y: 776, width: 1680, height: 108 });
+
+  const { prevBtn, nextBtn } = extNav('ephrase', '上一页：全课复盘', 'air-ext-review', '下一页：我的口语护照', 'air-ext-passport');
+  const hint = t({
+    id: 'ephrase-hint', name: '操作提示', x: 470, y: 940, width: 940, height: 36, text: '逐张点击 8 张卡片翻面，读英文再想中文；右下角两张卡片双击可试听提示音。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+  const plane = icon({ id: 'ephrase-plane', name: '纸飞机装饰', x: 1734, y: 150, width: 56, height: 56, icon: 'send', color: C.coral, strokeWidth: 2 });
+
+  interact(p, 'keyDown', [act.resetPage()], { key: 'r' });
+
+  add(p, header.kicker, header.num, header.title, header.sub, ...phraseCards, strip, plane, prevBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  phraseCards.forEach((card, index) => {
+    animate(card, 'riseIn', { startMode: 'delay', delay: index < 4 ? 140 : 260, duration: 480 });
+  });
+  animate(strip, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是「随身速查：8 句机场高频表达」，也是出行前最值得带走的一页。请学生逐张点击翻卡：正面读英文，翻面看中文与场景——Where is Gate B12?（问路）、Here is my passport.（递证件）、I have one bag to check in.（值机托运）、Could you help me, please?（求助）、What time is boarding?（核对时间）、Please take out your laptop.（安检）、I am transferring to EN-3088.（转机）、Enjoy your flight!（道别）。可以按场景分组带读：问路、证件、值机、安检、转机各挑一句，请学生大声读出来。右下角两张卡片双击还能试听提示音。最后请学生选 4 句最常用的抄在笔记本上，回家练到脱口而出。',
+    goal: '能读熟并说出 8 句机场高频表达，知道每句话适用的场景，形成随身可查的口语清单。',
+    points: [
+      '问路：Where is Gate B12? — 可用 Go straight and turn left. 指路。',
+      '证件与值机：Here is my passport. / I have one bag to check in.',
+      '求助与时间：Could you help me, please? / What time is boarding?',
+      '安检与转机：Please take out your laptop. / I am transferring to EN-3088.',
+      '道别：Enjoy your flight! 回应 Thank you!',
+    ],
+    question: '想在机场请别人帮忙，用哪一句最礼貌？',
+    answer: 'Could you help me, please? 或 Excuse me, could you help me?，开头加 Excuse me 更礼貌。',
+    operation: '逐张点击 8 张翻卡查看中英文；双击第 1 张或第 8 张卡片试听提示音；点击底部场景条核对使用场景；按 R 可重置本页。',
+    transition: '最后停在自己的「机场英语护照」，给今天的表现打一个分，再进入课堂小结。',
+    board: 'Where is ...? · Here is ... · Could you ...? · Take out ... · I am transferring to ...',
+  });
+  return p;
+}
+
+// ---------------------------------------------------------------- 29 自评与目标 · 我的机场英语护照
+
+function buildExtPassportPage(): Page {
+  const p = page(
+    'air-ext-passport', '我的机场英语护照',
+    { type: 'gradient', color: '#FFF8EB', color2: '#FCEBD2', angle: 150 },
+    { type: 'fade', duration: 260, easing: 'easeOutCubic' },
+  );
+
+  const header = extHeader('epass', '29 / 30', '自评与目标 · MY AIRPORT PASSPORT', '我的机场英语护照：给自己打个分', '拖动滑块为今天的表现自评（0–100 分），点击「生成评语」查看反馈；写下下一站目标，再打开下一页的课堂小结。');
+
+  const spark = effect({
+    id: 'epass-spark', name: '护照星光粒子', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'sparkles', colors: [C.gold, C.coral, C.mint, C.cream], count: 26, speed: 0.8, size: 0.9, loop: false, autoPlay: true,
+  });
+
+  const passportCard = group([
+    extCard('epass-card-bg', 0, 0, 700, 620, C.navy, C.navy, 28, shadowNavy),
+    extLabel('epass-card-label', 'AIRPORT ENGLISH PASSPORT', 32, 20, 460, C.gold, 22),
+    icon({ id: 'epass-card-icon', name: '护照纸飞机图标', x: 606, y: 18, width: 58, height: 58, icon: 'send', color: C.gold, strokeWidth: 2.1, background: { type: 'solid', color: '#1D4350' }, radius: 18 }),
+    t({ id: 'epass-card-title', name: '护照中文标题', x: 32, y: 64, width: 520, height: 56, text: '机场英语护照', style: { fontFamily: SERIF_FONT, fontSize: 42, fontWeight: 800, color: C.cream, valign: 'middle', lineHeight: 1.2, wrap: false } }),
+    t({ id: 'epass-card-sub', name: '护照英文副标', x: 32, y: 124, width: 520, height: 30, text: 'PASSPORT · EN-2026 · 24 DEC 2026', style: { fontSize: 18, fontWeight: 600, color: C.onDarkMuted, letterSpacing: 2, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    shape('ellipse', { id: 'epass-stamp-ring-1', name: '登机牌章外圈', x: 32, y: 176, width: 132, height: 132, fill: { type: 'none' }, stroke: { color: C.coral, width: 3 } }),
+    t({ id: 'epass-stamp-text-1', name: '登机牌章文字', x: 32, y: 216, width: 132, height: 52, text: '登机牌', style: { fontSize: 22, fontWeight: 800, color: C.coral, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    shape('ellipse', { id: 'epass-stamp-ring-2', name: '安检章外圈', x: 186, y: 176, width: 132, height: 132, fill: { type: 'none' }, stroke: { color: C.mint, width: 3 } }),
+    t({ id: 'epass-stamp-text-2', name: '安检章文字', x: 186, y: 216, width: 132, height: 52, text: '安检', style: { fontSize: 22, fontWeight: 800, color: C.mint, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    shape('ellipse', { id: 'epass-stamp-ring-3', name: '登机章外圈', x: 340, y: 176, width: 132, height: 132, fill: { type: 'none' }, stroke: { color: C.gold, width: 3 } }),
+    t({ id: 'epass-stamp-text-3', name: '登机章文字', x: 340, y: 216, width: 132, height: 52, text: '登机', style: { fontSize: 22, fontWeight: 800, color: C.gold, align: 'center', valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    t({ id: 'epass-card-row', name: '护照旅客信息', x: 32, y: 334, width: 636, height: 34, text: '旅客 YOU · 航班 EN-2026 · 目的地 LONDON', style: { fontSize: 19, fontWeight: 600, color: C.onDarkSoft, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+    shape('rect', { id: 'epass-card-line', name: '护照信息分隔线', x: 32, y: 380, width: 636, height: 2, fill: { type: 'solid', color: C.lineDark } }),
+    slider({
+      id: 'epass-slider', name: '今日表现自评滑块', x: 36, y: 398, width: 628, height: 120,
+      label: '我的表现自评', min: 0, max: 100, step: 5, value: 70, unit: '分', decimals: 0,
+      showValue: true, variableName: 'air_self_score', syncFromVariable: true,
+      trackColor: '#234754', fillColor: C.mint, thumbColor: C.gold, textColor: C.cream, fontSize: 20,
+    }),
+    t({
+      id: 'epass-score-text', name: '自评得分动态文本', x: 36, y: 524, width: 628, height: 52,
+      text: "自评得分：{{air_self_score}} 分 · {{air_self_score >= 80 ? '优秀' : (air_self_score >= 60 ? '良好' : '继续加油')}}",
+      style: { fontSize: 27, fontWeight: 800, color: C.gold, valign: 'middle', lineHeight: 1.3, wrap: false },
+    }),
+    t({ id: 'epass-card-note', name: '自评说明', x: 36, y: 578, width: 628, height: 30, text: '每完成一关就来这里刷新一次自评，看看自己的进步。', style: { fontSize: 17, fontWeight: 500, color: C.onDarkMuted, valign: 'middle', lineHeight: 1.3, wrap: false } }),
+  ], { id: 'epass-card', name: '机场英语护照卡', x: 120, y: 236, width: 700, height: 620 });
+
+  const checkBtn = btn({
+    id: 'epass-check', name: '生成评语按钮', x: 24, y: 54, width: 210, height: 52,
+    label: '生成评语', icon: 'sparkles', iconPosition: 'left', hoverEffect: 'glow',
+    style: { background: C.coral, hoverBackground: C.coralHover, textColor: '#FFFFFF', fontSize: 21, fontWeight: 700, radius: 26, borderColor: C.coral, borderWidth: 0, paddingX: 16 },
+  });
+  const reviewBtn = btn({
+    id: 'epass-review-btn', name: '回看复盘页按钮', x: 24, y: 118, width: 210, height: 46,
+    label: '回看复盘页', icon: 'undo', iconPosition: 'left', hoverEffect: 'lift',
+    style: { background: C.navy, hoverBackground: '#1D4159', textColor: C.cream, fontSize: 18, fontWeight: 600, radius: 23, borderColor: C.navy, borderWidth: 0, paddingX: 14 },
+  });
+  interact(reviewBtn, 'click', [act.goto('air-ext-review')]);
+  const feedbackPanel = group([
+    extCard('epass-fb-bg', 0, 0, 940, 250),
+    extLabel('epass-fb-label', '生成评语 · FEEDBACK', 24, 14, 400, C.coralInk, 20),
+    checkBtn,
+    reviewBtn,
+    t({ id: 'epass-fb-default', name: '评语默认提示', x: 254, y: 54, width: 660, height: 56, text: '拖动滑块选好分数，点「生成评语」看看你的评价。', style: { fontSize: 19, fontWeight: 500, color: C.body, valign: 'middle', lineHeight: 1.45, wrap: true } }),
+    t({ id: 'epass-fb-high', name: '优秀评语', x: 254, y: 54, width: 660, height: 56, visible: false, text: '出色！你已经能从容应对机场主要情景，试试挑战 3 句英文行程播报。', style: { fontSize: 18, fontWeight: 700, color: C.mintDeep, valign: 'middle', lineHeight: 1.45, wrap: true }, background: { type: 'solid', color: C.mintSoft }, padding: 8, radius: 14 }),
+    t({ id: 'epass-fb-mid', name: '良好评语', x: 254, y: 54, width: 660, height: 56, visible: false, text: '不错！再练一遍安检与广播关键词，你会更自信。', style: { fontSize: 18, fontWeight: 700, color: C.goldDeep, valign: 'middle', lineHeight: 1.45, wrap: true }, background: { type: 'solid', color: C.goldSoft }, padding: 8, radius: 14 }),
+    t({ id: 'epass-fb-low', name: '继续加油评语', x: 254, y: 54, width: 660, height: 56, visible: false, text: '别灰心！回到第 2 页词汇和第 5 页安检，跟着提示再练一轮。', style: { fontSize: 18, fontWeight: 700, color: C.coralInk, valign: 'middle', lineHeight: 1.45, wrap: true }, background: { type: 'solid', color: C.coralPale }, padding: 8, radius: 14 }),
+    t({ id: 'epass-fb-rule', name: '评语规则说明', x: 24, y: 180, width: 892, height: 44, text: '评语规则：≥80 分优秀，60–79 分良好，<60 分继续加油；可随时拖动滑块重新生成。', style: { fontSize: 17.5, fontWeight: 500, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false } }),
+  ], { id: 'epass-feedback', name: '评语反馈面板', x: 860, y: 236, width: 940, height: 250 });
+
+  const flipCard = flip({
+    id: 'epass-flip', name: '下一站目标翻卡', x: 860, y: 506, width: 450, height: 290, radius: 22, titleSize: 22, bodySize: 18, hint: '点击翻面',
+    front: { title: '下一站目标 · MY NEXT STEP', body: '点一下卡片，写下你的下一步学习目标。', background: C.navy, color: C.cream, accent: C.mint },
+    back: { title: '我的下一站目标', body: '① 每天跟读 1 条机场广播\n② 背熟 8 句高频表达\n③ 和同伴练一次值机对话', background: C.paper, color: C.navy, accent: C.coral },
+    shadow: shadowLight,
+  });
+  animate(flipCard, 'hoverLift');
+
+  const checklist = ['□ 护照 + 登机牌', '□ 登机口与登机时间', '□ 液体每瓶 ≤100ml', '□ 提前 30 分钟到登机口'];
+  const listPanel = group([
+    extCard('epass-list-bg', 0, 0, 470, 290, C.mintSoft, C.borderMint, 24, shadowLight),
+    extLabel('epass-list-label', '出发前检查清单', 24, 14, 380, C.mintDeep, 20),
+    ...checklist.map((text, index) => t({
+      id: `epass-list-item-${index + 1}`, name: `检查清单项 ${index + 1}`, x: 24, y: 54 + index * 48, width: 420, height: 40, text,
+      style: { fontSize: 21, fontWeight: 700, color: C.navy, valign: 'middle', lineHeight: 1.3, wrap: false },
+    })),
+  ], { id: 'epass-list', name: '出发前检查清单面板', x: 1330, y: 506, width: 470, height: 290 });
+
+  const hot = hotspot({
+    id: 'epass-hot', name: '打包提醒热点', x: 1734, y: 742, width: 44, height: 44, label: '打包提醒', tip: '出发前打包清单：护照、登机牌、充电宝（随身）、液体 ≤100ml 透明袋；托运行李不超过 23 kg，随身行李放好证件。',
+    color: C.coral, labelColor: C.mintDeep, labelPosition: 'left', pulse: true, tipWidth: 340,
+  });
+  const hotClip = animate(hot, 'pulse', { trigger: 'manual' });
+  interact(hot, 'click', [act.play(hot.id)]);
+  interact(hot, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  void hotClip;
+
+  const confetti = effect({
+    id: 'epass-confetti', name: '优秀评语彩带', x: 0, y: 0, width: 1920, height: 1080,
+    kind: 'confetti', colors: [C.gold, C.coral, C.mint, C.cream, '#FF9B82'], count: 52, speed: 1, size: 1, loop: false, autoPlay: false, visible: false,
+  });
+  const plane = icon({ id: 'epass-plane', name: '纸飞机装饰', x: 1734, y: 150, width: 56, height: 56, icon: 'send', color: C.gold, strokeWidth: 2 });
+
+  const { prevBtn, nextBtn } = extNav('epass', '上一页：高频句速查', 'air-ext-phrases', '下一页：课堂小结', 'air-summary');
+  const resetBtn = extResetBtn('epass', [['air_self_score', '70']]);
+  const hint = t({
+    id: 'epass-hint', name: '操作提示', x: 690, y: 940, width: 720, height: 36, text: '拖动滑块自评，点「生成评语」查看反馈；翻卡写下下一站目标，再进入课堂小结。',
+    style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
+  });
+
+  interact(checkBtn, 'click', [
+    act.hide('epass-fb-default', 'fade'),
+    act.hide('epass-fb-high', 'fade'),
+    act.hide('epass-fb-mid', 'fade'),
+    act.hide('epass-fb-low', 'fade'),
+    act.wait(150),
+    act.branch(
+      when('air_self_score', 'gte', '80'),
+      [act.show('epass-fb-high', 'pop'), act.show('epass-confetti', 'none'), act.audio(AUDIO_SUCCESS)],
+      [act.branch(
+        when('air_self_score', 'gte', '60'),
+        [act.show('epass-fb-mid', 'pop'), act.audio(AUDIO_CHIME)],
+        [act.show('epass-fb-low', 'pop'), act.audio(AUDIO_CHIME)],
+      )],
+    ),
+  ]);
+  interact(checkBtn, 'doubleClick', [act.audio(AUDIO_CHIME)]);
+  interact(p, 'pageEnter', [act.setVar('air_self_score', '70'), act.hide('epass-fb-high', 'none'), act.hide('epass-fb-mid', 'none'), act.hide('epass-fb-low', 'none'), act.show('epass-fb-default', 'none')]);
+  interact(p, 'keyDown', [act.setVar('air_self_score', '70'), act.resetPage()], { key: 'r' });
+
+  add(p, spark, header.kicker, header.num, header.title, header.sub, passportCard, feedbackPanel, flipCard, listPanel, hot, plane, confetti, prevBtn, resetBtn, nextBtn, hint);
+
+  extEnterHeader(header);
+  animate(passportCard, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(feedbackPanel, 'riseIn', { startMode: 'delay', delay: 140, duration: 520 });
+  animate(flipCard, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(listPanel, 'riseIn', { startMode: 'delay', delay: 300, duration: 500 });
+  animate(hot, 'zoomIn', { startMode: 'delay', delay: 300, duration: 360 });
+  animate(prevBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(resetBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(nextBtn, 'riseIn', { startMode: 'delay', delay: 540, duration: 440 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 540, duration: 360 });
+  animate(plane, 'float', { startMode: 'delay', delay: 900, duration: 2600 });
+
+  richNotes(p, {
+    minutes: 2,
+    script: '本页是「我的机场英语护照」自评与目标页。请学生拖动左侧护照卡上的滑块，给自己今天的表现打一个 0–100 分的分数（每档 5 分），大数字与「自评得分：x 分 · 优秀 / 良好 / 继续加油」会实时变化。点击「生成评语」查看反馈：≥80 分显示优秀评语并播放彩带与通关提示音，60–79 分显示良好评语，低于 60 分给出回看第 2 页词汇与第 5 页安检的建议。随后翻看「下一站目标」翻卡，写下三条自己的下一步目标；再对照右侧出发前检查清单核对护照、登机牌、液体与到达时间。需要复习时点「回看复盘页」，最后点击「下一页：课堂小结」结束本课。',
+    goal: '能对自己的学习表现进行自评，明确下一站学习目标，并掌握出发前的检查清单。',
+    points: [
+      '自评 0–100 分：≥80 优秀，60–79 良好，<60 继续加油。',
+      'air_self_score 变量随滑块变化，动态文本实时显示分数与档位。',
+      '下一站目标：每天跟读 1 条广播、背熟 8 句高频表达、和同伴练一次值机对话。',
+      '出发前检查：护照与登机牌、登机口与时间、液体 ≤100ml、提前 30 分钟到登机口。',
+    ],
+    question: '你给自己的表现打几分？下一站最想提升哪一项？',
+    answer: '答案开放：例如 80 分，下一站想提升「广播听辨」——每天跟读 1 条机场广播并记录生词。',
+    operation: '拖动护照卡上的滑块自评；点「生成评语」查看三档反馈；翻卡写下下一站目标；点热点查看打包提醒；点「回看复盘页」复习；点「下一页：课堂小结」结束。',
+    transition: '点击「下一页：课堂小结」，用三句核心句型收束全课，并布置课后分层口语作业。',
+    board: '自评 ≥80 优秀 · 60–79 良好 · <60 继续加油；出发前检查四件事。',
+  });
+  return p;
+}
+
+/** 创建「At the Airport：机场出行英语情景课」内置模板项目（30 页，1920×1080） */
 export function createEnglishAirportTemplate(): Project {
   const pages = [
     buildCoverPage(),
@@ -3082,12 +5722,31 @@ export function createEnglishAirportTemplate(): Project {
     buildRoleplayPage(),
     buildQuizPage(),
     buildArrivalPage(),
+    buildExtChapter05(),
+    buildExtMolePage(),
+    buildExtSortPage(),
+    buildExtWeightPage(),
+    buildExtUnlockPage(),
+    buildExtMemoryPage(),
+    buildExtChapter06(),
+    buildExtCheckinPage(),
+    buildExtSecurityPage(),
+    buildExtRadioPage(),
+    buildExtArrivalPage(),
+    buildExtCafePage(),
+    buildExtChapter07(),
+    buildExtClockPage(),
+    buildExtEtiquettePage(),
+    buildExtShadowPage(),
+    buildExtReviewPage(),
+    buildExtPhrasesPage(),
+    buildExtPassportPage(),
     buildSummaryPage(),
   ];
 
   const project = makeProject({
     name: 'At the Airport：机场出行英语情景课',
-    description: '机场出行英语情景互动课件：登机牌视觉贯穿 11 页，覆盖词汇翻卡与配对、三幕值机对话热点、登机牌信息表、安检情景（对话补全 / 流程排序 / 情景热点 / 词汇翻卡 / 听力小测）、登机与广播（句式标签页 / 匹配 / 自评滑块与动态文本 / 掌握度柱状图）、行程时间线与口语打卡、角色扮演挑战、随堂检测、到达与转机（情景对话 / 对话排序 / 登机牌补全 / 转机小测 / 课堂流程 / 分层口语作业）与课堂小结，内嵌原创插画与提示音，适合中学英语情景课投影互动。',
+    description: '机场出行英语情景互动课件：登机牌视觉贯穿 30 页：词汇翻卡与配对、三幕值机对话热点、登机牌信息表、安检情景（对话补全 / 流程排序 / 情景热点 / 词汇翻卡 / 听力小测）、登机与广播（句式标签页 / 匹配 / 自评滑块与动态文本 / 掌握度柱状图）、行程时间线与口语打卡、角色扮演挑战、随堂检测、到达与转机（情景对话 / 对话排序 / 登机牌补全 / 转机小测 / 课堂流程 / 分层口语作业），以及新增的闯关游戏厅（打地鼠算术 / 值机流程排序 / 行李称重滑块 / 登机四步连点 / 单词翻牌记忆）、情境任务站（值机补全 / 安检配对 / 广播听辨 / 入境问答 / 机场咖啡店）与拓展复盘（航班时刻推算 / 机场礼仪 / 广播跟读 / 全课复盘 / 高频句速查 / 自评护照），内嵌原创插画与提示音，适合中学英语情景课投影互动。',
     templateId: 'english-airport',
     pages,
     variables: vars(
@@ -3106,6 +5765,24 @@ export function createEnglishAirportTemplate(): Project {
       ['arr_sort', '0'],
       ['arr_quiz', ''],
       ['flow_step', '0'],
+      ['air_mole_hits', '0'],
+      ['air_sort_flow', '0'],
+      ['air_weight', '20'],
+      ['air_board_step', '0'],
+      ['air_match_memory', ''],
+      ['air_fill_checkin', ''],
+      ['air_match_sec', ''],
+      ['air_quiz_sec', ''],
+      ['air_quiz_board', ''],
+      ['air_fill_arrival', ''],
+      ['air_sort_arrival', '0'],
+      ['air_cafe_pick', '还未点单'],
+      ['air_quiz_cafe', ''],
+      ['air_quiz_clock', ''],
+      ['air_match_polite', ''],
+      ['air_shadow_done', '0'],
+      ['air_quiz_review', ''],
+      ['air_self_score', '70'],
     ),
     assets: [
       svgAsset({ id: ASSET_SECURITY, name: '安检情景插画.svg', svg: SECURITY_SCENE_SVG }),
@@ -3137,10 +5814,13 @@ export function createEnglishAirportTemplate(): Project {
       pathNode('lp-air-7', '课堂小结', 'air-summary'),
     ],
     chapters: {
-      'air-vocab': { index: '01', total: '04', title: '出发大厅', subtitle: '认读登机牌与核心词汇' },
-      'air-security': { index: '02', total: '04', title: '安检通道', subtitle: '听、填、排三任务通关' },
-      'air-roleplay': { index: '03', total: '04', title: '角色扮演', subtitle: '综合运用机场情景对话' },
-      'air-arrival': { index: '04', total: '04', title: '到达与转机', subtitle: '到达对话与随堂检测' },
+      'air-vocab': { index: '01', total: '07', title: '出发大厅', subtitle: '认读登机牌与核心词汇' },
+      'air-security': { index: '02', total: '07', title: '安检通道', subtitle: '听、填、排三任务通关' },
+      'air-roleplay': { index: '03', total: '07', title: '角色扮演', subtitle: '综合运用机场情景对话' },
+      'air-arrival': { index: '04', total: '07', title: '到达与转机', subtitle: '到达对话与随堂检测' },
+      'air-ext-ch05': { index: '05', total: '07', title: '闯关游戏厅', subtitle: '四关小游戏：算术、排序、称重、连点' },
+      'air-ext-ch06': { index: '06', total: '07', title: '情境任务站', subtitle: '值机、安检、登机、入境与咖啡店' },
+      'air-ext-ch07': { index: '07', total: '07', title: '拓展与复盘', subtitle: '跨学科推算、礼仪、跟读与复盘自评' },
     },
     transitions: {
       'air-dialogue': 'flip',
@@ -3148,11 +5828,27 @@ export function createEnglishAirportTemplate(): Project {
       'air-boarding': 'push',
       'air-timeline': 'slideUp',
       'air-quiz': 'wipe',
+      'air-ext-mole': 'zoom',
+      'air-ext-sort': 'slideRight',
+      'air-ext-weight': 'slideUp',
+      'air-ext-unlock': 'flip',
+      'air-ext-memory': 'circle',
+      'air-ext-checkin': 'slideLeft',
+      'air-ext-security': 'push',
+      'air-ext-radio': 'blinds',
+      'air-ext-arrival': 'slideDown',
+      'air-ext-cafe': 'cube',
+      'air-ext-clock': 'wipe',
+      'air-ext-etiquette': 'slideRight',
+      'air-ext-shadow': 'slideUp',
+      'air-ext-review': 'slideLeft',
+      'air-ext-phrases': 'circle',
+      'air-ext-passport': 'fade',
     },
     goalCard: {
-      title: '目标：集齐 6 枚通关章',
-      points: ['配对机场核心词汇', '完成安检三任务', '随堂检测答对两题'],
-      minutes: 45,
+      title: '目标：集齐 6 枚通关章 · 玩转四关挑战',
+      points: ['配对机场核心词汇', '完成安检三任务与随堂检测', '玩转四关挑战并完成复盘自评'],
+      minutes: 83,
       rewardPreview: '金色登机牌',
     },
     hook: { text: '航班 EN-2026 即将起飞，登机牌看懂了吗？', x: 1000, y: 932, width: 680, height: 60 },

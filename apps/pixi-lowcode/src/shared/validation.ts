@@ -20,6 +20,7 @@ import { createId } from './ids';
 import { ICONS } from './icons';
 import { DEFAULT_FONT, normalizeHex } from './palette';
 import { SFX_CUE_IDS } from './sfxPresets';
+import { isTemplateSfxPresetId } from './templateSfx';
 import type {
   Action,
   AnimationClip,
@@ -983,6 +984,7 @@ export function normalizeGameSettings(raw: unknown): GameSettings {
       if (Object.keys(override).length > 0) cues[cue] = override;
     }
   }
+  const soundPreset = isTemplateSfxPresetId(soundSrc.preset) ? soundSrc.preset : undefined;
   const sound = {
     enabled: bool(soundSrc.enabled, d.sound.enabled),
     volume: clamp(num(soundSrc.volume, d.sound.volume), 0, 1),
@@ -994,6 +996,7 @@ export function normalizeGameSettings(raw: unknown): GameSettings {
       volume: clamp(num(musicSrc.volume, d.sound.music.volume), 0, 0.5),
     },
     cues,
+    ...(soundPreset ? { preset: soundPreset } : {}),
     unlockOnFirstGesture: bool(soundSrc.unlockOnFirstGesture, d.sound.unlockOnFirstGesture),
     persistPreference: bool(soundSrc.persistPreference, d.sound.persistPreference),
   };
@@ -1295,6 +1298,9 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       style.borderWidth = clamp(num(rawStyle.borderWidth, 0), 0, 40);
       style.paddingX = clamp(num(rawStyle.paddingX, 22), 0, 200);
       clean.style = style;
+      if (raw.skin === 'enamel' || raw.skin === 'brass' || raw.skin === 'brass-outline') {
+        clean.skin = raw.skin;
+      }
       break;
     }
     case 'chart': {

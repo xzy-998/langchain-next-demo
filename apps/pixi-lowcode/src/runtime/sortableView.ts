@@ -3,13 +3,15 @@
  * 检查顺序与重排重置；判题结果可写入项目变量。
  */
 
-import { Container, Graphics, Rectangle } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite } from 'pixi.js';
 import type { FederatedPointerEvent } from 'pixi.js';
-import { tintForBackground } from '@/shared/palette';
+import { mixHex, tintForBackground } from '@/shared/palette';
 import type { QuestionOutput } from '@/shared/questionSession';
 import type { SortableItem, SortableNode } from '@/shared/types';
 import { clearContainer, createText, roundRectPath } from './draw';
+import { buildPlayCardSkinSvg, playCardSkinKey, type PlayCardSkinInput } from './playSkin';
 import { createQuestionController } from './questionUi';
+import { bindSkinSprite, createSkinSlot } from './skinSlot';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -65,6 +67,7 @@ function drawCrossMark(g: Graphics, cx: number, cy: number, color: string, scale
 export function createSortableView(node: SortableNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
+  const skinSlot = createSkinSlot(ctx);
   const { width: W, height: H, style } = node;
   const hooks = (ctx.hooks ?? null) as ExtendedHooks | null;
   const items = node.items;
@@ -360,6 +363,55 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
 
   const rebuildItems = (): void => {
     clearContainer(itemsLayer);
+    // 条目纸签材质底图：横向卡片与纵向行分别按各自尺寸取纹理，就绪后重绘
+    const hSkinInput: PlayCardSkinInput = {
+      material: 'paper',
+      width: cardW,
+      height: cardH,
+      radius: Math.min(style.radius, cardW / 2, cardH / 2),
+      base: style.itemBg,
+      border: style.itemBorder,
+      accent: style.accent,
+      seed: 37,
+    };
+    const hSkinTexture = horizontal
+      ? skinSlot.get(
+          {
+            key: playCardSkinKey(hSkinInput),
+            svg: buildPlayCardSkinSvg(hSkinInput),
+            width: Math.max(4, Math.round(cardW)),
+            height: Math.max(4, Math.round(cardH)),
+          },
+          () => {
+            rebuildItems();
+            ctx.requestRender();
+          },
+        )
+      : null;
+    const vSkinInput: PlayCardSkinInput = {
+      material: 'paper',
+      width: innerW,
+      height: itemH,
+      radius: Math.min(style.radius, itemH / 2),
+      base: style.itemBg,
+      border: style.itemBorder,
+      accent: style.accent,
+      seed: 43,
+    };
+    const vSkinTexture = horizontal
+      ? null
+      : skinSlot.get(
+          {
+            key: playCardSkinKey(vSkinInput),
+            svg: buildPlayCardSkinSvg(vSkinInput),
+            width: Math.max(4, Math.round(innerW)),
+            height: Math.max(4, Math.round(itemH)),
+          },
+          () => {
+            rebuildItems();
+            ctx.requestRender();
+          },
+        );
     order.forEach((item, index) => {
       const isSelected = index === selectedIndex;
       const isDragged = dragging && dragIndex === index;
@@ -375,6 +427,14 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
         borderColor = style.wrongColor;
         borderWidth = 2;
       }
+      // 有材质底图时的状态叠色：选中淡叠 activeBg，判题结果淡叠对错色
+      const skinOverlay: { color: string; alpha: number } | null = active
+        ? { color: style.activeBg, alpha: 0.6 }
+        : status === 'correct'
+          ? { color: style.correctColor, alpha: 0.12 }
+          : status === 'wrong'
+            ? { color: style.wrongColor, alpha: 0.12 }
+            : null;
 
       if (horizontal) {
         const left = pad + index * (cardW + cardGap);
@@ -394,9 +454,18 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
         }
         itemsLayer.addChild(cardNode);
 
+        if (hSkinTexture) {
+          const skinSprite = new Sprite();
+          bindSkinSprite(skinSprite, hSkinTexture, cardW, cardH);
+          cardNode.addChild(skinSprite);
+        }
         const bg = new Graphics();
         roundRectPath(bg, 0, 0, cardW, cardH, Math.min(style.radius, cardW / 2, cardH / 2));
-        bg.fill({ color: fillColor });
+        if (hSkinTexture) {
+          if (skinOverlay) bg.fill(skinOverlay);
+        } else {
+          bg.fill({ color: fillColor });
+        }
         bg.stroke({ color: borderColor, width: borderWidth, alignment: 0.5 });
         cardNode.addChild(bg);
 
@@ -411,9 +480,20 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
               : active
                 ? style.activeBorder
                 : style.accent;
+        const badgeAlpha = status ? 1 : 0.14;
         const badgeBg = new Graphics();
         badgeBg.circle(badgeCx, badgeCy, badgeR);
-        badgeBg.fill({ color: badgeColor, alpha: status ? 1 : 0.14 });
+        badgeBg.fill({ color: badgeColor, alpha: badgeAlpha });
+        // 徽章压边环与光泽点：单独绘制，保持数字本身清晰
+        badgeBg.circle(badgeCx, badgeCy, badgeR + 0.6).stroke({
+          color: mixHex(badgeColor, '#2A2117', 0.42),
+          alpha: 0.34 * badgeAlpha,
+          width: 1.2,
+        });
+        if (status) {
+          badgeBg.circle(badgeCx, badgeCy, Math.max(2, badgeR - 1.5)).stroke({ color: '#FFFFFF', alpha: 0.28, width: 1 });
+          badgeBg.circle(badgeCx - badgeR * 0.32, badgeCy - badgeR * 0.34, Math.max(1.2, badgeR * 0.24)).fill({ color: '#FFFFFF', alpha: 0.26 });
+        }
         cardNode.addChild(badgeBg);
         const num = createText(String(index + 1), {
           color: status ? '#FFFFFF' : badgeColor,
@@ -473,9 +553,18 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
       }
       itemsLayer.addChild(row);
 
+      if (vSkinTexture) {
+        const skinSprite = new Sprite();
+        bindSkinSprite(skinSprite, vSkinTexture, innerW, itemH);
+        row.addChild(skinSprite);
+      }
       const bg = new Graphics();
       roundRectPath(bg, 0, 0, innerW, itemH, Math.min(style.radius, itemH / 2));
-      bg.fill({ color: fillColor });
+      if (vSkinTexture) {
+        if (skinOverlay) bg.fill(skinOverlay);
+      } else {
+        bg.fill({ color: fillColor });
+      }
       bg.stroke({ color: borderColor, width: borderWidth, alignment: 0.5 });
       row.addChild(bg);
 
@@ -490,9 +579,20 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
             : active
               ? style.activeBorder
               : style.accent;
+      const badgeAlpha = status ? 1 : 0.14;
       const badgeBg = new Graphics();
       badgeBg.circle(badgeCx, badgeCy, badgeR);
-      badgeBg.fill({ color: badgeColor, alpha: status ? 1 : 0.14 });
+      badgeBg.fill({ color: badgeColor, alpha: badgeAlpha });
+      // 徽章压边环与光泽点：单独绘制，保持数字本身清晰
+      badgeBg.circle(badgeCx, badgeCy, badgeR + 0.6).stroke({
+        color: mixHex(badgeColor, '#2A2117', 0.42),
+        alpha: 0.34 * badgeAlpha,
+        width: 1.2,
+      });
+      if (status) {
+        badgeBg.circle(badgeCx, badgeCy, Math.max(2, badgeR - 1.5)).stroke({ color: '#FFFFFF', alpha: 0.28, width: 1 });
+        badgeBg.circle(badgeCx - badgeR * 0.32, badgeCy - badgeR * 0.34, Math.max(1.2, badgeR * 0.24)).fill({ color: '#FFFFFF', alpha: 0.26 });
+      }
       row.addChild(badgeBg);
       const num = createText(String(index + 1), {
         color: status ? '#FFFFFF' : badgeColor,
@@ -876,6 +976,7 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
       view.root.off('pointerupoutside', handleUp);
       view.root.off('pointercancel', handleCancel);
       view.root.off('pointertap', handleRootTap);
+      skinSlot.dispose();
     };
   } else {
     view.onEnter = () => {
@@ -883,7 +984,9 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
       rebuildItems();
     };
     view.onLeave = () => {};
-    view.dispose = () => {};
+    view.dispose = () => {
+      skinSlot.dispose();
+    };
   }
 
   return view;
