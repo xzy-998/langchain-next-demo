@@ -9,6 +9,29 @@ export type AnimePlannerApi = (typeof animePlannerApis)[number];
 export const animeFrameRenderers = ["html", "three"] as const;
 export type AnimeFrameRenderer = (typeof animeFrameRenderers)[number];
 export type PlannerCredentials = ModelCredentials & { plannerApi?: AnimePlannerApi };
+// mp4 使用 H.264/AAC，webm 使用 VP9/Opus；crf 越小画质越高，preset 控制编码速度。
+export const animeVideoFormats = ["mp4", "webm"] as const;
+export type AnimeVideoFormat = (typeof animeVideoFormats)[number];
+export const animeVideoPresets = ["veryfast", "fast", "medium", "slow"] as const;
+export type AnimeVideoPreset = (typeof animeVideoPresets)[number];
+// 角色参考图约束人物外观，风格参考图约束画风；仅保存 PNG。
+export const animeReferenceKinds = ["character", "style"] as const;
+export type AnimeReferenceKind = (typeof animeReferenceKinds)[number];
+export type AnimeReference = { id: string; name: string; kind: AnimeReferenceKind };
+// 图像增强由独立模块执行；预设与强度保存在任务记录中，未启用时保持原有出图流程。
+export const animeEnhancePresets = ["anime", "realistic", "comic", "custom"] as const;
+export type AnimeEnhancePreset = (typeof animeEnhancePresets)[number];
+export type AnimeEnhanceConfig = {
+  enabled?: boolean;
+  preset?: AnimeEnhancePreset;
+  strength?: number;
+  teacher?: boolean;
+  // 教师重绘最大轮数与目标画质分数：未达到目标分数时持续迭代重绘。
+  teacherRounds?: number;
+  targetScore?: number;
+  profile?: string;
+  teacherPrompt?: string;
+};
 export type AnimeFrame = { index: number; prompt: string; revision?: number };
 export type Storyboard = { title: string; consistency: string; frames: AnimeFrame[] };
 // 每段仅有一个上文，instruction 属于当前片段，endingPrompt 是上文末帧提示词的快照。
@@ -23,11 +46,17 @@ export type AnimeProject = Storyboard & {
   plannedFrames?: number;
   error: string; videoReady: boolean; imageModel?: string; imageBaseUrl?: string; imageApi?: AnimeImageApi;
   frameRenderer?: AnimeFrameRenderer;
+  // 图像增强记录在任务上，之后补帧、重绘与手动增强都沿用同一配置。
+  enhance?: AnimeEnhanceConfig;
   // 直接用剧情生成各帧 HTML，原画齐全后自动合成影片。
   directHtml?: true;
   regeneratingFrame?: number;
   context?: AnimeContext;
-  video?: { frameCount: number; fps: number; duration: number };
+  // 制作记录标签由用户维护，仅用于列表筛选。
+  tags?: string[];
+  // 参考图在生图与重绘时随请求提供给模型，名称与类型保存在任务记录。
+  references?: AnimeReference[];
+  video?: { frameCount: number; fps: number; duration: number; format?: AnimeVideoFormat; crf?: number };
   // GIF 为按需导出的动图副本，重绘后与影片一起失效。
   gifReady?: boolean; gif?: { frameCount: number; fps: number; duration: number };
 };
@@ -35,6 +64,7 @@ export type CreateAnimeInput = {
   prompt: string; style: string; frameCount: number; fps: number; size: string; planner: PlannerCredentials;
   directHtml?: true;
   frameRenderer?: AnimeFrameRenderer;
+  enhance?: AnimeEnhanceConfig;
   context?: AnimeContextInput;
 };
 export const animeSizes = ["1536x864", "864x1536", "1024x1024", "1536x1024"];

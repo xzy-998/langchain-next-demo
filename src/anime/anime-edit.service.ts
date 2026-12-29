@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AnimeService, runFfmpeg } from "./anime.service";
+import { AnimeService, runFfmpeg, videoEncoderArgs } from "./anime.service";
 import { animeSizes } from "./anime.types";
-import { clipOutputFrames, type AnimeAudioClip, type AnimeClip, type AnimeEdit, type AnimeEditDraft, type AnimeSubtitle } from "./anime-edit.types";
+import { animeEditFormats, animeEditPresets, animeMotions, animeSubtitleFonts, clipOutputFrames, clipTimeline, type AnimeAudioClip, type AnimeClip, type AnimeEdit, type AnimeEditDraft, type AnimeEditFormat, type AnimeEditPreset, type AnimeMotion, type AnimeSubtitle, type AnimeSubtitleFont } from "./anime-edit.types";
 import { AnimeMediaService } from "./anime-media.service";
 import { publishRename, resolveAnimeOutputRoot } from "./anime-storage";
 
@@ -75,6 +75,20 @@ export class AnimeEditService {
     return [...this.edits.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ clips, audio, subtitles, ...edit }) => ({ ...edit, clipCount: clips.length }));
   }
 
+  // 批量删除逐个复用引用校验，单项被剪辑占用或处理中时保留该项并返回原因。
+  async removeProjects(ids: string[]) {
+    await this.load();
+    const deleted: string[] = []; const failed: { id: string; message: string }[] = []; const retained: string[] = [];
+    for (const id of [...new Set(ids)]) {
+      try {
+        const result = await this.removeSourceProject(id) as { deleted?: boolean; filesRetained?: boolean } | undefined;
+        deleted.push(id);
+        if (result?.filesRetained) retained.push(id);
+      } catch (cause) { failed.push({ id, message: cause instanceof Error ? cause.message : "删除失败" }); }
+    }
+    return { deleted, failed, retained };
+  }
+
   // 删除前核对已落盘的剪辑引用，同时避开正在校验和写入的草稿。
   async removeSourceProject(id: string) {
     await this.load();
@@ -88,23 +102,40 @@ export class AnimeEditService {
   // 严格接受明确字段，并向原项目核验裁剪边界；不读取外来文件地址。
   private async validate(input: unknown): Promise<AnimeEditDraft> {
     const value = input as Partial<AnimeEditDraft> | null;
-    if (!value || typeof value.title !== "string" || !value.title.trim() || value.title.length > 200
+    if (!value || typeof value.title !== "string" || !value.title.trim() || value.title.length > 200 || /[\u0000-\u001f\u007f]/.test(value.title)
       || !Number.isInteger(value.fps) || value.fps! < 1 || value.fps! > 240 || !animeSizes.includes(value.size!)
       || !Array.isArray(value.clips) || value.clips.length > 100) throw new BadRequestException("请填写标题、1–240 fps、支持的画幅及最多 100 个片段");
+    // 导出参数只接受明确枚举和范围，缺省使用 MP4、标准画质与快速编码。
+    if (value.format !== undefined && !animeEditFormats.includes(value.format)) throw new BadRequestException("请选择支持的导出格式");
+    if (value.crf !== undefined && (!Number.isInteger(value.crf) || value.crf < 14 || value.crf > 30)) throw new BadRequestException("画质参数须为 14–30 的整数");
+    if (value.preset !== undefined && !animeEditPresets.includes(value.preset)) throw new BadRequestException("请选择支持的编码速度");
+    if (value.normalizeAudio !== undefined && typeof value.normalizeAudio !== "boolean" || value.ducking !== undefined && typeof value.ducking !== "boolean") throw new BadRequestException("音频处理选项无效");
     const ids = new Set<string>();
     const clips: AnimeClip[] = [];
+    const clipLengths: number[] = [];
     const sources = new Map<string, Awaited<ReturnType<AnimeService["get"]>>>();
-    for (const clip of value.clips) {
+    for (const [position, clip] of value.clips.entries()) {
       if (!clip || typeof clip.id !== "string" || !/^[a-zA-Z0-9-]{1,64}$/.test(clip.id) || ids.has(clip.id)
         || (typeof clip.projectId === "string") === (typeof clip.mediaId === "string") || !Number.isInteger(clip.sourceFps) || clip.sourceFps < 1 || clip.sourceFps > 240
         || !Number.isInteger(clip.startFrame) || !Number.isInteger(clip.endFrame) || clip.startFrame < 1 || clip.endFrame < clip.startFrame
         || ![0.25, 0.5, 1, 1.5, 2, 3, 4].includes(clip.speed)
-        || clip.volume !== undefined && (!Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 1)) throw new BadRequestException("片段来源、裁剪范围、速度或音量无效");
+        || clip.volume !== undefined && (!Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 1)
+        || clip.motion !== undefined && !animeMotions.includes(clip.motion)) throw new BadRequestException("片段来源、裁剪范围、速度、音量或镜头运动无效");
       ids.add(clip.id);
-      const outputSeconds = clipOutputFrames({ id: clip.id, sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed }, value.fps!) / value.fps!;
+      const length = clipOutputFrames({ id: clip.id, sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed }, value.fps!);
+      const outputSeconds = length / value.fps!;
       // 淡入淡出只作用于本片段输出时长内，不能长于片段本身。
       if (clip.fadeIn !== undefined && (!Number.isFinite(clip.fadeIn) || clip.fadeIn < 0 || clip.fadeIn > 2 || clip.fadeIn > outputSeconds)
         || clip.fadeOut !== undefined && (!Number.isFinite(clip.fadeOut) || clip.fadeOut < 0 || clip.fadeOut > 2 || clip.fadeOut > outputSeconds)) throw new BadRequestException("淡入淡出须为 0–2 秒且不超过片段时长");
+      // 转场与上一片段叠化，首段不能设置，且叠化帧数不能超过相邻两段较短时长的一半。
+      const transition = clip.transition;
+      if (transition !== undefined && transition !== 0 && (!Number.isFinite(transition) || transition < 0 || transition > 2)) throw new BadRequestException("转场须为 0–2 秒且不超过相邻片段时长的一半");
+      if (position === 0) {
+        if (transition) throw new BadRequestException("首段片段不能设置入场转场");
+      } else if (transition) {
+        const transitionFrames = Math.round(transition * value.fps!);
+        if (transitionFrames < 1 || transitionFrames > Math.floor(Math.min(clipLengths[position - 1], length) / 2)) throw new BadRequestException("转场须为 0–2 秒且不超过相邻片段时长的一半");
+      }
       if (clip.mediaId) {
         const source = await this.media.get(clip.mediaId);
         if (source.kind !== "video" || clip.sourceFps !== source.fps || clip.endFrame > source.frameCount!) throw new BadRequestException("视频来源、源帧率或裁剪范围无效");
@@ -113,9 +144,10 @@ export class AnimeEditService {
         const source = sources.get(clip.projectId!)!;
         if (source.completedFrames !== source.frameCount || clip.endFrame > source.frameCount) throw new BadRequestException("素材原画尚未完成或裁剪超出原片段");
       }
-      clips.push({ id: clip.id, ...(clip.mediaId ? { mediaId: clip.mediaId } : { projectId: clip.projectId }), sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed, ...(clip.volume !== undefined ? { volume: clip.volume } : {}), ...(clip.fadeIn ? { fadeIn: clip.fadeIn } : {}), ...(clip.fadeOut ? { fadeOut: clip.fadeOut } : {}) });
+      clips.push({ id: clip.id, ...(clip.mediaId ? { mediaId: clip.mediaId } : { projectId: clip.projectId }), sourceFps: clip.sourceFps, startFrame: clip.startFrame, endFrame: clip.endFrame, speed: clip.speed, ...(clip.volume !== undefined ? { volume: clip.volume } : {}), ...(clip.fadeIn ? { fadeIn: clip.fadeIn } : {}), ...(clip.fadeOut ? { fadeOut: clip.fadeOut } : {}), ...(transition ? { transition } : {}), ...(clip.motion ? { motion: clip.motion } : {}) });
+      clipLengths.push(length);
     }
-    const duration = clips.reduce((count, clip) => count + clipOutputFrames(clip, value.fps!), 0) / value.fps!;
+    const duration = clipTimeline(clips, value.fps!).frameCount / value.fps!;
     if (duration > 600) throw new BadRequestException("单个剪辑作品最长 10 分钟");
     if (value.audio !== undefined && !Array.isArray(value.audio) || value.subtitles !== undefined && !Array.isArray(value.subtitles)
       || (value.audio?.length || 0) > 16 || (value.subtitles?.length || 0) > 200) throw new BadRequestException("最多添加 16 段配乐和 200 条字幕");
@@ -137,12 +169,30 @@ export class AnimeEditService {
         || !bounded(caption.startTime, 0, duration) || !bounded(caption.endTime, caption.startTime + 0.001, duration + 0.001)
         || typeof caption.text !== "string" || !caption.text.trim() || caption.text.length > 1000 || caption.text.includes("\0")
         || !bounded(caption.fontSize, 2, 12) || typeof caption.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(caption.color)
-        || !["top", "center", "bottom"].includes(caption.position) || typeof caption.background !== "boolean") throw new BadRequestException("字幕文字、时间或样式无效，字幕须在影片范围内");
-      ids.add(caption.id); subtitles.push({ id: caption.id, startTime: caption.startTime, endTime: caption.endTime, text: caption.text, fontSize: caption.fontSize, color: caption.color, position: caption.position, background: caption.background });
+        || !["top", "center", "bottom"].includes(caption.position) || typeof caption.background !== "boolean"
+        || caption.font !== undefined && !animeSubtitleFonts.includes(caption.font)
+        || caption.fontWeight !== undefined && !["normal", "bold"].includes(caption.fontWeight)
+        || caption.outline !== undefined && typeof caption.outline !== "boolean") throw new BadRequestException("字幕文字、时间或样式无效，字幕须在影片范围内");
+      ids.add(caption.id); subtitles.push({ id: caption.id, startTime: caption.startTime, endTime: caption.endTime, text: caption.text, fontSize: caption.fontSize, color: caption.color, position: caption.position, background: caption.background, ...(caption.font ? { font: caption.font } : {}), ...(caption.fontWeight ? { fontWeight: caption.fontWeight } : {}), ...(caption.outline !== undefined ? { outline: caption.outline } : {}) });
     }
     subtitles.sort((a, b) => a.startTime - b.startTime);
     if (subtitles.some((caption, index) => index > 0 && caption.startTime < subtitles[index - 1].endTime - 0.001)) throw new BadRequestException("同一字幕轨的时间不能重叠");
-    return { title: value.title.trim(), fps: value.fps!, size: value.size!, clips, audio, subtitles };
+    return { title: value.title.trim(), fps: value.fps!, size: value.size!, clips, audio, subtitles,
+      ...(value.crf !== undefined ? { crf: value.crf } : {}), ...(value.preset ? { preset: value.preset } : {}), ...(value.format ? { format: value.format } : {}),
+      ...(value.normalizeAudio ? { normalizeAudio: true } : {}), ...(value.ducking ? { ducking: true } : {}) };
+  }
+
+  // 只比较可编辑的草稿字段，用于识别无变化保存并清理不再存在的可选设置。
+  private draftKey(source: AnimeEditDraft) {
+    return JSON.stringify({ title: source.title, fps: source.fps, size: source.size, clips: source.clips, audio: source.audio || [], subtitles: source.subtitles || [],
+      crf: source.crf, preset: source.preset, format: source.format, normalizeAudio: Boolean(source.normalizeAudio), ducking: Boolean(source.ducking) });
+  }
+
+  // 把校验后的草稿字段完整写入草稿，未启用的可选设置被移除。
+  private assignDraft(target: AnimeEdit, draft: AnimeEditDraft) {
+    target.title = draft.title; target.fps = draft.fps; target.size = draft.size; target.clips = draft.clips; target.audio = draft.audio || []; target.subtitles = draft.subtitles || [];
+    for (const key of ["crf", "preset", "format", "normalizeAudio", "ducking"] as const) delete target[key];
+    Object.assign(target, { ...(draft.crf !== undefined ? { crf: draft.crf } : {}), ...(draft.preset ? { preset: draft.preset } : {}), ...(draft.format ? { format: draft.format } : {}), ...(draft.normalizeAudio ? { normalizeAudio: true } : {}), ...(draft.ducking ? { ducking: true } : {}) });
   }
 
   // 新建独立剪辑草稿，不调用模型，不复制或修改原项目。
@@ -167,8 +217,9 @@ export class AnimeEditService {
       const edit = this.edits.get(id)!;
       if ((input as { revision?: number } | null)?.revision !== edit.revision) throw new ConflictException("草稿版本已改变，请刷新后保存");
       const draft = await this.validate(input);
-      if (JSON.stringify(draft) === JSON.stringify({ title: edit.title, fps: edit.fps, size: edit.size, clips: edit.clips, audio: edit.audio, subtitles: edit.subtitles })) return structuredClone(edit);
-      const updated: AnimeEdit = { ...edit, ...draft, revision: edit.revision + 1, status: "draft", completedClips: 0, error: "" };
+      if (this.draftKey(draft) === this.draftKey(edit)) return structuredClone(edit);
+      const updated: AnimeEdit = { ...edit, revision: edit.revision + 1, status: "draft", completedClips: 0, error: "" };
+      this.assignDraft(updated, draft);
       await this.save(updated); this.edits.set(id, updated); return structuredClone(updated);
     } finally { this.locks.delete(id); }
   }
@@ -190,26 +241,46 @@ export class AnimeEditService {
         await this.anime.snapshotForEditing(edit.clips, temporary, controller.signal);
         controller.signal.throwIfAborted();
         const [width, height] = edit.size.split("x");
+        const format = edit.format ?? "mp4";
+        const crf = edit.crf ?? 18;
+        const preset = edit.preset ?? "fast";
+        const extension = format === "webm" ? "webm" : "mp4";
+        const { plan, frameCount } = clipTimeline(edit.clips, edit.fps);
         const parts: string[] = [];
-        let frameCount = 0;
-        for (const [index, clip] of edit.clips.entries()) {
-          const count = clipOutputFrames(clip, edit.fps);
-          const part = join(temporary, `part-${index}.mp4`);
+        for (const [index, segment] of plan.entries()) {
+          const clip = segment.clip;
+          const count = segment.length;
+          const part = join(temporary, `part-${index}.${extension}`);
           // 帧率转换前延展末帧以保留极短片段，向上量化输入时间戳，与预览的向下取样保持一致。
           const input = clip.mediaId ? ["-i", await this.media.file(clip.mediaId)] : ["-framerate", String(clip.sourceFps * clip.speed), "-start_number", String(clip.startFrame), "-i", join(temporary, clip.projectId!, "frame-%04d.png")];
           const trim = clip.mediaId ? `trim=start_frame=${clip.startFrame - 1}:end_frame=${clip.endFrame},setpts=(PTS-STARTPTS)/${clip.speed}` : `trim=end_frame=${clip.endFrame - clip.startFrame + 1},setpts=PTS-STARTPTS`;
-          // 片段出入场淡变在缩放补边后按输出时间烧录，预览用同一输出时长推算透明度。
+          // 镜头运动在缩放补边后按输出帧推进；片段出入场淡变最后按输出时间烧录，预览用同一输出时长推算。
           const outputSeconds = count / edit.fps;
+          const motion = this.motionFilter(clip.motion, count, edit.fps, width, height);
           const fades = `${clip.fadeIn ? `,fade=t=in:st=0:d=${clip.fadeIn}` : ""}${clip.fadeOut ? `,fade=t=out:st=${Math.max(0, outputSeconds - clip.fadeOut).toFixed(3)}:d=${clip.fadeOut}` : ""}`;
           await runFfmpeg(["-y", "-v", "error", ...input,
-            "-vf", `${trim},tpad=stop_mode=clone:stop_duration=1,fps=${edit.fps}:start_time=0:round=up,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1${fades}`,
-            "-frames:v", String(count), "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-video_track_timescale", String(edit.fps * 1000), part], controller.signal);
-          parts.push(`file 'part-${index}.mp4'`); frameCount += count; edit.completedClips = index + 1; await this.save(edit);
+            "-vf", `${trim},tpad=stop_mode=clone:stop_duration=1,fps=${edit.fps}:start_time=0:round=up,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1${motion}${fades}`,
+            "-frames:v", String(count), "-an", ...videoEncoderArgs(format, crf, preset), ...(format === "mp4" ? ["-video_track_timescale", String(edit.fps * 1000)] : []), part], controller.signal);
+          parts.push(`file 'part-${index}.${extension}'`); edit.completedClips = index + 1; await this.save(edit);
         }
-        const playlist = join(temporary, "parts.txt"); const joined = join(temporary, "joined.mp4"); const output = join(temporary, "edited.mp4");
-        await writeFile(playlist, parts.join("\n"));
-        await runFfmpeg(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", "-movflags", "+faststart", joined], controller.signal);
-        await this.finishVideo(edit, temporary, joined, output, frameCount, controller.signal);
+        const joined = join(temporary, `joined.${extension}`); const output = join(temporary, `edited.${extension}`);
+        if (plan.some((segment) => segment.transitionFrames > 0)) {
+          // 有叠化转场时用滤镜连接全部片段：有转场的相邻段用 xfade 混合，其余直接 concat，偏移按时间线起点计算。
+          const inputs = plan.flatMap((_, index) => ["-i", join(temporary, `part-${index}.${extension}`)]);
+          const chains: string[] = []; let current = "[0:v]";
+          for (let index = 1; index < plan.length; index++) {
+            const segment = plan[index]; const label = `[v${index}]`;
+            if (segment.transitionFrames > 0) chains.push(`${current}[${index}:v]xfade=transition=fade:duration=${(segment.transitionFrames / edit.fps).toFixed(6)}:offset=${(segment.offset / edit.fps).toFixed(6)}${label}`);
+            else chains.push(`${current}[${index}:v]concat=n=2:v=1:a=0${label}`);
+            current = label;
+          }
+          await runFfmpeg(["-y", "-v", "error", ...inputs, "-filter_complex", chains.join(";"), "-map", current, "-an", ...videoEncoderArgs(format, crf, preset), ...(format === "mp4" ? ["-movflags", "+faststart"] : []), joined], controller.signal);
+        } else {
+          const playlist = join(temporary, "parts.txt");
+          await writeFile(playlist, parts.join("\n"));
+          await runFfmpeg(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", ...(format === "mp4" ? ["-movflags", "+faststart"] : []), joined], controller.signal);
+        }
+        await this.finishVideo(edit, temporary, joined, output, frameCount, plan, { format, crf, preset }, controller.signal);
         const decoded = await runFfmpeg(["-v", "error", "-i", output, "-map", "0:v:0", "-f", "null", "-", "-progress", "pipe:1", "-nostats"], controller.signal);
         const actualCount = Number([...decoded.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1]);
         const lastFrameTime = Number([...decoded.stdout.matchAll(/^out_time_us=(\d+)/gm)].pop()?.[1]) / 1000000;
@@ -218,8 +289,8 @@ export class AnimeEditService {
         if (actualCount !== frameCount || !Number.isFinite(duration) || Math.abs(duration - frameCount / edit.fps) > Math.max(0.05, 1.5 / edit.fps)) throw new Error("剪辑影片解码帧数或时长校验失败");
         controller.signal.throwIfAborted();
         // 替换后即视为本次交付完成，取消请求不再将成功文件误标成旧版本。
-        await publishRename(output, join(this.directory(id), "edited.mp4"));
-        edit.video = { frameCount, fps: edit.fps, duration }; edit.exportedRevision = edit.revision; edit.status = "complete";
+        await publishRename(output, join(this.directory(id), `edited.${extension}`));
+        edit.video = { frameCount, fps: edit.fps, duration, format, crf }; edit.exportedRevision = edit.revision; edit.status = "complete";
       } catch (cause) {
         edit.status = controller.signal.aborted ? "draft" : "failed";
         edit.error = controller.signal.aborted ? "导出已取消，草稿与上次成品已保留" : cause instanceof Error ? cause.message : "导出失败";
@@ -234,47 +305,106 @@ export class AnimeEditService {
     return this.get(id);
   }
 
-  // 原声随源帧裁剪变速，配乐独立裁剪/循环/淡化，字幕文本文件不参与滤镜语法解析。
-  private async finishVideo(edit: AnimeEdit, directory: string, joined: string, output: string, frameCount: number, signal: AbortSignal) {
-    const inputs: string[] = ["-i", joined]; const filters: string[] = []; const sounds: string[] = [];
-    let inputIndex = 1; let offset = 0;
-    for (const clip of edit.clips) {
-      const duration = clipOutputFrames(clip, edit.fps) / edit.fps;
+  // 镜头运动由 zoompan 按输出帧进度推进：推近/拉远缩放 1.0–1.15 倍，平移保持 1.12 倍居中裁切。
+  private motionFilter(motion: AnimeMotion | undefined, frames: number, fps: number, width: string, height: string) {
+    if (!motion) return "";
+    const span = Math.max(1, frames - 1);
+    const zoom = motion === "zoomIn" ? `1+0.15*on/${span}` : motion === "zoomOut" ? `1.15-0.15*on/${span}` : "1.12";
+    const x = motion === "panRight" ? `(iw-iw/zoom)*on/${span}` : motion === "panLeft" ? `(iw-iw/zoom)*(1-on/${span})` : "iw/2-(iw/zoom/2)";
+    const y = motion === "zoomIn" || motion === "zoomOut" ? "ih/2-(ih/zoom/2)" : "(ih-ih/zoom)/2";
+    return `,zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${fps}`;
+  }
+
+  // 为每条字幕按所选字体查找系统字体并复制到渲染目录，找不到时回退默认中文字体。
+  private async subtitleFontResolver(directory: string) {
+    const windir = process.env.WINDIR || "C:\\Windows";
+    const candidates: Record<AnimeSubtitleFont, string[]> = {
+      hei: process.platform === "win32" ? [join(windir, "Fonts", "msyh.ttc"), join(windir, "Fonts", "simhei.ttf")] : ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/System/Library/Fonts/PingFang.ttc"],
+      song: process.platform === "win32" ? [join(windir, "Fonts", "simsun.ttc")] : ["/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc", "/System/Library/Fonts/Songti.ttc"],
+      kai: process.platform === "win32" ? [join(windir, "Fonts", "simkai.ttf")] : ["/usr/share/fonts/truetype/arphic/ukai.ttc", "/System/Library/Fonts/Kaiti.ttc"],
+    };
+    const fallback = process.env.ANIME_SUBTITLE_FONT_FILE || (process.platform === "win32" ? join(windir, "Fonts", "msyh.ttc") : "");
+    const resolved = new Map<AnimeSubtitleFont, string | undefined>();
+    const exists = (path: string) => access(path).then(() => true, () => false);
+    return async (font: AnimeSubtitleFont | undefined) => {
+      const key: AnimeSubtitleFont = font && animeSubtitleFonts.includes(font) ? font : "hei";
+      if (resolved.has(key)) return resolved.get(key);
+      let source = "";
+      for (const candidate of [...candidates[key], ...(fallback ? [fallback] : [])]) { if (candidate && await exists(candidate)) { source = candidate; break; } }
+      if (!source) { resolved.set(key, undefined); return undefined; }
+      const name = `subtitle-font-${key}.ttf`;
+      if (!(await exists(join(directory, name)))) await copyFile(source, join(directory, name)).catch(() => undefined);
+      const result = (await exists(join(directory, name))) ? name : undefined;
+      resolved.set(key, result);
+      return result;
+    };
+  }
+
+  // 原声随源帧裁剪变速，配乐独立裁剪/循环/淡化，字幕文本文件不参与滤镜语法解析；转场后的偏移按时间线起点对齐。
+  private async finishVideo(edit: AnimeEdit, directory: string, joined: string, output: string, frameCount: number, plan: ReturnType<typeof clipTimeline>["plan"], encode: { format: AnimeEditFormat; crf: number; preset: AnimeEditPreset }, signal: AbortSignal) {
+    const { format, crf, preset } = encode;
+    const inputs: string[] = ["-i", joined]; const filters: string[] = []; const voice: string[] = []; const music: string[] = [];
+    let inputIndex = 1;
+    for (const segment of plan) {
+      const clip = segment.clip;
+      const duration = segment.length / edit.fps;
+      const offset = segment.offset / edit.fps;
       if (clip.mediaId && (clip.volume ?? 1) > 0 && (await this.media.get(clip.mediaId)).hasAudio) {
         inputs.push("-i", await this.media.file(clip.mediaId));
         const tempo = clip.speed < 0.5 ? "atempo=0.5,atempo=0.5" : clip.speed > 2 ? `atempo=2,atempo=${clip.speed / 2}` : `atempo=${clip.speed}`;
-        const label = `a${sounds.length}`;
+        const label = `a${voice.length}`;
         // 变速前补足处理缓存，避免单帧原声被 atempo 吞空；之后再按该片段的输出时长裁切。
         filters.push(`[${inputIndex++}:a:0]atrim=start=${(clip.startFrame - 1) / clip.sourceFps}:end=${clip.endFrame / clip.sourceFps},asetpts=PTS-STARTPTS,apad=pad_dur=1,${tempo},aresample=48000,aformat=channel_layouts=stereo,volume=${clip.volume ?? 1},atrim=duration=${duration},adelay=${Math.round(offset * 48000)}S:all=1[${label}]`);
-        sounds.push(`[${label}]`);
+        voice.push(`[${label}]`);
       }
-      offset += duration;
     }
     for (const track of edit.audio || []) {
       if (!track.volume) continue;
-      inputs.push("-i", await this.media.file(track.mediaId)); const label = `a${sounds.length}`;
+      inputs.push("-i", await this.media.file(track.mediaId)); const label = `b${music.length}`;
       const loop = track.loop ? `,aloop=loop=-1:size=${Math.max(1, Math.round((track.sourceEnd - track.sourceStart) * 48000))}` : "";
       const fadeIn = track.fadeIn ? `,afade=t=in:st=0:d=${track.fadeIn}` : ""; const fadeOut = track.fadeOut ? `,afade=t=out:st=${track.duration - track.fadeOut}:d=${track.fadeOut}` : "";
       filters.push(`[${inputIndex++}:a:0]aresample=48000,aformat=channel_layouts=stereo,atrim=start=${track.sourceStart}:end=${track.sourceEnd},asetpts=PTS-STARTPTS${loop},atrim=duration=${track.duration},volume=${track.volume}${fadeIn}${fadeOut},adelay=${Math.round(track.startTime * 48000)}S:all=1[${label}]`);
-      sounds.push(`[${label}]`);
+      music.push(`[${label}]`);
     }
     const subtitles = edit.subtitles || [];
-    if (!sounds.length && !subtitles.length) { await rename(joined, output); return; }
-    if (sounds.length) filters.push(`${sounds.join("")}amix=inputs=${sounds.length}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95:level=false:latency=true,apad,atrim=duration=${frameCount / edit.fps}[audio]`);
+    const hasAudio = voice.length > 0 || music.length > 0;
+    if (!hasAudio && !subtitles.length) { await rename(joined, output); return; }
+    if (hasAudio) {
+      // 响度标准化在限幅后统一到 -16 LUFS；开启闪避时用原声压低配乐后再与原声混合。
+      const finishAudio = `alimiter=limit=0.95:level=false:latency=true,apad,atrim=duration=${frameCount / edit.fps}${edit.normalizeAudio ? ",loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000" : ""}`;
+      if (edit.ducking && voice.length && music.length) {
+        // 同一滤镜标签只能被消费一次，原声混音后拆分一路作为侧链控制配乐音量。
+        filters.push(`${voice.join("")}amix=inputs=${voice.length}:duration=longest:dropout_transition=0:normalize=0[voice-mix]`);
+        filters.push(`${music.join("")}amix=inputs=${music.length}:duration=longest:dropout_transition=0:normalize=0[music-mix]`);
+        filters.push(`[voice-mix]asplit=2[voice-main][voice-key]`);
+        filters.push(`[music-mix][voice-key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked]`);
+        filters.push(`[ducked][voice-main]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,${finishAudio}[audio]`);
+      } else {
+        const sounds = [...voice, ...music];
+        filters.push(`${sounds.join("")}amix=inputs=${sounds.length}:duration=longest:dropout_transition=0:normalize=0,${finishAudio}[audio]`);
+      }
+    }
     if (subtitles.length) {
-      const fontFile = process.env.ANIME_SUBTITLE_FONT_FILE || (process.platform === "win32" ? join(process.env.WINDIR || "C:\\Windows", "Fonts", "msyh.ttc") : "");
-      if (fontFile) await copyFile(fontFile, join(directory, "subtitle-font.ttf"));
+      const resolveFont = await this.subtitleFontResolver(directory);
       const height = Number(edit.size.split("x")[1]); const effects: string[] = [];
       for (const [index, caption] of subtitles.entries()) {
         await writeFile(join(directory, `caption-${index}.txt`), caption.text);
         const y = caption.position === "top" ? "h*0.1" : caption.position === "center" ? "(h-text_h)/2" : "h*0.9-text_h";
-        effects.push(`drawtext=${fontFile ? "fontfile=subtitle-font.ttf:" : ""}textfile=caption-${index}.txt:expansion=none:fontsize=${height * caption.fontSize / 100}:fontcolor=${caption.color}:borderw=${height / 500}:bordercolor=black:x=(w-text_w)/2:y=${y}:line_spacing=${height * caption.fontSize / 500}${caption.background ? ":box=1:boxcolor=black@0.6:boxborderw=8" : ""}:enable='gte(t,${caption.startTime})*lt(t,${caption.endTime})'`);
+        // 描边与粗体都通过加厚字形边缘实现，关闭描边时粗体使用文字同色边缘，不改变文本内容。
+        const outline = caption.outline !== false;
+        const outlineWidth = outline ? Math.max(1, height / 500) : 0;
+        const boldWidth = caption.fontWeight === "bold" ? Math.max(1, Math.round(height / 400)) : 0;
+        const borderWidth = outlineWidth + boldWidth;
+        const border = borderWidth > 0 ? `:borderw=${borderWidth}:bordercolor=${outline ? "black" : caption.color}` : "";
+        const fontName = await resolveFont(caption.font);
+        effects.push(`drawtext=${fontName ? `fontfile=${fontName}:` : ""}textfile=caption-${index}.txt:expansion=none:fontsize=${height * caption.fontSize / 100}:fontcolor=${caption.color}${border}:x=(w-text_w)/2:y=${y}:line_spacing=${height * caption.fontSize / 500}${caption.background ? ":box=1:boxcolor=black@0.6:boxborderw=8" : ""}:enable='gte(t,${caption.startTime})*lt(t,${caption.endTime})'`);
       }
       filters.push(`[0:v:0]${effects.join(",")}[video]`);
     }
     const graph = join(directory, "composition.txt"); await writeFile(graph, filters.join(";\n"));
-    await runFfmpeg(["-y", "-v", "error", ...inputs, "-filter_complex_script", graph, "-map", subtitles.length ? "[video]" : "0:v:0", ...(sounds.length ? ["-map", "[audio]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"] : ["-an"]),
-      "-c:v", subtitles.length ? "libx264" : "copy", ...(subtitles.length ? ["-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"] : []), "-t", String(frameCount / edit.fps), "-movflags", "+faststart", output], signal, directory);
+    const audioArgs = hasAudio ? ["-map", "[audio]", "-c:a", format === "webm" ? "libopus" : "aac", "-b:a", format === "webm" ? "160k" : "192k", "-ar", "48000"] : ["-an"];
+    const videoArgs = subtitles.length ? ["-map", "[video]", ...videoEncoderArgs(format, crf, preset)] : ["-map", "0:v:0", "-c:v", "copy"];
+    await runFfmpeg(["-y", "-v", "error", ...inputs, "-filter_complex_script", graph, ...videoArgs, ...audioArgs, "-t", String(frameCount / edit.fps), ...(format === "mp4" ? ["-movflags", "+faststart"] : []), output], signal, directory);
   }
 
   // 取消时等待编码进程和快照清理结束，避免下一次导出并发写文件。
@@ -287,10 +417,10 @@ export class AnimeEditService {
   // 测试按实际任务完成信号等待，不以固定延时推断结果。
   async waitForIdle(id: string) { await this.runs.get(id)?.promise; }
 
-  // 下载上次成功成品，草稿修改不会删除旧成品。
+  // 下载上次成功成品，草稿修改不会删除旧成品；按导出格式选择实际文件。
   async videoFile(id: string) {
     const edit = await this.get(id);
     if (!edit.video || !edit.exportedRevision) throw new NotFoundException("该剪辑尚无成功导出的影片");
-    return join(this.directory(id), "edited.mp4");
+    return join(this.directory(id), `edited.${edit.video.format === "webm" ? "webm" : "mp4"}`);
   }
 }

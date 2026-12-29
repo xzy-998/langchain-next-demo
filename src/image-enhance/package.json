@@ -1,0 +1,26 @@
+{
+  "name": "image-enhance",
+  "version": "1.0.0",
+  "description": "可独立搬运的图像增强模块：预设滤镜管线、外部超分/模型接入、教师模型训练与配置/3D LUT 训练。仅依赖 Node.js 与 FFmpeg，不依赖任何宿主业务代码。",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "index.ts",
+  "types": "index.ts",
+  "files": [
+    "*.ts",
+    "tools/",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "test": "node --require ts-node/register/transpile-only --test image-enhance.test.ts"
+  },
+  "peerDependencies": {
+    "ffmpeg-static": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "ffmpeg-static": {
+      "optional": true
+    }
+  }
+}

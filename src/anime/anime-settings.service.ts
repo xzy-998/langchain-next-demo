@@ -8,7 +8,9 @@ import { isAnimePackaged, resolveAnimeRuntimeRoot } from "./anime-storage";
 
 // 后端保存的模型连接完整值；空值表示尚未配置。
 type PlannerSettings = PlannerCredentials & { imageVerified?: boolean; textVerified?: boolean };
-export type AnimeSettings = { planner: PlannerSettings; image: ModelCredentials };
+// 每套已保存配置保留名称和文字模型连接，便于在多个服务商之间切换。
+export type AnimeConnectionProfile = { id: string; name: string; planner: PlannerSettings };
+export type AnimeSettings = { planner: PlannerSettings; image: ModelCredentials; profiles: AnimeConnectionProfile[]; activeProfileId?: string };
 // 返回不含密钥内容的保存位置，便于页面确认配置确实落在本机。
 export type AnimeSettingsStorage = { scope: "project" | "installed" | "custom"; root: string; settingsFile: string; keyFile: string };
 export type AnimeSettingsPayload = AnimeSettings & { storage: AnimeSettingsStorage };
@@ -46,6 +48,28 @@ function normalizePlanner(value: (Partial<PlannerSettings> & { useExternalImageT
   };
 }
 
+// 配置列表只接受有限数量、合法编号与名称，重复编号或无效项被丢弃。
+function normalizeProfiles(value: unknown): AnimeConnectionProfile[] {
+  if (!Array.isArray(value)) return [];
+  const profiles: AnimeConnectionProfile[] = [];
+  const seen = new Set<string>();
+  for (const item of value.slice(0, 20)) {
+    if (!item || typeof item !== "object") continue;
+    const profile = item as { id?: unknown; name?: unknown; planner?: Partial<PlannerSettings> };
+    if (typeof profile.id !== "string" || !/^[a-zA-Z0-9-]{1,64}$/.test(profile.id) || seen.has(profile.id)) continue;
+    const name = typeof profile.name === "string" ? profile.name.trim() : "";
+    if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) continue;
+    seen.add(profile.id);
+    profiles.push({ id: profile.id, name, planner: normalizePlanner(profile.planner) });
+  }
+  return profiles;
+}
+
+// 当前选中的配置编号必须指向已保存配置，否则不保存该标记。
+function normalizeActiveProfile(value: unknown, profiles: AnimeConnectionProfile[]) {
+  return typeof value === "string" && profiles.some((profile) => profile.id === value) ? value : undefined;
+}
+
 @Injectable()
 export class AnimeSettingsService {
   private readonly storage = resolveSettingsStorage();
@@ -55,7 +79,7 @@ export class AnimeSettingsService {
 
   // 首次使用返回空配置；文件损坏时明确要求重新保存，不静默用半份数据。
   async load(): Promise<AnimeSettingsPayload> {
-    const empty = { planner: normalizeCredentials(undefined), image: normalizeCredentials(undefined) };
+    const empty = { planner: normalizeCredentials(undefined), image: normalizeCredentials(undefined), profiles: [] as AnimeConnectionProfile[] };
     let raw: string;
     try { raw = await readFile(this.settingsFile, "utf8"); }
     catch (error) {
@@ -129,8 +153,10 @@ export class AnimeSettingsService {
   }
 
   // 明文只在本次加密前短暂存在，保存后的磁盘文件不包含模型 API Key 原文。
-  async save(input: { planner?: Partial<PlannerSettings>; image?: Partial<ModelCredentials> }): Promise<AnimeSettingsPayload> {
-    const settings = { planner: normalizePlanner(input.planner), image: normalizeCredentials(input.image) };
+  async save(input: { planner?: Partial<PlannerSettings>; image?: Partial<ModelCredentials>; profiles?: unknown; activeProfileId?: string }): Promise<AnimeSettingsPayload> {
+    const profiles = normalizeProfiles(input.profiles);
+    const activeProfileId = normalizeActiveProfile(input.activeProfileId, profiles);
+    const settings: AnimeSettings = { planner: normalizePlanner(input.planner), image: normalizeCredentials(input.image), profiles, ...(activeProfileId ? { activeProfileId } : {}) };
     await mkdir(this.root, { recursive: true });
     const key = await this.loadOrCreateKey();
     const iv = randomBytes(12);
@@ -168,7 +194,9 @@ export class AnimeSettingsService {
     decipher.setAuthTag(Buffer.from(file.authTag, "hex"));
     const plaintext = Buffer.concat([decipher.update(Buffer.from(file.ciphertext, "hex")), decipher.final()]).toString("utf8");
     const value = JSON.parse(plaintext) as Partial<AnimeSettings>;
-    return { planner: normalizePlanner(value.planner), image: normalizeCredentials(value.image) };
+    const profiles = normalizeProfiles(value.profiles);
+    const activeProfileId = normalizeActiveProfile(value.activeProfileId, profiles);
+    return { planner: normalizePlanner(value.planner), image: normalizeCredentials(value.image), profiles, ...(activeProfileId ? { activeProfileId } : {}) };
   }
 
   // 解密是同步短操作，直接读取已校验长度的本地密钥。

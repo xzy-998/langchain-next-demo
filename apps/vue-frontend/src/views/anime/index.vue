@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { ArrowLeft, ArrowRight, Check, Download, Film, MagicStick, Plus, Refresh, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useFramePlayer } from "./use-frame-player";
-import { statusLabels, type ContextInput, type ImageApi, type Project, type ProjectSummary } from "./anime-types";
+import { statusLabels, type ConnectionProfile, type ContextInput, type EnhanceConfig, type EnhancePreset, type FrameHistory, type ImageApi, type ImageEnhanceInfo, type Project, type ProjectSummary, type ReferenceKind, type RequestLog, type Status, type TaskItem, type VideoFormat } from "./anime-types";
 import ModelConnectionDialog from "./components/model-connection-dialog.vue";
 
 // X6 及画布仅在用户进入上下文视图后加载。
@@ -12,7 +12,32 @@ const StoryContextGraph = defineAsyncComponent(() => import("./components/story-
 const VideoEditor = defineAsyncComponent(() => import("./components/video-editor.vue"));
 // 生产默认走同源地址（页面由后端或打包壳直接提供）；独立部署时用 VITE_API_BASE_URL 覆盖。
 const apiBase = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "");
-const form = ref({ prompt: "", style: "日系二维动画，清晰线稿，赛璐璐上色", frameCount: 12, fps: 8, size: "1536x864", useThreeJs: false });
+const form = ref({ prompt: "", style: "日系二维动画，清晰线稿，赛璐璐上色", frameCount: 12, fps: 8, size: "1536x864", useThreeJs: false, enhanceEnabled: true, enhancePreset: "anime" as EnhancePreset, enhanceStrength: 70, enhanceTeacher: false, enhanceRounds: 2, enhanceTarget: 80, enhanceProfile: "" });
+// 图像增强模块状态与可用预设、已训练配置。
+const enhanceInfo = ref<ImageEnhanceInfo | null>(null);
+const enhanceFeedback = ref("");
+const enhanceBusy = ref(false);
+const defaultEnhancePresets: ImageEnhanceInfo["presets"] = [
+  { id: "anime", label: "动画电影", description: "强化线稿与赛璐璐上色，提升清晰度和电影感。" },
+  { id: "realistic", label: "自然写实", description: "轻度降噪、锐化与层次优化。" },
+  { id: "comic", label: "国漫质感", description: "提高对比、饱和度与锐度并轻微加颗粒。" },
+  { id: "custom", label: "自定义", description: "只使用显式配置的参数或训练配置。" },
+];
+const enhancePresets = computed(() => enhanceInfo.value?.presets?.length ? enhanceInfo.value.presets : defaultEnhancePresets);
+const enhanceProfiles = computed(() => enhanceInfo.value?.profiles || []);
+const enhanceAvailable = computed(() => enhanceInfo.value?.available !== false);
+// 当前片段正在编辑的增强配置，保存后影响之后的生成、重绘与手动增强。
+const projectEnhance = ref<EnhanceConfig>({ enabled: true, preset: "anime", strength: 70, teacher: false, teacherRounds: 2, targetScore: 80 });
+// 开发环境自动训练入口：临时填写模型地址、Key 与模型，训练结果写入模块内置配置。
+const devTrainOpen = ref(false);
+const devTrainBaseUrl = ref("https://meapi.space/v1");
+const devTrainApiKey = ref("");
+const devTrainModel = ref("gpt-6.3-astra");
+const devTrainSamples = ref(4);
+const devTrainPrompt = ref("");
+const devTraining = ref(false);
+const devTrainFeedback = ref("");
+const devTrainModelOptions = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol"];
 const storyPromptLimit = 16000;
 const storyPromptInput = ref<HTMLTextAreaElement | null>(null);
 const storyFocused = ref(false);
@@ -29,7 +54,15 @@ type ModelConnection = { baseUrl: string; apiKey: string; model: string; imageAp
 type PlannerApi = "chat" | "responses";
 type PlannerConnection = ModelConnection & { plannerApi?: PlannerApi; imageVerified?: boolean; textVerified?: boolean };
 const planner = ref<PlannerConnection>({ baseUrl: "", apiKey: "", model: "", imageApi: "images" });
-type SavedModelSettings = { planner: PlannerConnection; image: ModelConnection; storage?: { root: string; scope: string } };
+type SavedModelSettings = { planner: PlannerConnection; image: ModelConnection; profiles?: ConnectionProfile[]; activeProfileId?: string; storage?: { root: string; scope: string } };
+// 已保存的多套文字模型连接，便于在多个服务商之间切换。
+const savedProfiles = ref<ConnectionProfile[]>([]);
+const activeProfileId = ref("");
+const profileName = ref("");
+// 最近模型请求摘要，用于排查耗时与失败原因，不包含请求体与密钥。
+const requestLogs = ref<RequestLog[]>([]);
+const logsOpen = ref(false);
+const logsLoading = ref(false);
 // 保存主模型时保全旧配置中的图片凭据。
 let savedImageSettings: ModelConnection | undefined;
 // 常用 OpenAI 兼容入口只作地址预填；模型仍允许手动输入任意名称。
@@ -44,6 +77,7 @@ const modelProviders: ModelProvider[] = [
   { id: "moonshot", label: "月之暗面 Kimi", baseUrl: "https://api.moonshot.cn/v1", models: ["kimi-k2-0711-preview", "moonshot-v1-32k"] },
   { id: "zhipu", label: "智谱 GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", models: ["glm-4-plus", "glm-4-air", "glm-4-flash"] },
   { id: "zhipu-coding", label: "智谱 GLM Coding Plan", baseUrl: "https://open.bigmodel.cn/api/v1", models: ["glm-5.3-flash"] },
+  { id: "meapi", label: "meapi.space", baseUrl: "https://meapi.space/v1", models: ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol"] },
 ];
 const providerId = ref("custom");
 const settingsFeedback = ref("");
@@ -68,7 +102,34 @@ const deletingProjectId = ref("");
 const historyError = ref("");
 // 加载失败的首帧封面回退为图标，避免历史列表反复请求坏图。
 const coverFailures = ref(new Set<string>());
-const capabilities = ref<{ ffmpeg: boolean; error?: string } | null>(null);
+// 后台任务队列摘要与面板状态。
+const taskQueue = ref<TaskItem[]>([]);
+const queueOpen = ref(false);
+const queueLoading = ref(false);
+let queueTimer: ReturnType<typeof setInterval> | undefined;
+// 当前帧的历史重绘版本与对比状态。
+const frameHistory = ref<FrameHistory | null>(null);
+const frameHistoryLoading = ref(false);
+const frameHistoryError = ref("");
+const compareRevision = ref<number | null>(null);
+const compareSplit = ref(50);
+// 角色或风格参考图上传状态。
+const referenceKind = ref<ReferenceKind>("character");
+const referenceName = ref("");
+const referenceUploading = ref(false);
+const referenceInput = ref<HTMLInputElement | null>(null);
+// 制作记录的搜索、状态筛选与批量删除选择。
+const historySearch = ref("");
+const historyStatus = ref<"" | Status>("");
+const historySelecting = ref(false);
+const selectedHistoryIds = ref<string[]>([]);
+const backupInput = ref<HTMLInputElement | null>(null);
+const backupImporting = ref(false);
+// 影片导出格式、画质与编码速度预设。
+const exportFormat = ref<VideoFormat>("mp4");
+const exportQuality = ref<"high" | "standard" | "small">("standard");
+const exportPreset = ref<"veryfast" | "fast" | "medium" | "slow">("fast");
+const capabilities = ref<{ ffmpeg: boolean; error?: string; enhance?: boolean } | null>(null);
 const modelConnectionDialog = ref<{ open: () => void; close: () => void } | null>(null);
 const storyboardOpen = ref(false);
 const timelinePage = ref(0);
@@ -151,6 +212,14 @@ const frameRevision = computed(() => project.value?.frames.reduce((sum, frame) =
 const { currentFrame, playing, loading, previewError, loop, toggle, seek, stop } = useFramePlayer(canvas, projectId, completedCount, previewFps, frameUrl, frameRevision);
 // 当前帧详情始终对应播放器定位，不随时间轴分页改变。
 const selectedFrame = computed(() => project.value?.frames[currentFrame.value - 1]);
+// 切换片段或服务端配置更新后同步增强编辑区，保留本地未保存改动直到切换任务。
+watch([projectId, () => project.value?.enhance], () => {
+  const value = project.value?.enhance;
+  if (!project.value) return;
+  projectEnhance.value = value
+    ? { enabled: value.enabled === true, preset: value.preset ?? "anime", strength: value.strength ?? 70, teacher: value.teacher === true, teacherRounds: value.teacherRounds ?? 1, targetScore: value.targetScore ?? 80, ...(value.profile ? { profile: value.profile } : {}), ...(value.teacherPrompt ? { teacherPrompt: value.teacherPrompt } : {}) }
+    : { enabled: true, preset: "anime", strength: 70, teacher: false, teacherRounds: 2, targetScore: 80 };
+}, { immediate: true });
 // 比较可编辑的分镜与上下文要求，直接生成片段只比较上下文。
 const projectDirty = computed(() => {
   const current = project.value;
@@ -161,6 +230,19 @@ const projectDirty = computed(() => {
 
 // 比较可编辑的分镜与渲染方式，识别需要暂存的草稿。
 function storyboardKey(value: Pick<Project, "title" | "consistency" | "frames" | "frameRenderer">) { return JSON.stringify({ title: value.title, consistency: value.consistency, frameRenderer: value.frameRenderer, frames: value.frames.map(({ index, prompt }) => ({ index, prompt })) }); }
+// 按关键词和状态筛选制作记录，关键词匹配标题、剧情、标签与生图模型。
+const visibleHistory = computed(() => {
+  const keyword = historySearch.value.trim().toLowerCase();
+  return projects.value.filter((item) => {
+    if (historyStatus.value && item.status !== historyStatus.value) return false;
+    if (!keyword) return true;
+    return [item.title, item.prompt, item.imageModel || "", ...(item.tags || [])].some(text => text.toLowerCase().includes(keyword));
+  });
+});
+// 当前筛选结果是否已全部选中，用于全选按钮文案。
+const historyAllSelected = computed(() => visibleHistory.value.length > 0 && visibleHistory.value.every(item => selectedHistoryIds.value.includes(item.id)));
+// 任务队列中处于运行状态的数量，显示在队列入口上。
+const activeTaskCount = computed(() => taskQueue.value.filter(item => ["planning", "generating", "exporting"].includes(item.status)).length);
 
 // 本次会话中按任务暂存分镜、渲染方式与独立改动，供切换或刷新任务时恢复。
 function rememberProjectDraft() {
@@ -182,6 +264,13 @@ watch([projectId, () => project.value?.context?.instruction], () => { contextIns
 watch(graphOpen, (value) => { if (value) stop(); });
 // 进入剪辑视图后暂停隐藏的原画预览，避免同时解码两个播放器。
 watch(editorOpen, (value) => { if (value) stop(); });
+// 切换帧、重绘或展开详情时重新读取历史版本，并退出旧版本的对比状态。
+watch([projectId, currentFrame, frameRevision, inspectorOpen, completedCount], () => {
+  compareRevision.value = null; frameHistory.value = null; frameHistoryError.value = "";
+  if (inspectorOpen.value && completedCount.value) void loadFrameHistory();
+});
+// 任务进入或离开运行状态时刷新队列摘要，保持头部活跃数量准确。
+watch(running, () => { void loadTasks(); });
 
 // 输入停顿后仅请求一次，正文或焦点变化时取消旧联想，避免过期建议写回。
 watch([() => form.value.prompt, storyCanSuggest], ([prompt, canSuggest], _previous, onCleanup) => {
@@ -287,6 +376,24 @@ async function request<T>(path: string, method = "GET", body?: unknown, signal =
 
 // 统一构造唯一原图地址，可由浏览器缓存复用。
 function frameUrl(index: number) { return `${apiBase}/api/anime/projects/${projectId.value}/frames/${index}?v=${project.value?.frames[index - 1]?.revision || 0}`; }
+
+// 时间轴与封面使用后端缓存的缩略图，避免列表加载全尺寸原图。
+function thumbUrl(index: number) { return `${apiBase}/api/anime/projects/${projectId.value}/frames/${index}/thumbnail.png?v=${project.value?.frames[index - 1]?.revision || 0}`; }
+// 制作记录封面缩略图地址，随记录更新时间更新缓存。
+function projectThumbUrl(item: ProjectSummary) { return `${apiBase}/api/anime/projects/${item.id}/frames/1/thumbnail.png?v=${encodeURIComponent(item.updatedAt)}`; }
+// 缩略图生成失败时退回完整原图，保证时间轴仍可辨认。
+function handleThumbError(event: Event, index: number) {
+  const img = event.target as HTMLImageElement;
+  if (!img.dataset.fallback) { img.dataset.fallback = "1"; img.src = frameUrl(index); }
+}
+// 历史列表封面缩略图失败时先退回原图，原图也失败再保留占位图标。
+function handleCoverError(event: Event, item: ProjectSummary) {
+  const img = event.target as HTMLImageElement;
+  if (!img.dataset.fallback) { img.dataset.fallback = "1"; img.src = `${apiBase}/api/anime/projects/${item.id}/frames/1?v=${encodeURIComponent(item.updatedAt)}`; }
+  else coverFailures.value.add(item.id);
+}
+// 历史版本原图地址，版本号在重绘后不再变化，可长期缓存。
+function historyUrl(index: number, revision: number) { return `${apiBase}/api/anime/projects/${projectId.value}/frames/${index}/history/${revision}`; }
 
 // 更新选中任务和历史摘要，为待生成的分镜草稿恢复编辑面板。
 function applyProject(value: Project, restoreDraft = false) {
@@ -398,6 +505,152 @@ async function deleteProject(item: ProjectSummary) {
   }
 }
 
+// 更新制作记录条目：当前片段走完整同步，其余只替换列表摘要。
+function replaceProjectRecord(updated: Project) {
+  if (project.value?.id === updated.id) { applyProject(updated); return; }
+  const { frames, consistency, ...summary } = updated;
+  projects.value = projects.value.map(record => record.id === updated.id ? summary : record).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+// 重命名制作记录，空标题或控制字符由后端校验拒绝。
+async function renameProject(item: ProjectSummary) {
+  if (busy.value) return;
+  let title: string;
+  try {
+    const result = await ElMessageBox.prompt("新的片段标题", "重命名片段", { inputValue: item.title, confirmButtonText: "保存", cancelButtonText: "取消", inputValidator: (value: string) => (Boolean(value.trim()) && value.trim().length <= 100) || "标题须为 1–100 个字符", autofocus: false });
+    title = result.value.trim();
+  } catch { return; }
+  if (disposed || title === item.title) return;
+  try {
+    replaceProjectRecord(await request<Project>(`projects/${item.id}`, "PATCH", { title }));
+    feedback.value = "片段标题已更新";
+  } catch (cause) { if (!disposed) historyError.value = cause instanceof Error ? cause.message : "重命名失败"; }
+}
+
+// 编辑制作记录标签，支持逗号、顿号或空格分隔，服务端会去重并校验数量。
+async function editTags(item: ProjectSummary) {
+  if (busy.value) return;
+  let raw: string;
+  try {
+    const result = await ElMessageBox.prompt("多个标签用逗号分隔，最多 12 个，每个不超过 20 字", "编辑标签", { inputValue: (item.tags || []).join("，"), confirmButtonText: "保存", cancelButtonText: "取消", autofocus: false });
+    raw = result.value;
+  } catch { return; }
+  const tags = raw.split(/[,，、\s]+/).map(tag => tag.trim()).filter(Boolean);
+  if (disposed) return;
+  try {
+    replaceProjectRecord(await request<Project>(`projects/${item.id}`, "PATCH", { tags }));
+    feedback.value = tags.length ? `已保存 ${tags.length} 个标签` : "已清空标签";
+  } catch (cause) { if (!disposed) historyError.value = cause instanceof Error ? cause.message : "标签保存失败"; }
+}
+
+// 切换批量管理模式，退出时清空已选记录。
+function toggleHistorySelecting() {
+  historySelecting.value = !historySelecting.value;
+  if (!historySelecting.value) selectedHistoryIds.value = [];
+}
+// 切换单条制作记录的批量选中状态。
+function toggleHistorySelection(id: string) {
+  selectedHistoryIds.value = selectedHistoryIds.value.includes(id) ? selectedHistoryIds.value.filter(item => item !== id) : [...selectedHistoryIds.value, id];
+}
+// 选中或取消当前筛选结果中的全部记录，保留筛选外的选择。
+function toggleHistoryAll() {
+  const visible = visibleHistory.value.map(item => item.id);
+  selectedHistoryIds.value = historyAllSelected.value
+    ? selectedHistoryIds.value.filter(id => !visible.includes(id))
+    : [...new Set([...selectedHistoryIds.value, ...visible])];
+}
+// 批量删除选中的制作记录，当前片段被删除时切换到剩余最近记录。
+async function batchDeleteProjects() {
+  if (busy.value || editorBusy.value || exportingOriginals.value || !selectedHistoryIds.value.length) return;
+  const ids = [...selectedHistoryIds.value];
+  try {
+    await ElMessageBox.confirm(`将删除选中的 ${ids.length} 条记录及其原画、影片，且无法恢复。`, "批量删除片段", {
+      confirmButtonText: "删除", cancelButtonText: "取消", confirmButtonType: "danger", autofocus: false, closeOnClickModal: false,
+    });
+  } catch { return; }
+  if (disposed || busy.value || editorBusy.value || exportingOriginals.value) return;
+  const activeId = project.value?.id || "";
+  const activeDeleted = Boolean(activeId && ids.includes(activeId));
+  if (activeDeleted) { selectedVersion++; clearTimeout(pollTimer); }
+  let removedProjectId = "";
+  let successMessage = "";
+  busy.value = true; historyError.value = "";
+  try {
+    const result = await request<{ deleted: string[]; failed: { id: string; message: string }[]; retained: string[] }>("projects/batch-delete", "POST", { ids });
+    if (disposed) { busy.value = false; return; }
+    const deleted = new Set(result?.deleted || []);
+    projects.value = projects.value.filter(record => !deleted.has(record.id));
+    for (const id of deleted) { delete projectDrafts.value[id]; if (continuation.value?.source.id === id) continuation.value = null; }
+    selectedHistoryIds.value = selectedHistoryIds.value.filter(id => !deleted.has(id));
+    if (deleted.has(activeId)) removedProjectId = activeId;
+    if (result?.failed?.length) historyError.value = `${result.failed.length} 条未能删除：${result.failed[0].message}`;
+    else if (result?.retained?.length) historyError.value = "记录已删除，部分本地文件未能清理。";
+    else { successMessage = `已删除 ${deleted.size} 条记录`; feedback.value = successMessage; }
+  } catch (cause) {
+    if (!disposed) historyError.value = cause instanceof Error ? cause.message : "批量删除失败";
+  } finally { busy.value = false; }
+  if (disposed || !removedProjectId) return;
+  delete projectDrafts.value[removedProjectId];
+  project.value = null;
+  newProject();
+  try { localStorage.removeItem("anime-active-project"); } catch { /* 存储不可用不影响删除。 */ }
+  const next = projects.value[0];
+  if (next) await selectProject(next.id);
+  if (successMessage && !disposed) feedback.value = successMessage;
+}
+
+// 队列面板打开期间每 3 秒刷新任务摘要，页面不可见时暂停请求。
+function startQueueTimer() {
+  clearInterval(queueTimer);
+  if (!queueOpen.value) return;
+  queueTimer = setInterval(() => { if (!disposed && !document.hidden) void loadTasks(); }, 3000);
+}
+// 读取后台任务队列，包含运行中、暂停与最近失败的片段。
+async function loadTasks(showSpinner = false) {
+  if (showSpinner) queueLoading.value = true;
+  try {
+    const value = await request<{ tasks: TaskItem[] }>("tasks");
+    if (!disposed) taskQueue.value = Array.isArray(value?.tasks) ? value.tasks : [];
+  } catch { /* 后台刷新失败保留上次结果，不打断当前制作。 */ }
+  finally { if (showSpinner) queueLoading.value = false; }
+}
+// 切换任务队列面板，展开时立即刷新并启动定时更新。
+function toggleQueue() {
+  queueOpen.value = !queueOpen.value;
+  if (queueOpen.value) void loadTasks(true);
+  startQueueTimer();
+}
+// 队列中暂停指定任务，当前正在查看该片段时一并同步进度。
+async function pauseTask(task: TaskItem) {
+  if (busy.value) return;
+  busy.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${task.id}/pause`, "POST");
+    if (disposed) return;
+    if (project.value?.id === value.id) applyProject(value);
+    await loadTasks();
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "暂停任务失败"; }
+  finally { busy.value = false; }
+}
+// 队列中继续或重试任务：先切换到该片段，再按当前阶段分发到分镜、生成或导出。
+async function resumeTask(task: TaskItem) {
+  if (busy.value || editorBusy.value) return;
+  if (project.value?.id !== task.id) await selectProject(task.id);
+  const current = project.value;
+  if (!current || current.id !== task.id) return;
+  const waiting = ["failed", "paused"].includes(current.status);
+  if (task.status === "planning" || (waiting && !current.frames.length && !current.completedFrames)) await runAction("plan");
+  else if (task.status === "exporting" || (current.frames.length === current.frameCount && current.completedFrames === current.frameCount && !current.videoReady)) await runAction("export");
+  else await runAction("generate");
+  if (!disposed) await loadTasks();
+}
+// 从任务队列打开指定片段，必要时回到片段制作视图。
+async function openQueueProject(id: string) {
+  if (busy.value || editorBusy.value) return;
+  if (project.value?.id !== id) await selectProject(id);
+  if (project.value?.id === id && !busy.value && (graphOpen.value || editorOpen.value)) switchView("project");
+}
+
 // 检查文字模型连接，按选中的方式生成各帧 HTML 并合成 MP4。
 async function createProject() {
   if (!form.value.prompt.trim()) { error.value = "请先描述你想制作的动漫画面"; return; }
@@ -406,8 +659,8 @@ async function createProject() {
   busy.value = true; error.value = "";
   try {
     const context = continuation.value ? { projectId: continuation.value.source.id, instruction: continuation.value.instruction } : undefined;
-    const { useThreeJs, ...draft } = form.value;
-    const value = await request<Project>("projects", "POST", { ...draft, directHtml: true, frameRenderer: useThreeJs ? "three" : "html", planner: planner.value, ...(context ? { context } : {}) });
+    const { useThreeJs, enhanceEnabled, enhancePreset, enhanceStrength, enhanceTeacher, enhanceRounds, enhanceTarget, enhanceProfile, ...draft } = form.value;
+    const value = await request<Project>("projects", "POST", { ...draft, directHtml: true, frameRenderer: useThreeJs ? "three" : "html", enhance: formEnhanceConfig(), planner: planner.value, ...(context ? { context } : {}) });
     if (!disposed && version === selectedVersion) applyProject(value);
   }
   catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "创建失败"; }
@@ -453,6 +706,199 @@ async function duplicateProject() {
   finally { if (version === selectedVersion) busy.value = false; }
 }
 
+// 新片段表单中的增强配置转换为服务端字段。
+function formEnhanceConfig(): EnhanceConfig {
+  return {
+    enabled: form.value.enhanceEnabled,
+    preset: form.value.enhancePreset,
+    strength: Math.min(100, Math.max(0, Math.round(Number(form.value.enhanceStrength) || 0))),
+    teacher: form.value.enhanceTeacher,
+    teacherRounds: Math.min(8, Math.max(1, Math.round(Number(form.value.enhanceRounds) || 1))),
+    targetScore: Math.min(100, Math.max(0, Math.round(Number(form.value.enhanceTarget) || 80))),
+    ...(form.value.enhanceProfile ? { profile: form.value.enhanceProfile } : {}),
+  };
+}
+
+// 读取图像增强模块状态、预设与已训练配置。
+async function loadEnhanceInfo() {
+  try { enhanceInfo.value = await request<ImageEnhanceInfo>("image-enhance"); }
+  catch { /* 旧后端或模块被移除时保留默认预设并显示不可用提示。 */ }
+}
+
+// 保存当前片段的图像增强配置。
+async function saveEnhanceConfig() {
+  if (!project.value || busy.value || running.value) return;
+  busy.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${project.value.id}/enhance`, "PATCH", projectEnhance.value);
+    if (!disposed) { applyProject(value); feedback.value = "图像增强配置已保存"; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "图像增强配置保存失败"; }
+  finally { busy.value = false; }
+}
+
+// 对已有原画执行图像增强，可指定帧号；模型重绘时附带当前连接。
+async function enhanceExistingFrames(indices?: number[]) {
+  const current = project.value;
+  if (!current || redrawLocked.value || !completedCount.value) return;
+  if (!enhanceAvailable.value) { error.value = "图像增强模块未安装或不可用"; return; }
+  if (projectEnhance.value.teacher && !modelReady(planner.value)) { openModelConnectionDialog(); error.value = "模型重绘增强需要先配置模型连接"; return; }
+  const id = current.id; const version = ++selectedVersion;
+  stop(); clearTimeout(pollTimer); busy.value = true; error.value = ""; enhanceFeedback.value = "";
+  try {
+    const payload = { ...(indices?.length ? { indices } : {}), enhance: { ...projectEnhance.value, enabled: true }, ...(projectEnhance.value.teacher ? { planner: planner.value } : {}) };
+    const value = await request<Project>(`projects/${id}/enhance`, "POST", payload);
+    if (!disposed && version === selectedVersion) { applyProject(value); enhanceFeedback.value = indices?.length ? `正在增强第 ${indices.join("、")} 帧` : "正在增强已有原画"; }
+  } catch (cause) { if (!disposed && version === selectedVersion) { error.value = cause instanceof Error ? cause.message : "图像增强失败"; schedulePoll(); } }
+  finally { if (version === selectedVersion) busy.value = false; }
+}
+
+// 调用当前模型训练增强配置，完成后自动保存到当前片段并选中。
+async function trainEnhanceProfileForProject() {
+  const current = project.value;
+  if (!current || redrawLocked.value || enhanceBusy.value || !completedCount.value) return;
+  if (!enhanceAvailable.value) { error.value = "图像增强模块未安装或不可用"; return; }
+  if (!modelReady(planner.value)) { openModelConnectionDialog(); error.value = "训练需要先在模型连接中配置支持生图的模型"; return; }
+  const id = current.id;
+  enhanceBusy.value = true; error.value = ""; enhanceFeedback.value = "正在调用模型生成高质量目标并训练增强配置，请稍候…";
+  try {
+    const indices = Array.from({ length: Math.min(completedCount.value, 8) }, (_, index) => index + 1);
+    const result = await request<{ profile: { id: string; description: string } }>(`projects/${id}/image-enhance/train`, "POST", { ...planner.value, indices });
+    if (disposed) return;
+    await loadEnhanceInfo();
+    projectEnhance.value = { ...projectEnhance.value, enabled: true, profile: result.profile.id };
+    if (project.value?.id === id) {
+      const saved = await request<Project>(`projects/${id}/enhance`, "PATCH", projectEnhance.value);
+      if (!disposed) applyProject(saved);
+    }
+    enhanceFeedback.value = `训练完成并已选用新配置：${result.profile.description || result.profile.id}`;
+  } catch (cause) { if (!disposed) { enhanceFeedback.value = ""; error.value = cause instanceof Error ? cause.message : "训练失败"; } }
+  finally { enhanceBusy.value = false; }
+}
+
+// 删除训练得到的增强配置并刷新列表。
+async function removeEnhanceProfile(id: string) {
+  if (busy.value || enhanceBusy.value) return;
+  enhanceBusy.value = true; error.value = "";
+  try {
+    const value = await request<ImageEnhanceInfo>(`image-enhance/profiles/${id}`, "DELETE");
+    if (!disposed) enhanceInfo.value = value;
+    enhanceFeedback.value = "已删除训练配置";
+    if (projectEnhance.value.profile === id) projectEnhance.value = { ...projectEnhance.value, profile: undefined };
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "删除训练配置失败"; }
+  finally { enhanceBusy.value = false; }
+}
+
+// 开发环境自动训练：调用外部视觉模型生成对照画面，训练并写入模块内置配置。
+async function devTrainEnhanceModel() {
+  const current = project.value;
+  if (!current || devTraining.value || redrawLocked.value) return;
+  if (!completedCount.value) { error.value = "请先生成原画后再训练"; return; }
+  const baseUrl = devTrainBaseUrl.value.trim();
+  const apiKey = devTrainApiKey.value.trim();
+  const model = devTrainModel.value.trim();
+  if (!/^https?:\/\//.test(baseUrl) || !apiKey || !model) { error.value = "请填写模型 API 地址、Key 并选择模型"; return; }
+  devTraining.value = true; error.value = ""; devTrainFeedback.value = "正在调用教师模型生成高质量对照原画并训练，可能需要数分钟，请保持页面打开…";
+  try {
+    const samples = Math.min(16, Math.max(1, Math.round(Number(devTrainSamples.value) || 4)));
+    const payload = { baseUrl, apiKey, model, projectId: current.id, samples, ...(devTrainPrompt.value.trim() ? { prompt: devTrainPrompt.value.trim() } : {}) };
+    const result = await request<{ profile: { id: string; label?: string; description: string }; codeFile: string; sourceFrames: number; model: string }>("dev/image-enhance/train", "POST", payload);
+    if (disposed) return;
+    await loadEnhanceInfo();
+    projectEnhance.value = { ...projectEnhance.value, enabled: true, profile: result.profile.id };
+    if (project.value?.id === current.id) {
+      const saved = await request<Project>(`projects/${current.id}/enhance`, "PATCH", projectEnhance.value);
+      if (!disposed) applyProject(saved);
+    }
+    devTrainApiKey.value = "";
+    devTrainFeedback.value = `训练完成：已生成内置配置 ${result.profile.id}（${result.sourceFrames} 张原画）并写入 ${result.codeFile}，当前片段已选用`;
+  } catch (cause) { if (!disposed) { devTrainFeedback.value = ""; error.value = cause instanceof Error ? cause.message : "自动训练失败"; } }
+  finally { devTraining.value = false; }
+}
+
+// 读取当前帧保留的历史重绘版本，用于对比与恢复。
+async function loadFrameHistory() {
+  const current = project.value;
+  const index = currentFrame.value;
+  if (!current || index < 1 || index > current.completedFrames) { frameHistory.value = null; return; }
+  frameHistoryLoading.value = true; frameHistoryError.value = "";
+  try {
+    const value = await request<FrameHistory>(`projects/${current.id}/frames/${index}/history`);
+    if (!disposed && project.value?.id === current.id && currentFrame.value === index) frameHistory.value = value;
+  } catch (cause) {
+    if (!disposed) { frameHistory.value = null; frameHistoryError.value = cause instanceof Error ? cause.message : "历史版本读取失败"; }
+  } finally { frameHistoryLoading.value = false; }
+}
+
+// 把选中的历史版本恢复为当前原画，当前版本会另存为历史版本。
+async function restoreFrameVersion(revision: number) {
+  const current = project.value;
+  const index = currentFrame.value;
+  if (!current || redrawLocked.value || !frameHistory.value) return;
+  try {
+    await ElMessageBox.confirm(`将第 ${index} 帧恢复为 V${revision + 1}，当前版本会保留为历史版本，已导出的影片与 GIF 需要重新生成。`, "恢复历史版本", {
+      confirmButtonText: "恢复", cancelButtonText: "取消", autofocus: false,
+    });
+  } catch { return; }
+  if (disposed || project.value?.id !== current.id) return;
+  const version = ++selectedVersion; clearTimeout(pollTimer); busy.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${current.id}/frames/${index}/restore`, "POST", { revision });
+    if (!disposed && version === selectedVersion) { applyProject(value); feedback.value = `第 ${index} 帧已恢复为 V${revision + 1}，请重新合成影片`; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "恢复历史版本失败"; }
+  finally { if (version === selectedVersion) busy.value = false; }
+}
+
+// 上传角色或风格参考图，校验 PNG 与大小后刷新任务参考资料。
+async function addReference(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0]; input.value = "";
+  const current = project.value;
+  if (!file || !current || referenceUploading.value) return;
+  if (file.type && file.type !== "image/png") { error.value = "参考图须为 PNG 图片"; return; }
+  if (file.size > 10 * 1024 * 1024) { error.value = "参考图不能超过 10 MB"; return; }
+  const name = (referenceName.value.trim() || file.name.replace(/\.png$/i, "")).trim().slice(0, 40);
+  if (!name) { error.value = "请填写参考图名称"; return; }
+  referenceUploading.value = true; error.value = "";
+  try {
+    const payload = new FormData(); payload.append("file", file, file.name || "reference.png");
+    const response = await fetch(`${apiBase}/api/anime/projects/${current.id}/references?kind=${encodeURIComponent(referenceKind.value)}&name=${encodeURIComponent(name)}`, { method: "POST", body: payload, signal: requests.signal });
+    const data = await response.json().catch(() => null) as (Project & { error?: string; message?: string }) | null;
+    if (!response.ok) throw new Error(data?.error || data?.message || `上传失败：${response.status}`);
+    if (!disposed && data && project.value?.id === current.id) { applyContextProject(data); referenceName.value = ""; feedback.value = `参考图「${name}」已添加，之后生成与重绘会随画面一起发送`; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "参考图上传失败"; }
+  finally { referenceUploading.value = false; }
+}
+
+// 移除参考图并同步任务记录，之后的生图不再引用它。
+async function deleteReference(referenceId: string) {
+  const current = project.value;
+  if (!current || busy.value || referenceUploading.value) return;
+  busy.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${current.id}/references/${referenceId}`, "DELETE");
+    if (!disposed && project.value?.id === current.id) { applyContextProject(value); feedback.value = "参考图已移除"; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "参考图移除失败"; }
+  finally { busy.value = false; }
+}
+
+// 导入备份 ZIP 为新的独立片段，上传前检查大小上限。
+async function importBackup(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0]; input.value = "";
+  if (!file || busy.value || editorBusy.value) return;
+  if (file.size > 1024 * 1024 * 1024) { error.value = "备份文件不能超过 1 GB"; return; }
+  rememberProjectDraft(); const version = ++selectedVersion;
+  clearTimeout(pollTimer); busy.value = true; backupImporting.value = true; error.value = "";
+  try {
+    const payload = new FormData(); payload.append("file", file, file.name || "anime-backup.zip");
+    const response = await fetch(`${apiBase}/api/anime/projects/import-backup`, { method: "POST", body: payload, signal: requests.signal });
+    const data = await response.json().catch(() => null) as (Project & { error?: string; message?: string }) | null;
+    if (!response.ok) throw new Error(data?.error || data?.message || `导入失败：${response.status}`);
+    if (!disposed && version === selectedVersion && data) { applyProject(data); graphOpen.value = false; editorOpen.value = false; feedback.value = "备份已导入为新片段"; }
+  } catch (cause) { if (!disposed && version === selectedVersion) { error.value = cause instanceof Error ? cause.message : "备份导入失败"; schedulePoll(); } }
+  finally { if (version === selectedVersion) busy.value = false; backupImporting.value = false; }
+}
+
 // 画布统一复用页面请求入口，保存后同步选中任务、历史摘要和关联线。
 async function saveContext(id: string, value: ContextInput | null): Promise<boolean> {
   if (busy.value) return false;
@@ -481,7 +927,7 @@ function prepareContinuation(id: string) {
   if (!source || busy.value || source.completedFrames !== source.frameCount || ["planning", "generating", "exporting"].includes(source.status)) return;
   newProject();
   continuation.value = { source, instruction: "" };
-  form.value = { prompt: "", style: source.style, frameCount: source.frameCount, fps: source.fps, size: source.size, useThreeJs: source.frameRenderer === "three" };
+  form.value = { prompt: "", style: source.style, frameCount: source.frameCount, fps: source.fps, size: source.size, useThreeJs: source.frameRenderer === "three", enhanceEnabled: source.enhance?.enabled ?? true, enhancePreset: source.enhance?.preset ?? "anime", enhanceStrength: source.enhance?.strength ?? 70, enhanceTeacher: source.enhance?.teacher ?? false, enhanceRounds: source.enhance?.teacherRounds ?? 2, enhanceTarget: source.enhance?.targetScore ?? 80, enhanceProfile: source.enhance?.profile ?? "" };
 }
 
 // 画布打开片段时回到现有制作界面，所有任务数据仍由页面统一读取。
@@ -564,6 +1010,9 @@ function handlePreviewKey(event: KeyboardEvent) {
   else seek(event.key === "Home" ? 1 : event.key === "End" ? completedCount.value : currentFrame.value + (event.key === "ArrowLeft" ? -1 : 1));
 }
 
+// 画质档位映射为编码器的 CRF 值，数值越低画质越高。
+function qualityCrf(quality: "high" | "standard" | "small") { return quality === "high" ? 16 : quality === "small" ? 24 : 18; }
+
 // 串行执行任务操作，首次生成时提交所选渲染方式及已编辑的分镜。
 async function runAction(action: "plan" | "generate" | "pause" | "export") {
   if (!project.value || busy.value) return;
@@ -583,7 +1032,7 @@ async function runAction(action: "plan" | "generate" | "pause" | "export") {
   const storyboard = action === "generate" && !project.value.directHtml && !project.value.completedFrames ? { title: project.value.title, consistency: project.value.consistency, frames: project.value.frames.map((frame) => ({ index: frame.index, prompt: frame.prompt })) } : undefined;
   // 旧图片任务已生成首帧时继续使用原图片接口，未指定方式的草稿默认使用静态 HTML。
   const frameRenderer = project.value.frameRenderer ?? (project.value.completedFrames ? undefined : "html");
-  const body = action === "plan" ? { ...config } : action === "generate" ? { ...config, frameRenderer } : action === "export" ? { fps: previewFps.value } : undefined;
+  const body = action === "plan" ? { ...config } : action === "generate" ? { ...config, frameRenderer } : action === "export" ? { fps: previewFps.value, format: exportFormat.value, crf: qualityCrf(exportQuality.value), preset: exportPreset.value } : undefined;
   const version = ++selectedVersion;
   clearTimeout(pollTimer); busy.value = true; error.value = "";
   try {
@@ -660,6 +1109,8 @@ function handleModelChange() {
 function applySettings(value: SavedModelSettings) {
   planner.value = { ...value.planner, imageApi: value.planner.imageApi ?? "images" };
   savedImageSettings = value.image;
+  savedProfiles.value = value.profiles ? value.profiles.map(item => ({ ...item, planner: { ...item.planner } })) : [];
+  activeProfileId.value = value.activeProfileId || "";
   providerId.value = providerForAddress(planner.value.baseUrl);
   savedSettingsPath.value = value.storage?.root || "";
 }
@@ -675,15 +1126,88 @@ function saveSettings() {
       do {
         settingsSaveQueued = false;
         settingsFeedback.value = "";
+        // 当前连接属于已保存配置时同步写回该配置，重新切换后仍是最近一次输入。
+        const active = savedProfiles.value.find(item => item.id === activeProfileId.value);
+        if (active) active.planner = { ...planner.value };
         try {
-          const saved = await request<SavedModelSettings>("settings", "PUT", { planner: planner.value, image: savedImageSettings });
+          const saved = await request<SavedModelSettings>("settings", "PUT", { planner: planner.value, image: savedImageSettings, profiles: savedProfiles.value, activeProfileId: activeProfileId.value });
           savedSettingsPath.value = saved.storage?.root || "";
+          // 请求期间产生新改动时由下一轮保存回写，不用旧响应的配置列表覆盖刚新增或切换的配置。
+          if (!settingsSaveQueued) {
+            if (Array.isArray(saved.profiles)) savedProfiles.value = saved.profiles.map(item => ({ ...item, planner: { ...item.planner } }));
+            activeProfileId.value = saved.activeProfileId || "";
+          }
         } catch (cause) { settingsFeedback.value = cause instanceof Error ? cause.message : "模型连接保存失败"; }
       } while (settingsSaveQueued);
       settingsSavePromise = undefined;
     })();
   }
   return settingsSavePromise;
+}
+
+// 切换到已保存的模型配置，载入连接字段并持久化为当前连接。
+function applyProfile(id: string) {
+  const profile = savedProfiles.value.find(item => item.id === id);
+  if (!profile || imageChecking.value) { if (!profile) activeProfileId.value = ""; return; }
+  activeProfileId.value = id;
+  planner.value = { ...profile.planner, imageApi: profile.planner.imageApi ?? "images" };
+  providerId.value = providerForAddress(planner.value.baseUrl);
+  handleCatalogChange();
+  settingsFeedback.value = `已切换到配置「${profile.name}」`;
+}
+
+// 把当前连接保存为命名配置；同名配置直接更新，否则新增并选中。
+async function saveProfile() {
+  if (imageChecking.value) return;
+  if (!modelReady(planner.value)) { settingsFeedback.value = "请先填写完整的接口地址、API Key 和模型后再保存配置"; return; }
+  const name = (profileName.value.trim() || planner.value.model.trim()).slice(0, 60);
+  if (!name) { settingsFeedback.value = "请填写配置名称"; return; }
+  const existing = savedProfiles.value.find(item => item.name === name);
+  let id: string;
+  if (existing) {
+    existing.planner = { ...planner.value };
+    id = existing.id;
+  } else {
+    if (savedProfiles.value.length >= 20) { settingsFeedback.value = "最多保存 20 套配置"; return; }
+    id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `profile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    savedProfiles.value = [...savedProfiles.value, { id, name, planner: { ...planner.value } }];
+  }
+  activeProfileId.value = id;
+  profileName.value = "";
+  await saveSettings();
+  if (!disposed && !settingsFeedback.value) settingsFeedback.value = `模型配置「${name}」已保存`;
+}
+
+// 删除当前选中的已保存配置，仅移除配置记录，不改动正在编辑的连接。
+function deleteProfile() {
+  if (!activeProfileId.value || imageChecking.value) return;
+  const name = savedProfiles.value.find(item => item.id === activeProfileId.value)?.name || "";
+  savedProfiles.value = savedProfiles.value.filter(item => item.id !== activeProfileId.value);
+  activeProfileId.value = "";
+  void saveSettings();
+  if (name) settingsFeedback.value = `已删除配置「${name}」`;
+}
+
+// 读取最近的模型请求摘要，用于排查耗时与失败原因，不含请求体与密钥。
+async function loadRequestLogs() {
+  logsLoading.value = true;
+  try {
+    const value = await request<{ logs: RequestLog[] }>("request-logs");
+    if (!disposed) requestLogs.value = Array.isArray(value?.logs) ? value.logs : [];
+  } catch (cause) { if (!disposed) settingsFeedback.value = cause instanceof Error ? cause.message : "请求日志读取失败"; }
+  finally { logsLoading.value = false; }
+}
+
+// 展开或收起请求日志，展开时立即刷新一次。
+function toggleRequestLogs() {
+  logsOpen.value = !logsOpen.value;
+  if (logsOpen.value) void loadRequestLogs();
+}
+
+// 把请求时间按本地时间显示到秒，便于对照操作。
+function formatLogTime(time: string) {
+  const date = new Date(time);
+  return Number.isNaN(date.getTime()) ? time : date.toLocaleTimeString("zh-CN", { hour12: false });
 }
 
 // 打开弹窗时清除上次检测提示，连接设置保持可编辑。
@@ -748,21 +1272,34 @@ async function loadModels() {
 // 清空当前视图并保留历史任务及新建参数。
 function newProject() { if (busy.value || editorBusy.value) return; rememberProjectDraft(); selectedVersion++; clearTimeout(pollTimer); stop(); project.value = null; error.value = ""; feedback.value = ""; storyboardOpen.value = false; continuation.value = null; graphOpen.value = false; editorOpen.value = false; }
 
-// 下载使用 fetch 检查错误；临时 Blob 地址在点击完成后释放。
-async function download(kind: "film.mp4" | "film.gif" | "originals.zip" | "storyboard.json" | "frame") {
-  if (!project.value) return;
+// 用浏览器下载指定地址，检查响应错误后触发保存并释放临时地址。
+async function downloadFrom(url: string, filename: string) {
   exportingOriginals.value = true; error.value = "";
   try {
-    const filename = kind === "frame" ? `frame-${String(currentFrame.value).padStart(4, "0")}.png` : kind === "film.gif" ? "anime.gif" : kind;
-    const response = await fetch(kind === "frame" ? frameUrl(currentFrame.value) : `${apiBase}/api/anime/projects/${project.value.id}/${kind}`, { signal: requests.signal });
+    const response = await fetch(url, { signal: requests.signal });
     // 错误响应可能是网关的 HTML 页或空响应体，解析失败时保留状态码提示而不是抛语法错误。
     if (!response.ok) { const data = await response.json().catch(() => null) as { error?: string } | null; throw new Error(data?.error || `下载失败：${response.status}`); }
-    const url = URL.createObjectURL(await response.blob());
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
+    const blobUrl = URL.createObjectURL(await response.blob());
+    const anchor = document.createElement("a"); anchor.href = blobUrl; anchor.download = filename; anchor.click();
     // 下一次页面任务执行时释放下载地址，避免链接尚未被浏览器处理便被回收。
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
   } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "下载失败"; }
   finally { exportingOriginals.value = false; }
+}
+
+// 下载当前片段的作品产物，按影片实际格式命名。
+async function download(kind: "film.gif" | "originals.zip" | "storyboard.json" | "frame" | "film") {
+  if (!project.value) return;
+  const filename = kind === "frame" ? `frame-${String(currentFrame.value).padStart(4, "0")}.png`
+    : kind === "film.gif" ? "anime.gif"
+    : kind === "film" ? (project.value.video?.format === "webm" ? "anime.webm" : "anime.mp4") : kind;
+  const url = kind === "frame" ? frameUrl(currentFrame.value) : kind === "film" ? `${apiBase}/api/anime/projects/${project.value.id}/film` : `${apiBase}/api/anime/projects/${project.value.id}/${kind}`;
+  await downloadFrom(url, filename);
+}
+
+// 下载任意制作记录的备份 ZIP，包含任务记录、原画、源码与参考图。
+async function downloadBackup(item: ProjectSummary) {
+  await downloadFrom(`${apiBase}/api/anime/projects/${item.id}/backup.zip`, "anime-backup.zip");
 }
 
 // GIF 参数与导出状态；动图默认 12 fps、50% 尺寸，重绘后自动失效。
@@ -793,11 +1330,13 @@ async function exportGif() {
 // 初次进入读取历史、编码能力和模型连接；刷新后恢复上次选中的任务。
 onMounted(async () => {
   historyLoading.value = true;
-  const results = await Promise.allSettled([request<ProjectSummary[]>("projects"), request<{ ffmpeg: boolean; error?: string }>("capabilities"), request<SavedModelSettings>("settings")]);
+  void loadTasks();
+  const results = await Promise.allSettled([request<ProjectSummary[]>("projects"), request<{ ffmpeg: boolean; error?: string; enhance?: boolean }>("capabilities"), request<SavedModelSettings>("settings"), request<ImageEnhanceInfo>("image-enhance")]);
   if (disposed) return;
   if (results[1].status === "fulfilled") capabilities.value = results[1].value;
   if (results[2].status === "fulfilled") applySettings(results[2].value);
   else settingsFeedback.value = "已保存的模型连接读取失败，可重新填写并保存";
+  if (results[3].status === "fulfilled") enhanceInfo.value = results[3].value;
   if (results[0].status === "fulfilled") {
     projects.value = results[0].value;
     let saved = "";
@@ -809,7 +1348,7 @@ onMounted(async () => {
 });
 
 // 离开页面停止查询与本页面请求，后台任务仍可从历史中继续查看。
-onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer); requests.abort(); });
+onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer); clearInterval(queueTimer); requests.abort(); });
 </script>
 
 <template>
@@ -817,13 +1356,30 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
     <!-- 工坊标题与本次制作阶段 -->
     <header class="studio-header">
       <div class="studio-brand"><span class="studio-symbol"><el-icon><Film /></el-icon></span><div><p class="eyebrow">FRAME BY FRAME</p><h1>逐帧动漫工坊<span>让想象，一帧帧动起来。</span></h1></div></div>
-      <div class="header-actions"><button type="button" class="quiet-button" aria-haspopup="dialog" @click="openModelConnectionDialog">模型连接<span class="connection-state" :class="modelConnectionReady ? 'ready' : 'unconfigured'">{{ modelConnectionReady ? '已配置' : '未配置' }}</span><span class="connection-dot" :class="{ connected: modelConnectionReady }" /></button><button type="button" class="quiet-button" :disabled="busy || editorBusy" @click="importInput?.click()">导入清单</button><input ref="importInput" class="import-input" type="file" accept=".json,application/json" aria-label="导入 storyboard.json" @change="importStoryboard" /><button type="button" class="soft-button" :disabled="busy || editorBusy" @click="newProject"><el-icon><Plus /></el-icon>新片段</button></div>
+      <div class="header-actions"><button type="button" class="quiet-button" aria-haspopup="dialog" @click="openModelConnectionDialog">模型连接<span class="connection-state" :class="modelConnectionReady ? 'ready' : 'unconfigured'">{{ modelConnectionReady ? '已配置' : '未配置' }}</span><span class="connection-dot" :class="{ connected: modelConnectionReady }" /></button><button type="button" class="quiet-button" :disabled="busy || editorBusy" @click="importInput?.click()">导入清单</button><input ref="importInput" class="import-input" type="file" accept=".json,application/json" aria-label="导入 storyboard.json" @change="importStoryboard" /><button type="button" class="quiet-button" :disabled="busy || editorBusy || backupImporting" @click="backupInput?.click()">{{ backupImporting ? '导入中…' : '导入备份' }}</button><input ref="backupInput" class="import-input" type="file" accept=".zip,application/zip" aria-label="导入备份 ZIP" @change="importBackup" /><button type="button" class="soft-button" :disabled="busy || editorBusy" @click="newProject"><el-icon><Plus /></el-icon>新片段</button></div>
     </header>
     <!-- 独立制作、上下文画布与按需加载的视频剪辑入口 -->
-    <nav class="studio-tabs" aria-label="动漫制作视图"><button type="button" :class="{ active: !graphOpen && !editorOpen }" :aria-pressed="!graphOpen && !editorOpen" :disabled="busy || editorBusy" @click="switchView('project')">片段制作</button><button type="button" :class="{ active: graphOpen }" :aria-pressed="graphOpen" :disabled="busy || editorBusy" @click="switchView('graph')">上下文画布<span>{{ projects.filter(item => item.context).length }} 条关联</span></button><button type="button" :class="{ active: editorOpen }" :aria-pressed="editorOpen" :disabled="busy || editorBusy" @click="openVideoEditor()">视频剪辑</button></nav>
+    <nav class="studio-tabs" aria-label="动漫制作视图"><button type="button" :class="{ active: !graphOpen && !editorOpen }" :aria-pressed="!graphOpen && !editorOpen" :disabled="busy || editorBusy" @click="switchView('project')">片段制作</button><button type="button" :class="{ active: graphOpen }" :aria-pressed="graphOpen" :disabled="busy || editorBusy" @click="switchView('graph')">上下文画布<span>{{ projects.filter(item => item.context).length }} 条关联</span></button><button type="button" :class="{ active: editorOpen }" :aria-pressed="editorOpen" :disabled="busy || editorBusy" @click="openVideoEditor()">视频剪辑</button><button type="button" class="queue-toggle" :class="{ active: queueOpen }" :aria-expanded="queueOpen" @click="toggleQueue">任务队列<span>{{ activeTaskCount ? `${activeTaskCount} 进行中` : taskQueue.length }}</span></button></nav>
     <div v-if="error" class="notice error-notice" role="alert">{{ error }}<button v-if="project" type="button" @click="selectProject(project.id)">刷新任务</button></div>
 
     <p v-if="feedback" class="studio-feedback" role="status">{{ feedback }}</p>
+    <!-- 后台任务队列：统一查看、暂停、继续或重试运行中与待处理的片段 -->
+    <section v-if="queueOpen" class="task-queue-panel" aria-label="后台任务队列">
+      <div class="queue-heading"><h3>后台任务队列<span>{{ taskQueue.length }}</span></h3><button type="button" class="text-button" :disabled="queueLoading" @click="loadTasks(true)">{{ queueLoading ? '刷新中…' : '刷新' }}</button></div>
+      <p v-if="!taskQueue.length && !queueLoading" class="muted-copy">当前没有运行中、已暂停或待处理的片段。</p>
+      <div v-for="task in taskQueue" :key="task.id" class="queue-row">
+        <div class="queue-info">
+          <strong>{{ task.title }}</strong>
+          <small><span class="queue-status" :data-status="task.status">{{ statusLabels[task.status] }}</span> · {{ task.status === 'planning' ? `${task.plannedFrames || 0}/${task.frameCount} 分镜` : `${task.completedFrames}/${task.frameCount} 帧` }} · {{ task.fps }} fps</small>
+          <p v-if="task.error" class="queue-error">{{ task.error }}</p>
+        </div>
+        <div class="queue-actions">
+          <button type="button" class="text-button" :disabled="busy || editorBusy" @click="openQueueProject(task.id)">查看</button>
+          <button v-if="['planning', 'generating', 'exporting'].includes(task.status)" type="button" class="text-button" :disabled="busy" @click="pauseTask(task)">暂停</button>
+          <button v-else type="button" class="soft-button" :disabled="busy || editorBusy" @click="resumeTask(task)">{{ task.status === 'paused' ? '继续' : '重试' }}</button>
+        </div>
+      </div>
+    </section>
     <!-- 模型连接按需弹出；原配置状态在页面内保持，切换视图不会丢失。 -->
     <ModelConnectionDialog ref="modelConnectionDialog">
     <section class="connection-form" aria-label="模型连接配置">
@@ -859,6 +1415,26 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           </span>
           <small class="model-hint model-feedback" :class="modelCatalog.feedback?.type" role="status" aria-live="polite" aria-atomic="true">{{ modelCatalog.feedback?.message || '下拉时自动拉取一次；也可手动输入模型名。' }}</small>
         </label>
+      </div>
+
+      <!-- 多套模型配置与最近请求日志，便于在不同服务商间切换和排查失败原因 -->
+      <div class="profile-bar">
+        <el-select :model-value="activeProfileId" class="field-control" aria-label="已保存的模型配置" placeholder="选择已保存配置" :disabled="imageChecking" @change="applyProfile">
+          <el-option v-for="item in savedProfiles" :key="item.id" :label="`${item.name} · ${item.planner.model}`" :value="item.id" />
+        </el-select>
+        <el-input v-model="profileName" aria-label="新配置名称" placeholder="配置名称（留空用模型名）" maxlength="60" :disabled="imageChecking" />
+        <button type="button" class="soft-button" :disabled="imageChecking || !modelReady(planner)" @click="saveProfile">保存为配置</button>
+        <button v-if="activeProfileId" type="button" class="text-button" :disabled="imageChecking" @click="deleteProfile">删除配置</button>
+      </div>
+      <div class="request-logs">
+        <button type="button" class="text-button" :aria-expanded="logsOpen" @click="toggleRequestLogs">{{ logsOpen ? '收起请求日志' : `请求日志${requestLogs.length ? `（${requestLogs.length}）` : ''}` }}</button>
+        <template v-if="logsOpen">
+          <button type="button" class="text-button" :disabled="logsLoading" @click="loadRequestLogs">{{ logsLoading ? '读取中…' : '刷新日志' }}</button>
+          <p v-if="!requestLogs.length && !logsLoading" class="connection-meta">暂无模型请求记录，完成一次检测或生成后会显示在这里。</p>
+          <ul v-else class="log-list">
+            <li v-for="(log, index) in requestLogs" :key="`${log.time}-${index}`" :class="{ failed: !log.ok }"><span>{{ formatLogTime(log.time) }}</span><span>{{ log.endpoint }}</span><span>{{ log.model || '—' }}</span><span>{{ log.durationMs }} ms</span><strong>{{ log.ok ? '成功' : `失败${log.status ? ` ${log.status}` : ''}` }}</strong><em v-if="log.error">{{ log.error }}</em></li>
+          </ul>
+        </template>
       </div>
 
       <!-- 文字验连和保存反馈 -->
@@ -934,6 +1510,34 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
         <div class="duration-card"><div><span>预计片段时长</span><strong>{{ Number.isFinite(Number(draftDuration)) ? draftDuration : '—' }}<small>秒</small></strong></div><p>{{ form.frameCount }} 张图片 ÷ {{ form.fps }} fps<br />更高帧率需要更多连续原画。</p></div>
         <!-- 新片段的逐帧 HTML 渲染方式 -->
         <label class="three-render-option"><input v-model="form.useThreeJs" type="checkbox" :disabled="busy || running" />使用 Three.js 生成 HTML</label>
+        <!-- 新片段出图时的图像增强配置，生成前可随时调整预设与强度 -->
+        <div class="enhance-options" aria-label="图像增强设置">
+          <label class="three-render-option"><input v-model="form.enhanceEnabled" type="checkbox" :disabled="busy || running || !enhanceAvailable" />图像增强 · 提升成片清晰度与质感</label>
+          <p v-if="!enhanceAvailable" class="frame-hint">当前未安装图像增强模块，生成将保持原始画面。</p>
+          <template v-if="form.enhanceEnabled && enhanceAvailable">
+            <div class="enhance-grid">
+              <label>增强风格
+                <select v-model="form.enhancePreset" aria-label="新片段增强风格" :disabled="busy || running">
+                  <option v-for="item in enhancePresets" :key="item.id" :value="item.id">{{ item.label }}</option>
+                </select>
+              </label>
+              <label>增强强度 <strong>{{ form.enhanceStrength }}</strong>
+                <input v-model.number="form.enhanceStrength" type="range" min="0" max="100" step="1" aria-label="新片段增强强度" :disabled="busy || running" />
+              </label>
+            </div>
+            <label v-if="enhanceProfiles.length" class="enhance-profile-field">图像增强配置
+              <select v-model="form.enhanceProfile" aria-label="新片段图像增强配置" :disabled="busy || running">
+                <option value="">不使用增强配置</option>
+                <option v-for="item in enhanceProfiles" :key="item.id" :value="item.id">{{ item.builtin ? '内置' : '训练' }} · {{ item.label || item.id }}{{ item.items ? ' · ' + item.items + ' 张配对图' : '' }}</option>
+              </select>
+            </label>
+            <label class="three-render-option"><input v-model="form.enhanceTeacher" type="checkbox" :disabled="busy || running" />模型重绘增强 · 使用当前模型逐轮提升画面</label>
+            <div v-if="form.enhanceTeacher" class="enhance-grid">
+              <label>迭代轮数<input v-model.number="form.enhanceRounds" type="number" min="1" max="8" step="1" aria-label="新片段模型重绘轮数" :disabled="busy || running" /></label>
+              <label>目标分数<input v-model.number="form.enhanceTarget" type="number" min="0" max="100" step="1" aria-label="新片段目标画质分数" :disabled="busy || running" /></label>
+            </div>
+          </template>
+        </div>
         <button type="button" class="primary-button create-button" :disabled="busy || running || !form.prompt.trim() || !Number.isInteger(form.frameCount) || form.frameCount < 1 || form.frameCount > 3600 || !Number.isInteger(form.fps) || form.fps < 1 || form.fps > 240" @click="createProject"><el-icon><MagicStick /></el-icon>{{ project?.directHtml && running ? '正在生成视频…' : '生成视频' }}<el-icon><ArrowRight /></el-icon></button>
         <p class="production-note">逐帧生成 HTML，渲染完成后自动合成 MP4。</p>
       </aside>
@@ -955,7 +1559,29 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
         <section v-if="completedCount && selectedFrame" class="frame-inspector" aria-label="当前原画详情">
           <div class="inspector-heading"><h3>第 {{ currentFrame }} 帧 <span>V{{ (selectedFrame.revision || 0) + 1 }}</span></h3><div><button type="button" class="text-button" :disabled="exportingOriginals" @click="download('frame')">下载此帧</button><button type="button" class="text-button" :aria-expanded="inspectorOpen" @click="inspectorOpen = !inspectorOpen">{{ inspectorOpen ? '收起详情' : '调整 / 重绘' }}</button></div></div>
           <p v-if="!inspectorOpen && selectedFrame.prompt" class="frame-caption">{{ selectedFrame.prompt }}</p>
-          <template v-if="inspectorOpen"><label class="field-label" for="anime-frame-prompt">当前帧画面与动作<textarea id="anime-frame-prompt" v-model="framePrompt" rows="3" maxlength="16000" placeholder="描述要调整的画面细节" :readonly="running || busy" /></label><p class="frame-hint">生成模型 {{ project?.imageModel }}。重绘参考首帧、相邻帧与当前帧。重绘成功后需重新合成 MP4。</p><button type="button" class="soft-button" :disabled="redrawLocked || !framePrompt.trim()" @click="regenerateFrames(false)"><el-icon><Refresh /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在重绘当前帧…' : `重绘第 ${currentFrame} 帧` }}</button></template>
+          <template v-if="inspectorOpen"><label class="field-label" for="anime-frame-prompt">当前帧画面与动作<textarea id="anime-frame-prompt" v-model="framePrompt" rows="3" maxlength="16000" placeholder="描述要调整的画面细节" :readonly="running || busy" /></label><p class="frame-hint">生成模型 {{ project?.imageModel }}。重绘参考首帧、相邻帧与当前帧。重绘成功后需重新合成 MP4。</p><button type="button" class="soft-button" :disabled="redrawLocked || !framePrompt.trim()" @click="regenerateFrames(false)"><el-icon><Refresh /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在重绘当前帧…' : `重绘第 ${currentFrame} 帧` }}</button><button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !enhanceAvailable" @click="enhanceExistingFrames([currentFrame])"><el-icon><MagicStick /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在增强当前帧…' : `增强第 ${currentFrame} 帧` }}</button>
+            <!-- 历史重绘版本：可逐版对比与恢复，恢复后当前版本自动保留为历史 -->
+            <div class="frame-history">
+              <div class="history-toolbar"><strong>历史版本</strong><button type="button" class="text-button" :disabled="frameHistoryLoading" @click="loadFrameHistory">{{ frameHistoryLoading ? '读取中…' : '刷新' }}</button></div>
+              <p v-if="frameHistoryError" class="inline-error">{{ frameHistoryError }}</p>
+              <p v-else-if="frameHistory && frameHistory.versions.length <= 1" class="frame-hint">重绘后会保留旧版本，最多 5 版，可在这里对比或恢复。</p>
+              <div v-if="frameHistory && frameHistory.versions.length > 1" class="history-versions">
+                <div v-for="version in frameHistory.versions" :key="version.revision" class="history-version" :class="{ active: version.current, comparing: compareRevision === version.revision }">
+                  <img :src="version.current ? frameUrl(currentFrame) : historyUrl(currentFrame, version.revision)" :alt="`第 ${currentFrame} 帧 V${version.revision + 1}`" loading="lazy" />
+                  <span>V{{ version.revision + 1 }}{{ version.current ? ' 当前' : '' }}</span>
+                  <div v-if="!version.current"><button type="button" class="text-button" :disabled="redrawLocked" @click="compareRevision = compareRevision === version.revision ? null : version.revision">{{ compareRevision === version.revision ? '取消对比' : '对比' }}</button><button type="button" class="text-button" :disabled="redrawLocked || busy" @click="restoreFrameVersion(version.revision)">恢复</button></div>
+                </div>
+              </div>
+              <div v-if="compareRevision !== null" class="history-compare">
+                <div class="compare-stage">
+                  <img :src="frameUrl(currentFrame)" alt="当前版本" />
+                  <img class="compare-overlay" :src="historyUrl(currentFrame, compareRevision)" alt="历史版本" :style="{ clipPath: `inset(0 0 0 ${compareSplit}%)` }" />
+                  <span class="compare-label left">当前 V{{ (selectedFrame.revision || 0) + 1 }}</span><span class="compare-label right">历史 V{{ compareRevision + 1 }}</span>
+                </div>
+                <label class="compare-slider">对比分界<input type="range" min="0" max="100" :value="compareSplit" aria-label="当前与历史版本对比分界" @input="compareSplit = Number(($event.target as HTMLInputElement).value)" /></label>
+              </div>
+            </div>
+          </template>
         </section>
         <!-- 原画时间轴与批量重绘操作区 -->
         <div class="timeline-heading">
@@ -988,7 +1614,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
             :disabled="frame.index > completedCount || (batchOpen && redrawLocked)"
             :aria-label="batchOpen ? `选择第 ${frame.index} 帧` : `查看第 ${frame.index} 帧`"
             :aria-pressed="batchOpen ? batchIndices.includes(frame.index) : undefined" @click="clickFrame(frame.index)">
-            <img v-if="frame.index <= completedCount" :src="frameUrl(frame.index)" :alt="`第 ${frame.index} 帧`" loading="lazy" />
+            <img v-if="frame.index <= completedCount" :src="thumbUrl(frame.index)" :alt="`第 ${frame.index} 帧`" loading="lazy" @error="handleThumbError($event, frame.index)" />
             <el-icon v-else><Film /></el-icon>
             <span v-if="batchOpen && frame.index <= completedCount" class="batch-marker" aria-hidden="true"><el-icon v-if="batchIndices.includes(frame.index)"><Check /></el-icon></span>
             <span>{{ String(frame.index).padStart(3, '0') }}</span>
@@ -1018,28 +1644,118 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
             <button type="button" class="quiet-button" :disabled="busy" @click="selectProject(project.id)"><el-icon><Refresh /></el-icon>刷新</button>
           </div>
         </section>
+        <!-- 当前片段的图像增强配置：可保存、增强已有原画，并用教师模型训练专属增强配置 -->
+        <section v-if="project" class="enhance-panel" aria-label="当前片段图像增强">
+          <div class="enhance-heading"><h3>图像增强<span>{{ enhanceAvailable ? '画质提升模块' : '模块未安装' }}</span></h3><span v-if="enhanceFeedback" role="status">{{ enhanceFeedback }}</span></div>
+          <template v-if="enhanceAvailable">
+            <div class="enhance-grid">
+              <label class="enhance-toggle"><input v-model="projectEnhance.enabled" type="checkbox" :disabled="running || busy || enhanceBusy" />出图时自动增强</label>
+              <label>增强风格
+                <select v-model="projectEnhance.preset" aria-label="当前片段增强风格" :disabled="running || busy || enhanceBusy">
+                  <option v-for="item in enhancePresets" :key="item.id" :value="item.id">{{ item.label }} · {{ item.description }}</option>
+                </select>
+              </label>
+              <label>增强强度 <strong>{{ projectEnhance.strength }}</strong>
+                <input v-model.number="projectEnhance.strength" type="range" min="0" max="100" step="1" aria-label="当前片段增强强度" :disabled="running || busy || enhanceBusy" />
+              </label>
+              <label>训练配置
+                <select v-model="projectEnhance.profile" aria-label="当前片段训练配置" :disabled="running || busy || enhanceBusy">
+                  <option :value="undefined">不使用训练配置</option>
+                  <option v-for="item in enhanceProfiles" :key="item.id" :value="item.id">{{ item.builtin ? '内置' : '训练' }} · {{ item.label || item.id }}{{ item.items ? ' · ' + item.items + ' 张配对图' : '' }}</option>
+                </select>
+              </label>
+            </div>
+            <label class="enhance-toggle"><input v-model="projectEnhance.teacher" type="checkbox" :disabled="running || busy || enhanceBusy" />模型重绘增强 · 使用当前模型逐轮提升画面</label>
+            <div v-if="projectEnhance.teacher" class="enhance-grid">
+              <label>迭代轮数<input v-model.number="projectEnhance.teacherRounds" type="number" min="1" max="8" step="1" aria-label="当前片段模型重绘轮数" :disabled="running || busy || enhanceBusy" /></label>
+              <label>目标分数<input v-model.number="projectEnhance.targetScore" type="number" min="0" max="100" step="1" aria-label="当前片段目标画质分数" :disabled="running || busy || enhanceBusy" /></label>
+            </div>
+            <div class="enhance-actions">
+              <button type="button" class="soft-button" :disabled="running || busy || enhanceBusy" @click="saveEnhanceConfig">保存增强配置</button>
+              <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !completedCount" @click="enhanceExistingFrames()">{{ running && project?.status === 'generating' ? '任务处理中…' : '增强已有原画' }}</button>
+              <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !completedCount" @click="trainEnhanceProfileForProject">{{ enhanceBusy ? '训练中…' : '训练专属增强配置' }}</button>
+            </div>
+            <div v-if="enhanceProfiles.length" class="enhance-profile-list">
+              <span v-for="item in enhanceProfiles" :key="item.id" class="enhance-profile-chip">
+                <button type="button" class="text-button" :class="{ active: projectEnhance.profile === item.id }" :title="item.description" @click="projectEnhance.profile = item.id">{{ item.builtin ? '内置' : '' }}{{ item.label || item.id }}</button>
+                <button v-if="!item.builtin" type="button" class="text-button danger-text" :aria-label="`删除训练配置 ${item.id}`" :disabled="enhanceBusy" @click="removeEnhanceProfile(item.id)">删除</button>
+              </span>
+            </div>
+            <p class="frame-hint">增强会保留上一版原画为历史版本，增强后需重新合成影片与 GIF。训练专属增强配置会调用当前模型从已有原画生成高质量目标画面，并按设置逐轮提升。</p>
+            <!-- 仅开发环境可见的自动训练入口：输入模型地址、Key 与模型即可训练并固化内置配置 -->
+            <div v-if="enhanceInfo?.dev" class="dev-train-panel">
+              <button type="button" class="text-button" :aria-expanded="devTrainOpen" @click="devTrainOpen = !devTrainOpen">{{ devTrainOpen ? '收起开发训练入口' : '开发训练入口（仅开发环境）' }}</button>
+              <template v-if="devTrainOpen">
+                <p class="frame-hint">使用临时模型 Key 调用视觉模型生成高质量对照原画并训练，结果写入 <code>src/image-enhance/models/</code> 随代码分发；Key 仅本次请求使用，不保存。</p>
+                <div class="enhance-grid">
+                  <label>API 地址<input v-model="devTrainBaseUrl" type="url" aria-label="训练模型 API 地址" placeholder="https://meapi.space/v1" :disabled="devTraining" /></label>
+                  <label>API Key<input v-model="devTrainApiKey" type="password" autocomplete="off" aria-label="训练模型 API Key" placeholder="sk-…" :disabled="devTraining" /></label>
+                  <label>模型
+                    <input v-model="devTrainModel" list="dev-train-model-options" aria-label="训练模型" placeholder="选择或输入模型名" :disabled="devTraining" />
+                    <datalist id="dev-train-model-options"><option v-for="item in devTrainModelOptions" :key="item" :value="item" /></datalist>
+                  </label>
+                  <label>训练样本数<input v-model.number="devTrainSamples" type="number" min="1" max="16" step="1" aria-label="训练样本数" :disabled="devTraining" /></label>
+                </div>
+                <label class="enhance-profile-field">训练说明（可选）
+                  <textarea v-model="devTrainPrompt" rows="2" maxlength="2000" aria-label="训练说明" placeholder="留空使用默认的高质量成片重绘说明" :disabled="devTraining" />
+                </label>
+                <div class="enhance-actions">
+                  <button type="button" class="primary-button" :disabled="devTraining || redrawLocked || !completedCount || !devTrainApiKey.trim() || !devTrainBaseUrl.trim() || !devTrainModel.trim()" @click="devTrainEnhanceModel">{{ devTraining ? '正在训练，请稍候…' : '自动训练并写入内置配置' }}</button>
+                </div>
+                <p v-if="devTrainFeedback" class="frame-hint" role="status">{{ devTrainFeedback }}</p>
+              </template>
+            </div>
+          </template>
+        </section>
+        <!-- 角色与风格参考图随生图和重绘一起发送给模型，保持一致 -->
+        <section v-if="project && (project.references?.length || project.completedFrames < project.frameCount)" class="reference-panel" aria-label="角色与风格参考图">
+          <div class="reference-heading"><h3>参考图<span>{{ project.references?.length || 0 }} / 8</span></h3><span class="frame-hint">生成与重绘时随画面一起发给模型，用来保持角色与画风一致；完成后隐藏。</span></div>
+          <div v-if="project.references?.length" class="reference-list">
+            <div v-for="ref in project.references" :key="ref.id" class="reference-item">
+              <img :src="`${apiBase}/api/anime/projects/${project.id}/references/${ref.id}/image`" :alt="`${ref.kind === 'character' ? '角色' : '风格'}参考 ${ref.name}`" loading="lazy" />
+              <span>{{ ref.kind === 'character' ? '角色' : '风格' }} · {{ ref.name }}</span>
+              <button type="button" class="text-button" :disabled="busy || redrawLocked || referenceUploading" :aria-label="`移除参考图 ${ref.name}`" @click="deleteReference(ref.id)">移除</button>
+            </div>
+          </div>
+          <div class="reference-add">
+            <select v-model="referenceKind" aria-label="参考图类型" :disabled="referenceUploading || busy || redrawLocked"><option value="character">角色参考</option><option value="style">风格参考</option></select>
+            <input v-model="referenceName" aria-label="参考图名称" placeholder="名称，如：女主 / 水彩画风" maxlength="40" :disabled="referenceUploading || busy || redrawLocked" />
+            <button type="button" class="soft-button" :disabled="referenceUploading || busy || redrawLocked || (project.references?.length || 0) >= 8" @click="referenceInput?.click()">{{ referenceUploading ? '上传中…' : '上传 PNG 参考图' }}</button>
+            <input ref="referenceInput" class="import-input" type="file" accept="image/png,.png" aria-label="选择 PNG 参考图" @change="addReference" />
+          </div>
+        </section>
         <div v-if="project && completedCount === project.frameCount" class="continuation-action"><button type="button" class="soft-button" :disabled="busy || running" @click="prepareContinuation(project.id)">从这个片段续接下一段</button><button type="button" class="soft-button" :disabled="busy || running || editorBusy" @click="openVideoEditor(project.id)">加入视频剪辑</button><span>继承末帧，自定义下段改动</span></div>
         <!-- 使用分镜的片段可检查和编辑已有分镜 -->
         <section v-if="project && !project.directHtml && storyboardOpen" class="storyboard-editor"><div class="editor-heading"><h3>分镜与角色一致性<span v-if="projectDirty" class="draft-indicator">有未保存更改 · 切换片段会暂存</span></h3><button v-if="!completedCount" type="button" class="soft-button" :disabled="running || busy" @click="saveStoryboard">保存分镜</button></div><label>片段标题<input v-model="project.title" :readonly="Boolean(completedCount) || running || busy" /></label><label>所有帧共同遵循的视觉设定<textarea v-model="project.consistency" rows="3" :readonly="Boolean(completedCount) || running || busy" /></label><p>每组显示 24 帧；使用时间轴的上一组 / 下一组查看。修改后先保存，再生成。</p><label v-for="frame in visibleFrames" :key="frame.index">FRAME {{ String(frame.index).padStart(4, '0') }} · {{ ((frame.index - 1) / project.fps).toFixed(3) }} 秒<textarea v-model="frame.prompt" rows="3" :readonly="Boolean(completedCount) || running || busy" /></label></section>
       </main>
 
       <!-- 右侧交付状态与可恢复的制作历史 -->
-      <aside class="delivery-panel"><div class="panel-heading"><span class="step-number">03</span><h2>完成你的作品</h2></div><div class="delivery-card"><span class="export-icon"><el-icon><Download /></el-icon></span><h3>从原画到影片</h3><p>独立 PNG 原图按时间顺序合成。</p><div class="export-spec"><span>编码格式<strong>H.264 / MP4</strong></span><span>导出帧率<strong>{{ previewFps }} fps</strong></span><span>实际时长<strong>{{ project ? (project.frameCount / previewFps).toFixed(2) : '—' }} 秒</strong></span></div><button type="button" class="primary-button" :disabled="!canExport || busy || !Number.isInteger(previewFps) || previewFps < 1 || previewFps > 240" @click="runAction('export')"><el-icon><Film /></el-icon>{{ project?.status === 'exporting' ? '正在编码与校验…' : project?.videoReady ? '重新合成 MP4' : '合成 MP4' }}</button><button v-if="project?.videoReady" type="button" class="soft-button" :disabled="exportingOriginals" @click="download('film.mp4')"><el-icon><Download /></el-icon>下载影片 · {{ project.video?.fps }} fps</button><div class="gif-export"><div class="gif-controls"><label>GIF 帧率<input v-model.number="gifFps" type="number" min="1" max="50" step="1" aria-label="GIF 帧率" /></label><label>GIF 尺寸<select v-model.number="gifScale" aria-label="GIF 输出尺寸"><option :value="100">100%</option><option :value="50">50%</option><option :value="25">25%</option></select></label><button type="button" class="soft-button" :title="project && project.frameCount > 600 ? '超过 600 帧的片段请导出 MP4' : ''" :disabled="!canExportGif || gifExporting || busy" @click="exportGif">{{ gifExporting ? '正在生成 GIF…' : project?.gifReady ? '重新生成 GIF' : '生成 GIF' }}</button></div><button v-if="project?.gifReady" type="button" class="quiet-button" :disabled="gifExporting || exportingOriginals" @click="download('film.gif')"><el-icon><Download /></el-icon>下载 GIF · {{ project.gif?.fps }} fps · {{ project.gif?.duration.toFixed(2) }} 秒</button><p v-if="project && project.frameCount > 600" class="gif-note">片段超过 600 帧，GIF 请导出 MP4 后自行转换。</p></div><button type="button" class="quiet-button download-originals" :disabled="!completedCount || exportingOriginals || Boolean(project?.regeneratingFrame)" @click="download('originals.zip')">{{ exportingOriginals ? '正在准备下载…' : '下载原画 ZIP' }}</button><button v-if="project?.frames.length" type="button" class="text-button" :disabled="exportingOriginals" @click="download('storyboard.json')">下载原画清单</button></div><p v-if="capabilities && !capabilities.ffmpeg" class="encoder-warning">未检测到 FFmpeg，暂不能导出视频。可先制作、预览和下载原图；安装后设置 ANIME_FFMPEG_PATH 并重启后端。</p><p v-else-if="capabilities?.ffmpeg" class="encoder-ready"><el-icon><Check /></el-icon>编码器已就绪</p><div class="history-heading"><h3>制作记录</h3><span>{{ projects.length }}</span></div><p v-if="historyLoading" class="muted-copy">正在读取任务…</p><p v-else-if="!projects.length" class="muted-copy">你的故事，将从这里留下记录。</p>
-        <!-- 制作记录的打开和删除为独立操作。 -->
-        <div class="project-history">
+      <aside class="delivery-panel"><div class="panel-heading"><span class="step-number">03</span><h2>完成你的作品</h2></div><div class="delivery-card"><span class="export-icon"><el-icon><Download /></el-icon></span><h3>从原画到影片</h3><p>独立 PNG 原图按时间顺序合成。</p><div class="export-spec"><span>编码格式<strong>{{ exportFormat === 'webm' ? 'VP9 / WebM' : 'H.264 / MP4' }}</strong></span><span>导出帧率<strong>{{ previewFps }} fps</strong></span><span>实际时长<strong>{{ project ? (project.frameCount / previewFps).toFixed(2) : '—' }} 秒</strong></span></div><div class="export-options"><label>格式<select v-model="exportFormat" aria-label="影片导出格式" :disabled="running"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>画质<select v-model="exportQuality" aria-label="影片导出画质" :disabled="running"><option value="high">高画质</option><option value="standard">标准</option><option value="small">小体积</option></select></label><label>速度<select v-model="exportPreset" aria-label="影片编码速度" :disabled="running"><option value="veryfast">最快</option><option value="fast">快速</option><option value="medium">均衡</option><option value="slow">高压缩</option></select></label></div><button type="button" class="primary-button" :disabled="!canExport || busy || !Number.isInteger(previewFps) || previewFps < 1 || previewFps > 240" @click="runAction('export')"><el-icon><Film /></el-icon>{{ project?.status === 'exporting' ? '正在编码与校验…' : project?.videoReady ? '重新合成影片' : '合成影片' }}</button><button v-if="project?.videoReady" type="button" class="soft-button" :disabled="exportingOriginals" @click="download('film')"><el-icon><Download /></el-icon>下载影片 · {{ project.video?.format === 'webm' ? 'WebM' : 'MP4' }} · {{ project.video?.fps }} fps</button><div class="gif-export"><div class="gif-controls"><label>GIF 帧率<input v-model.number="gifFps" type="number" min="1" max="50" step="1" aria-label="GIF 帧率" /></label><label>GIF 尺寸<select v-model.number="gifScale" aria-label="GIF 输出尺寸"><option :value="100">100%</option><option :value="50">50%</option><option :value="25">25%</option></select></label><button type="button" class="soft-button" :title="project && project.frameCount > 600 ? '超过 600 帧的片段请导出 MP4' : ''" :disabled="!canExportGif || gifExporting || busy" @click="exportGif">{{ gifExporting ? '正在生成 GIF…' : project?.gifReady ? '重新生成 GIF' : '生成 GIF' }}</button></div><button v-if="project?.gifReady" type="button" class="quiet-button" :disabled="gifExporting || exportingOriginals" @click="download('film.gif')"><el-icon><Download /></el-icon>下载 GIF · {{ project.gif?.fps }} fps · {{ project.gif?.duration.toFixed(2) }} 秒</button><p v-if="project && project.frameCount > 600" class="gif-note">片段超过 600 帧，GIF 请导出 MP4 后自行转换。</p></div><button type="button" class="quiet-button download-originals" :disabled="!completedCount || exportingOriginals || Boolean(project?.regeneratingFrame)" @click="download('originals.zip')">{{ exportingOriginals ? '正在准备下载…' : '下载原画 ZIP' }}</button><button v-if="project?.frames.length" type="button" class="text-button" :disabled="exportingOriginals" @click="download('storyboard.json')">下载原画清单</button></div><p v-if="capabilities && !capabilities.ffmpeg" class="encoder-warning">未检测到 FFmpeg，暂不能导出视频。可先制作、预览和下载原图；安装后设置 ANIME_FFMPEG_PATH 并重启后端。</p><p v-else-if="capabilities?.ffmpeg" class="encoder-ready"><el-icon><Check /></el-icon>编码器已就绪</p><div class="history-heading"><h3>制作记录</h3><span>{{ visibleHistory.length }}/{{ projects.length }}</span></div>
+        <div v-if="projects.length" class="history-tools">
+          <input v-model="historySearch" class="history-search" type="search" placeholder="搜索标题、剧情或标签" aria-label="搜索制作记录" />
+          <select v-model="historyStatus" aria-label="按状态筛选制作记录"><option value="">全部状态</option><option value="planning">正在编写分镜</option><option value="ready">待生成原画</option><option value="generating">正在生成原画</option><option value="paused">已暂停</option><option value="failed">需要处理</option><option value="complete">原画已完成</option><option value="exporting">正在导出影片</option></select>
+          <div class="history-manage"><button type="button" class="text-button" @click="toggleHistorySelecting">{{ historySelecting ? '完成' : '批量管理' }}</button><template v-if="historySelecting"><button type="button" class="text-button" :disabled="!visibleHistory.length" @click="toggleHistoryAll">{{ historyAllSelected ? '取消全选' : '全选' }}</button><button type="button" class="text-button danger-text" :disabled="busy || editorBusy || exportingOriginals || !selectedHistoryIds.length" @click="batchDeleteProjects">删除所选（{{ selectedHistoryIds.length }}）</button></template></div>
+        </div>
+        <p v-if="historyLoading" class="muted-copy">正在读取任务…</p><p v-else-if="!projects.length" class="muted-copy">你的故事，将从这里留下记录。</p><p v-else-if="!visibleHistory.length" class="muted-copy">没有符合筛选条件的记录。</p>
+        <!-- 制作记录的打开、改名、标签、备份和删除为独立操作。 -->
+        <div v-if="projects.length" class="project-history">
           <p v-if="historyError" class="inline-error history-error" role="alert">{{ historyError }}</p>
-          <div v-for="item in projects" :key="item.id" class="history-row" :class="{ active: item.id === project?.id }">
+          <div v-for="item in visibleHistory" :key="item.id" class="history-row" :class="{ active: item.id === project?.id }">
+            <input v-if="historySelecting" type="checkbox" class="history-check" :checked="selectedHistoryIds.includes(item.id)" :aria-label="`选择记录 ${item.title}`" @change="toggleHistorySelection(item.id)" />
             <button type="button" class="history-select" :disabled="busy" @click="selectProject(item.id)">
               <span class="history-symbol">
-                <img v-if="item.completedFrames > 0 && !coverFailures.has(item.id)" :src="`${apiBase}/api/anime/projects/${item.id}/frames/1?v=${encodeURIComponent(item.updatedAt)}`" :alt="`「${item.title}」首帧封面`" loading="lazy" @error="coverFailures.add(item.id)" />
+                <img v-if="item.completedFrames > 0 && !coverFailures.has(item.id)" :src="projectThumbUrl(item)" :alt="`「${item.title}」首帧封面`" loading="lazy" @error="handleCoverError($event, item)" />
                 <el-icon v-else><Film /></el-icon>
               </span>
-              <span class="history-details"><strong>{{ item.title }}</strong><small>{{ item.completedFrames }}/{{ item.frameCount }} 帧 · {{ item.fps }} fps</small></span>
+              <span class="history-details"><strong>{{ item.title }}</strong><small>{{ item.completedFrames }}/{{ item.frameCount }} 帧 · {{ item.fps }} fps</small><span v-if="item.tags?.length" class="history-tags"><i v-for="tag in item.tags" :key="tag">{{ tag }}</i></span></span>
               <i :data-status="item.status" :title="statusLabels[item.status]" />
             </button>
-            <button type="button" class="history-delete" :disabled="busy || editorBusy || exportingOriginals" :aria-label="`删除片段 ${item.title}`" @click="deleteProject(item)">
-              {{ deletingProjectId === item.id ? '删除中…' : '删除' }}
-            </button>
+            <div class="history-actions">
+              <button type="button" class="history-action" :disabled="busy" :aria-label="`重命名 ${item.title}`" @click="renameProject(item)">改名</button>
+              <button type="button" class="history-action" :disabled="busy" :aria-label="`编辑 ${item.title} 的标签`" @click="editTags(item)">标签</button>
+              <button type="button" class="history-action" :disabled="exportingOriginals" :aria-label="`下载 ${item.title} 的备份`" @click="downloadBackup(item)">备份</button>
+              <button type="button" class="history-action danger-text" :disabled="busy || editorBusy || exportingOriginals" :aria-label="`删除片段 ${item.title}`" @click="deleteProject(item)">{{ deletingProjectId === item.id ? '删除中…' : '删除' }}</button>
+            </div>
           </div>
         </div>
         <div class="studio-footnote"><span>一帧画面，一个瞬间。</span><p>已完成的内容保存在服务端。<br />关闭页面后可从制作记录继续查看。</p></div>
@@ -1188,7 +1904,7 @@ progress { display: block; appearance: none; width: 100%; height: 4px; margin-to
 .history-row + .history-row { margin-top: 5px; }
 .history-row.active { border-color: var(--line); background: var(--surface); }
 .history-select { flex: 1; min-width: 0; padding: 9px 6px; text-align: left; }
-.history-delete { flex-shrink: 0; min-height: 36px; margin-left: 3px; padding: 6px 7px; color: var(--danger); font-size: 12px; white-space: nowrap; }
+.history-action { flex-shrink: 0; min-height: 26px; margin-left: 3px; padding: 3px 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }.danger-text { color: var(--danger); }
 .history-error { margin-top: 0; }
 .history-symbol { display: grid; place-items: center; flex-shrink: 0; width: 29px; height: 32px; margin-right: 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); }
 .history-symbol .el-icon { margin: 0; font-size: 17px; }
@@ -1233,9 +1949,46 @@ progress { display: block; appearance: none; width: 100%; height: 4px; margin-to
 .connection-footer .soft-button:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
 .connection-form label input, .connection-form label select, .storyboard-editor label input, .storyboard-editor label textarea { margin-top: 7px; }
 .storyboard-editor { margin-top: 22px; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg-2); }.editor-heading { justify-content: space-between; }.editor-heading h3 { margin: 0; font-size: 15px; }.storyboard-editor textarea[readonly], .storyboard-editor input[readonly] { color: var(--muted); }
+.studio-tabs > .queue-toggle { margin-left: auto; margin-right: 0; }
+.task-queue-panel { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }
+.queue-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }.queue-heading h3 { margin: 0; font-size: 14px; font-weight: 500; }.queue-heading h3 > span { margin-left: 8px; color: var(--muted); font: 12px monospace; }
+.queue-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--line); }.queue-row:first-of-type { border-top: 0; }
+.queue-info { flex: 1 1 auto; min-width: 0; padding-right: 12px; }.queue-info strong { display: block; overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }.queue-info small { display: block; margin-top: 4px; color: var(--muted); font: 12px monospace; }.queue-status { color: var(--accent); }.queue-status[data-status=failed] { color: var(--danger); }.queue-status[data-status=complete] { color: var(--ok); }
+.queue-error { margin: 5px 0 0; color: var(--danger); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.queue-actions { display: flex; align-items: center; flex-shrink: 0; }.queue-actions button { margin-left: 6px; padding: 5px 9px; font-size: 12px; }
+.profile-bar { display: flex; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }.profile-bar > * { margin: 0 8px 6px 0; }.profile-bar .field-control { flex: 1 1 160px; }.profile-bar .el-input { flex: 1 1 140px; }.profile-bar .soft-button { min-height: 40px; }
+.request-logs { display: flex; flex-wrap: wrap; align-items: center; margin-top: 12px; }.request-logs > button + button { margin-left: 4px; }.request-logs .connection-meta { width: 100%; margin-top: 6px; padding-top: 0; border-top: 0; }
+.log-list { width: 100%; max-height: 190px; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }.log-list li { display: flex; flex-wrap: wrap; align-items: center; padding: 6px 9px; border-top: 1px solid var(--line); color: var(--muted); font: 12px monospace; }.log-list li:first-child { border-top: 0; }.log-list li > span { margin-right: 10px; }.log-list li strong { margin-left: auto; color: var(--ok); font-weight: 500; }.log-list li.failed strong { color: var(--danger); }.log-list li em { width: 100%; margin-top: 4px; color: var(--danger); font-style: normal; overflow-wrap: anywhere; }
+.frame-history { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }.history-toolbar { display: flex; align-items: center; justify-content: space-between; }.history-toolbar strong { font-size: 13px; font-weight: 500; }
+.history-versions { display: flex; flex-wrap: wrap; margin: 4px -4px 0; }.history-version { width: 92px; margin: 6px 4px 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); text-align: center; }.history-version.active { border-color: var(--muted); }.history-version.comparing { border-color: var(--accent); }.history-version img { display: block; width: 100%; aspect-ratio: 1.4; border-radius: 3px; object-fit: cover; }.history-version > span { display: block; margin-top: 4px; color: var(--muted); font: 11px monospace; }.history-version > div { display: flex; justify-content: center; }.history-version .text-button { padding: 2px 5px; font-size: 11px; }
+.history-compare { margin-top: 10px; }.compare-stage { position: relative; overflow: hidden; max-width: 420px; border: 1px solid var(--line); border-radius: 7px; background: #111319; }.compare-stage img { display: block; width: 100%; height: auto; }.compare-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; }.compare-label { position: absolute; top: 6px; padding: 2px 6px; border-radius: 4px; background: #000a; color: #e2e2e7; font: 11px monospace; pointer-events: none; }.compare-label.left { left: 6px; }.compare-label.right { right: 6px; }
+.compare-slider { display: flex; align-items: center; max-width: 420px; margin-top: 8px; color: var(--muted); font-size: 12px; }.compare-slider input { flex: 1; min-width: 0; margin-left: 10px; accent-color: var(--accent); }
+.reference-panel { margin-top: 18px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }.reference-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }.reference-heading h3 { margin: 0; font-size: 14px; font-weight: 500; }.reference-heading h3 > span { margin-left: 8px; color: var(--muted); font: 12px monospace; }.reference-heading .frame-hint { margin: 4px 0 0; }
+.reference-list { display: flex; flex-wrap: wrap; margin: 4px -4px 0; }.reference-item { width: 96px; margin: 6px 4px 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); text-align: center; }.reference-item img { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; object-fit: cover; }.reference-item > span { display: block; margin-top: 4px; overflow: hidden; color: var(--ink); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }.reference-item .text-button { padding: 2px 5px; font-size: 11px; }
+.reference-add { display: flex; align-items: center; flex-wrap: wrap; margin-top: 10px; }.reference-add > * { margin: 4px 7px 0 0; }.reference-add select { width: 104px; flex-shrink: 0; padding: 7px 8px; font-size: 13px; }.reference-add input:not([type=file]) { flex: 1 1 140px; width: auto; padding: 7px 9px; font-size: 13px; }.reference-add .soft-button { flex-shrink: 0; padding: 7px 11px; font-size: 13px; }
+.export-options { display: flex; margin: -12px 0 16px; }.export-options > label { flex: 1; min-width: 0; margin-right: 6px; color: var(--muted); font-size: 11px; }.export-options > label:last-child { margin-right: 0; }.export-options select { width: 100%; margin-top: 4px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); font-size: 12px; }
+.history-tools { margin-top: 12px; }.history-tools .history-search { padding: 7px 9px; font-size: 12px; }.history-tools select { margin-top: 7px; padding: 7px 9px; font-size: 12px; }.history-manage { display: flex; flex-wrap: wrap; align-items: center; margin-top: 6px; }.history-manage .text-button { padding: 4px 6px; font-size: 12px; }
+.history-row { flex-wrap: wrap; }.history-check { flex-shrink: 0; margin: 0 2px 0 4px; accent-color: var(--accent); }.history-tags { display: flex; flex-wrap: wrap; margin-top: 5px; }.history-tags i { margin: 2px 4px 0 0; padding: 1px 5px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-style: normal; font-size: 11px; }.history-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; width: 100%; padding: 0 4px 5px; }
 @media (min-width: 1600px) { .anime-studio { padding-right: 45px; padding-left: 45px; }.studio-workspace { grid-template-columns: 320px minmax(300px, 1fr) 275px; }.preview-panel { padding-right: 36px; padding-left: 36px; }.preview-stage { max-height: 60vh; }.story-input { min-height: 210px; } }
 @media (max-width: 1200px) { .anime-studio { padding: 22px 20px 35px; }.studio-workspace { grid-template-columns: 250px minmax(270px, 1fr); }.director-panel { padding-right: 18px; }.preview-panel { padding: 0 0 0 20px; }.delivery-panel { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; margin-top: 28px; padding: 24px 0 0; border-left: 0; border-top: 1px solid var(--line); }.delivery-panel > .panel-heading { grid-column: 1 / -1; }.delivery-card { grid-column: 1; grid-row: span 5; margin-right: 24px; }.history-heading { padding-top: 0; border-top: 0; }.encoder-ready, .encoder-warning { margin-top: 18px; }.studio-footnote { display: none; }h1 > span { display: none; }.loop-control { display: none; }.playback-rate { margin-left: auto; } }
 @media (max-width: 760px) { .anime-studio { padding: 18px 14px 30px; }.studio-header { align-items: flex-start; padding-bottom: 18px; }.studio-symbol { width: 37px; height: 40px; margin-right: 9px; font-size: 23px; }h1 { font-size: 19px; }.eyebrow { font-size: 11px; letter-spacing: 1.7px; }.header-actions { align-items: flex-end; flex-direction: column; }.header-actions > button { padding: 6px 8px; font-size: 12px; }.header-actions > button + button { margin: 5px 0 0; }.studio-workspace { display: block; padding-top: 21px; }.director-panel { padding: 0 0 22px; border: 0; border-bottom: 1px solid var(--line); }.story-input { min-height: 120px; }.preview-panel { margin-top: 23px; padding: 0; }.panel-heading { margin-bottom: 17px; }.delivery-panel { display: block; }.delivery-card { margin-right: 0; }.history-heading { margin-top: 24px; }.connection-grid { display: block; }.connection-grid label { margin: 16px 0 0; }.connection-footer { align-items: stretch; flex-direction: column; }.connection-footer .soft-button { min-height: 42px; margin: 12px 0 0; }.transport-buttons button { width: 27px; }.timecode { margin-left: 5px; font-size: 12px; }.playback-rate { font-size: 12px; }.playback-rate input { width: 49px !important; margin-left: 4px; }.empty-stage > p { margin-top: 14px; font-size: 14px; }.empty-stage > span { font-size: 12px; }.frame-illustration { width: 70px; height: 48px; }.empty-stage-tags { margin-top: 14px; }.empty-stage-tags > span { font-size: 11px; padding: 3px 5px; }.notice { line-height: 1.7; }.timeline-heading h3 > span { margin-left: 7px; font-size: 11px; }.timeline-heading .text-button { font-size: 12px; }.preview-note { font-size: 12px; } }
+.enhance-options { margin: 12px 0 4px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
+.enhance-panel { margin: 14px 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.enhance-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; margin-bottom: 8px; }
+.enhance-heading h3 { margin: 0; font-size: 15px; }.enhance-heading h3 span { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.enhance-heading > span { color: var(--accent); font-size: 12px; }
+.enhance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; margin: 8px 0; }
+.enhance-grid label, .enhance-profile-field { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; }
+.enhance-grid label strong { color: var(--accent); font-weight: 600; }
+.enhance-grid input[type=range] { padding: 0; accent-color: var(--accent); }
+.enhance-toggle { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--ink); font-size: 13px; }
+.enhance-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.enhance-profile-list { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0; }
+.enhance-profile-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-2); }
+.enhance-profile-chip .text-button.active { color: var(--accent); font-weight: 600; }
+.dev-train-panel { margin-top: 12px; padding: 10px 12px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 8px; background: var(--bg-2); }
+.dev-train-panel code { padding: 1px 4px; border-radius: 3px; background: var(--surface); font-size: 12px; }
+.dev-train-panel textarea { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 @media (max-width: 760px) {
   .studio-header { flex-wrap: wrap; }

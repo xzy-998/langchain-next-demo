@@ -1,7 +1,7 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import type { AudioClip, EditClip, MediaAsset } from "./video-edit-types";
 
-export type ClipSegment = { clip: EditClip; offset: number; length: number };
+export type ClipSegment = { clip: EditClip; offset: number; length: number; transitionFrames: number };
 
 // 剪辑专用播放器统一管理原画、视频原声与配乐，所有时间均从同一播放时钟推导。
 export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<number>, fps: Ref<number>, segments: Ref<ClipSegment[]>, assets: Ref<MediaAsset[]>, audio: Ref<AudioClip[]>, frameUrl: (id: string, index: number) => string, mediaUrl: (id: string) => string, revision: Ref<number>) {
@@ -74,33 +74,71 @@ export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<
     }
   }
 
-  // 绘制当前输出帧；精确拖动时等待 seeked，有声播放时按偏差纠正媒体时钟。
+  // 定位某个片段在时间线帧上的源画面，视频按需精确 seek；非主画面片段静音并暂停。
+  function sourceIndexFor(segment: ClipSegment, index: number) {
+    return Math.min(segment.clip.endFrame, segment.clip.startFrame + Math.floor((index - 1 - segment.offset) * segment.clip.sourceFps * segment.clip.speed / fps.value));
+  }
+  async function frameAt(segment: ClipSegment, index: number, active: boolean, version: number) {
+    const clip = segment.clip;
+    const sourceIndex = sourceIndexFor(segment, index);
+    if (clip.mediaId) {
+      const video = videoAt(clip); if (video.readyState < 1) await waitFor(video, "loadedmetadata");
+      if (disposed || version !== renderVersion) return undefined;
+      const target = (sourceIndex - 1) / clip.sourceFps + 0.00001;
+      if (Math.abs(video.currentTime - target) > (active && playing.value && !video.paused ? 0.08 : 0.001)) { const sought = waitFor(video, "seeked"); video.currentTime = target; await sought; }
+      if (video.readyState < 2) await waitFor(video, "loadeddata");
+      video.volume = active ? clip.volume ?? 1 : 0; video.playbackRate = clip.speed;
+      // 变速时保留音高，与导出的 atempo 混音一致。
+      video.preservesPitch = true;
+      const insideSource = (index - 1 - segment.offset) / fps.value < (clip.endFrame - clip.startFrame + 1) / clip.sourceFps / clip.speed;
+      if (active && playing.value && insideSource && version === renderVersion) playMedia(video); else video.pause();
+      return { element: video as HTMLImageElement | HTMLVideoElement, segment };
+    }
+    const image = await imageAt(frameUrl(clip.projectId!, sourceIndex));
+    return { element: image as HTMLImageElement | HTMLVideoElement, segment };
+  }
+
+  // 镜头运动在预览中通过源矩形裁切模拟，进度与导出的 zoompan 参数一致。
+  function drawWithMotion(context: CanvasRenderingContext2D, element: HTMLImageElement | HTMLVideoElement, segment: ClipSegment, index: number, width: number, height: number) {
+    const sourceWidth = element instanceof HTMLVideoElement ? element.videoWidth : element.naturalWidth;
+    const sourceHeight = element instanceof HTMLVideoElement ? element.videoHeight : element.naturalHeight;
+    if (!sourceWidth || !sourceHeight) return;
+    const motion = segment.clip.motion;
+    if (!motion) { context.drawImage(element, 0, 0, sourceWidth, sourceHeight, 0, 0, width, height); return; }
+    const progress = segment.length > 1 ? Math.min(1, Math.max(0, (index - 1 - segment.offset) / (segment.length - 1))) : 0;
+    const scale = motion === "zoomIn" ? 1 + 0.15 * progress : motion === "zoomOut" ? 1.15 - 0.15 * progress : 1.12;
+    const cropWidth = sourceWidth / scale; const cropHeight = sourceHeight / scale;
+    let sx = (sourceWidth - cropWidth) / 2; const sy = (sourceHeight - cropHeight) / 2;
+    if (motion === "panRight") sx = (sourceWidth - cropWidth) * progress;
+    else if (motion === "panLeft") sx = (sourceWidth - cropWidth) * (1 - progress);
+    context.drawImage(element, sx, sy, cropWidth, cropHeight, 0, 0, width, height);
+  }
+
+  // 绘制当前输出帧；叠化区间先画前一段再按进度叠加后一段；精确拖动时等待 seeked。
   async function draw(index: number) {
     const version = ++renderVersion; drawing = true; loading.value = true; previewError.value = "";
     try {
-      const segment = segments.value.find((item) => index > item.offset && index <= item.offset + item.length);
-      if (!segment) return;
-      const clip = segment.clip; const sourceIndex = Math.min(clip.endFrame, clip.startFrame + Math.floor((index - 1 - segment.offset) * clip.sourceFps * clip.speed / fps.value));
-      for (const [id, video] of videos) if (id !== clip.id) video.pause();
-      let frame: HTMLVideoElement | HTMLImageElement;
-      if (clip.mediaId) {
-        const video = videoAt(clip); if (video.readyState < 1) await waitFor(video, "loadedmetadata");
-        if (disposed || version !== renderVersion) return;
-        const target = (sourceIndex - 1) / clip.sourceFps + 0.00001;
-        if (Math.abs(video.currentTime - target) > (playing.value && !video.paused ? 0.08 : 0.001)) { const sought = waitFor(video, "seeked"); video.currentTime = target; await sought; }
-        if (video.readyState < 2) await waitFor(video, "loadeddata");
-        video.volume = clip.volume ?? 1; video.playbackRate = clip.speed;
-        // 变速时保留音高，与导出的 atempo 混音一致。
-        video.preservesPitch = true;
-        const insideSource = (index - 1 - segment.offset) / fps.value < (clip.endFrame - clip.startFrame + 1) / clip.sourceFps / clip.speed;
-        if (playing.value && insideSource && version === renderVersion) playMedia(video); else video.pause();
-        frame = video;
-      } else frame = await imageAt(frameUrl(clip.projectId!, sourceIndex));
+      const covering = segments.value.filter((item) => index > item.offset && index <= item.offset + item.length);
+      const primary = covering[covering.length - 1];
+      if (!primary) return;
+      for (const [id, video] of videos) if (id !== primary.clip.id) video.pause();
+      const primaryFrame = await frameAt(primary, index, true, version);
+      if (!primaryFrame || disposed || version !== renderVersion || !canvas.value) return;
+      const secondary = covering.length > 1 ? await frameAt(covering[covering.length - 2], index, false, version) : undefined;
       if (disposed || version !== renderVersion || !canvas.value) return;
-      const width = frame instanceof HTMLVideoElement ? frame.videoWidth : frame.naturalWidth; const height = frame instanceof HTMLVideoElement ? frame.videoHeight : frame.naturalHeight;
+      const width = primaryFrame.element instanceof HTMLVideoElement ? primaryFrame.element.videoWidth : primaryFrame.element.naturalWidth;
+      const height = primaryFrame.element instanceof HTMLVideoElement ? primaryFrame.element.videoHeight : primaryFrame.element.naturalHeight;
       if (canvas.value.width !== width) canvas.value.width = width; if (canvas.value.height !== height) canvas.value.height = height;
-      canvas.value.getContext("2d")?.drawImage(frame, 0, 0); lastDrawn = index;
-      if (!clip.mediaId) for (let next = sourceIndex + 1; next <= Math.min(clip.endFrame, sourceIndex + 3); next++) void imageAt(frameUrl(clip.projectId!, next)).catch(() => {});
+      const context = canvas.value.getContext("2d"); if (!context) return;
+      context.globalAlpha = 1;
+      if (secondary) drawWithMotion(context, secondary.element, secondary.segment, index, width, height);
+      // 后一段在叠化区间的透明度从 0 递增，与 xfade 的线性混合一致。
+      context.globalAlpha = secondary ? Math.min(1, Math.max(0, (index - 1 - primary.offset) / Math.max(1, primary.transitionFrames))) : 1;
+      drawWithMotion(context, primaryFrame.element, primary, index, width, height);
+      context.globalAlpha = 1;
+      lastDrawn = index;
+      const clip = primary.clip;
+      if (!clip.mediaId) { const sourceIndex = sourceIndexFor(primary, index); for (let next = sourceIndex + 1; next <= Math.min(clip.endFrame, sourceIndex + 3); next++) void imageAt(frameUrl(clip.projectId!, next)).catch(() => {}); }
     } catch (cause) { if (!disposed && version === renderVersion) { previewError.value = cause instanceof Error ? cause.message : "预览失败"; stop(); } }
     finally { if (version === renderVersion) { drawing = false; loading.value = false; } }
   }
@@ -117,10 +155,11 @@ export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<
       time %= count.value / fps.value; index = Math.floor(time * fps.value) + 1; anchorFrame = index; anchorTime = now;
     }
     currentFrame.value = index; syncSounds(time);
-    const segment = segments.value.find((item) => index > item.offset && index <= item.offset + item.length);
+    const covering = segments.value.filter((item) => index > item.offset && index <= item.offset + item.length);
+    const primary = covering[covering.length - 1];
     for (const [id, video] of videos) {
-      if (id !== segment?.clip.id) video.pause();
-      else if (segment && time - segment.offset / fps.value >= (segment.clip.endFrame - segment.clip.startFrame + 1) / segment.clip.sourceFps / segment.clip.speed) { video.pause(); video.volume = 0; }
+      if (id !== primary?.clip.id) video.pause();
+      else if (primary && time - primary.offset / fps.value >= (primary.clip.endFrame - primary.clip.startFrame + 1) / primary.clip.sourceFps / primary.clip.speed) { video.pause(); video.volume = 0; }
     }
     if (!drawing && lastDrawn !== index) void draw(index);
     animation = requestAnimationFrame(tick);

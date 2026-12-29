@@ -87,6 +87,8 @@ test("Three.js 原画可渲染、补帧、重绘及导出", { skip: !process.env
 // 智谱原画从流式终态取得 HTML，停滞时只中断当前帧，已渲染图片可补帧和重绘。
 test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { skip: !process.env.ANIME_BROWSER_PATH }, async (context) => {
   const root = await mkdtemp(join(tmpdir(), "anime-html-sequence-"));
+  const previousDelay = process.env.ANIME_RETRY_DELAY_MS;
+  process.env.ANIME_RETRY_DELAY_MS = "5";
   let service = new AnimeService(root);
   const credential = { baseUrl: "https://open.bigmodel.cn/api/v1", apiKey: "html-test-key", model: "glm-5.3" };
   const generation = { ...credential, frameRenderer: "html" as const };
@@ -152,6 +154,8 @@ test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { ski
     assert.equal(failed.status, "failed");
     assert.equal(failed.completedFrames, 1, failed.error);
     assert.match(failed.error, /第 2 帧.*超时/);
+    // 第 2 帧超时属于瞬时错误，自动重试两次后仍失败。
+    assert.deepEqual(calls.map(call => call.frame), [1, 2, 2, 2]);
     const firstFile = await service.frameFile(draft.id, 1);
     const first = await readFile(firstFile);
     assert.doesNotMatch(await readFile(firstFile.replace(/\.png$/, ".html"), "utf8"), /<script>/i);
@@ -169,9 +173,9 @@ test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { ski
     const repainted = await service.get(draft.id);
     assert.equal(repainted.status, "complete", repainted.error);
     assert.notDeepEqual(await readFile(secondFile), second);
-    assert.deepEqual(calls.map(call => call.frame), [1, 2, 2, 2]);
-    assert.match(calls[2].input, /#ff0000/);
-    assert.match(calls[3].input, /#0000ff/);
+    assert.deepEqual(calls.map(call => call.frame), [1, 2, 2, 2, 2, 2]);
+    assert.match(calls[4].input, /#ff0000/);
+    assert.match(calls[5].input, /#0000ff/);
     const { stdout } = await promisify(execFile)(ffmpegBinary(), ["-v", "error", "-i", firstFile, "-frames:v", "1", "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { encoding: "buffer", windowsHide: true });
     assert.ok(stdout[0] > 245 && stdout[1] < 10 && stdout[2] < 10, "页面脚本不能修改渲染结果");
     assert.equal(externalRequests, 0);
@@ -179,7 +183,7 @@ test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { ski
     await service.waitForIdle(draft.id);
     const exported = await service.get(draft.id);
     assert.equal(exported.videoReady, true, exported.error);
-    assert.deepEqual(exported.video, { frameCount: 2, fps: 8, duration: 0.25 });
+    assert.deepEqual(exported.video, { frameCount: 2, fps: 8, duration: 0.25, format: "mp4", crf: 18 });
     assert.equal((await service.manifest(draft.id)).frames[1].htmlFile, "frames/frame-0002.html");
     assert.ok((await readFile(await service.archive(draft.id))).includes(Buffer.from("frames/frame-0002.html")));
     const next = await service.importStoryboard({ prompt: "小猫继续前进", title: "续接", consistency: "固定机位", style: "矢量", frameCount: 1, fps: 8, size: "1024x1024", frames: makeFrames(1) });
@@ -211,6 +215,7 @@ test("文字模型逐帧生成独立 HTML 原画并支持补帧和重绘", { ski
     assert.notDeepEqual(await readFile(firstFile), first);
     assert.equal(batch.videoReady, false);
   } finally {
+    if (previousDelay === undefined) delete process.env.ANIME_RETRY_DELAY_MS; else process.env.ANIME_RETRY_DELAY_MS = previousDelay;
     assetServer.closeAllConnections();
     await new Promise<void>(resolve => assetServer.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
@@ -269,7 +274,7 @@ test("新建片段直接生成 HTML 并在补齐含重复画面的原画后自�
     const complete = await service.get(created.id);
     assert.equal(complete.status, "complete", complete.error);
     assert.equal(complete.videoReady, true);
-    assert.deepEqual(complete.video, { frameCount: 3, fps: 8, duration: 0.375 });
+    assert.deepEqual(complete.video, { frameCount: 3, fps: 8, duration: 0.375, format: "mp4", crf: 18 });
     assert.deepEqual(requests.map(prompt => /当前帧：(\d+)\/3/.exec(prompt)?.[1]), ["1", "2", "2", "3"]);
     assert.match(requests[0], /画面从红色变成蓝色/);
     assert.match(requests[2], /#ff0000/);
@@ -850,7 +855,9 @@ test("单帧重绘原子替换、刷新版本并使旧影片失效，失败和�
     calls.push({ url: req.url || "", body: Buffer.concat(chunks).toString() });
     if (mode === "block") { imageRequested(); return; }
     res.setHeader("Content-Type", "application/json");
-    if (mode === "fail" || calls.length === failAt) { res.writeHead(429); res.end("{}"); return; }
+    if (mode === "fail") { res.writeHead(429); res.end("{}"); return; }
+    // 单次失败用不可重试的 400 模拟，避免被自动重试吞掉。
+    if (calls.length === failAt) { res.writeHead(400); res.end("{}"); return; }
     res.end(JSON.stringify({ data: [{ b64_json: fixtures[mode === "duplicate" ? 0 : nextImage++].toString("base64") }] }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

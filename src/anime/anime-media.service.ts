@@ -77,4 +77,34 @@ export class AnimeMediaService {
 
   // 缩略图来自实际归一化视频的第一帧。
   async thumbnail(id: string) { if ((await this.get(id)).kind !== "video") throw new NotFoundException("音频素材没有视频封面"); return join(this.directory(id), "thumbnail.png"); }
+
+  // 波形按固定采样桶输出 0–1 峰值并缓存；无音轨素材明确报错，不返回空波形冒充音频。
+  async waveform(id: string) {
+    const asset = await this.get(id);
+    if (asset.kind !== "audio" && !asset.hasAudio) throw new NotFoundException("该素材没有音轨，无法生成波形");
+    const directory = this.directory(id);
+    const cacheFile = join(directory, "waveform.json");
+    const cached = await readFile(cacheFile, "utf8").then((text) => JSON.parse(text) as { peaks?: unknown }, () => undefined);
+    if (cached && Array.isArray(cached.peaks) && cached.peaks.length === waveformBuckets && cached.peaks.every((value) => typeof value === "number" && value >= 0 && value <= 1)) return { peaks: cached.peaks as number[] };
+    const temporary = join(directory, `waveform-${randomUUID()}.pcm`);
+    try {
+      await runFfmpeg(["-y", "-v", "error", "-i", await this.file(id), "-vn", "-ac", "1", "-ar", String(waveformSampleRate), "-f", "s16le", temporary]);
+      const pcm = await readFile(temporary);
+      const samples = Math.floor(pcm.length / 2);
+      const peaks = Array.from({ length: waveformBuckets }, (_, bucket) => {
+        const start = Math.floor(samples * bucket / waveformBuckets);
+        const end = Math.max(start + 1, Math.floor(samples * (bucket + 1) / waveformBuckets));
+        let max = 0;
+        for (let index = start; index < end && index < samples; index++) max = Math.max(max, Math.abs(pcm.readInt16LE(index * 2)));
+        return Math.round(max / 32768 * 1000) / 1000;
+      });
+      await writeFile(`${cacheFile}.tmp`, JSON.stringify({ peaks }));
+      await publishRename(`${cacheFile}.tmp`, cacheFile);
+      return { peaks };
+    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+  }
 }
+
+// 波形以 4 kHz 单声道解码，每个桶记录区间内最大振幅，足够在时间线上绘制且缓存体积很小。
+const waveformSampleRate = 4000;
+const waveformBuckets = 320;

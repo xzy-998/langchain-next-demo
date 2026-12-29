@@ -1,21 +1,33 @@
 // 源帧裁剪为闭区间；sourceFps 保留素材加入时的播放速度；fadeIn/fadeOut 为片段出入场淡变秒数。
-export type EditClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number; fadeIn?: number; fadeOut?: number };
+// transition 为与上一片段的叠化秒数；motion 为镜头运动，缺省保持固定机位。
+export type Motion = "zoomIn" | "zoomOut" | "panLeft" | "panRight";
+export type EditClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number; fadeIn?: number; fadeOut?: number; transition?: number; motion?: Motion };
 export type AudioClip = { id: string; mediaId: string; startTime: number; sourceStart: number; sourceEnd: number; duration: number; volume: number; loop: boolean; fadeIn: number; fadeOut: number };
-export type Subtitle = { id: string; startTime: number; endTime: number; text: string; fontSize: number; color: string; position: "top" | "center" | "bottom"; background: boolean };
+export type SubtitleFont = "hei" | "song" | "kai";
+export type Subtitle = { id: string; startTime: number; endTime: number; text: string; fontSize: number; color: string; position: "top" | "center" | "bottom"; background: boolean; font?: SubtitleFont; fontWeight?: "normal" | "bold"; outline?: boolean };
 export type MediaAsset = { id: string; kind: "video" | "audio"; name: string; createdAt: string; duration: number; hasAudio: boolean; fps?: number; frameCount?: number; width?: number; height?: number };
-export type EditDraft = { title: string; fps: number; size: string; clips: EditClip[]; audio: AudioClip[]; subtitles: Subtitle[] };
+export type EditFormat = "mp4" | "webm";
+export type EditPreset = "veryfast" | "fast" | "medium" | "slow";
+export type EditDraft = { title: string; fps: number; size: string; clips: EditClip[]; audio: AudioClip[]; subtitles: Subtitle[]; crf?: number; preset?: EditPreset; format?: EditFormat; normalizeAudio?: boolean; ducking?: boolean };
 export type VideoEdit = EditDraft & {
   id: string; revision: number; createdAt: string; updatedAt: string;
   // 草稿、导出中、当前版本已导出及本次导出失败。
   status: "draft" | "exporting" | "complete" | "failed";
   error: string; completedClips: number; exportedRevision?: number;
-  video?: { fps: number; frameCount: number; duration: number };
+  video?: { fps: number; frameCount: number; duration: number; format?: EditFormat; crf?: number };
 };
 export type EditSummary = Omit<VideoEdit, "clips" | "audio" | "subtitles"> & { clipCount: number };
 
 // 与编码端保持同一整数帧量化规则，每段至少保留一帧。
 export function outputFrames(clip: EditClip, fps: number) {
   return Math.max(1, Math.round((clip.endFrame - clip.startFrame + 1) / clip.sourceFps / clip.speed * fps));
+}
+
+// 叠化帧数取整到输出帧，不超过相邻两段较短时长的一半，首段没有入场转场。
+export function transitionFrames(clip: EditClip, fps: number, previousLength?: number) {
+  if (!clip.transition || previousLength === undefined) return 0;
+  const length = outputFrames(clip, fps);
+  return Math.min(Math.max(0, Math.round(clip.transition * fps)), Math.floor(Math.min(previousLength, length) / 2));
 }
 
 // 标准 UTF-8 SRT 按完整时间码读取，文本不解释成 HTML 或 ASS 控制代码。
