@@ -962,7 +962,7 @@ function buildBossRush(options: TemplateBuildOptions): GameConfig {
 function buildHorde(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '16 波怪潮 · 疾风连杀',
+    tagline: '16 波怪潮 · 自动挥砍',
     overline: '千军割草 · 潮汐狂潮',
     heroRole: '疾风猎手',
     victoryTitle: '潮汐平息',
@@ -1150,10 +1150,11 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
 function buildDefense(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '路径建塔 · 塔防核心守卫',
+    tagline: '路径建塔 · 塔防指挥室',
     overline: '核心守卫 · 塔防试炼',
-    heroRole: '守核者',
-    subtitle: '在旧路旁选位建塔，守住城邦中央的核。',
+    heroName: '塔防指挥官',
+    heroRole: '塔防指挥官',
+    subtitle: '坐镇指挥所，在旧路旁选位建塔、升级塔种，守住城邦中央的核。',
     victoryTitle: '核心无恙',
     victorySub: '全部来敌已被击退，核心的辉光依旧明亮。',
     defeatTitle: '核心崩毁',
@@ -1226,9 +1227,10 @@ function buildDefense(options: TemplateBuildOptions): GameConfig {
 function buildSurvival(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '90 秒生存 · 三档补给',
+    tagline: '90 秒自动射击 · 三档补给',
     overline: '永夜弹幕 · 生存倒计时',
     heroRole: '永夜行者',
+    subtitle: '自动射击会锁定最近敌人，你只需要走位、吃补给，撑到倒计时归零。',
     victoryTitle: '撑过永夜',
     victorySub: '倒计时归零，弹幕散尽，你仍站在光里。',
     defeatTitle: '永夜吞没',
@@ -1341,11 +1343,11 @@ function buildBounty(options: TemplateBuildOptions): GameConfig {
 function buildEscort(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '护送灵火穿越三段长夜',
+    tagline: '护火自动射击 · 三段长夜',
     overline: '长夜行灯 · 护送灵火',
     heroName: '引火者',
     heroRole: '引火者',
-    subtitle: '敌人绕过你直扑灵火，护着这簇火走完长夜。',
+    subtitle: '守在灵火旁自动开火推车，护着这簇火走完长夜。',
     victoryTitle: '灵火抵岸',
     victorySub: '灵火安然抵达长夜尽头，黑暗退散，余温照亮归途。',
     defeatTitle: '灯火熄灭',
@@ -1436,16 +1438,16 @@ function buildEscort(options: TemplateBuildOptions): GameConfig {
 function buildCapture(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '双阵争夺 · 暗夜占点',
+    tagline: '阵眼自动射击 · 双阵争夺',
     overline: '据点争夺 · 暗夜夺阵',
     heroName: '影刃',
     heroRole: '影刃',
-    subtitle: '站进阵眼、清空敌人、守住读条，限时夺下所有据点。',
+    subtitle: '站进未占领的阵眼会自动御敌，清空敌人守住读条，限时夺下所有据点。',
     victoryTitle: '阵眼尽夺',
     victorySub: '全部据点亮起你的印记，暗夜战场的节奏由你掌控。',
     defeatTitle: '阵眼失守',
     defeatSub: '时限耗尽，据点仍在敌潮中明灭不定。',
-    intro: '城邦的阵眼被敌潮占据，每一处都涌出新的爪牙。\n你带着一柄影刃潜入夜色，要在天亮前夺回所有阵眼。\n站进去，清干净，守住那道读条——时间不站在你这边。',
+    intro: '城邦的阵眼被敌潮占据，每一处都涌出新的爪牙。\n你带着一柄影刃潜入夜色，要在天亮前夺回所有阵眼。\n站进阵眼就会自动御敌——清干净，守住那道读条，时间不站在你这边。',
     ending: '最后一处阵眼亮起幽紫的印记，敌潮像退去的潮水般消散。\n你甩去刃上的暗影，在天亮前隐入城邦的屋檐。',
   });
   applyRules(config, 'capture', {
@@ -2118,17 +2120,17 @@ function buildCurseTrial(options: TemplateBuildOptions): GameConfig {
 function buildSiege(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '蛇形长路 · 六塔攻城塔防',
+    tagline: '蛇形长路 · 指挥官攻城塔防',
     overline: '攻城塔防 · 王城攻防',
-    heroName: '守城弓手',
-    heroRole: '守城弓手',
-    subtitle: '蛇形长路、12 个建塔点与六种防御塔，守住王城核心直到围城号角沉默。',
+    heroName: '守城指挥官',
+    heroRole: '守城指挥官',
+    subtitle: '坐镇指挥台，在蛇形长路旁布置六种防御塔，守住王城核心直到围城号角沉默。',
     victoryTitle: '围城告捷',
     victorySub: '双王倒在核心之前，六种塔的光彻夜长明。',
     defeatTitle: '城防陷落',
     defeatSub: '核心在围攻中熄灭，重整塔位与防线再战。',
     intro: '敌潮与首领一同围住了最后的城池，核心是城里唯一的光。\n它们带来了撞城的巨兽、炸塔的工兵和一位破城的王。\n沿着长路建起六种塔，守住核心，直到城外的号角彻底沉默。',
-    ending: '破城之王倒在核心之前，六种塔的光重新亮起。\n你放下灵弓，听见城门内外同时响起劫后余生的欢呼。',
+    ending: '破城之王倒在核心之前，六种塔的光重新亮起。\n你放下指挥旗，听见城门内外同时响起劫后余生的欢呼。',
   });
   applyRules(config, 'defense', {
     combatStyle: 'bow',
@@ -2243,15 +2245,15 @@ function buildSiege(options: TemplateBuildOptions): GameConfig {
 function buildGamble(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '21 点押注 · 筹码倍率滚雪球',
+    tagline: '完整 21 点 · 目标筹码闯关',
     overline: '命运赌坊 · 筹码与倍率',
     heroRole: '赌徒',
-    subtitle: '把金币押上赌桌：21 点、老虎机与筹码倍率，赢够了记得起身。',
+    subtitle: '坐上正式赌桌：下注、要牌、停牌或收手，在有限手数内把筹码赢到目标。',
     victoryTitle: '满盘皆赢',
     victorySub: '筹码堆成了小山，庄家空着牌靴向你点头。',
     defeatTitle: '血本无归',
     defeatSub: '最后一把押注化作泡影，但赌坊的门永远为你留着一盏灯。',
-    intro: '裂隙深处开着一间没有招牌的赌坊。\n荷官不收门票，只收筹码——而筹码，就是你从怪物身上赢来的金币。\n坐下、下注、开牌。赢够了就起身，没人会拦你。问题是：你真的舍得走吗？',
+    intro: '裂隙深处开着一间没有招牌的赌坊。\n荷官不收门票，只认筹码——坐下、下注、开牌，在有限的手数里赢够目标就能带着筹码离场。\n问题是：每一次想“再来一手”的时候，你真的舍得走吗？',
     ending: '你推开赌坊的门，身后是摊了一地的牌和荷官空空的牌靴。\n筹码在口袋里叮当作响——你忘了自己赢了多少，只记得每一次说“再来一局”时的心跳。',
   });
   applyRules(config, 'gamble', {
@@ -2265,6 +2267,10 @@ function buildGamble(options: TemplateBuildOptions): GameConfig {
     killStreakEnabled: true,
   });
   withRules(config, 'gamble', {
+    // 独立 21 点赌局：100 起始筹码、300 目标、12 手限制，每 2 场胜局转一次老虎机。
+    runGoalChips: 300,
+    runMaxHands: 12,
+    slotEveryWins: 2,
     tableInterval: 1,
     betSteps: [0.1, 0.25, 0.5],
     betMin: 10,
@@ -2468,15 +2474,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'horde',
     name: '千军割草',
-    tagline: '16 波怪潮 · 疾风连杀',
+    tagline: '16 波怪潮 · 自动挥砍',
     description:
-      '16 波高密度怪潮：击杀叠加疾风连杀层数（每层攻速 +2%、移速 +1%，5 层解锁拾取范围强化与额外移速，10 层起每 5 秒释放余烬冲击波，15 层起触发金币雨、刷新闪避冷却并有 20% 概率引发余烬风暴），第 4/12 波精英群、第 5 波喘息、第 8 波熔核巨像、第 16 波深渊君王；新怪 swarmling 与 leaper 让潮水更密更快。',
+      '16 波高密度怪潮：靠近敌人自动挥砍（仍可按住左键手动瞄准），击杀叠加疾风连杀层数（每层攻速 +2%、移速 +1%，5 层解锁拾取范围强化与额外移速，10 层起每 5 秒释放余烬冲击波，15 层起触发金币雨、刷新闪避冷却并有 20% 概率引发余烬风暴），第 4/12 波精英群、第 5 波喘息、第 8 波熔核巨像、第 16 波深渊君王；新怪 swarmling 与 leaper 让潮水更密更快。',
     glyph: '潮',
-    highlights: ['16 波', '15 层连杀', '5 专属恩赐', '高密度'],
+    highlights: ['16 波', '15 层连杀', '自动挥砍', '高密度'],
     mode: 'standard',
     version: 2,
     pillar: 'horde',
-    signature: '在怪潮里不断杀敌维持疾风连杀层数，层数越高打得越快',
+    signature: '在怪潮里边走边自动挥砍，不断杀敌维持疾风连杀层数，层数越高打得越快',
     features: ['killRush', 'pacing', 'lootRules', 'newEnemies', 'exclusiveBoons'],
     example: 'horde',
     recommendedPreset: 'balanced',
@@ -2502,15 +2508,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'defense',
     name: '核心守卫',
-    tagline: '路径建塔 · 塔防核心守卫',
+    tagline: '路径建塔 · 塔防指挥室',
     description:
-      '单路线 12 个建塔点：自选箭塔、速射塔、重炮塔、冰霜塔并用金币升级或出售，首座箭塔半价；10 波定稿压力曲线含第 4 波精英与第 10 波深渊君王，清波金币 8+波 独立结算，三选一恩赐与掉落规则进一步强化塔防构筑。',
+      '指挥官视角的路径塔防：主角退居幕后，无需走位、普攻或释放技能，只专注建塔与升级。单路线 12 个建塔点可自由选择箭塔、速射塔、重炮塔、冰霜塔并用金币升级或出售，首座箭塔半价，所有防御塔获得 25% 指挥官塔伤加成；10 波定稿压力曲线含第 4 波精英与第 10 波深渊君王，清波金币 8+波 独立结算。',
     glyph: '核',
-    highlights: ['10 波', '12 建塔点', '4 塔种', '半价首塔'],
+    highlights: ['10 波', '12 建塔点', '4 塔种', '指挥官加成'],
     mode: 'defense',
     version: 2,
     pillar: 'tower',
-    signature: '在出怪路线旁选位建塔、升级并决定索敌优先级，守住核心',
+    signature: '以指挥官视角在出怪路线旁选位建塔、升级并决定索敌优先级，守住核心',
     features: ['tower', 'pacing', 'lootRules', 'newEnemies', 'exclusiveBoons'],
     example: 'defense',
     recommendedPreset: 'balanced',
@@ -2519,15 +2525,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'survival',
     name: '绝境求生',
-    tagline: '90 秒生存 · 三档补给',
+    tagline: '90 秒自动射击 · 三档补给',
     description:
-      '90 秒时间轴生存：每 1.05 秒刷 3 只敌人（同屏上限 44），28%/50%/72% 进度触发三选一补给，40% 触发 3 只精英潮，89% 起每 3.5 秒一轮环形弹幕；归零清场即胜，5 枚专属恩赐围绕补给与弹幕强化。',
+      '90 秒自动射击生存：主角会自动锁定最近敌人开火，玩家只需专注走位、闪避与技能释放。每 1.05 秒刷 3 只敌人（同屏上限 44），28%/50%/72% 进度触发三选一补给，40% 触发 3 只精英潮，89% 起每 3.5 秒一轮环形弹幕；归零清场即胜，5 枚专属恩赐围绕补给与弹幕强化。',
     glyph: '弹',
-    highlights: ['90 秒', '三档补给', '精英潮', '环形弹幕'],
+    highlights: ['90 秒', '自动射击', '三档补给', '环形弹幕'],
     mode: 'survival',
     version: 2,
     pillar: 'survival',
-    signature: '在 90 秒里撑过三档补给、精英潮与环形弹幕，倒计时归零即胜',
+    signature: '走位躲弹幕、拾取补给，普通攻击自动锁定最近敌人开火，撑到倒计时归零',
     features: ['survivalTimeline', 'lootRules', 'exclusiveBoons'],
     example: 'survival',
     recommendedPreset: 'balanced',
@@ -2553,15 +2559,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'escort',
     name: '灵火护送',
-    tagline: '护送灵火穿越三段长夜',
+    tagline: '护火自动射击 · 三段长夜',
     description:
-      '灵火推车护送：3 段路 2 个检查点，玩家在 160px 内且 120px 内无敌人时推进；离开 3 秒后以 25% 回滚，检查点回 12% 灵火并加时 6 秒；最终段霜狱督军守门，倒计时归零时在灵火旁可触发加时，灵弓流派与 5 枚专属恩赐围绕灵火展开。',
+      '灵火推车护送：守在灵火护持圈内会自动对最近敌人开火，玩家在 160px 内且 120px 内无敌人时灵火推进；离开 3 秒后以 25% 回滚，检查点回 12% 灵火并加时 6 秒；最终段霜狱督军守门，倒计时归零时在灵火旁可触发加时，5 枚专属恩赐围绕灵火展开。',
     glyph: '护',
-    highlights: ['90 秒', '3 段推车', '2 检查点', '灵弓流派'],
+    highlights: ['90 秒', '护火自动射击', '3 段推车', '2 检查点'],
     mode: 'escort',
     version: 2,
     pillar: 'escort',
-    signature: '守在灵火旁把它推过三段长夜，清掉近身敌人才能继续前进',
+    signature: '守在灵火旁自动射击并推车前进，清掉近身敌人才能把它送过三段长夜',
     features: ['escortPush', 'lootRules', 'newEnemies', 'exclusiveBoons'],
     example: 'escort',
     recommendedPreset: 'balanced',
@@ -2570,15 +2576,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'capture',
     name: '据点争夺',
-    tagline: '双阵争夺 · 暗夜占点',
+    tagline: '阵眼自动射击 · 双阵争夺',
     description:
-      '双据点占点得分：圈内无敌人读条 12 秒占领，在 150 秒内累计拿到 60 分即可获胜，超时按加时赛规则再战 20 秒或判负；首占奖励金币、冲击波与回血，双阵期间每秒 3 分且伤害 +10%，第 2 次占点后机关裁决者登场，持旗手会反向削减进度。',
+      '双据点占点得分：站进未占领的阵眼会自动射击最近敌人，圈内无敌人读条 12 秒占领，在 150 秒内累计拿到 60 分即可获胜，超时按加时赛规则再战 20 秒或判负；首占奖励金币、冲击波与回血，双阵期间每秒 3 分且伤害 +10%，第 2 次占点后机关裁决者登场，持旗手会反向削减进度。',
     glyph: '占',
-    highlights: ['2 据点', '60 分目标', '双阵加成', '加时赛'],
+    highlights: ['2 据点', '阵眼自动射击', '60 分目标', '双阵加成'],
     mode: 'capture',
     version: 2,
     pillar: 'capture',
-    signature: '在两处阵眼之间来回踩点，算好分数与加时抢下控制权',
+    signature: '在两处阵眼之间来回踩点，站进圈内自动御敌，算好分数与加时抢下控制权',
     features: ['captureScore', 'lootRules', 'newEnemies', 'exclusiveBoons'],
     example: 'capture',
     recommendedPreset: 'balanced',
@@ -2672,11 +2678,11 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'siege',
     name: '攻城塔防',
-    tagline: '蛇形长路 · 六塔攻城塔防',
+    tagline: '蛇形长路 · 指挥官攻城塔防',
     description:
-      '蛇形长路 12 个建塔点、6 种防御塔全部开放：首领进入塔 90px 停步攻城，爆破工自爆摧毁塔（可半价重建）；12 波定稿压力曲线含熔核巨像、机关裁决者与终局破城之王 + 深渊君王同场，灵弓流派可远程补防。',
+      '指挥官视角的蛇形长路塔防：主角退居幕后，无需走位或释放技能，12 个建塔点、6 种防御塔全部开放，防御塔获得 25% 指挥官塔伤加成；首领进入塔 90px 停步攻城，爆破工自爆摧毁塔（可半价重建）；12 波定稿压力曲线含熔核巨像、机关裁决者与终局破城之王 + 深渊君王同场。',
     glyph: '城',
-    highlights: ['12 波', '6 塔种', '拆塔与重建', '蛇形路径'],
+    highlights: ['12 波', '6 塔种', '拆塔与重建', '指挥官加成'],
     mode: 'defense',
     version: 2,
     pillar: 'towerSiege',
@@ -2689,15 +2695,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'gamble',
     name: '命运赌坊',
-    tagline: '21 点押注 · 筹码倍率滚雪球',
+    tagline: '完整 21 点 · 目标筹码闯关',
     description:
-      '全新赌坊模式：波间开桌进行 21 点押注（要牌/停牌/翻倍/收手），击杀每满 8 只转一次老虎机，三连同符号触发该符号的专属强化（如骰子筹码 ×10、宝石倍率 +0.3、星触发恩赐三选一），骷髅单格/两连削减倍率、三连转为厄运（下一波敌伤 +15%，本波金币与幸运 +50%）；10 波内迎战筹码小妖、纸牌鲨与庄家之王，第 10 波深渊君王与庄家之王同场，6 枚专属恩赐强化赌桌与老虎机收益。',
+      '完整单机 21 点赌局：开局无风险教学手后进入正式赌桌，在最多 12 手内把 100 起始筹码赢到 300 目标；每手可选押注并要牌（达到 21 点自动锁定要牌）、停牌、双倍下注或按 17 点前收手，庄家 17 点停牌；每 2 场胜局转一次老虎机，剑势/盾护/生命/金币/星光/骰子/宝石/骷髅符号带来下注加成与筹码变动；达成目标可兑现离场，手数用尽或筹码不足则结算。',
     glyph: '赌',
-    highlights: ['新模式', '21 点', '老虎机', '6 专属恩赐'],
+    highlights: ['完整 21 点', '目标筹码与手数', '老虎机奖励', '兑现离场'],
     mode: 'gamble',
     version: 1,
     pillar: 'gamble',
-    signature: '把金币押上赌桌：21 点押注、每 8 杀转一次老虎机，用筹码 × 倍率滚雪球或及时收手',
+    signature: '坐上正式赌桌：在有限手数内用 21 点把筹码赢到目标，每次胜局累积老虎机奖励，达成后兑现离场',
     features: ['gamble', 'pacing', 'lootRules', 'twinBoss', 'newEnemies', 'exclusiveBoons'],
     example: 'gamble',
     recommendedPreset: 'balanced',

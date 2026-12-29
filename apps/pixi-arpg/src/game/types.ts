@@ -665,6 +665,12 @@ export interface SlotWeights {
 
 export interface GambleRules {
   enabled: boolean;
+  /** 赌局目标筹码（达到即可兑现离场）。 */
+  runGoalChips: number;
+  /** 赌局最多进行的手数（用尽仍未达标即失败）。 */
+  runMaxHands: number;
+  /** 每累计几次胜局触发一次老虎机奖励。 */
+  slotEveryWins: number;
   tableInterval: number;
   betSteps: number[];
   betMin: number;

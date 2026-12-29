@@ -229,9 +229,38 @@ async function runScenario(win, scenario) {
     check(features.event === 'bloodmoon', '波次事件未写入状态：' + features.event);
   }
 
-  const acted = await exec(win, function () {
+  const acted = await exec(win, function (towerMode) {
     var api = window.__EMBER_RIFT__;
     var s = api.getState();
+    if (towerMode) {
+      // 塔防指挥官模式：建造、升级防御塔并推进模拟帧，主角技能不再由玩家释放。
+      api.setInvincible(true);
+      var tw0 = api.getTowerState();
+      var spot = tw0.spots[0];
+      var gold0 = api.getState().gold;
+      api.towerClick(spot.x, spot.y);
+      api.towerClick(spot.x, spot.y);
+      var built = api.getTowerState();
+      api.towerClick(spot.x, spot.y);
+      api.towerKey('KeyU');
+      var upgraded = api.getTowerState();
+      var goldAfterUpgrade = api.getState().gold;
+      api.castQ();
+      api.castE();
+      api.castDash();
+      var cd = api.getState().cooldowns;
+      api.step(600);
+      var after = api.getState();
+      return {
+        towerBuilt: built.towers.length,
+        towerKind: built.towers[0] ? built.towers[0].kind : '',
+        towerLevel: upgraded.towers[0] ? upgraded.towers[0].level : 0,
+        towerInvested: upgraded.towers[0] ? upgraded.towers[0].invested : 0,
+        goldSpent: gold0 - goldAfterUpgrade,
+        q: cd.q, e: cd.e, d: cd.dash,
+        state: after.state, time: after.time,
+      };
+    }
     api.setInvincible(true);
     api.setAim(0);
     api.spawnEnemy('crawler', s.playerPos.x + 140, s.playerPos.y, false);
@@ -245,10 +274,17 @@ async function runScenario(win, scenario) {
     api.step(600);
     var after = api.getState();
     return { q: q, e: e, d: d, state: after.state, time: after.time };
-  });
-  check(acted.q > 0, 'Q 技能未进入冷却');
-  check(acted.e > 0, 'E 技能未进入冷却');
-  check(acted.d > 0, '闪避未进入冷却');
+  }, scenario.towerMode);
+  if (scenario.towerMode) {
+    check(acted.towerBuilt === 1 && acted.towerKind === 'arrow', '塔防建造后应生成 1 座箭塔：' + JSON.stringify(acted));
+    check(acted.towerLevel >= 2 && acted.towerInvested > 25, '塔防升级后箭塔等级与投入应提升：' + JSON.stringify(acted));
+    check(acted.goldSpent > 0, '塔防建塔与升级应扣除金币');
+    check(acted.q === 0 && acted.e === 0 && acted.d === 0, '塔防指挥官模式主角技能不应进入冷却：' + JSON.stringify(acted));
+  } else {
+    check(acted.q > 0, 'Q 技能未进入冷却');
+    check(acted.e > 0, 'E 技能未进入冷却');
+    check(acted.d > 0, '闪避未进入冷却');
+  }
   check(acted.state === 'playing', '推进模拟帧后应保持 playing，实际 ' + acted.state);
   check(acted.time > 0, '模拟帧未推进运行时间');
 

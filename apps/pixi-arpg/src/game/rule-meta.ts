@@ -224,6 +224,9 @@ export const RULE_FIELD_META: RuleFieldMeta[] = [
   fb('extraction', 'contractorKeep', '悬赏目标保留', lv),
   // G6 gamble
   fb('gamble', 'enabled', '启用赌坊机制'),
+  fn('gamble', 'runGoalChips', '赌局目标筹码', 50, 5000, 10),
+  fn('gamble', 'runMaxHands', '赌局最多手数', 3, 60, 1),
+  fn('gamble', 'slotEveryWins', '每几次胜局转老虎机', 1, 20, 1),
   fn('gamble', 'tableInterval', '每几波开放赌桌', 1, 10, 1),
   fl('gamble', 'betSteps', '押注档位（占当前金币）', 0.01, 1, { minItems: 1, maxItems: 4, ascending: true }),
   fn('gamble', 'betMin', '最低押注', 1, 100, 1),

@@ -1901,11 +1901,17 @@ function migrateV4ToV5(raw: UnknownRecord): UnknownRecord {
 }
 
 // v5 → v6：补齐 18 个规则组默认值（全部 enabled=false）、模板标记与牌组内容，不改动旧字段。
+// 守护核心玩法的旧作品升级时默认启用自由建塔（lane 路径），避免旧存档落入中心环绕炮塔的退化体验。
 function migrateV5ToV6(raw: UnknownRecord): UnknownRecord {
   const rawRules = isRecord(raw.rules) ? { ...raw.rules } : {};
+  const hadTowerGroup = rawRules.tower !== undefined;
   const groups = cloneRuleGroups() as unknown as Record<string, unknown>;
   for (const [group, value] of Object.entries(groups)) {
     if (rawRules[group] === undefined) rawRules[group] = value;
+  }
+  if (rawRules.mode === 'defense' && !hadTowerGroup) {
+    const tower = groups.tower as Record<string, unknown>;
+    tower.enabled = true;
   }
   const rawMeta = isRecord(raw.meta) ? { ...raw.meta } : {};
   if (rawMeta.templateId === undefined) rawMeta.templateId = '';

@@ -1,5 +1,6 @@
 import type { CombatStyle, GameplayMode, ModeRules, TowerKindMode } from './types.ts';
 import { cloneRuleGroups } from './rule-groups.ts';
+import { isRuleGroupActive } from './rule-meta.ts';
 
 export interface CombatStyleDef {
   id: CombatStyle;
@@ -108,10 +109,10 @@ export const GAMEPLAY_MODES: GameplayModeDef[] = [
     name: '限时生存',
     glyph: '弹',
     accent: '#8fc9ff',
-    tagline: '倒计时与密集弹幕',
-    description: '在限定时间内顶住递增敌潮与交替弹幕；空投补给间隔、血包数量、精英潮进度与同屏上限均可配置，撑到倒计时归零即可获胜。',
+    tagline: '自动射击 · 走位躲弹幕',
+    description: '主角会自动锁定最近敌人开火，玩家只需专注走位与技能释放：在限定时间内顶住递增敌潮与交替弹幕；空投补给间隔、血包数量、精英潮进度与同屏上限均可配置，撑到倒计时归零即可获胜。',
     goal: '坚持到倒计时结束',
-    highlights: ['空投补给', '双弹幕', '精英潮'],
+    highlights: ['自动射击', '空投补给', '双弹幕', '精英潮'],
   },
   {
     id: 'bounty',
@@ -129,9 +130,9 @@ export const GAMEPLAY_MODES: GameplayModeDef[] = [
     glyph: '护',
     accent: '#ffb35c',
     tagline: '护火前行，抵达终点',
-    description: '敌人绕过主角直扑灵火：护送灵火沿路径抵达终点即获胜，灵火生命归零则失败。可配置护送时长、灵火生命、出怪间隔与每批出怪数量。',
+    description: '敌人绕过主角直扑灵火：守在灵火推车范围内会自动对最近敌人开火并推进灵火，护送灵火沿路径抵达终点即获胜，灵火生命归零则失败。可配置护送时长、灵火生命、出怪间隔与每批出怪数量。',
     goal: '护送灵火抵达终点',
-    highlights: ['灵火生命', '持续敌潮', '进度推进'],
+    highlights: ['灵火生命', '护火自动射击', '进度推进'],
   },
   {
     id: 'capture',
@@ -139,9 +140,9 @@ export const GAMEPLAY_MODES: GameplayModeDef[] = [
     glyph: '占',
     accent: '#b48cff',
     tagline: '立足阵眼，争夺据点',
-    description: '在时限内站进据点读条占领：据点内有敌人时进度暂停，离开后进度缓慢回落。据点数、占领秒数、判定半径、总时限与出怪间隔均可配置。',
+    description: '在时限内站进据点读条占领：站在未占领的阵眼内会自动射击最近敌人，据点内有敌人时进度暂停，离开后进度缓慢回落。据点数、占领秒数、判定半径、总时限与出怪间隔均可配置。',
     goal: '在时限内占领全部据点',
-    highlights: ['多据点', '争夺读条', '限时压力'],
+    highlights: ['多据点', '阵眼自动射击', '限时压力'],
   },
   {
     id: 'gate',
@@ -178,10 +179,10 @@ export const GAMEPLAY_MODES: GameplayModeDef[] = [
     name: '命运赌坊',
     glyph: '赌',
     accent: '#ffcf5c',
-    tagline: '押注 21 点，倍率滚雪球',
-    description: '把金币摆上赌桌：每波开放一次 21 点，要牌、停牌、双倍下注或 17 点前收手换取保底赔率，庄家 17 点停牌；每 8 次击杀转一次老虎机，符号给金币、倍率或骷髅。筹码按倍率滚雪球，赢够目标筹码即可收手通关，破产有救济兜底。',
-    goal: '把筹码赢到目标数额',
-    highlights: ['21 点押注', '老虎机符号', '倍率滚雪球', '破产保护'],
+    tagline: '完整 21 点赌局，筹码闯关',
+    description: '完整单机 21 点赌局：开局教学手后进入正式赌局，在最多 12 手内把 100 起始筹码赢到 300 目标；每手可选押注并要牌（21 点自动锁定）、停牌、翻倍或按 17 点前收手，庄家 17 点停牌；每 2 场胜局转一次老虎机，剑势/盾护/生命/金币/星光/骰子/宝石/骷髅符号带来下注加成或筹码变动；达成目标可兑现离场，手数用尽或筹码不足则结算。',
+    goal: '在限定手数内把筹码赢到目标数额',
+    highlights: ['完整 21 点', '目标筹码与手数', '老虎机奖励', '兑现离场'],
   },
   {
     id: 'deck',
@@ -296,4 +297,15 @@ export function getGameplayMode(mode: unknown): GameplayModeDef {
 // 获取玩法类型的中文名称。
 export function modeLabel(mode: unknown): string {
   return getGameplayMode(mode).name;
+}
+
+export type AutoCombatKind = 'survival' | 'horde' | 'escort' | 'capture';
+
+/** 判断当前规则是否启用“自动普攻”：生存常驻、疾风连杀割草常驻、护送仅在灵火护持圈内、占点仅在未占领阵眼内。 */
+export function autoCombatMode(rules: ModeRules): AutoCombatKind | null {
+  if (rules.mode === 'survival') return 'survival';
+  if (rules.mode === 'standard' && isRuleGroupActive(rules, 'killRush')) return 'horde';
+  if (rules.mode === 'escort') return 'escort';
+  if (rules.mode === 'capture') return 'capture';
+  return null;
 }

@@ -198,7 +198,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
         ? `，清波回复核心 ${pct(clearHealTotal)}${clearHealDetail ? `${clearHealDetail}生命` : ' 生命'}`
         : '';
       lines.push(
-        `可用塔种：${kindNames.join(' / ')}；清波奖励 ${tw.clearBonusBase}+${tw.clearBonusGrowth}×波 金币${clearHealText}，主角伤害按 ${pct(tw.playerDamageScale)} 结算${tw.playerDamageScale < 1 ? '（需依靠防御塔主力输出）' : ''}。`,
+        `可用塔种：${kindNames.join(' / ')}；清波奖励 ${tw.clearBonusBase}+${tw.clearBonusGrowth}×波 金币${clearHealText}。指挥官视角下主角退居幕后，不参与走位、普攻与技能释放，所有防御塔统一获得 25% 指挥官塔伤加成。`,
       );
       const siegeOn = rules.siege.enabled;
       const siegePreviewOn = siegeOn && rules.siege.previewEnabled;
@@ -257,7 +257,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
   } else if (rules.mode === 'survival') {
     if (rules.survivalTimeline.enabled) {
       const tl = rules.survivalTimeline;
-      lines.push(`在 ${rules.survivalSeconds} 秒倒计时内顶住递增敌潮，坚持到归零即获胜。`);
+      lines.push(`在 ${rules.survivalSeconds} 秒倒计时内顶住递增敌潮，坚持到归零即获胜。主角普通攻击为自动射击，会自动锁定最近敌人开火，玩家专注走位、技能与生存选择。`);
       // 按实际提供的补给选项生成文案（supplyChoiceCount=2 时不列出未提供的强化）。
       const supplyOptions = survivalSupplyOptions(tl);
       const supplyDesc = supplyOptions
@@ -311,12 +311,17 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
     }
   } else if (rules.mode === 'gamble' && rules.gamble.enabled) {
     const gm = rules.gamble;
-    lines.push(`命运赌坊：每 ${gm.tableInterval} 波开放赌桌，可跳过赌局；押注档位为当前金币的 ${gm.betSteps.map((value) => pct(value)).join(' / ')}（下限 ${gm.betMin}、上限 ${gm.betMax} 金币）。`);
+    const goal = Math.max(1, Math.round(gm.runGoalChips));
+    const hands = Math.max(1, Math.round(gm.runMaxHands));
+    const every = Math.max(1, Math.round(gm.slotEveryWins));
     lines.push(
-      `21 点：庄家 ${gm.dealerStandsOn} 点停牌，黑杰克 ${gm.blackjackPayout} 倍、普通胜 ${gm.winPayout} 倍、平局退 ${gm.pushRefund} 倍；收手赔率按点数分档（≤${gm.surrenderLowMax} 点 ${gm.surrenderLowPayout} 倍、中档 ${gm.surrenderMidPayout} 倍、21 点 ${gm.surrenderHighPayout} 倍）${gm.doubleDownEnabled ? '，支持双倍下注' : ''}${gm.teachingHandEnabled ? '；开局教学局无风险演示' : ''}。`,
+      `命运赌坊：${gm.teachingHandEnabled ? '开局教学手无风险演示，结束后进入正式赌局；' : ''}目标在 ${hands} 手内把 100 起始筹码赢到 ${goal} 筹码，达成后可兑现离场，手数用尽或筹码不足则结算；押注档位为当前筹码的 ${gm.betSteps.map((value) => pct(value)).join(' / ')}（下限 ${gm.betMin}、上限 ${gm.betMax} 筹码）。`,
     );
     lines.push(
-      `每 ${gm.slotEveryKills} 次击杀触发老虎机（${gm.slotWeightLateAfter} 杀后切换后期权重）；倍率从 ×${gm.multStart} 起步、上限 ×${gm.multMax}，骷髅符号扣除 ${gm.skullMultPenalty} 倍${gm.bankruptProtection ? `；连输 ${gm.bankruptStreak} 次破产可领取 ${gm.bankruptGold} 金币救济` : ''}。`,
+      `21 点：庄家 ${gm.dealerStandsOn} 点停牌，达到 21 点自动锁定要牌，黑杰克 ${gm.blackjackPayout} 倍、普通胜 ${gm.winPayout} 倍、平局退 ${gm.pushRefund} 倍；收手赔率按点数分档（≤${gm.surrenderLowMax} 点 ${gm.surrenderLowPayout} 倍、中档 ${gm.surrenderMidPayout} 倍、21 点 ${gm.surrenderHighPayout} 倍）${gm.doubleDownEnabled ? '，支持双倍下注' : ''}。`,
+    );
+    lines.push(
+      `每 ${every} 场胜局触发老虎机（旧版击杀触发间隔 ${gm.slotEveryKills} 杀保留兼容）；剑势提升下一手胜局奖励、盾护返还败局押注、生命回复筹码、金币直接得筹码、星光翻倍下一手、骰子按点给筹码、宝石提升倍率、骷髅扣倍率，倍率从 ×${gm.multStart} 起步、上限 ×${gm.multMax}${gm.bankruptProtection ? `；连输 ${gm.bankruptStreak} 次破产可领取 ${gm.bankruptGold} 筹码救济` : ''}。`,
     );
   } else if (rules.mode === 'deck' && rules.deck.enabled) {
     const dk = rules.deck;
@@ -333,7 +338,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
     if (rules.escortPush.enabled) {
       const ep = rules.escortPush;
       lines.push(`护送灵火沿路径前行 ${rules.escortDuration} 秒抵达终点即获胜，灵火生命归零则失败。`);
-      lines.push(`灵火生命 ${Math.round(rules.escortFlameHp)}，敌人会绕过主角直扑灵火，每 ${rules.escortSpawnInterval} 秒补充一批敌潮。`);
+      lines.push(`灵火生命 ${Math.round(rules.escortFlameHp)}，敌人会绕过主角直扑灵火，每 ${rules.escortSpawnInterval} 秒补充一批敌潮；主角守在灵火 ${ep.pushRadius} 范围内会自动射击最近敌人。`);
       lines.push(
         `推车规则：站在灵火 ${ep.pushRadius} 范围内且 ${ep.contestRadius} 内无敌时才会前进；离开 ${ep.rollbackDelay} 秒后以 ${pct(ep.rollbackRate)} 速度回滚至最近检查点；在灵火旁每秒回复 ${pct(ep.playerRegenPct)} 生命并获得 +${pct(ep.hasteAuraPct)} 攻速光环（半径 ${ep.hasteAuraRadius}）。`,
       );
@@ -342,7 +347,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
       );
     } else {
       lines.push(`护送灵火沿路径前行 ${rules.escortDuration} 秒抵达终点即获胜，灵火生命归零则失败。`);
-      lines.push(`灵火生命 ${Math.round(rules.escortFlameHp)}，敌人会绕过主角直扑灵火，每 ${rules.escortSpawnInterval} 秒补充一批敌潮。`);
+      lines.push(`灵火生命 ${Math.round(rules.escortFlameHp)}，敌人会绕过主角直扑灵火，每 ${rules.escortSpawnInterval} 秒补充一批敌潮；主角守在灵火 ${rules.escortPush.pushRadius} 范围内会自动射击最近敌人。`);
     }
   } else if (rules.mode === 'capture') {
     if (rules.captureScore.enabled) {
@@ -351,14 +356,14 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
         `在 ${rules.captureTimeLimit} 秒内占领据点累计 ${cs.targetScore} 分即可获胜——同时占领至少 2 个据点会触发双阵，得分更快；时限到达时${cs.overtimeEnabled ? `若剩余分差不超过 ${cs.overtimeTriggerGap} 分则进入 ${cs.overtimeSeconds} 秒加时赛（分差过大直接判负），加时结束仍未达标即失败` : '直接判负'}。`,
       );
       lines.push(
-        `占点：站在半径 ${Math.round(rules.captureRadius)} 内且无敌方时读条 ${rules.captureSeconds} 秒；双方同在${cs.contestPause ? '进度冻结' : `敌方以 ${cs.enemyReverseRate} 倍反向推进`}，无人时宽限 ${cs.decayGraceSeconds} 秒后按 ${pct(cs.decayRate)} 回落；持旗手每秒额外反向 ${cs.bannermanReversePerSec}。`,
+        `占点：站在半径 ${Math.round(rules.captureRadius)} 内且无敌方时读条 ${rules.captureSeconds} 秒，站在未占领阵眼内会自动射击最近敌人；双方同在${cs.contestPause ? '进度冻结' : `敌方以 ${cs.enemyReverseRate} 倍反向推进`}，无人时宽限 ${cs.decayGraceSeconds} 秒后按 ${pct(cs.decayRate)} 回落；持旗手每秒额外反向 ${cs.bannermanReversePerSec}。`,
       );
       lines.push(
         `每处已占据点每秒 ${cs.scorePerSecond} 分，双阵时得分 ×${cs.doubleZoneBonus} 且攻击 +${pct(cs.zoneBuffPct)}；第 ${cs.bossAtCaptures} 次占点后首领${bossName(cs.bossKind)}登场，每次占点奖励 ${cs.captureRewardGoldBase}+${cs.captureRewardGoldPerWave}×波 金币与 ${pct(cs.captureRewardHealPct)} 回复${cs.captureWaveOnCapture ? '，并触发反扑波' : ''}。`,
       );
     } else {
       lines.push(`在 ${rules.captureTimeLimit} 秒内占领全部 ${rules.captureZones} 处据点即可获胜。`);
-      lines.push(`站进半径 ${Math.round(rules.captureRadius)} 的阵眼读条 ${rules.captureSeconds} 秒；阵内有敌人时进度暂停，离开后缓慢回落。`);
+      lines.push(`站进半径 ${Math.round(rules.captureRadius)} 的阵眼读条 ${rules.captureSeconds} 秒，站进未占领阵眼内会自动射击最近敌人；阵内有敌人时进度暂停，离开后缓慢回落。`);
     }
   } else if (rules.mode === 'gate') {
     const lastWave = normalized.waves[normalized.waves.length - 1];

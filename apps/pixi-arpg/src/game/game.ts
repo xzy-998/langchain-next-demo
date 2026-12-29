@@ -192,20 +192,28 @@ import {
   isRedGambleCard,
   nextGambleLossStreak,
   pickGambleBonus,
-  resolveGambleSlot,
   shouldGrantBankruptRelief,
   shouldOpenGambleTable,
   shouldTriggerGambleSlot,
-  spinGambleSlot,
   startGambleHand,
   startTeachingHand,
   type GambleCard,
   type GambleContext,
   type GambleHandOutcome,
   type GambleHandState,
-  type GambleSpinResult,
   type GambleSymbolId,
 } from './gamble.ts';
+import {
+  casinoGoalChips,
+  casinoHandsExhausted,
+  casinoMaxHands,
+  casinoSlotEvery,
+  casinoSlotWinsCountdown,
+  resolveCasinoSlot,
+  shouldTriggerCasinoSlot,
+  spinCasinoSlot,
+  type CasinoSlotResult,
+} from './gamble-run.ts';
 import {
   DECK_BASE_MAX_HP,
   DECK_RARITY_NAMES,
@@ -427,7 +435,7 @@ import {
   type GamepadLike,
   type GamepadReading,
 } from './gamepad.ts';
-import { getCombatStyle } from './modes.ts';
+import { autoCombatMode, getCombatStyle, type AutoCombatKind } from './modes.ts';
 import {
   buildArena,
   buildBossVisual,
@@ -1218,12 +1226,22 @@ export class Game {
   private gambleKills = 0;
   /** 当前进行的 21 点手牌状态；押注阶段为 null。 */
   private gambleTable: GambleHandState | null = null;
-  /** 当前赌桌类型：none 未开桌 / teaching 开局教学局 / interval 波间赌桌。 */
-  private gambleTableKind: 'none' | 'teaching' | 'interval' = 'none';
+  /** 当前赌桌类型：none 未开桌 / teaching 开局教学局 / run 正式独立赌局。 */
+  private gambleTableKind: 'none' | 'teaching' | 'run' = 'none';
   /** 押注阶段焦点档位下标。 */
   private gambleBetIndex = 0;
   /** 结果阶段焦点选项下标。 */
   private gambleResultIndex = 0;
+  /** 正式赌局累计胜场（含黑杰克，决定老虎机触发与权重档位）。 */
+  private gambleWins = 0;
+  /** 老虎机剑符号给下一手胜局的额外返还比例（按押注筹码计）。 */
+  private gambleNextWinBonusPct = 0;
+  /** 老虎机盾符号给下一手败局或爆牌的返还比例（按押注筹码计）。 */
+  private gambleLossShieldPct = 0;
+  /** 老虎机星三连：下一手胜局收益翻倍。 */
+  private gambleDoubleNextWin = false;
+  /** 最近一手结算触发的额外加成说明（剑势 / 盾护 / 星光），展示在结果详情末尾。 */
+  private gambleLastBonusNote = '';
   /** 21 点当前连输次数（落败 / 爆牌累计，其余清零）。 */
   private gambleLossStreak = 0;
   /** 本局是否已领取过破产保护救济金（每局 1 次）。 */
@@ -1231,9 +1249,9 @@ export class Game {
   /** 本局老虎机累计转动次数（首次转动放慢并展示符号表）。 */
   private gambleSpinCount = 0;
   /** 当前老虎机滚动动画状态：结果、已播放时间、时长、是否首次、是否已结算、结算后停留倒计时。 */
-  private gambleSlotSpin: { result: GambleSpinResult; t: number; duration: number; first: boolean; applied: boolean; hideT: number } | null = null;
-  /** 老虎机排队队列：当前转动尚未结算时再次满杀触发的转动依次排队，避免结果被覆盖丢失。 */
-  private gambleSlotQueue: Array<{ result: GambleSpinResult; t: number; duration: number; first: boolean; applied: boolean; hideT: number }> = [];
+  private gambleSlotSpin: { result: CasinoSlotResult; t: number; duration: number; first: boolean; applied: boolean; hideT: number } | null = null;
+  /** 老虎机排队队列：当前转动尚未结算时再次触发（连续胜场）的转动依次排队，避免结果被覆盖丢失。 */
+  private gambleSlotQueue: Array<{ result: CasinoSlotResult; t: number; duration: number; first: boolean; applied: boolean; hideT: number }> = [];
   /** 剑两连攻击与攻速加成的剩余秒数。 */
   private gambleAttackBuffT = 0;
   /** 剑三连本波剩余时间攻击加成（下一波开始清空）。 */
@@ -1476,7 +1494,7 @@ export class Game {
     this.muted = loadMutedSetting();
     this.metaProgress = this.previewMode ? emptyMetaProgress() : loadMetaProgress();
     this.audio = new AudioKit(this.muted, this.controlPrefs.sfxVolume, this.controlPrefs.musicVolume);
-    this.audio.configureMusic(this.config.theme);
+    this.audio.configureMusic(this.config.theme, this.config);
 
     this.stats = computeStats(1, {}, {}, this.config);
     this.player = {
@@ -2111,6 +2129,8 @@ export class Game {
     this.decalLayer.addChild(board);
     this.towerBoardG = board;
     this.redrawTowerBoard();
+    // 塔防模式采用指挥官视角：隐藏主角外观，通关输出全部来自玩家亲手布置的防御塔。
+    this.heroVis.view.visible = false;
     this.ui.pushFeed('塔防建造 · 点击发光建塔点选塔，数字键切塔种，再点一次确认；U 升级 / X 出售 / T 切索敌', COLORS.teal);
   }
 
@@ -3323,14 +3343,14 @@ export class Game {
       return;
     }
     if (rules.mode === 'gamble' && this.isGambleMode()) {
-      // 赌坊：开局筹码固定为 100；开启教学局时先免费打一手必赢 21 点（关闭后开始第 1 波），否则直接开波。
+      // 命运赌坊为独立 21 点赌局：开局 100 起始筹码，不进入波次战斗；开启教学局时先免费演示一手再转入正式赌局。
       this.player.gold = GAMBLE_START_GOLD;
       this.gambleMult = Math.min(rules.gamble.multStart, rules.gamble.multMax);
       if (rules.gamble.teachingHandEnabled) {
-        this.openGambleTable('teaching');
+        this.startCasinoTable('teaching');
         return;
       }
-      this.startWave(1);
+      this.startCasinoTable('run');
       return;
     }
     if (rules.mode === 'deck' && this.isDeckMode()) {
@@ -3461,7 +3481,9 @@ export class Game {
     if (this.state !== 'playing' || !this.isTowerMode()) return;
     const tr = this.config.rules.tower;
     const rb = this.ruleBonus;
-    const damageBonus = 1 + Math.max(0, rb.towerDamagePct ?? 0);
+    // 塔防模式主角退场后不参与输出，这里给所有防御塔统一提供 25% 指挥官加成，补偿失去的主角伤害并降低漏怪压力。
+    const commanderMul = 1.25;
+    const damageBonus = (1 + Math.max(0, rb.towerDamagePct ?? 0)) * commanderMul;
     const rangePct = 1 + Math.max(0, rb.towerRangePct ?? 0);
     const hasteOnBoss = 1 + Math.max(0, rb.towerHasteOnBossPct ?? 0);
     const chainBonus = Math.max(0, Math.round(rb.chainTargetsBonus ?? 0));
@@ -3555,7 +3577,7 @@ export class Game {
           const maxStacks = Math.max(1, Math.round(profile.poisonMaxStacks ?? 3));
           targetEnemy.poisonStacks = Math.min(maxStacks, (targetEnemy.poisonStacks ?? 0) + 1);
           targetEnemy.poisonT = profile.poisonDuration ?? 3;
-          targetEnemy.poisonDps = profile.poisonDpsPerStack * (1 + Math.max(0, rb.poisonTowerDamagePct ?? 0));
+          targetEnemy.poisonDps = profile.poisonDpsPerStack * (1 + Math.max(0, rb.poisonTowerDamagePct ?? 0)) * commanderMul;
         }
         this.spawnRingFx(tx, ty, kindDef.color, 6, 44, 3, 0.2);
       } else if (kindDef.id === 'thunder') {
@@ -5424,6 +5446,11 @@ export class Game {
     this.gambleTableKind = 'none';
     this.gambleBetIndex = 0;
     this.gambleResultIndex = 0;
+    this.gambleWins = 0;
+    this.gambleNextWinBonusPct = 0;
+    this.gambleLossShieldPct = 0;
+    this.gambleDoubleNextWin = false;
+    this.gambleLastBonusNote = '';
     this.gambleLossStreak = 0;
     this.gambleBankruptUsed = false;
     this.gambleSpinCount = 0;
@@ -5459,23 +5486,32 @@ export class Game {
     return { rules: this.config.rules.gamble, mult: this.gambleMult, bonus: this.ruleBonus };
   }
 
-  // 打开赌桌：teaching 为开局免费教学局（直接进入固定 10 押注必赢演示手牌），interval 为波间赌桌（从押注开始）。
-  private openGambleTable(kind: 'teaching' | 'interval'): void {
-    if (this.state !== 'playing') return;
+  // 开始/切换独立赌桌：teaching 为开局免费教学局，run 为正式赌局；全程停留在赌桌，不进入波次战斗。
+  private startCasinoTable(kind: 'teaching' | 'run'): void {
+    if (this.state !== 'playing' && this.state !== 'gamble') return;
+    const rules = this.config.rules.gamble;
     this.gambleTableKind = kind;
     this.gambleTable = kind === 'teaching' ? startTeachingHand() : null;
     this.gambleBetIndex = 0;
     this.gambleResultIndex = 0;
+    this.gambleLastBonusNote = '';
     this.attackHeld = false;
     this.padNavX = 0;
     this.state = 'gamble';
+    this.heroVis.view.visible = false;
     this.audio.play('portal');
     if (kind === 'teaching') {
-      this.ui.pushFeed('命运赌坊 · 教学局：免费 10 押注必赢演示，熟悉要牌 / 停牌 / 翻倍 / 收手', 0xffcf5c);
+      this.ui.pushFeed('命运赌坊 · 教学局：免费 10 押注演示，熟悉要牌 / 停牌 / 翻倍 / 收手', 0xffcf5c);
     } else {
-      this.ui.pushFeed(`第 ${this.wave} 波清场 · 命运赌坊开桌（可跳过）`, 0xffcf5c);
+      this.ui.pushFeed(`命运赌坊开桌 · 目标 ${casinoGoalChips(rules)} 筹码 · 最多 ${casinoMaxHands(rules)} 手`, 0xffcf5c);
     }
     this.showGambleTable();
+  }
+
+  // 打开赌桌入口（教学局或正式赌局）；兼容旧的 interval 参数，统一按正式赌局处理。
+  private openGambleTable(kind: 'teaching' | 'run' | 'interval'): void {
+    if (this.state !== 'playing' && this.state !== 'gamble') return;
+    this.startCasinoTable(kind === 'teaching' ? 'teaching' : 'run');
   }
 
   // 构建赌桌视图并交给界面渲染；每次押注、出牌或结算后刷新。
@@ -5501,20 +5537,42 @@ export class Game {
     const bet = table ? table.bet : options[betIndex] ?? 0;
     const stake = table ? table.stake : bet;
     const teaching = table ? table.teaching : this.gambleTableKind === 'teaching';
+    const goal = casinoGoalChips(rules);
+    const maxHands = casinoMaxHands(rules);
+    const hands = this.gambleHands;
+    const wins = this.gambleWins;
+    const slotEvery = casinoSlotEvery(rules);
+    const bonusParts: string[] = [];
+    if (this.gambleNextWinBonusPct > 0) bonusParts.push(`剑势 胜局 +${Math.round(this.gambleNextWinBonusPct * 100)}% 押注`);
+    if (this.gambleDoubleNextWin) bonusParts.push('星光 胜局收益翻倍');
+    if (this.gambleLossShieldPct > 0) bonusParts.push(`盾护 败局返还 ${Math.round(this.gambleLossShieldPct * 100)}% 押注`);
+    const bonusLine = bonusParts.join(' · ');
     const hint = !table
-      ? '← → 选择押注档位 · 回车 / 空格 发牌 · Esc 跳过赌局'
+      ? `← → 选择押注档位 · 回车 / 空格 发牌 · Esc ${gold >= goal ? '兑现离场' : '提前离场'}`
       : table.phase === 'player'
-        ? 'A 要牌 · D 停牌 · F 翻倍 · S 收手'
+        ? canHitGamble(table)
+          ? 'A 要牌 · D 停牌 · F 翻倍 · S 收手'
+          : '已达 21 点，要牌已锁定 · D 停牌 · S 收手'
         : '← → 选择 · 回车 确认';
     const introLine = teaching
-      ? '开局教学局 · 固定 10 押注免费必赢：你 19 点对庄家 16 点，无论怎么选都会赢'
-      : `第 ${Math.max(1, this.wave)} 波清场 · 命运赌坊开桌 · 当前倍率 ×${this.gambleMult.toFixed(1)} · 押注越高赢面越大`;
+      ? '开局教学局 · 固定 10 押注免费演示：你 19 点对庄家 16 点，无论怎么选都会赢'
+      : `目标 ${goal} 筹码 · 第 ${Math.min(maxHands, hands + 1)} / ${maxHands} 手 · 每 ${slotEvery} 场胜利转一次老虎机${bonusLine ? ` · 下一手加成：${bonusLine}` : ''}`;
     const view: GambleTableView = {
       phase: table ? table.phase : 'bet',
       teaching,
       gold,
       mult: this.gambleMult,
       wave: Math.max(1, this.wave),
+      goal,
+      hands,
+      maxHands,
+      wins,
+      slotEvery,
+      winsToSlot: casinoSlotWinsCountdown(wins, rules),
+      nextWinBonusPct: this.gambleNextWinBonusPct,
+      lossShieldPct: this.gambleLossShieldPct,
+      doubleNextWin: this.gambleDoubleNextWin,
+      bonusLine,
       betOptions: options,
       betIndex,
       bet,
@@ -5562,42 +5620,70 @@ export class Game {
     }
   }
 
-  // 21 点结果说明：双方点数、返还与净收益，平局改判胜与收手赔率会单独注明。
+  // 21 点结果说明：双方点数、返还与净收益，平局改判胜、收手赔率与老虎机下一手加成会单独注明。
   private gambleOutcomeDetail(table: GambleHandState): string {
     const pv = handTotal(table.playerCards);
     const dv = handTotal(table.dealerCards);
     const bonus = pickGambleBonus(this.ruleBonus);
     const netText = `${table.net >= 0 ? '+' : ''}${table.net}`;
+    let detail = '';
     switch (table.outcome) {
       case 'blackjack':
-        return `起手 21 点 · 庄家 ${dv} 点 · 返还 ${table.payout} 筹码（净 ${netText}）`;
+        detail = `起手 21 点 · 庄家 ${dv} 点 · 返还 ${table.payout} 筹码（净 ${netText}）`;
+        break;
       case 'win':
-        return `${bonus.pushBecomesWin > 0 && pv === dv ? '幸运符改判胜 · ' : ''}你 ${pv} 点 对 庄家 ${dv} 点 · 返还 ${table.payout} 筹码（净 ${netText}）`;
+        detail = `${bonus.pushBecomesWin > 0 && pv === dv ? '幸运符改判胜 · ' : ''}你 ${pv} 点 对 庄家 ${dv} 点 · 返还 ${table.payout} 筹码（净 ${netText}）`;
+        break;
       case 'push':
-        return `双方 ${pv} 点 · 退回押注 ${table.payout}`;
+        detail = `双方 ${pv} 点 · 退回押注 ${table.payout}`;
+        break;
       case 'lose':
-        return `你 ${pv} 点 对 庄家 ${dv} 点 · 失去押注 ${table.stake}`;
+        detail = table.payout > 0
+          ? `你 ${pv} 点 对 庄家 ${dv} 点 · 盾护返还 ${table.payout} 筹码（净 ${netText}）`
+          : `你 ${pv} 点 对 庄家 ${dv} 点 · 失去押注 ${table.stake}`;
+        break;
       case 'bust':
-        return `点数 ${pv} 超过 21 · 失去押注 ${table.stake}`;
+        detail = table.payout > 0
+          ? `点数 ${pv} 超过 21 · 盾护返还 ${table.payout} 筹码（净 ${netText}）`
+          : `点数 ${pv} 超过 21 · 失去押注 ${table.stake}`;
+        break;
       case 'surrender': {
         const rate = gambleSurrenderRate(this.config.rules.gamble, pv) + bonus.cashOutKeepPct;
-        return `${pv} 点收手 · 按 ${rate.toFixed(2)} 倍返还 ${table.payout} 筹码（净 ${netText}）`;
+        detail = `${pv} 点收手 · 按 ${rate.toFixed(2)} 倍返还 ${table.payout} 筹码（净 ${netText}）`;
+        break;
       }
       default:
-        return '';
+        detail = '';
     }
+    if (this.gambleLastBonusNote) detail = detail ? `${detail} · ${this.gambleLastBonusNote}` : this.gambleLastBonusNote;
+    return detail;
   }
 
-  // 结果阶段可选项：教学局只有继续，波间赌桌可选再来一手或离开。
+  // 结果阶段可选项：教学局进入正式赌局；正式赌局达成目标可兑现离场，未达成可选择再来一手或提前离场，手数用尽/筹码不足则查看结算。
   private gambleResultOptions(): Array<{ id: string; label: string }> {
-    if (this.gambleTable?.teaching) return [{ id: 'continue', label: '继续 · 开始第 1 波' }];
-    return [
-      { id: 'next', label: '再来一手' },
-      { id: 'leave', label: '离开赌桌' },
-    ];
+    const rules = this.config.rules.gamble;
+    const table = this.gambleTable;
+    if (table?.teaching) return [{ id: 'continue', label: '进入正式赌局' }];
+    const goal = casinoGoalChips(rules);
+    const gold = this.player.gold;
+    const reached = gold >= goal;
+    const canNext = !casinoHandsExhausted(rules, this.gambleHands) && gambleBetOptions(rules, gold).length > 0;
+    const options: Array<{ id: string; label: string }> = [];
+    if (reached) options.push({ id: 'cashout', label: `兑现离场 · 达成 ${goal} 目标` });
+    if (canNext) options.push({ id: 'next', label: reached ? '继续再战' : '再来一手' });
+    if (!reached) {
+      if (canNext) options.push({ id: 'leave', label: '提前离场' });
+      else options.push({ id: 'finish', label: '查看结算' });
+    }
+    return options;
   }
 
-  // 处理赌桌命令：押注档位切换、发牌、要牌 / 停牌 / 翻倍 / 收手，以及结果后的下一手 / 离开 / 跳过。
+  // 是否有正在滚动尚未结算的老虎机：结果阶段的离场/下一手操作需等奖励到账，避免丢失筹码或倍率。
+  private casinoSpinPending(): boolean {
+    return Boolean(this.gambleSlotSpin && !this.gambleSlotSpin.applied);
+  }
+
+  // 处理赌桌命令：押注档位切换、发牌、要牌 / 停牌 / 翻倍 / 收手，以及结果后的兑现 / 下一手 / 离场 / 结算。
   private handleGambleCommand(cmd: string): void {
     if (this.state !== 'gamble') return;
     const rules = this.config.rules.gamble;
@@ -5613,7 +5699,9 @@ export class Game {
       return;
     }
     if (cmd === 'skip' || cmd === 'leave') {
-      this.closeGambleTable();
+      // 玩家出牌阶段不允许直接离场，必须先停牌 / 收手 / 翻倍结算本手，避免吞掉已下注筹码。
+      if (this.gambleTable && this.gambleTable.phase === 'player') return;
+      this.leaveCasinoRun();
       return;
     }
     if (cmd === 'deal') {
@@ -5627,6 +5715,7 @@ export class Game {
       p.gold = Math.max(0, p.gold - bet);
       this.gambleTable = startGambleHand(this.gambleContext(), this.rng, bet);
       this.gambleResultIndex = 0;
+      this.gambleLastBonusNote = '';
       this.audio.play('pickup');
       if (this.gambleTable.phase === 'result') this.finishGambleHand();
       else this.showGambleTable();
@@ -5636,8 +5725,13 @@ export class Game {
     if (!table) return;
     if (cmd === 'hit') {
       if (table.phase !== 'player') return;
+      // 21 点封顶后禁止继续要牌：命令与按键都在此处拦截，不摸牌、不播音效、不切换场景。
+      if (!canHitGamble(table)) {
+        this.ui.pushFeed('已达 21 点，不能再要牌', COLORS.muted);
+        return;
+      }
       gambleHit(table, this.rng, this.gambleContext());
-      this.audio.play('swing');
+      this.audio.play('select');
       // 要牌后爆牌即结算（outcome 非空），否则停在玩家阶段继续出牌。
       if (table.outcome !== null) this.finishGambleHand();
       else this.showGambleTable();
@@ -5646,6 +5740,7 @@ export class Game {
     if (cmd === 'stand') {
       if (table.phase !== 'player') return;
       gambleStand(table, this.rng, this.gambleContext());
+      this.audio.play('click');
       this.finishGambleHand();
       return;
     }
@@ -5657,41 +5752,147 @@ export class Game {
       }
       p.gold -= table.bet;
       gambleDouble(table, this.rng, this.gambleContext());
+      this.audio.play('pickup');
       this.finishGambleHand();
       return;
     }
     if (cmd === 'surrender') {
       if (table.phase !== 'player') return;
       gambleSurrender(table, this.gambleContext());
+      this.audio.play('click');
       this.finishGambleHand();
+      return;
+    }
+    if (cmd === 'cashout') {
+      if (table.phase !== 'result' || table.teaching) return;
+      if (this.casinoSpinPending()) {
+        this.ui.pushFeed('老虎机正在结算，请稍候…', COLORS.muted);
+        return;
+      }
+      if (p.gold < casinoGoalChips(rules)) return;
+      this.endCasinoRun(true, '');
+      return;
+    }
+    if (cmd === 'finish') {
+      if (table.phase !== 'result' || table.teaching) return;
+      if (this.casinoSpinPending()) {
+        this.ui.pushFeed('老虎机正在结算，请稍候…', COLORS.muted);
+        return;
+      }
+      const goal = casinoGoalChips(rules);
+      const gold = p.gold;
+      const cause = casinoHandsExhausted(rules, this.gambleHands)
+        ? `手数用尽（${this.gambleHands} / ${casinoMaxHands(rules)} 手），筹码 ${gold} 未达目标 ${goal}`
+        : `筹码不足，无法继续下注（筹码 ${gold}，目标 ${goal}）`;
+      this.endCasinoRun(false, cause);
       return;
     }
     if (cmd === 'next' || cmd === 'continue') {
       if (table.phase !== 'result') return;
-      if (table.teaching) {
-        this.closeGambleTable();
+      if (this.casinoSpinPending()) {
+        this.ui.pushFeed('老虎机正在结算，请稍候…', COLORS.muted);
         return;
       }
+      if (table.teaching) {
+        // 教学局结算后原地转入正式赌局，不再切入波次战斗。
+        this.gambleTable = null;
+        this.gambleTableKind = 'run';
+        this.gambleBetIndex = 0;
+        this.gambleResultIndex = 0;
+        this.gambleLastBonusNote = '';
+        this.audio.play('click');
+        this.ui.pushFeed(`正式赌局开始 · 目标 ${casinoGoalChips(rules)} 筹码 · 最多 ${casinoMaxHands(rules)} 手`, 0xffcf5c);
+        this.showGambleTable();
+        return;
+      }
+      if (casinoHandsExhausted(rules, this.gambleHands)) return;
       const options = gambleBetOptions(rules, p.gold);
       if (options.length === 0) {
-        this.ui.pushFeed('筹码不足 · 离开赌桌', COLORS.muted);
-        this.closeGambleTable();
+        this.ui.pushFeed('筹码不足，无法继续下注', COLORS.muted);
         return;
       }
       this.gambleTable = null;
       this.gambleBetIndex = clamp(this.gambleBetIndex, 0, options.length - 1);
       this.gambleResultIndex = 0;
+      this.gambleLastBonusNote = '';
       this.audio.play('click');
       this.showGambleTable();
     }
   }
 
-  // 结算当前手牌：派彩、累计手数与净收益、更新连输与破产保护，并刷新赌桌。
+  // 提前离场：已达目标按兑现胜利结算，未达目标按失败结算并记录具体败因；老虎机未结算时等待奖励到账。
+  private leaveCasinoRun(): void {
+    if (this.state !== 'gamble') return;
+    if (this.casinoSpinPending()) {
+      this.ui.pushFeed('老虎机正在结算，请稍候…', COLORS.muted);
+      return;
+    }
+    const rules = this.config.rules.gamble;
+    const gold = this.player.gold;
+    const goal = casinoGoalChips(rules);
+    if (gold >= goal) {
+      this.endCasinoRun(true, '');
+      return;
+    }
+    this.endCasinoRun(false, `提前离场，筹码 ${gold} 未达目标 ${goal}`);
+  }
+
+  // 结束独立赌局：关闭赌桌与老虎机浮层、清理赌桌状态，写入败因并交回通用结算流程。
+  private endCasinoRun(victory: boolean, cause: string): void {
+    if (this.state !== 'gamble') return;
+    this.gambleTable = null;
+    this.gambleTableKind = 'none';
+    this.gambleBetIndex = 0;
+    this.gambleResultIndex = 0;
+    this.gambleSlotSpin = null;
+    this.gambleSlotQueue = [];
+    this.gambleLastBonusNote = '';
+    this.attackHeld = false;
+    this.ui.hideGambleTable();
+    this.defeatCause = cause;
+    this.endRun(victory);
+  }
+
+  // 结算当前手牌：先应用老虎机留给下一手的剑势 / 盾护 / 星光加成，再派彩、累计手数与净收益、更新连输与破产保护、胜场触发老虎机。
   private finishGambleHand(): void {
     const table = this.gambleTable;
     if (!table) return;
     const rules = this.config.rules.gamble;
     const p = this.player;
+    const outcome = table.outcome;
+    const isWin = outcome === 'win' || outcome === 'blackjack';
+    const isLoss = outcome === 'lose' || outcome === 'bust';
+    let bonusNote = '';
+    if (!table.teaching) {
+      if (isWin) {
+        let payout = table.payout;
+        if (this.gambleDoubleNextWin) {
+          const before = payout;
+          payout *= 2;
+          bonusNote = `星光翻倍 ${before} → ${payout}`;
+        }
+        if (this.gambleNextWinBonusPct > 0) {
+          const extra = Math.round(table.stake * this.gambleNextWinBonusPct);
+          if (extra > 0) {
+            payout += extra;
+            bonusNote = bonusNote ? `${bonusNote} · 剑势 +${extra}` : `剑势 +${extra}`;
+          }
+        }
+        table.payout = payout;
+        table.net = payout - table.stake;
+      } else if (isLoss && this.gambleLossShieldPct > 0) {
+        const refund = Math.round(table.stake * this.gambleLossShieldPct);
+        if (refund > 0) {
+          table.payout = refund;
+          table.net = refund - table.stake;
+          bonusNote = `盾护返还 ${refund}`;
+        }
+      }
+      this.gambleNextWinBonusPct = 0;
+      this.gambleLossShieldPct = 0;
+      this.gambleDoubleNextWin = false;
+    }
+    this.gambleLastBonusNote = bonusNote;
     if (table.payout > 0) p.gold += table.payout;
     this.gambleHands += 1;
     this.gambleNet += table.net;
@@ -5703,42 +5904,27 @@ export class Game {
         this.gambleBankruptUsed = true;
         this.gambleLossStreak = 0;
         this.ui.pushFeed(`破产保护 · 领取救济金 ${relief} 筹码（每局 1 次）`, COLORS.goldBright);
-        this.addFloatText(p.x, p.y - 62, `救济金 +${relief}`, 'heal');
       }
     }
     this.gambleResultIndex = 0;
-    const outcome = table.outcome;
     if (outcome === 'blackjack' || outcome === 'win') this.audio.play(outcome === 'blackjack' ? 'rare' : 'gold');
     else if (outcome === 'push' || outcome === 'surrender') this.audio.play('pickup');
     else this.audio.play('playerHurt');
-    if (table.net > 0) this.addFloatText(p.x, p.y - 48, `+${table.net}`, 'heal');
-    else if (table.net < 0) this.addFloatText(p.x, p.y - 48, `${table.net}`, 'player');
+    // 胜场累计与老虎机：正式赌局每场胜利计数，每满 slotEveryWins 场触发一次赌局版老虎机。
+    if (!table.teaching && isWin) {
+      this.gambleWins += 1;
+      if (shouldTriggerCasinoSlot(this.gambleWins, rules)) this.triggerGambleSlot();
+    }
     this.showGambleTable();
   }
 
-  // 离开赌桌：教学局结束（完成或跳过）后开始第 1 波，波间赌桌关闭后恢复休整期倒计时。
+  // 旧的离开赌桌入口：独立赌局中按提前离场 / 兑现处理，不再切回波次战斗。
   private closeGambleTable(): void {
     if (this.state !== 'gamble') return;
-    const wasTeaching = this.gambleTableKind === 'teaching';
-    this.gambleTable = null;
-    this.gambleTableKind = 'none';
-    this.gambleBetIndex = 0;
-    this.gambleResultIndex = 0;
-    this.ui.hideGambleTable();
-    this.state = 'playing';
-    this.attackHeld = false;
-    if (wasTeaching) {
-      this.startWave(1);
-      return;
-    }
-    // 同波挂起的余烬祭坛在离开赌桌后补开，恢复休整期抉择流程。
-    if (this.altarPendingAfterGamble) {
-      this.altarPendingAfterGamble = false;
-      this.openAltar();
-    }
+    this.leaveCasinoRun();
   }
 
-  // 赌桌键盘操作：押注阶段左右换档 / 回车发牌 / Esc 跳过；玩家阶段 A 要牌、D 停牌、F 翻倍、S 收手；结果阶段左右选选项 / 回车确认。
+  // 赌桌键盘操作：押注阶段左右换档 / 回车发牌 / Esc 离场；玩家阶段 A 要牌、D 停牌、F 翻倍、S 收手；结果阶段左右选选项 / 回车确认。
   private handleGambleKey(code: string): boolean {
     if (this.state !== 'gamble') return false;
     const table = this.gambleTable;
@@ -5763,6 +5949,7 @@ export class Game {
     }
     if (table.phase === 'player') {
       if (code === 'KeyA' || code === 'ArrowLeft') {
+        // 21 点封顶时命令层会拦截并给出提示，按键仍消费掉，不触发摸牌或任何场景切换。
         this.handleGambleCommand('hit');
         return true;
       }
@@ -5800,7 +5987,8 @@ export class Game {
       return true;
     }
     if (code === 'Escape') {
-      this.handleGambleCommand(table.teaching ? 'continue' : 'leave');
+      // 结果阶段 Esc 仅消费按键：避免误触提前离场或跳过兑现；离场必须用方向键选中对应选项回车确认。
+      if (table.teaching) this.handleGambleCommand('continue');
       return true;
     }
     return false;
@@ -5822,14 +6010,16 @@ export class Game {
     if (shouldTriggerGambleSlot(this.gambleKills, this.config.rules.gamble)) this.triggerGambleSlot();
   }
 
-  // 触发一次老虎机：按当前击杀数选权重档位滚动三格符号，首次转动放慢到 1.5 秒并展示符号表。
-  // 当前仍有滚动/结果展示时新转动进入队列，待当前转动结束后依次播放，避免覆盖未结算的结果。
+  // 触发一次赌局版老虎机：按累计胜场选权重档位滚动三格符号，首次转动放慢到 1.5 秒并展示符号表。
+  // 当前仍有滚动 / 结果展示时新转动进入队列，待当前转动结束后依次播放，避免覆盖未结算的结果。
   private triggerGambleSlot(): void {
     const first = this.gambleSpinCount === 0;
-    const result = spinGambleSlot(this.rng, {
-      rules: this.config.rules.gamble,
-      wave: Math.max(1, this.wave),
-      kills: this.gambleKills,
+    const rules = this.config.rules.gamble;
+    const result = spinCasinoSlot(this.rng, {
+      rules,
+      hand: Math.max(1, this.gambleHands),
+      wins: this.gambleWins,
+      chips: Math.max(0, this.player.gold),
       mult: this.gambleMult,
       bonus: this.ruleBonus,
     });
@@ -5850,96 +6040,49 @@ export class Game {
     this.audio.play('select');
   }
 
-  // 把老虎机结算结果落到对局：金币、回血、护盾、限时/本波攻击加成、受伤减免、倍率、恩赐三选一与骷髅厄运。
-  private applyGambleSlotResult(result: GambleSpinResult): void {
-    const p = this.player;
-    if (result.chips > 0) {
-      p.gold += result.chips;
-      this.addFloatText(p.x, p.y - 56, `+${result.chips}`, 'heal');
+  // 把赌局版老虎机结果落到筹码循环：到账筹码、倍率变化，并把剑势 / 盾护 / 星光加成留给下一手结算。
+  private applyGambleSlotResult(result: CasinoSlotResult): void {
+    if (result.chips > 0) this.player.gold += result.chips;
+    if (result.nextWinBonusPct > 0) {
+      this.gambleNextWinBonusPct = Math.min(2, Math.round((this.gambleNextWinBonusPct + result.nextWinBonusPct) * 1000) / 1000);
     }
-    if (result.healPct > 0) {
-      const heal = Math.round(this.stats.maxHp * result.healPct);
-      if (heal > 0) {
-        const healed = this.healPlayerHp(heal);
-        this.addFloatText(p.x + 18, p.y - 40, `+${healed}`, 'heal');
-      }
+    if (result.lossShieldPct > 0) {
+      this.gambleLossShieldPct = Math.min(2, Math.round((this.gambleLossShieldPct + result.lossShieldPct) * 1000) / 1000);
     }
-    if (result.shieldPct > 0) {
-      const amount = Math.round(this.stats.maxHp * result.shieldPct);
-      if (amount > 0) {
-        this.gambleShield += amount;
-        this.addFloatText(p.x - 18, p.y - 40, `护盾 +${amount}`, 'info');
-        // 噬魂护盾（共鸣恩赐）：获得护盾时回复生命。
-        this.onPlayerShieldGained(amount);
-      }
-    }
-    if (result.attackBuffPct > 0) {
-      this.gambleAttackBuffT = Math.max(this.gambleAttackBuffT, result.attackBuffSeconds);
-      this.refreshStats();
-    }
-    if (result.waveAttackPct > 0) {
-      this.gambleWaveAttackPct += result.waveAttackPct;
-      this.refreshStats();
-    }
-    if (result.waveDrPct > 0) this.gambleWaveDrPct = Math.min(0.75, this.gambleWaveDrPct + result.waveDrPct);
-    if (result.curse) {
-      // 骷髅三连：本波金币与幸运 +50%，下一波敌人伤害 +15%。
-      this.gambleCurseWave = true;
-      this.gambleCurseNext = true;
-      this.ui.pushFeed('厄运降临 · 本波金币与幸运 +50%，下一波敌人伤害 +15%', 0xff5e6c);
-    }
-    if (result.boonDraft) {
-      // 星光三连：复用升级三选一流程，下一次 openLevelUp 以赌坊专属恩赐池抽取。
-      this.pendingLevelUps += 1;
-      this.ui.pushFeed('星光三连 · 触发一次恩赐三选一', 0xffe066);
-    }
+    if (result.doubleNextWin) this.gambleDoubleNextWin = true;
     this.gambleMult = result.multAfter;
     const feedColor = result.curse ? 0xff5e6c : result.match === 'triple' ? 0xffe066 : result.match === 'pair' ? COLORS.goldBright : COLORS.ice;
-    this.ui.pushFeed(`老虎机 ${result.headline} · ${result.summary}`, feedColor);
-    this.addFloatText(p.x, p.y - 72, result.headline, result.curse ? 'player' : 'info');
-    this.spawnRingFx(p.x, p.y, feedColor, 18, 120, 5, 0.45);
+    const chipText = result.chips > 0 ? ` · 筹码 +${result.chips}` : '';
+    this.ui.pushFeed(`老虎机 ${result.headline} · ${result.summary}${chipText}`, feedColor);
     this.audio.play(result.curse ? 'playerHurt' : result.match === 'triple' ? 'rare' : result.match === 'pair' ? 'gold' : 'pickup');
-    // 赌桌打开期间老虎机结果落地会改变金币/倍率，刷新赌桌视图避免筹码与押注显示过期。
+    // 老虎机结果落地会改变筹码、倍率与下一手加成，刷新赌桌视图与结果选项，避免显示过期。
     if (this.state === 'gamble') this.showGambleTable();
   }
 
-  // 每帧推进赌坊计时器：老虎机滚动与结算停留、剑两连限时增益、庄家加注双倍取回时限。
+  // 每帧推进老虎机滚动与结果停留计时：滚动结束立即结算奖励，停留结束取出队列中的下一转或清除浮层。
   private updateGambleTimers(dt: number): void {
     if (!this.isGambleMode()) return;
     const spin = this.gambleSlotSpin;
-    if (spin) {
-      if (!spin.applied) {
-        spin.t += dt;
-        if (spin.t >= spin.duration) {
-          spin.t = spin.duration;
-          spin.applied = true;
-          this.applyGambleSlotResult(spin.result);
-        }
-      } else {
-        spin.hideT -= dt;
-        if (spin.hideT <= 0) {
-          // 当前转动结果展示结束后从队列取出下一转继续播放；队列为空则清空滚动状态。
-          const next = this.gambleSlotQueue.shift();
-          if (next) {
-            this.gambleSlotSpin = next;
-            this.audio.play('select');
-          } else {
-            this.gambleSlotSpin = null;
-          }
+    if (!spin) return;
+    if (!spin.applied) {
+      spin.t += dt;
+      if (spin.t >= spin.duration) {
+        spin.t = spin.duration;
+        spin.applied = true;
+        this.applyGambleSlotResult(spin.result);
+      }
+    } else {
+      spin.hideT -= dt;
+      if (spin.hideT <= 0) {
+        // 当前转动结果展示结束后从队列取出下一转继续播放；队列为空则清空滚动状态。
+        const next = this.gambleSlotQueue.shift();
+        if (next) {
+          this.gambleSlotSpin = next;
+          this.audio.play('select');
+        } else {
+          this.gambleSlotSpin = null;
         }
       }
-    }
-    if (this.gambleAttackBuffT > 0) {
-      this.gambleAttackBuffT = Math.max(0, this.gambleAttackBuffT - dt);
-      if (this.gambleAttackBuffT === 0) {
-        this.refreshStats();
-        this.ui.pushFeed('剑意消散 · 攻击与攻速加成结束', COLORS.muted);
-      }
-    }
-    if (this.gambleStolenGold > 0 && this.runTime > this.gambleStealDeadline) {
-      const lostGold = this.gambleStolenGold;
-      this.gambleStolenGold = 0;
-      this.ui.pushFeed(`庄家吞下了 ${lostGold} 筹码（未能在 5 秒内击杀庄家）`, COLORS.muted);
     }
   }
 
@@ -5952,14 +6095,14 @@ export class Game {
     const reels = result.symbols.map((id, index) => {
       const symbol = getGambleSymbol(id);
       if (!spinning) return { glyph: symbol?.glyph ?? '?', color: symbol?.color ?? 0xffffff, spinning: false };
-      const cycling = GAMBLE_SYMBOLS[Math.floor(spin.t * 24 + index * 3.7 + this.gambleKills) % GAMBLE_SYMBOLS.length];
+      const cycling = GAMBLE_SYMBOLS[Math.floor(spin.t * 24 + index * 3.7 + this.gambleWins) % GAMBLE_SYMBOLS.length];
       return { glyph: cycling.glyph, color: cycling.color, spinning: true };
     });
     const title = spinning ? (spin.first ? '老虎机 · 首次转动' : '老虎机 · 滚动中') : result.headline;
     const detail = spinning
       ? spin.first
         ? '剑 盾 心 币 · 星 骰 · 宝 · 骷：三连同符号触发强力效果，两连触发小效果，骷髅扣倍率'
-        : ''
+        : '老虎机滚动中 · 符号组合将带来筹码、倍率或下一手加成'
       : result.summary;
     return {
       reels,
@@ -6003,21 +6146,36 @@ export class Game {
     };
   }
 
-  // 赌坊调试状态：倍率、击杀/下一转、护盾与增益、对局牌面、老虎机滚动、被偷筹码与赌桌焦点。
+  // 赌局调试状态：目标进度、倍率、胜场 / 下一转、下一手加成、对局牌面、老虎机滚动与赌桌焦点。
   private buildGambleDebugState() {
     const table = this.gambleTable;
     const spin = this.gambleSlotSpin;
+    const rules = this.config.rules.gamble;
+    const goal = casinoGoalChips(rules);
+    const maxHands = casinoMaxHands(rules);
     return {
       enabled: this.isGambleMode(),
+      goal,
+      maxHands,
+      goalReached: this.player.gold >= goal,
+      handsLeft: Math.max(0, maxHands - this.gambleHands),
+      gold: this.player.gold,
       mult: this.gambleMult,
+      wins: this.gambleWins,
+      // 兼容旧字段：独立赌局不再统计击杀，保留 0 值供旧调试脚本读取。
       kills: this.gambleKills,
-      slotEvery: gambleSlotEvery(this.config.rules.gamble),
-      nextSlot: gambleSlotCountdown(this.gambleKills, this.config.rules.gamble),
+      slotEvery: casinoSlotEvery(rules),
+      nextSlot: casinoSlotWinsCountdown(this.gambleWins, rules),
       spins: this.gambleSpinCount,
-      // 排队等待播放的后续老虎机转动数量（当前转动未结束时再次满杀触发）。
+      // 排队等待播放的后续老虎机转动数量（当前转动未结束时再次触发）。
       slotQueued: this.gambleSlotQueue.length,
+      nextWinBonusPct: this.gambleNextWinBonusPct,
+      lossShieldPct: this.gambleLossShieldPct,
+      doubleNextWin: this.gambleDoubleNextWin,
+      bonusNote: this.gambleLastBonusNote,
       lossStreak: this.gambleLossStreak,
       bankruptUsed: this.gambleBankruptUsed,
+      // 兼容旧字段：均不再参与独立赌局玩法。
       shield: this.gambleShield,
       attackBuffT: Number(this.gambleAttackBuffT.toFixed(2)),
       waveAttackPct: this.gambleWaveAttackPct,
@@ -6026,12 +6184,12 @@ export class Game {
       curseNext: this.gambleCurseNext,
       curseActive: this.gambleCurseActive,
       stolenGold: this.gambleStolenGold,
-      stealRemain: this.gambleStolenGold > 0 ? Number(Math.max(0, this.gambleStealDeadline - this.runTime).toFixed(2)) : 0,
+      stealRemain: 0,
       hands: this.gambleHands,
       net: this.gambleNet,
       tableKind: this.gambleTableKind,
       tableOpen: this.state === 'gamble',
-      betOptions: gambleBetOptions(this.config.rules.gamble, this.player.gold),
+      betOptions: gambleBetOptions(rules, this.player.gold),
       betIndex: this.gambleBetIndex,
       resultIndex: this.gambleResultIndex,
       table: table
@@ -6050,7 +6208,7 @@ export class Game {
             payout: table.payout,
             net: table.net,
             canHit: canHitGamble(table),
-            canDouble: canDoubleGamble(table, this.config.rules.gamble, this.player.gold),
+            canDouble: canDoubleGamble(table, rules, this.player.gold),
             canSurrender: canSurrenderGamble(table),
             resultOptions: table.phase === 'result' ? this.gambleResultOptions().map((option) => option.id) : [],
           }
@@ -6062,10 +6220,15 @@ export class Game {
             headline: spin.result.headline,
             summary: spin.result.summary,
             chips: spin.result.chips,
+            baseChips: spin.result.baseChips,
             multBefore: spin.result.multBefore,
+            multDelta: spin.result.multDelta,
             multAfter: spin.result.multAfter,
             curse: spin.result.curse,
-            boonDraft: spin.result.boonDraft,
+            nextWinBonusPct: spin.result.nextWinBonusPct,
+            lossShieldPct: spin.result.lossShieldPct,
+            doubleNextWin: spin.result.doubleNextWin,
+            boonDraft: false,
             t: Number(spin.t.toFixed(2)),
             duration: spin.duration,
             first: spin.first,
@@ -8152,6 +8315,58 @@ export class Game {
     });
   }
 
+  // 构建玩法专属 HUD 状态条：疾风连杀层数、搜刮携行量、灵火生命与连战祝福层数，其余玩法不显示。
+  private buildModeMeter(): HudState['modeMeter'] {
+    const rules = this.config.rules;
+    if (this.isTowerMode()) return undefined;
+    if (rules.mode === 'deck' && this.isDeckMode()) return undefined;
+    if (rules.mode === 'gamble' && this.isGambleMode()) return undefined;
+    if (this.isKillRushActive()) {
+      const kr = rules.killRush;
+      const max = Math.max(1, Math.round(kr.maxStacks));
+      const stacks = Math.max(0, Math.round(this.killRushState.stacks));
+      const tier = killRushTier(stacks, rules);
+      const decay = stacks > 0 ? ` · 断连 ${Math.max(0, this.killRushState.decayT).toFixed(1)}s` : '';
+      return {
+        label: '疾风连杀',
+        value: `${stacks} / ${max} 层 · ${killRushTierName(tier)}${decay}`,
+        ratio: clamp(stacks / max, 0, 1),
+        color: COLORS.goldBright,
+      };
+    }
+    if (this.isExtractionMode()) {
+      const bagCap = Math.max(1, this.extractionBagCap());
+      const safeCap = Math.max(1, this.extractionSafeCap());
+      return {
+        label: '搜刮撤离',
+        value: `包 ${this.extractionBag.length}/${bagCap} · 箱 ${this.extractionSafe.length}/${safeCap} · 估值 ${extractionBagValue(this.extractionBag)}`,
+        ratio: clamp(this.extractionBag.length / bagCap, 0, 1),
+        color: COLORS.goldBright,
+      };
+    }
+    if (rules.mode === 'escort' && this.flame) {
+      const hp = Math.max(0, this.flame.hp);
+      const maxHp = Math.max(1, this.flame.maxHp);
+      const ratio = clamp(hp / maxHp, 0, 1);
+      return {
+        label: '灵火生命',
+        value: `${Math.ceil(hp)} / ${Math.round(maxHp)} · 路程 ${Math.round(clamp(this.flame.progress, 0, 1) * 100)}%`,
+        ratio,
+        color: ratio <= 0.35 ? COLORS.crimson : 0xffb35c,
+      };
+    }
+    if (rules.mode === 'bossrush' && this.isBossRushGroupActive() && rules.bossRush.blessingEnabled) {
+      const stacks = Object.values(this.bossRushBlessings).reduce((sum, count) => sum + count, 0);
+      return {
+        label: '连战祝福',
+        value: `${stacks} 层祝福`,
+        ratio: clamp(stacks / 6, 0, 1),
+        color: COLORS.emberBright,
+      };
+    }
+    return undefined;
+  }
+
   private buildObjective(): Partial<Pick<HudState, 'objectiveTitle' | 'objectiveSub' | 'objectiveCompact' | 'objectiveRatio' | 'objectiveColor'>> {
     const rules = this.config.rules;
     if (rules.mode === 'deck' && this.isDeckMode()) return this.buildDeckObjective();
@@ -8671,11 +8886,8 @@ export class Game {
   // 处理触控按下：左半区启动虚拟摇杆，右下角按钮触发攻击与技能。
   private handleTouchDown(pointerId: number, x: number, y: number): boolean {
     if (this.state !== 'playing' || !this.shouldShowTouchUi()) return false;
-    // 塔防建造菜单优先响应：点在菜单面板或按钮上时先消费，避免把建塔点误判为摇杆区或攻击键。
-    if (this.isTowerMode() && this.handleTowerMenuPointer(x, y)) return true;
-    // 塔防模式：点在建塔点或防御塔热区上时优先交给建塔交互，避免左半区建塔点被虚拟摇杆抢走；
-    // 点到空白处则取消选中并继续按普通触控（摇杆/按钮）处理。
-    if (this.isTowerMode() && this.handleTowerPointer(x, y)) return true;
+    // 塔防模式不显示摇杆与技能键：触控点按只用于建造菜单、选中建塔点或防御塔。
+    if (this.isTowerMode()) return this.handleTowerMenuPointer(x, y) || this.handleTowerPointer(x, y);
     const layoutLeft = this.controlPrefs.touchLayout === 'left';
     const joystickZone = layoutLeft ? x >= W * 0.54 : x <= W * 0.46;
     const fixed = this.controlPrefs.touchJoystickMode === 'fixed';
@@ -9324,9 +9536,10 @@ export class Game {
     this.state = 'playing';
 
     this.prepareMode();
-    this.spawnObstacles();
+    // 独立赌局没有竞技场战斗，不生成障碍物，避免遮挡赌桌背景或浪费绘制。
+    if (!this.isGambleMode()) this.spawnObstacles();
     this.entityLayer.addChild(this.heroVis.view);
-    this.heroVis.view.visible = true;
+    this.heroVis.view.visible = !this.isGambleMode();
     this.ui.showHud();
     this.updateHeroVisual(0);
     // 作品配置了序章独白时先展示遮罩，玩家确认后再真正开始首波。
@@ -9369,7 +9582,7 @@ export class Game {
     const rules = this.config.rules;
     if (rules.mode === 'bossrush') return rules.twinBoss.enabled ? '角色生命归零，双王挑战中止' : '角色生命归零，首领连战中止';
     if (rules.mode === 'endless') return '角色生命归零，无尽征程终止';
-    if (rules.mode === 'gamble') return '角色生命归零，本局赌局结束';
+    if (rules.mode === 'gamble') return '筹码未达目标或手数用尽，本局赌局结束';
     if (rules.mode === 'deck') return '角色生命归零，牌组战斗失败';
     return '角色生命归零';
   }
@@ -9407,23 +9620,26 @@ export class Game {
     const isChallenge = rules.mode === 'challenge';
     // 挑战模式综合评分：角色倒下等未清场失败路径此前未结算，这里补结算一次，使结算页能展示分项与封顶评级。
     if (isChallenge && !victory && !this.challengeBreakdown && this.isCompositeChallengeScoreActive()) this.settleChallengeScore(false);
-    // 牌组模式：进度口径为攀塔层数（通关为总层数，失败为倒下所在层）。
+    // 牌组模式：进度口径为攀塔层数（通关为总层数，失败为倒下所在层）；独立赌局口径为完成手数。
     const deckRun = this.isDeckMode() ? this.deckRun : null;
-    const reachedWave = deckRun
-      ? victory
-        ? deckRun.plan.length
-        : Math.min(deckRun.plan.length, Math.max(1, deckRun.floor))
-      : isEndless
-        ? Math.max(1, this.wave)
-        : victory
-          ? rules.mode === 'survival'
-            ? this.wave
-            : rules.mode === 'bounty'
-              ? this.isExtractionMode()
-                ? Math.max(1, rules.extraction.raidsToWin)
-                : rules.bountyContracts
-              : totalWaves
-          : Math.max(1, this.wave);
+    const gambleRun = this.isGambleMode();
+    const reachedWave = gambleRun
+      ? Math.max(1, this.gambleHands)
+      : deckRun
+        ? victory
+          ? deckRun.plan.length
+          : Math.min(deckRun.plan.length, Math.max(1, deckRun.floor))
+        : isEndless
+          ? Math.max(1, this.wave)
+          : victory
+            ? rules.mode === 'survival'
+              ? this.wave
+              : rules.mode === 'bounty'
+                ? this.isExtractionMode()
+                  ? Math.max(1, rules.extraction.raidsToWin)
+                  : rules.bountyContracts
+                : totalWaves
+            : Math.max(1, this.wave);
     // 挑战模式评级：清波瞬间已结算的综合评分（含 D 级 0）原样沿用，只有尚未结算时才按剩余时间评定。
     const challengeRemaining = isChallenge && victory
       ? Math.max(0, this.challengeCleared ? this.challengeRemaining : this.challengeLeft)
@@ -9590,7 +9806,7 @@ export class Game {
       bestChallengeTime: this.record.bestChallengeTime,
       newAchievements,
       // 失败结算时展示具体败因；胜利或无败因时不显示。
-      defeatReason: victory ? undefined : (this.defeatCause || '角色生命归零'),
+      defeatReason: victory ? undefined : (this.defeatCause || (gambleRun ? '赌局结束' : '角色生命归零')),
       defeatTip: victory ? undefined : this.buildDefeatTip(),
       assistSummary: assistParts.join(' · '),
       markSummary: markParts.join(' · '),
@@ -9598,9 +9814,14 @@ export class Game {
       extractionDone: this.isExtractionMode() ? this.extractionDone : undefined,
       extractionTotal: this.isExtractionMode() ? Math.max(1, rules.extraction.raidsToWin) : undefined,
       extraction: this.isExtractionMode() && this.extractionSettlementView ? this.extractionSettlementView : undefined,
-      // 赌坊：结算页摘要行展示牌局手数、净收益与最终倍率。
-      gambleSummary: this.isGambleMode()
-        ? `命运赌坊 · 牌局 ${this.gambleHands} 手 · 净收益 ${this.gambleNet >= 0 ? '+' : ''}${this.gambleNet} · 倍率 ×${this.gambleMult.toFixed(1)}`
+      // 赌坊：结算页按独立赌局口径展示手数、胜场、目标与最终筹码，摘要行补充净收益与最终倍率。
+      gambleHands: gambleRun ? this.gambleHands : undefined,
+      gambleMaxHands: gambleRun ? casinoMaxHands(rules.gamble) : undefined,
+      gambleWins: gambleRun ? this.gambleWins : undefined,
+      gambleGoal: gambleRun ? casinoGoalChips(rules.gamble) : undefined,
+      gambleMult: gambleRun ? this.gambleMult : undefined,
+      gambleSummary: gambleRun
+        ? `命运赌坊 · 完成 ${this.gambleHands} / ${casinoMaxHands(rules.gamble)} 手 · 胜场 ${this.gambleWins} · 净收益 ${this.gambleNet >= 0 ? '+' : ''}${this.gambleNet} · 最终筹码 ${this.player.gold} / 目标 ${casinoGoalChips(rules.gamble)} · 倍率 ×${this.gambleMult.toFixed(1)}`
         : undefined,
       // 牌组：结算页摘要行展示攀登层数、胜场、金币与牌组张数，并把等级/战力两列换成牌组张数/遗物层数。
       deckSummary: deckRun ? formatDeckSummary(deckRun) : undefined,
@@ -9675,9 +9896,14 @@ export class Game {
     if (!this.muted) this.audio.play('click');
   }
 
-  // 打开背包并暂停战斗，默认选中当前可提升战力最多的装备。
+  // 打开背包并暂停战斗，默认选中当前可提升战力最多的装备；塔防模式无需背包，改为提示建塔操作。
   openInventory(): void {
     if (this.state !== 'playing') return;
+    if (this.isTowerMode()) {
+      this.ui.pushFeed('塔防模式无需背包：点击建塔点建造，选中防御塔按 U 升级 / X 出售', COLORS.teal);
+      this.audio.play('click');
+      return;
+    }
     this.state = 'inventory';
     this.attackHeld = false;
     this.audio.play('click');
@@ -10555,6 +10781,18 @@ export class Game {
       coachTip: this.coach.remaining > 0 && this.coach.currentText ? this.coach.currentText : undefined,
       assistLevel: this.assistLevel,
       emberMarkLevel: this.emberMarkLevel,
+      // 玩法专属状态条（疾风连杀 / 搜刮撤离 / 灵火生命 / 连战祝福）。
+      modeMeter: this.buildModeMeter(),
+      // 塔防建造模式：向左上角指挥面板提供核心生命与防御塔数量。
+      towerHud:
+        this.isTowerMode() && this.core
+          ? {
+              coreHp: Math.max(0, this.core.hp),
+              coreMaxHp: this.core.maxHp,
+              towers: this.defTowers.filter((tower) => tower.alive).length,
+              spots: this.towerSpotList.length,
+            }
+          : undefined,
     };
   }
 
@@ -10903,13 +11141,6 @@ export class Game {
         }
         this.ui.pushFeed(`第 ${cycleMeta.cycle} 轮通过 · 轮回宝箱已关闭，继续下一轮`, COLORS.teal);
       }
-    }
-    // 赌坊：每 tableInterval 波清场后开放赌桌（可跳过），离开后继续休整期倒计时。
-    if (this.isGambleMode() && shouldOpenGambleTable(rules.gamble, this.wave)) {
-      // 同波同时满足余烬祭坛条件时先开赌桌并挂起祭坛，离开赌桌后再补开，避免祭坛被提前 return 吞掉。
-      if (altarDue) this.altarPendingAfterGamble = true;
-      this.openGambleTable('interval');
-      return;
     }
     if (rules.mode === 'gate') {
       this.openGateChoice();
@@ -12026,9 +12257,16 @@ export class Game {
     if (this.remainingInWave() === 0) this.completeWave();
   }
 
-  // 根据键盘输入更新主角移动、闪避、瞄准与持续普攻。
+  // 根据键盘输入更新主角移动、闪避、瞄准与持续普攻；塔防模式主角退场，只做指挥与建塔。
   private updatePlayer(dt: number): void {
     const p = this.player;
+    if (this.isTowerMode()) {
+      p.moveVX = 0;
+      p.moveVY = 0;
+      this.attackHeld = false;
+      if (this.heroVis.view.visible) this.heroVis.view.visible = false;
+      return;
+    }
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.qCd = Math.max(0, p.qCd - dt);
     p.eCd = Math.max(0, p.eCd - dt);
@@ -12148,8 +12386,38 @@ export class Game {
     const wantAttack = this.attackHeld || keys.has('KeyJ') || (this.gamepad.connected && this.gamepad.attack);
     if (wantAttack && p.dashTime <= 0 && p.attackCd <= 0) {
       this.performBasicAttack();
+    } else {
+      // 自动普攻玩法（生存 / 割草连杀 / 灵火旁 / 未占阵眼内）：未手动攻击时自动锁定最近目标开火，玩家专注走位与技能。
+      const autoKind = autoCombatMode(this.config.rules);
+      if (autoKind && p.dashTime <= 0 && p.attackCd <= 0 && this.shouldAutoCombat(autoKind)) {
+        const target = this.nearestAimTarget(p.x, p.y);
+        if (target) {
+          const bowMode = this.config.rules.combatStyle === 'bow' && !this.hasDailyModifier('melee_only');
+          const range = bowMode ? 720 : 168;
+          if (dist(p.x, p.y, target.x, target.y) <= range) {
+            p.aim = Math.atan2(target.y - p.y, target.x - p.x);
+            this.performBasicAttack();
+          }
+        }
+      }
     }
     this.updateHeroVisual(dt);
+  }
+
+  // 判断当前站位是否满足自动普攻条件：护送需在灵火护持圈内，占点需站在未占领的阵眼内。
+  private shouldAutoCombat(kind: AutoCombatKind): boolean {
+    const p = this.player;
+    if (kind === 'survival' || kind === 'horde') return true;
+    if (kind === 'escort') {
+      if (!this.flame) return false;
+      const baseRadius = this.isEscortPushActive() ? this.config.rules.escortPush.pushRadius : 190;
+      const radius = baseRadius * (1 + Math.max(0, this.ruleBonus.escortPushRadiusPct ?? 0)) + 18;
+      return dist(p.x, p.y, this.flame.x, this.flame.y) <= radius;
+    }
+    if (kind === 'capture') {
+      return this.zones.some((zone) => !zone.captured && dist(p.x, p.y, zone.x, zone.y) <= zone.r + 14);
+    }
+    return false;
   }
 
   // 触控模式下自动选取距离主角最近的怪物或首领作为瞄准方向。
@@ -12251,6 +12519,7 @@ export class Game {
 
   // 执行一次基础攻击：三段连击递增倍率、范围与击退，并附带流派特效、落雷、远程箭矢与障碍物破坏。
   private performBasicAttack(): void {
+    if (this.isTowerMode()) return;
     const p = this.player;
     if (p.hp <= 0) return;
     const style = this.config.rules.combatStyle;
@@ -12690,8 +12959,9 @@ export class Game {
     }
   }
 
-  // 释放 Q 技能裂空斩：以自身为中心的环形范围伤害并强力击退，可击碎附近障碍物。
+  // 释放 Q 技能裂空斩：以自身为中心的环形范围伤害并强力击退，可击碎附近障碍物；塔防模式禁用主角技能。
   castQ(): void {
+    if (this.isTowerMode()) return;
     const p = this.player;
     if (this.state !== 'playing' || p.qCd > 0 || p.hp <= 0) return;
     const colors = this.styleColors();
@@ -12741,8 +13011,9 @@ export class Game {
     return false;
   }
 
-  // 释放 E 技能焚天斩：发射可穿透敌人的巨型剑气；雷刃流派散射为三道剑气，其余流派按配色着色。
+  // 释放 E 技能焚天斩：发射可穿透敌人的巨型剑气；雷刃流派散射为三道剑气，其余流派按配色着色；塔防模式禁用。
   castE(): void {
+    if (this.isTowerMode()) return;
     const p = this.player;
     if (this.state !== 'playing' || p.eCd > 0 || p.hp <= 0) return;
     const style = this.config.rules.combatStyle;
@@ -12801,8 +13072,9 @@ export class Game {
     this.spawnRingFx(tipX, tipY, color, 10, 64, 5, 0.25);
   }
 
-  // 释放 Space 技能影步：沿移动或瞄准方向瞬移突进并获得短暂无敌。
+  // 释放 Space 技能影步：沿移动或瞄准方向瞬移突进并获得短暂无敌；塔防模式禁用主角冲刺。
   castDash(): void {
+    if (this.isTowerMode()) return;
     const p = this.player;
     if (this.state !== 'playing' || p.dashCd > 0 || p.hp <= 0) return;
     let dx = 0;
@@ -14834,6 +15106,8 @@ export class Game {
 
   private damagePlayer(rawDamage: number, source: string, hitInvuln = 0.42): boolean {
     if (this.state !== 'playing') return false;
+    // 塔防模式主角退场，由核心承受全部来袭伤害；隐藏的主角不参与受伤与阵亡结算。
+    if (this.isTowerMode()) return false;
     const p = this.player;
     if (p.hp <= 0) return false;
     if (p.invuln > 0 || p.dashTime > 0) return false;
@@ -17349,11 +17623,10 @@ export class Game {
       else if (edges.e) this.handleGambleCommand('double');
       else if (edges.dash) this.handleGambleCommand('surrender');
       else if (edges.pause) {
-        // 玩家阶段按 Start 视作收手并走完整结算流程，避免跳过 finishGambleHand 导致下注与牌局统计脱节。
+        // 玩家阶段按 Start 视作收手并走完整结算流程；结果阶段不直接离场，避免误触放弃已有筹码。
         if (!table) this.handleGambleCommand('skip');
         else if (table.phase === 'player') this.handleGambleCommand('surrender');
         else if (table.teaching) this.handleGambleCommand('continue');
-        else this.handleGambleCommand('leave');
       }
       return;
     }
@@ -17565,6 +17838,10 @@ export class Game {
       // 牌组模式不跑实时模拟，只累计本局用时并推进引导提示。
       this.runTime += dt;
       this.updateCoach(dt);
+    } else if (this.state === 'gamble') {
+      // 独立 21 点赌局不跑战斗模拟，只累计赌局用时并推进引导提示。
+      this.runTime += dt;
+      this.updateCoach(dt);
     }
     // 赌坊计时器：老虎机滚动 / 结算停留、剑两连限时增益与庄家加注取回时限；战斗中用模拟时间，赌桌界面用真实时间。
     if (!document.hidden && (this.state === 'playing' || this.state === 'gamble')) {
@@ -17576,7 +17853,8 @@ export class Game {
     this.ui.update(dt);
     const showTouchUi = this.shouldShowTouchUi();
     if (showTouchUi) {
-      const touchVisible = this.state === 'playing';
+      // 塔防模式隐藏虚拟摇杆与技能键，仅保留地图点按建塔交互。
+      const touchVisible = this.state === 'playing' && !this.isTowerMode();
       this.touchLayer.visible = touchVisible;
       if (touchVisible) {
         this.updateTouchVisuals();
@@ -17807,6 +18085,7 @@ export class Game {
           .map((enemy) => ({ type: enemy.type, affix: enemy.affix, shield: Math.round(enemy.shield) })),
         musicScene: this.audio.getMusicScene(),
         musicProfile: this.audio.getMusicProfileName(),
+        musicProfileId: this.audio.getMusicProfileId(),
         codexTab: this.codexTab,
         codexReturn: this.codexReturn,
         meta: {
@@ -18412,16 +18691,18 @@ export class Game {
         };
       },
       extractionFinish: (success: boolean) => this.finishExtractionRaid(success),
-      // 赌坊调试：读取状态、模拟赌桌按键 / 命令、开关赌桌、调整筹码 / 倍率 / 击杀数、强制老虎机与按指定符号结算。
+      // 赌坊调试：读取状态、模拟赌桌按键 / 命令、开关赌桌、调整筹码 / 倍率 / 胜场数、强制老虎机与按指定符号结算。
       getGambleState: () => this.buildGambleDebugState(),
       gambleKey: (code: string) => (this.state === 'gamble' ? this.handleGambleKey(code) : false),
       gambleCommand: (cmd: string) => this.handleGambleCommand(cmd),
-      gambleOpenTable: (kind: 'interval' | 'teaching' = 'interval') => {
-        if (this.state !== 'playing') return false;
+      gambleOpenTable: (kind: 'run' | 'interval' | 'teaching' = 'run') => {
+        if (this.state !== 'playing' && this.state !== 'gamble') return false;
         this.openGambleTable(kind);
         return true;
       },
       gambleCloseTable: () => this.closeGambleTable(),
+      gambleCashout: () => this.handleGambleCommand('cashout'),
+      gambleLeave: () => this.leaveCasinoRun(),
       gambleSetGold: (value: number) => {
         this.player.gold = Math.max(0, Math.floor(value));
         if (this.state === 'gamble') this.showGambleTable();
@@ -18436,6 +18717,10 @@ export class Game {
       gambleSetKills: (kills: number) => {
         this.gambleKills = Math.max(0, Math.floor(kills));
       },
+      gambleSetWins: (wins: number) => {
+        this.gambleWins = Math.max(0, Math.floor(wins));
+        if (this.state === 'gamble') this.showGambleTable();
+      },
       gambleForceSpin: () => {
         if (!this.isGambleMode()) return null;
         this.triggerGambleSlot();
@@ -18449,9 +18734,16 @@ export class Game {
       },
       gambleSimulateSymbols: (symbols: GambleSymbolId[]) => {
         if (!this.isGambleMode()) return null;
-        const result = resolveGambleSlot(
+        const result = resolveCasinoSlot(
           symbols,
-          { rules: this.config.rules.gamble, wave: Math.max(1, this.wave), kills: this.gambleKills, mult: this.gambleMult, bonus: this.ruleBonus },
+          {
+            rules: this.config.rules.gamble,
+            hand: Math.max(1, this.gambleHands),
+            wins: this.gambleWins,
+            chips: Math.max(0, this.player.gold),
+            mult: this.gambleMult,
+            bonus: this.ruleBonus,
+          },
           this.rng,
         );
         this.applyGambleSlotResult(result);

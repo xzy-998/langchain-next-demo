@@ -85,14 +85,13 @@ async function runScenario(win, scenario) {
       pref.musicVolume = 0;
       localStorage.setItem('ember-rift-control-prefs-v1', JSON.stringify(pref));
     } catch (error) {}
-    // 处理升级、祭坛/试炼/连战祝福、命运之门、赌桌与营地弹窗，使流程继续推进。
+    // 处理升级、祭坛/试炼/连战祝福、命运之门与营地弹窗，使流程继续推进。
     function settle() {
       for (var k = 0; k < 60; k += 1) {
         var st = api.getState();
         if (st.state === 'levelup') { api.chooseBoon(0); api.step(80); }
         else if (st.state === 'altar') { api.chooseAltar(0); api.step(120); }
         else if (st.state === 'gate') { api.chooseGate(0); api.step(120); }
-        else if (st.state === 'gamble') { api.gambleCloseTable(); api.step(120); }
         else if (st.state === 'camp') { api.extractionChooseCamp(999); api.step(120); }
         else break;
       }
@@ -137,6 +136,76 @@ async function runScenario(win, scenario) {
       info.assist = api.getAssistState();
       info.record = { runs: end.record.runs, victories: end.record.victories, bestScore: end.record.bestScore };
       info.meta = { assistClears: end.meta.assistClears, emberMarkBest: end.meta.emberMarkBest, achievements: end.meta.achievements.slice() };
+      return info;
+    }
+    if (mode === 'gamble') {
+      // 独立 21 点赌局：真实发牌 / 要牌 / 收手 / 老虎机结算 / 兑现离场命令自动通关，不调用 forceVictory 或直接改筹码。
+      for (var attempt = 1; attempt <= 4; attempt += 1) {
+        if (attempt > 1) api.returnToTitle();
+        api.startWithSeed(20260000 + attempt * 101);
+        for (var step = 0; step < 240; step += 1) {
+          var st = api.getState();
+          if (st.state !== 'gamble') break;
+          var gs = api.getGambleState();
+          var spins = 0;
+          while (gs.slotSpin && spins < 24) {
+            api.gambleFinishSpin();
+            api.step(40);
+            gs = api.getGambleState();
+            spins += 1;
+          }
+          var table = gs.table;
+          if (!table) {
+            var betOpts = gs.betOptions || [];
+            if (betOpts.length > 0) api.gambleCommand('bet:' + (betOpts.length - 1));
+            api.gambleCommand('deal');
+            api.step(80);
+            continue;
+          }
+          if (table.phase === 'player') {
+            if (table.teaching) {
+              if (table.canHit) api.gambleCommand('hit'); else api.gambleCommand('stand');
+            } else if (table.playerValue < 12) {
+              // 12 点以下要牌不会爆牌（单张最大 10 点），到 12 点以上收手锁定正收益。
+              api.gambleCommand('hit');
+            } else {
+              api.gambleCommand('surrender');
+            }
+          } else if (table.phase === 'result') {
+            var opts = table.resultOptions || [];
+            var nextCmd = opts.indexOf('continue') >= 0 ? 'continue'
+              : opts.indexOf('cashout') >= 0 ? 'cashout'
+                : opts.indexOf('next') >= 0 ? 'next'
+                  : opts.indexOf('finish') >= 0 ? 'finish' : opts[0];
+            if (nextCmd) api.gambleCommand(nextCmd);
+          }
+          api.step(120);
+        }
+        // 结算残留的老虎机动画，确保能进入结算或继续手牌。
+        for (var cleanup = 0; cleanup < 24; cleanup += 1) {
+          var cg = api.getGambleState();
+          if (!cg.slotSpin) break;
+          api.gambleFinishSpin();
+          api.step(40);
+        }
+        var afterTry = api.getState();
+        if (afterTry.state === 'gamble') {
+          var g2 = api.getGambleState();
+          if (g2.gold >= g2.goal) api.gambleCommand('cashout'); else api.gambleCommand('finish');
+          api.step(120);
+        }
+        var tryState = api.getState();
+        info.attempts.push({ attempt: attempt, state: tryState.state, gold: tryState.gold, hands: tryState.gamble ? tryState.gamble.hands : null });
+        if (tryState.state === 'victory') break;
+        if (tryState.state === 'gameover' && attempt === 4) break;
+      }
+      var gambleEnd = api.getState();
+      info.finalState = gambleEnd.state;
+      info.gamble = gambleEnd.gamble ? { hands: gambleEnd.gamble.hands, wins: gambleEnd.gamble.wins, gold: gambleEnd.gamble.gold, goal: gambleEnd.gamble.goal, maxHands: gambleEnd.gamble.maxHands } : null;
+      info.record = { runs: gambleEnd.record.runs, victories: gambleEnd.record.victories, bestScore: gambleEnd.record.bestScore };
+      info.mark = api.getEmberMarkState();
+      info.assist = api.getAssistState();
+      info.meta = { assistClears: gambleEnd.meta.assistClears, emberMarkBest: gambleEnd.meta.emberMarkBest, achievements: gambleEnd.meta.achievements.slice() };
       return info;
     }
     if (mode === 'endless') {
@@ -375,8 +444,15 @@ test('17 个内置示例静音离线导出后按真实流程全部可通关并�
     for (const scenario of scenarios) {
       const item = byId.get(scenario.id);
       assert.ok(item, `缺少示例 ${scenario.id} 的结果`);
-      if (item.mode !== 'deck' && item.mode !== 'standard') {
+      if (item.mode !== 'deck' && item.mode !== 'standard' && item.mode !== 'gamble') {
         assert.equal(item.attempts.length, 0, `[${scenario.id}] 非特殊模式不应生成额外尝试记录`);
+      }
+      if (item.mode === 'gamble') {
+        assert.equal(item.finalState, 'victory', `[${scenario.id}] 独立 21 点赌局应真实通关：${JSON.stringify(item.attempts)}`);
+        assert.ok(item.gamble, `[${scenario.id}] 应返回赌局状态`);
+        assert.ok(item.gamble.gold >= item.gamble.goal, `[${scenario.id}] 通关时筹码应达到目标：${JSON.stringify(item.gamble)}`);
+        assert.ok(item.gamble.hands >= 1 && item.gamble.hands <= item.gamble.maxHands, `[${scenario.id}] 完成手数应在限制内：${JSON.stringify(item.gamble)}`);
+        assert.ok(item.attempts.length >= 1 && item.attempts.length <= 4, `[${scenario.id}] 赌局重试次数应在 4 次内：${JSON.stringify(item.attempts)}`);
       }
       if (item.mode === 'endless') {
         assert.equal(item.finalState, 'playing', `[${scenario.id}] 无尽模式应保持 playing`);
@@ -409,7 +485,7 @@ test('17 个内置示例静音离线导出后按真实流程全部可通关并�
         continue;
       }
       assert.equal(item.finalState, 'victory', `[${scenario.id}] 应以真实流程通关：${JSON.stringify(item)}`);
-      const waveMode = ['standard', 'bossrush', 'defense', 'gate', 'challenge', 'gamble'].includes(item.mode);
+      const waveMode = ['standard', 'bossrush', 'defense', 'gate', 'challenge'].includes(item.mode);
       if (waveMode) {
         assert.equal(item.wave, scenario.totalWaves, `[${scenario.id}] 应清完所有波次：wave=${item.wave} total=${scenario.totalWaves}`);
       }

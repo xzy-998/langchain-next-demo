@@ -13,7 +13,7 @@ import {
 import type { BoonDef, ChallengePbSnapshot, GameConfig, Item, PlayerStats, RecordData, RunRecordEntry, RunResult, SlotId } from './types.ts';
 import type { ChallengeScoreBreakdown } from './rule-mechanics.ts';
 import { isRuleGroupActive } from './rule-meta.ts';
-import { getCombatStyle, getGameplayMode } from './modes.ts';
+import { autoCombatMode, getCombatStyle, getGameplayMode } from './modes.ts';
 import type { GlowTextures } from './art.ts';
 import { itemStatLines, itemSummary, rarityLabel, salvageValue } from './items.ts';
 import { activeSetTier, countSetPieces, getItemSet, getLegendaryAffix } from './affixes.ts';
@@ -103,6 +103,10 @@ export interface HudState {
   assistLevel?: number;
   /** 本局生效的余烬印记等级（0 表示未启用），用于在 HUD 底部种子行展示印记标记。 */
   emberMarkLevel?: number;
+  /** 塔防建造模式的专属指挥面板数据（核心生命、已建塔数与建塔点总数）；非塔防模式缺省。 */
+  towerHud?: { coreHp: number; coreMaxHp: number; towers: number; spots: number };
+  /** 玩法专属状态条（疾风连杀层数 / 搜刮撤离携行量 / 灵火生命 / 连战祝福层数）；其余玩法缺省。 */
+  modeMeter?: { label: string; value: string; ratio: number; color: number };
 }
 
 /** 老虎机单格符号视图。 */
@@ -136,13 +140,30 @@ export interface GambleOptionView {
   label: string;
 }
 
-/** 命运赌坊 21 点赌桌视图：押注阶段、玩家出牌阶段或结果阶段。 */
+/** 命运赌坊 21 点赌桌视图：押注阶段、玩家出牌阶段或结果阶段（独立赌局含目标与手数进度）。 */
 export interface GambleTableView {
   phase: 'bet' | 'player' | 'result';
   teaching: boolean;
   gold: number;
   mult: number;
   wave: number;
+  /** 赌局目标筹码。 */
+  goal: number;
+  /** 已完成正式手数。 */
+  hands: number;
+  /** 赌局最多手数。 */
+  maxHands: number;
+  /** 正式赌局累计胜场。 */
+  wins: number;
+  /** 每几场胜利触发老虎机。 */
+  slotEvery: number;
+  /** 距下一场老虎机还差几场胜利。 */
+  winsToSlot: number;
+  nextWinBonusPct: number;
+  lossShieldPct: number;
+  doubleNextWin: boolean;
+  /** 下一手加成摘要行（无加成时为空）。 */
+  bonusLine: string;
   betOptions: number[];
   betIndex: number;
   bet: number;
@@ -369,8 +390,14 @@ export interface EndView extends RunResult {
   extractionTotal?: number;
   /** 搜打撤模式：最近一次撤离或阵亡结算的三栏明细。 */
   extraction?: ExtractionSettlementView;
-  /** 赌坊模式：结算页摘要行（牌局手数、净收益与最终倍率）。 */
+  /** 赌坊模式：结算页摘要行（牌局手数、胜场、目标与最终倍率）。 */
   gambleSummary?: string;
+  /** 赌坊独立赌局：完成手数、最多手数、胜场、目标筹码与最终倍率（替换结算页左侧四列口径）。 */
+  gambleHands?: number;
+  gambleMaxHands?: number;
+  gambleWins?: number;
+  gambleGoal?: number;
+  gambleMult?: number;
   /** 牌组模式：结算页摘要行（攀登层数、胜场、金币与牌组张数）。 */
   deckSummary?: string;
   /** 牌组模式：结算时牌组张数（替换结算页的「最终等级」列）。 */
@@ -613,6 +640,20 @@ export class GameUI {
   private killText!: ReturnType<typeof makeText>;
   private soundBtn!: MiniButton;
   private skillSlots: SkillSlotRefs[] = [];
+  // 塔防模式的专属指挥面板：替代主角血条 / 技能栏，只展示核心、防御塔数量与建塔快捷键。
+  private playerPanel: Container | null = null;
+  private skillBar: Container | null = null;
+  private towerPanel = new Container();
+  private tdCoreFill?: Graphics;
+  private tdCoreText?: Text;
+  private tdTowerText?: Text;
+  private tdHintText?: Text;
+  // 玩法专属状态条（位于主角面板下方，按玩法显示连杀层数、携行估值、灵火生命或祝福层数）。
+  private modeMeterPanel = new Container();
+  private modeMeterLabel?: Text;
+  private modeMeterValue?: Text;
+  private modeMeterFill?: Graphics;
+  private modeMeterFillColor = 0;
   private buffStrip = new Container();
   private buffSeals = new Container();
   private buffTipLines: string[] = [];
@@ -745,7 +786,8 @@ export class GameUI {
   // 根据当前键位偏好刷新 HUD 技能键帽、背包/暂停/结算按钮、标题提示与底部操作文本。
   refreshControlLabels(prefs: ControlPrefs): void {
     this.reducedMotion = prefs.reducedMotion;
-    const labels = ['左键', keyLabel(prefs.keyBindings.q), keyLabel(prefs.keyBindings.e), keyLabel(prefs.keyBindings.dash)];
+    const autoKind = autoCombatMode(this.config.rules);
+    const labels = [autoKind ? '自动' : '左键', keyLabel(prefs.keyBindings.q), keyLabel(prefs.keyBindings.e), keyLabel(prefs.keyBindings.dash)];
     this.skillKeyTexts.forEach((text, index) => setText(text, labels[index] ?? ''));
     this.pauseKeyLabel = keyLabel(prefs.keyBindings.pause);
     this.muteKeyLabel = keyLabel(prefs.keyBindings.mute);
@@ -755,10 +797,7 @@ export class GameUI {
     if (this.pauseSoundBtn) this.pauseSoundBtn.setLabel(`${this.pauseMuted ? '音效：关闭' : '音效：开启'}  [${this.muteKeyLabel}]`);
     if (this.endSecondary) this.endSecondary.setSubLabel(this.pauseKeyLabel);
     if (this.hudHintText) {
-      setText(
-        this.hudHintText,
-        `WASD 移动 · 鼠标或触控瞄准 · 左键 普攻 · ${keyLabel(prefs.keyBindings.q)} 裂空斩 · ${keyLabel(prefs.keyBindings.e)} 焚天斩 · ${keyLabel(prefs.keyBindings.dash)} 闪避 · ${keyLabel(prefs.keyBindings.inventory)} 背包 · ${keyLabel(prefs.keyBindings.pause)} 暂停`,
-      );
+      setText(this.hudHintText, this.hudHintTextByMode(prefs));
     }
     this.rebuildTitleHints(prefs);
   }
@@ -766,17 +805,105 @@ export class GameUI {
   // 根据当前键位重建标题页底部的快捷键提示。
   private rebuildTitleHints(prefs: ControlPrefs): void {
     this.titleHintsRoot.removeChildren().forEach((child) => child.destroy({ children: true }));
-    const hints: Array<[string, string]> = [
-      ['WASD', '移动'],
-      ['鼠标', '瞄准'],
-      ['左键', '普攻'],
-      [keyLabel(prefs.keyBindings.q), '裂空斩'],
-      [keyLabel(prefs.keyBindings.e), '焚天斩'],
-      [keyLabel(prefs.keyBindings.dash), '闪避'],
-      [keyLabel(prefs.keyBindings.inventory), '背包'],
-      [keyLabel(prefs.keyBindings.pause), '暂停'],
-      [keyLabel(prefs.keyBindings.mute), '静音'],
-    ];
+    const rules = this.config.rules;
+    const autoKind = autoCombatMode(rules);
+    const pause = keyLabel(prefs.keyBindings.pause);
+    const inventory = keyLabel(prefs.keyBindings.inventory);
+    const q = keyLabel(prefs.keyBindings.q);
+    const e = keyLabel(prefs.keyBindings.e);
+    const dash = keyLabel(prefs.keyBindings.dash);
+    let hints: Array<[string, string]>;
+    if (this.isTowerDefenseMode()) {
+      hints = [
+        ['点击', '建塔'],
+        ['1-6', '切塔种'],
+        ['U', '升级'],
+        ['X', '出售'],
+        ['T', '索敌'],
+        ['N', '提前开波'],
+        ['Esc', '取消'],
+        [pause, '暂停'],
+      ];
+    } else if (this.isStandaloneGamble()) {
+      hints = [
+        ['← →', '选注'],
+        ['Enter', '发牌 / 确认'],
+        ['A', '要牌'],
+        ['D', '停牌'],
+        ['F', '翻倍'],
+        ['S', '收手'],
+        ['Esc', '兑现 / 离场'],
+      ];
+    } else if (rules.mode === 'deck' && isRuleGroupActive(rules, 'deck')) {
+      hints = [
+        ['点击 / 1-9', '出牌'],
+        ['A D', '切目标'],
+        ['空格', '结束回合'],
+        ['1-3', '选牌 / 升级'],
+        ['S', '跳过'],
+        ['R', '营地休息'],
+        [pause, '暂停'],
+      ];
+    } else if (rules.mode === 'bounty' && isRuleGroupActive(rules, 'extraction')) {
+      hints = [
+        ['WASD', '走位'],
+        ['左键', '普攻'],
+        ['F', '搜刮'],
+        ['G', '安全箱'],
+        [inventory, '背包'],
+        [pause, '暂停'],
+      ];
+    } else if (autoKind === 'survival') {
+      hints = [
+        ['WASD', '走位'],
+        ['自动', '射击'],
+        [q, '裂空斩'],
+        [e, '焚天斩'],
+        [dash, '闪避'],
+        [inventory, '背包'],
+        [pause, '暂停'],
+      ];
+    } else if (autoKind === 'horde') {
+      hints = [
+        ['WASD', '走位'],
+        ['自动', '挥砍'],
+        [q, '裂空斩'],
+        [e, '焚天斩'],
+        [dash, '闪避'],
+        [inventory, '背包'],
+        [pause, '暂停'],
+      ];
+    } else if (autoKind === 'escort') {
+      hints = [
+        ['WASD', '走位'],
+        ['贴近灵火', '自动射击'],
+        [q, '裂空斩'],
+        [e, '焚天斩'],
+        [dash, '闪避'],
+        [pause, '暂停'],
+      ];
+    } else if (autoKind === 'capture') {
+      hints = [
+        ['WASD', '走位'],
+        ['站进阵眼', '自动射击'],
+        [q, '裂空斩'],
+        [e, '焚天斩'],
+        [dash, '闪避'],
+        [pause, '暂停'],
+      ];
+    } else {
+      hints = [
+        ['WASD', '移动'],
+        ['鼠标', '瞄准'],
+        ['左键', '普攻'],
+        [q, '裂空斩'],
+        [e, '焚天斩'],
+        [dash, '闪避'],
+        [inventory, '背包'],
+        [pause, '暂停'],
+        [keyLabel(prefs.keyBindings.mute), '静音'],
+      ];
+    }
     let hx = 0;
     let hy = 0;
     for (const [key, label] of hints) {
@@ -791,12 +918,13 @@ export class GameUI {
     }
   }
 
-  // 按玩法口径格式化战绩进度：生存不展示伪波次，悬赏以契约份数表示，其余按波次。
+  // 按玩法口径格式化战绩进度：生存不展示伪波次，悬赏以契约份数表示，牌组按层数，独立赌局按完成手数，其余按波次。
   private formatProgress(wave: number): string {
     const mode = this.config.rules.mode;
     if (mode === 'survival') return '';
     if (mode === 'bounty') return `第 ${wave} 份契约`;
     if (mode === 'deck') return `第 ${wave} 层`;
+    if (mode === 'gamble' && isRuleGroupActive(this.config.rules, 'gamble')) return `完成 ${wave} 手`;
     return `第 ${wave} 波`;
   }
 
@@ -807,6 +935,8 @@ export class GameUI {
     this.levelupRoot.visible = false;
     this.choiceRoot.visible = false;
     this.gambleRoot.visible = false;
+    this.slotRoot.visible = false;
+    this.slotSignature = '';
     this.deckRoot.visible = false;
     this.inventoryRoot.visible = false;
     this.pauseRoot.visible = false;
@@ -858,6 +988,105 @@ export class GameUI {
     return `${this.config.waves[0]?.theme ?? ''} · 残余 0`;
   }
 
+  // 按玩法生成底部操作提示：塔防、赌局、牌组、搜打撤与自动普攻玩法各自展示专属操作，其余沿用战斗操作提示。
+  private hudHintTextByMode(prefs?: ControlPrefs): string {
+    const rules = this.config.rules;
+    const q = prefs ? keyLabel(prefs.keyBindings.q) : 'Q';
+    const e = prefs ? keyLabel(prefs.keyBindings.e) : 'E';
+    const dash = prefs ? keyLabel(prefs.keyBindings.dash) : '空格';
+    const inventory = prefs ? keyLabel(prefs.keyBindings.inventory) : 'B';
+    const pause = prefs ? keyLabel(prefs.keyBindings.pause) : 'Esc';
+    if (this.isTowerDefenseMode()) {
+      return '点空位建塔  ·  数字 1-6 切塔种  ·  U 升级  ·  X 出售  ·  T 索敌  ·  N 提前开波  ·  Esc 取消';
+    }
+    if (this.isStandaloneGamble()) {
+      return '← → 选注  ·  Enter 发牌 / 确认  ·  A 要牌（21 点锁定）  ·  D 停牌  ·  F 翻倍  ·  S 收手  ·  Esc 离场';
+    }
+    if (rules.mode === 'deck' && isRuleGroupActive(rules, 'deck')) {
+      return '点击 / 1-9 出牌  ·  A D 切目标  ·  空格 结束回合  ·  1-3 选牌  ·  S 跳过  ·  R 营地休息';
+    }
+    if (rules.mode === 'bounty' && isRuleGroupActive(rules, 'extraction')) {
+      return `WASD 移动  ·  左键 普攻  ·  ${q} 裂空斩  ·  ${e} 焚天斩  ·  ${dash} 闪避  ·  F 搜刮  ·  G 安全箱  ·  ${inventory} 背包`;
+    }
+    if (rules.mode === 'survival') {
+      return `自动射击  ·  WASD 走位  ·  ${q} 裂空斩  ·  ${e} 焚天斩  ·  ${dash} 闪避  ·  吃补给 / 躲弹幕  ·  ${pause} 暂停`;
+    }
+    if (rules.mode === 'standard' && isRuleGroupActive(rules, 'killRush')) {
+      return `WASD 走位自动挥砍  ·  按住左键可手动瞄准  ·  ${q} 裂空斩  ·  ${e} 焚天斩  ·  ${dash} 闪避  ·  保持连杀层数`;
+    }
+    if (rules.mode === 'escort') {
+      return `贴近灵火推车并自动射击  ·  ${q} 裂空斩  ·  ${e} 焚天斩  ·  ${dash} 闪避  ·  清掉近身敌人`;
+    }
+    if (rules.mode === 'capture') {
+      return `站进阵眼自动射击  ·  清空圈内敌人读条占领  ·  ${q} 裂空斩  ·  ${e} 焚天斩  ·  ${dash} 闪避`;
+    }
+    if (rules.mode === 'bossrush') {
+      return `WASD 走位  ·  左键 普攻  ·  ${q} / ${e} 技能  ·  ${dash} 闪避首领招式  ·  击杀首领后三选一祝福`;
+    }
+    if (rules.mode === 'gate') {
+      return `WASD 走位  ·  左键 普攻  ·  ${q} / ${e} 技能  ·  ${dash} 闪避  ·  清波后三选一命运之门`;
+    }
+    if (rules.mode === 'challenge') {
+      return `限时清波  ·  左键 普攻  ·  ${q} / ${e} 技能  ·  ${dash} 闪避  ·  保持连击少受伤冲击 S 级`;
+    }
+    if (rules.mode === 'endless') {
+      return `WASD 走位  ·  左键 普攻  ·  ${q} / ${e} 技能  ·  ${dash} 闪避  ·  轮回宝箱选择继续或撤离`;
+    }
+    return `WASD 移动  ·  鼠标瞄准  ·  左键 普攻  ·  ${q} 裂空斩  ·  ${e} 焚天斩  ·  ${dash} 闪避  ·  ${inventory} 背包  ·  ${pause} 暂停`;
+  }
+
+  // 是否塔防建造模式：守护核心玩法且启用自由建塔规则组与 lane / snake 路径。
+  private isTowerDefenseMode(): boolean {
+    const rules = this.config.rules;
+    if (rules.mode !== 'defense' || !isRuleGroupActive(rules, 'tower')) return false;
+    return rules.tower.path === 'lane' || rules.tower.path === 'snake';
+  }
+
+  // 构建塔防指挥面板：塔形徽记、核心生命条、防御塔数量与建塔快捷键提示，平时隐藏由 updateHud 按模式显隐。
+  private buildTowerHudPanel(hud: Container): void {
+    const panel = this.towerPanel;
+    panel.position.set(24, 16);
+    panel.visible = false;
+    const bg = new Graphics();
+    drawChamferPanel(bg, 388, 94, {
+      cut: 14,
+      fill: 0x08161a,
+      fillAlpha: 0.94,
+      line: COLORS.teal,
+      lineAlpha: 0.55,
+      accent: COLORS.gold,
+      accentAlpha: 0.85,
+    });
+    bg.circle(48, 47, 30).fill({ color: 0x071216, alpha: 0.96 });
+    bg.circle(48, 47, 30).stroke({ width: 2, color: COLORS.teal, alpha: 0.85 });
+    bg.circle(48, 47, 25).stroke({ width: 1, color: COLORS.gold, alpha: 0.28 });
+    panel.addChild(bg);
+    const emblem = makeText('塔', { size: 26, font: 'display', weight: 'bold', color: COLORS.teal, anchor: 0.5, shadow: true });
+    emblem.position.set(48, 47);
+    const title = makeText('塔防指挥所', { size: 19, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true });
+    title.position.set(92, 7);
+    const role = makeText('自由建塔 · 路径防守', { size: 11.5, color: COLORS.muted });
+    role.position.set(240, 13);
+    panel.addChild(emblem, title, role);
+    const coreBg = new Graphics();
+    coreBg.roundRect(92, 34, 280, 14, 4).fill({ color: 0x05070f, alpha: 0.92 });
+    coreBg.roundRect(92, 34, 280, 14, 4).stroke({ width: 1, color: COLORS.teal, alpha: 0.42 });
+    panel.addChild(coreBg);
+    this.tdCoreFill = new Graphics();
+    this.tdCoreFill.roundRect(0, 0, 276, 10, 3).fill(COLORS.teal);
+    this.tdCoreFill.position.set(94, 36);
+    panel.addChild(this.tdCoreFill);
+    this.tdCoreText = makeText('核心 0 / 0', { size: 11.5, weight: 'bold', color: COLORS.white, anchor: 0.5, stroke: 0x061012, strokeWidth: 3 });
+    this.tdCoreText.position.set(232, 41);
+    this.tdTowerText = makeText('防御塔 0 / 0', { size: 12, color: COLORS.bone });
+    this.tdTowerText.position.set(92, 53);
+    this.tdHintText = makeText('先占住第一个弯道，再逐步升级主力塔；N 可提前开波拿奖励', { size: 10.5, color: COLORS.muted });
+    this.tdHintText.position.set(32, 76);
+    setText(this.tdHintText, '先占住第一个弯道，再逐步升级主力塔；N 可提前开波拿奖励', 358);
+    panel.addChild(this.tdCoreText, this.tdTowerText, this.tdHintText);
+    hud.addChild(panel);
+  }
+
   // 构建顶部状态栏、技能栏、提示、播报与掉落消息列表。
   private buildHud(): void {
     const hud = this.hudRoot;
@@ -872,8 +1101,9 @@ export class GameUI {
     this.hurtOverlay.alpha = 0;
     hud.addChild(this.hurtOverlay);
 
-    // 左上角角色面板
+    // 左上角角色面板（塔防模式隐藏，改由下方塔防指挥面板接管同一位置）
     const playerPanel = new Container();
+    this.playerPanel = playerPanel;
     playerPanel.position.set(24, 16);
     const pp = new Graphics();
     drawChamferPanel(pp, 388, 94, {
@@ -944,6 +1174,34 @@ export class GameUI {
     this.powerText.position.set(372, 72);
     playerPanel.addChild(this.powerText);
     hud.addChild(playerPanel);
+    this.buildTowerHudPanel(hud);
+    // 玩法专属状态条：放在主角面板下方，用于展示连杀层数、携行估值、灵火生命或祝福层数。
+    const meter = this.modeMeterPanel;
+    meter.position.set(24, 118);
+    meter.visible = false;
+    const mbg = new Graphics();
+    drawChamferPanel(mbg, 388, 40, {
+      cut: 10,
+      fill: 0x0a101e,
+      fillAlpha: 0.9,
+      line: COLORS.gold,
+      lineAlpha: 0.3,
+      accent: COLORS.teal,
+      accentAlpha: 0.45,
+    });
+    mbg.roundRect(18, 27, 352, 7, 3.5).fill({ color: 0x05070f, alpha: 0.94 });
+    mbg.roundRect(18, 27, 352, 7, 3.5).stroke({ width: 1, color: COLORS.gold, alpha: 0.2 });
+    meter.addChild(mbg);
+    this.modeMeterLabel = makeText('状态', { size: 11.5, color: COLORS.gold, weight: 'bold' });
+    this.modeMeterLabel.position.set(18, 5);
+    this.modeMeterValue = makeText('', { size: 11.5, color: COLORS.bone, weight: 'bold', anchor: [1, 0] });
+    this.modeMeterValue.position.set(370, 5);
+    meter.addChild(this.modeMeterLabel, this.modeMeterValue);
+    this.modeMeterFill = new Graphics();
+    this.modeMeterFill.roundRect(0, 0, 346, 3, 1.5).fill(COLORS.goldBright);
+    this.modeMeterFill.position.set(21, 29);
+    meter.addChild(this.modeMeterFill);
+    hud.addChild(meter);
 
     this.buffStrip.position.set(36, 126);
     this.buffStrip.eventMode = 'static';
@@ -992,7 +1250,9 @@ export class GameUI {
     this.waveFill.roundRect(0, 0, 330, 3, 1.5).fill(COLORS.gold);
     this.waveFill.position.set(69, 57.5);
     this.wavePanel.addChild(this.waveFill);
-    this.waveBadgeGlyph = makeText(mode.glyph, { size: 22, font: 'display', color: COLORS.goldBright, weight: 'bold', anchor: 0.5, shadow: true });
+    // 顶部徽记使用各玩法主题色，快速区分波次远征、生存、占点、赌坊与牌组等玩法。
+    const modeAccent = /^#[0-9a-fA-F]{6}$/.test(mode.accent) ? Number.parseInt(mode.accent.slice(1), 16) : COLORS.goldBright;
+    this.waveBadgeGlyph = makeText(mode.glyph, { size: 22, font: 'display', color: modeAccent, weight: 'bold', anchor: 0.5, shadow: true });
     this.waveBadgeGlyph.position.set(38, 36);
     this.waveTitle = makeText(this.objectiveTitleSeed(), { size: 18, font: 'display', color: COLORS.goldBright, weight: 'bold', anchor: 0.5, shadow: true });
     this.waveTitle.position.set(234, 12);
@@ -1067,11 +1327,12 @@ export class GameUI {
     resPanel.addChild(this.hudBagBtn.view, this.soundBtn.view, pauseBtn.view);
     hud.addChild(resPanel);
 
-    // 底部技能栏
+    // 底部技能栏（塔防模式隐藏）
     const skillBar = new Container();
+    this.skillBar = skillBar;
     skillBar.position.set(720, 754);
     const slotDefs = [
-      { glyph: '斩', color: COLORS.emberBright, key: '左键', cd: false },
+      { glyph: '斩', color: COLORS.emberBright, key: autoCombatMode(this.config.rules) ? '自动' : '左键', cd: false },
       { glyph: '旋', color: COLORS.goldBright, key: 'Q', cd: true },
       { glyph: '焰', color: COLORS.ember, key: 'E', cd: true },
       { glyph: '闪', color: COLORS.ice, key: '空格', cd: true },
@@ -1117,7 +1378,7 @@ export class GameUI {
     });
     hud.addChild(skillBar);
 
-    this.hudHintText = makeText('WASD 移动  ·  鼠标瞄准  ·  左键 普攻  ·  Q 裂空斩  ·  E 焚天斩  ·  Space 闪避  ·  B 背包', {
+    this.hudHintText = makeText(this.hudHintTextByMode(), {
       size: 12,
       color: COLORS.muted,
       anchor: [0, 0.5],
@@ -1995,7 +2256,7 @@ export class GameUI {
   // 构建顶部中央的老虎机浮动面板（三格符号、标题、摘要与滚动进度条），默认隐藏。
   private buildSlotOverlay(): void {
     const root = this.slotRoot;
-    root.position.set(720 - 260, 106);
+    root.position.set(720 - 260, 14);
     root.visible = false;
     const bg = new Graphics();
     drawChamferPanel(bg, 520, 64, {
@@ -2025,7 +2286,8 @@ export class GameUI {
     this.slotDetail.position.set(184, 30);
     this.slotProgressG.position.set(16, 57);
     root.addChild(this.slotTitle, this.slotDetail, this.slotProgressG);
-    this.hudRoot.addChild(root);
+    // 老虎机浮层挂在赌桌之上、其余弹窗之下，独立赌局隐藏 HUD 时仍能显示滚动与结算结果。
+    this.root.addChildAt(root, this.root.getChildIndex(this.gambleRoot) + 1);
   }
 
   // 更新老虎机浮动面板：滚动时轮换符号并显示进度条，定格后展示最终符号、标题与效果摘要。
@@ -2064,48 +2326,101 @@ export class GameUI {
     }
   }
 
-  // 构建命运赌坊 21 点赌桌的静态外壳（暗幕与柔光），内容区在每次状态变化时重建。
+  // 是否独立 21 点赌局（玩法为 gamble 且赌坊规则组启用）：隐藏竞技场 HUD，由全屏赌桌界面独占。
+  private isStandaloneGamble(): boolean {
+    return this.config.rules.mode === 'gamble' && isRuleGroupActive(this.config.rules, 'gamble');
+  }
+
+  // 构建命运赌坊赌桌外壳（全屏深色背景与桌面柔光），内容区在每次状态变化时重建。
   private buildGamble(): void {
     const root = this.gambleRoot;
     const back = new Graphics();
-    back.rect(0, 0, W, H).fill({ color: 0x04060d, alpha: 0.84 });
+    // 独立赌局使用不透明幕布彻底遮住竞技场；旧版赌坊关闭规则组时退化为波次战斗，不会走到该界面。
+    back.rect(0, 0, W, H).fill({ color: 0x05090a, alpha: 1 });
+    // 赌场桌外环境：深绿墙面顶光与两侧暗角，避免纯黑大屏单调。
+    back.rect(0, 0, W, 118).fill({ color: 0x0b1a16, alpha: 0.9 });
+    back.rect(0, H - 70, W, 70).fill({ color: 0x08120f, alpha: 0.95 });
+    back.rect(0, 118, 18, H - 188).fill({ color: 0x020504, alpha: 0.65 });
+    back.rect(W - 18, 118, 18, H - 188).fill({ color: 0x020504, alpha: 0.65 });
     root.addChild(back);
-    const glow = makeGlowSprite(this.textures.glow, 0xffcf5c, 8, 0.08);
+    const glow = makeGlowSprite(this.textures.glow, 0xffcf5c, 10, 0.075);
     glow.position.set(720, 450);
     root.addChild(glow);
     root.addChild(this.gambleContent);
   }
 
-  // 显示 21 点赌桌：按视图重建牌面、点数、结果与操作按钮，并绑定命令回调。
+  // 显示 21 点赌桌：按视图重建牌面、目标进度、点数、结果与操作按钮，并绑定命令回调。
   showGambleTable(view: GambleTableView, onAction: (cmd: string) => void): void {
     this.gamblePick = onAction;
     this.gambleContent.removeChildren().forEach((child) => child.destroy({ children: true }));
     this.rebuildGambleTable(view);
-    // 赌桌出现时收起中央播报，避免与牌桌标题重叠。
+    // 赌桌出现时收起中央播报并隐藏竞技场 HUD，避免与牌桌标题、资源行重叠。
     this.announceRoot.visible = false;
+    if (this.isStandaloneGamble()) this.hudRoot.visible = false;
     this.gambleRoot.visible = true;
   }
 
-  // 关闭 21 点赌桌。
+  // 关闭 21 点赌桌：隐藏全屏赌桌与老虎机浮层；独立赌局随后由结算页 / 标题页接管显隐。
   hideGambleTable(): void {
     this.gambleRoot.visible = false;
     this.gamblePick = null;
+    this.slotRoot.visible = false;
+    this.slotSignature = '';
+    if (this.isStandaloneGamble() && !this.endRoot.visible && !this.titleRoot.visible) {
+      this.hudRoot.visible = true;
+    }
   }
 
-  // 重建赌桌内容：标题与资源行、庄家 / 玩家牌面、点数与结果横幅、押注档位或操作按钮与底部提示。
+  // 重建独立赌桌内容：全屏赌场顶栏、目标进度条、墨绿台呢上的庄家 / 玩家牌面、结果横幅、操作按钮与规则提示。
   private rebuildGambleTable(view: GambleTableView): void {
     const content = this.gambleContent;
     const pick = (cmd: string): void => {
       this.gamblePick?.(cmd);
     };
-    const panelLeft = 250;
-    const panelTop = 150;
-    const panelW = 940;
-    const panelH = 590;
+    const panelLeft = 160;
+    const panelTop = 112;
+    const panelW = 1120;
+    const panelH = 552;
+
+    // 顶栏左侧：赌桌名与副标题；右侧：筹码 / 目标与手数 / 胜场 / 倍率。
+    const title = makeText('命运赌坊 · 二十一点', { size: 30, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true, letterSpacing: 3 });
+    title.position.set(56, 24);
+    content.addChild(title);
+    const subTitle = makeText(view.teaching ? '新手教学桌 · 免费演示' : '独立 21 点赌局 · 筹码达标即可兑现离场', { size: 13, color: COLORS.muted });
+    subTitle.position.set(58, 66);
+    content.addChild(subTitle);
+    if (view.teaching) {
+      const badge = new Graphics();
+      badge.roundRect(386, 30, 76, 26, 8).fill({ color: 0xffcf5c, alpha: 0.18 });
+      badge.roundRect(386, 30, 76, 26, 8).stroke({ width: 1.2, color: 0xffcf5c, alpha: 0.75 });
+      const badgeText = makeText('教学局', { size: 13, weight: 'bold', color: 0xffe6a8, anchor: 0.5 });
+      badgeText.position.set(424, 43);
+      content.addChild(badge, badgeText);
+    }
+    const bankroll = makeText(`筹码 ${formatNumber(view.gold)} / 目标 ${formatNumber(view.goal)}`, {
+      size: 22,
+      font: 'display',
+      weight: 'bold',
+      color: view.gold >= view.goal ? 0x9be36b : COLORS.goldBright,
+      anchor: [1, 0],
+      shadow: true,
+    });
+    bankroll.position.set(1384, 22);
+    content.addChild(bankroll);
+    const statLine = makeText(`第 ${Math.min(view.maxHands, view.hands + 1)} / ${view.maxHands} 手 · 胜场 ${view.wins} · 倍率 ×${view.mult.toFixed(1)}`, {
+      size: 14,
+      weight: 'bold',
+      color: COLORS.gold,
+      anchor: [1, 0],
+    });
+    statLine.position.set(1384, 60);
+    content.addChild(statLine);
+
+    // 主牌桌面板：金色切角外框 + 墨绿台呢 + 内层金线。
     const panel = new Graphics();
     drawChamferPanel(panel, panelW, panelH, {
-      cut: 18,
-      fill: 0x0a1713,
+      cut: 20,
+      fill: 0x081712,
       fillAlpha: 0.98,
       line: 0xffcf5c,
       lineAlpha: 0.72,
@@ -2115,37 +2430,53 @@ export class GameUI {
     });
     panel.position.set(panelLeft, panelTop);
     content.addChild(panel);
-    // 墨绿台呢与金色内框
+    const feltTop = panelTop + 68;
+    const feltH = 346;
     const felt = new Graphics();
-    felt.roundRect(panelLeft + 22, panelTop + 86, panelW - 44, 400, 16).fill({ color: 0x0c2a22, alpha: 0.94 });
-    felt.roundRect(panelLeft + 22, panelTop + 86, panelW - 44, 400, 16).stroke({ width: 1.5, color: 0x2f8f6f, alpha: 0.55 });
-    felt.roundRect(panelLeft + 30, panelTop + 94, panelW - 60, 384, 12).stroke({ width: 1, color: 0xffcf5c, alpha: 0.16 });
+    felt.roundRect(panelLeft + 18, feltTop, panelW - 36, feltH, 18).fill({ color: 0x0b2f27, alpha: 0.96 });
+    felt.roundRect(panelLeft + 18, feltTop, panelW - 36, feltH, 18).stroke({ width: 1.6, color: 0x2f8f6f, alpha: 0.6 });
+    felt.roundRect(panelLeft + 27, feltTop + 9, panelW - 54, feltH - 18, 12).stroke({ width: 1, color: 0xffcf5c, alpha: 0.16 });
+    // 台呢中央淡金圆环装饰，强调赌桌桌面感。
+    felt.circle(720, feltTop + feltH / 2, 150).stroke({ width: 1.2, color: 0xffcf5c, alpha: 0.06 });
+    felt.circle(720, feltTop + feltH / 2, 108).stroke({ width: 1, color: 0xffcf5c, alpha: 0.05 });
     content.addChild(felt);
 
-    // 标题行：赌桌名、教学局徽标、筹码 / 倍率 / 波次与说明行
-    const title = makeText('命运赌坊 · 21 点', { size: 24, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true, letterSpacing: 2 });
-    title.position.set(panelLeft + 32, panelTop + 18);
-    content.addChild(title);
-    if (view.teaching) {
-      const badge = new Graphics();
-      badge.roundRect(panelLeft + 288, panelTop + 23, 76, 26, 8).fill({ color: 0xffcf5c, alpha: 0.18 });
-      badge.roundRect(panelLeft + 288, panelTop + 23, 76, 26, 8).stroke({ width: 1.2, color: 0xffcf5c, alpha: 0.75 });
-      const badgeText = makeText('教学局', { size: 13, weight: 'bold', color: 0xffe6a8, anchor: 0.5 });
-      badgeText.position.set(panelLeft + 326, panelTop + 36);
-      content.addChild(badge, badgeText);
-    }
-    const res = makeText(`筹码 ${formatNumber(view.gold)}   倍率 ×${view.mult.toFixed(1)}   第 ${view.wave} 波`, { size: 15, weight: 'bold', color: COLORS.gold, anchor: [1, 0] });
-    res.position.set(panelLeft + panelW - 32, panelTop + 24);
-    content.addChild(res);
-    const intro = makeText(view.introLine, { size: 12, color: COLORS.muted });
-    intro.position.set(panelLeft + 32, panelTop + 54);
-    setText(intro, view.introLine, panelW - 64);
+    // 说明行、目标进度条与老虎机胜场进度。
+    const intro = makeText(view.introLine, { size: 13, color: COLORS.bone });
+    intro.position.set(panelLeft + 26, panelTop + 13);
+    setText(intro, view.introLine, panelW - 52);
     content.addChild(intro);
+    const progressX = panelLeft + 26;
+    const progressY = panelTop + 42;
+    const barW = 520;
+    const ratio = clamp(view.gold / Math.max(1, view.goal), 0, 1);
+    const bar = new Graphics();
+    bar.roundRect(progressX, progressY, barW, 10, 5).fill({ color: 0x12271f, alpha: 0.95 });
+    if (ratio > 0) {
+      bar.roundRect(progressX, progressY, Math.max(10, barW * ratio), 10, 5).fill({ color: ratio >= 1 ? 0x6fe08a : 0xffcf5c, alpha: 0.95 });
+    }
+    bar.roundRect(progressX, progressY, barW, 10, 5).stroke({ width: 1, color: 0xffcf5c, alpha: 0.35 });
+    content.addChild(bar);
+    const goalLabel = makeText(ratio >= 1 ? '已达成目标 · 结算后可兑现离场' : `目标进度 ${Math.round(ratio * 100)}%`, {
+      size: 12,
+      weight: 'bold',
+      color: ratio >= 1 ? 0x9be36b : COLORS.gold,
+    });
+    goalLabel.position.set(progressX + barW + 12, progressY - 2);
+    content.addChild(goalLabel);
+    const slotLine = makeText(`老虎机 ${view.teaching ? '—' : `${view.wins} 胜 · 再胜 ${view.winsToSlot} 场触发`}`, {
+      size: 12,
+      weight: 'bold',
+      color: 0xc58bff,
+      anchor: [1, 0],
+    });
+    slotLine.position.set(panelLeft + panelW - 26, progressY - 2);
+    content.addChild(slotLine);
 
-    // 牌面绘制：明牌为象牙白底 + 点数花色，暗牌为墨绿底金色「赌」字
-    const cardW = 76;
-    const cardH = 108;
-    const cardGap = 12;
+    // 牌面绘制：明牌为象牙白底 + 点数花色，暗牌为墨绿底金色「赌」字。
+    const cardW = 74;
+    const cardH = 104;
+    const cardGap = 10;
     const drawCard = (card: GambleCardView, x: number, y: number): void => {
       const root = new Container();
       root.position.set(x, y);
@@ -2155,7 +2486,7 @@ export class GameUI {
         g.roundRect(0, 0, cardW, cardH, 10).stroke({ width: 2, color: 0xffcf5c, alpha: 0.75 });
         g.roundRect(6, 6, cardW - 12, cardH - 12, 7).stroke({ width: 1, color: 0xffcf5c, alpha: 0.35 });
         root.addChild(g);
-        const mark = makeText('赌', { size: 30, font: 'display', weight: 'bold', color: 0xffcf5c, anchor: 0.5 });
+        const mark = makeText('赌', { size: 28, font: 'display', weight: 'bold', color: 0xffcf5c, anchor: 0.5 });
         mark.position.set(cardW / 2, cardH / 2);
         mark.alpha = 0.8;
         root.addChild(mark);
@@ -2164,11 +2495,11 @@ export class GameUI {
         g.roundRect(0, 0, cardW, cardH, 10).fill(0xf7f0e2);
         g.roundRect(0, 0, cardW, cardH, 10).stroke({ width: 2, color: 0xffcf5c, alpha: 0.6 });
         root.addChild(g);
-        const rank = makeText(card.rank, { size: 22, weight: 'bold', color: ink });
-        rank.position.set(8, 6);
-        const suit = makeText(card.suit, { size: 34, color: ink, anchor: 0.5 });
+        const rank = makeText(card.rank, { size: 21, weight: 'bold', color: ink });
+        rank.position.set(8, 5);
+        const suit = makeText(card.suit, { size: 32, color: ink, anchor: 0.5 });
         suit.position.set(cardW / 2, cardH / 2 + 4);
-        const suitSmall = makeText(card.suit, { size: 15, color: ink, anchor: [1, 1] });
+        const suitSmall = makeText(card.suit, { size: 14, color: ink, anchor: [1, 1] });
         suitSmall.position.set(cardW - 8, cardH - 6);
         root.addChild(rank, suit, suitSmall);
       }
@@ -2181,7 +2512,7 @@ export class GameUI {
       cards.forEach((card, index) => drawCard(card, startX + index * (cardW + cardGap), y));
     };
 
-    // 庄家区：未发牌显示等待，玩家阶段只亮明牌点数
+    // 庄家区：未发牌显示等待，玩家阶段只亮明牌点数。
     const dealerLabel = makeText(
       view.dealerCards.length === 0
         ? '庄家 · 等待发牌'
@@ -2190,20 +2521,22 @@ export class GameUI {
           : `庄家 · ${view.dealerValue} 点${view.dealerCards.length > 2 ? '（补牌后）' : ''}`,
       { size: 14, weight: 'bold', color: COLORS.gold },
     );
-    dealerLabel.position.set(panelLeft + 40, panelTop + 98);
+    dealerLabel.position.set(panelLeft + 40, feltTop + 10);
     content.addChild(dealerLabel);
-    drawHand(view.dealerCards, panelTop + 110);
+    drawHand(view.dealerCards, feltTop + 26);
 
-    // 中央信息区：押注提示 / 出牌提示 / 结果标题与说明
+    // 中央信息区：押注提示 / 出牌提示 / 结果标题与说明。
     let bannerTitle = '';
     let bannerSub = '';
     let bannerColor: number = COLORS.goldBright;
     if (view.phase === 'bet') {
       bannerTitle = '请选择押注档位';
-      bannerSub = '庄家 17 点停牌 · 黑杰克 3× · 普通胜 2× · 平局退注 · 落败或爆牌失去押注';
+      bannerSub = `第 ${Math.min(view.maxHands, view.hands + 1)} 手 · 庄家 17 点停牌 · 黑杰克 3× · 普通胜 2× · 平局退注 · 落败或爆牌失去押注`;
     } else if (view.phase === 'player') {
-      bannerTitle = view.canHit ? '要牌，还是停牌？' : '21 点！停牌赢面最大';
-      bannerSub = `你 ${view.playerValue} 点 · 庄家明牌 ${view.dealerValue} 点 · 本手押注 ${view.stake} · 当前倍率 ×${view.mult.toFixed(1)}`;
+      bannerTitle = view.canHit ? '要牌，还是停牌？' : '21 点！要牌已锁定，停牌赢面最大';
+      bannerSub = view.canHit
+        ? `你 ${view.playerValue} 点 · 庄家明牌 ${view.dealerValue} 点 · 本手押注 ${view.stake} · 当前倍率 ×${view.mult.toFixed(1)}`
+        : `你 ${view.playerValue} 点 · 庄家明牌 ${view.dealerValue} 点 · 已达 21 点无法继续要牌 · 本手押注 ${view.stake}`;
     } else {
       bannerTitle = view.resultTitle;
       bannerSub = view.resultDetail;
@@ -2215,7 +2548,7 @@ export class GameUI {
             : 0xff8a7a;
     }
     const banner = makeText(bannerTitle, {
-      size: view.phase === 'result' ? 34 : 26,
+      size: view.phase === 'result' ? 34 : 25,
       font: 'display',
       weight: 'bold',
       color: bannerColor,
@@ -2224,23 +2557,28 @@ export class GameUI {
       stroke: 0x06110d,
       strokeWidth: 5,
     });
-    banner.position.set(720, panelTop + 242);
+    banner.position.set(720, feltTop + 172);
     const bannerDetail = makeText(bannerSub, { size: 13, color: COLORS.bone, anchor: 0.5 });
-    bannerDetail.position.set(720, panelTop + 278);
-    setText(bannerDetail, bannerSub, 760);
+    bannerDetail.position.set(720, feltTop + 206);
+    setText(bannerDetail, bannerSub, 900);
     content.addChild(banner, bannerDetail);
 
-    // 玩家区
-    const playerLabel = makeText(view.playerCards.length === 0 ? '你 · 等待发牌' : `你 · ${view.playerValue} 点 · 押注 ${view.stake}`, {
-      size: 14,
-      weight: 'bold',
-      color: 0x9be36b,
-    });
-    playerLabel.position.set(panelLeft + 40, panelTop + 296);
+    // 玩家区。
+    const playerLabel = makeText(
+      view.playerCards.length === 0
+        ? '你 · 等待发牌'
+        : `你 · ${view.playerValue} 点 · 押注 ${view.stake}${view.phase === 'player' && !view.canHit ? ' · 已封顶' : ''}`,
+      {
+        size: 14,
+        weight: 'bold',
+        color: 0x9be36b,
+      },
+    );
+    playerLabel.position.set(panelLeft + 40, feltTop + 232);
     content.addChild(playerLabel);
-    drawHand(view.playerCards, panelTop + 304);
+    drawHand(view.playerCards, feltTop + 248);
 
-    // 控制区：按阶段生成按钮（押注档位 + 发牌 + 跳过 / 要牌 · 停牌 · 翻倍 · 收手 / 结果选项）
+    // 控制区：按阶段生成按钮（押注档位 + 发牌 + 离场 / 要牌 · 停牌 · 翻倍 · 收手 / 结果选项）。
     const buttons: Array<{ button: ReturnType<typeof makeButton>; width: number }> = [];
     const addButton = (
       label: string,
@@ -2248,7 +2586,7 @@ export class GameUI {
       onClick: () => void,
       options: { primary?: boolean; subLabel?: string; disabled?: boolean } = {},
     ): void => {
-      const button = makeButton({ label, width, height: 44, fontSize: 15, primary: options.primary, subLabel: options.subLabel, onClick });
+      const button = makeButton({ label, width, height: 46, fontSize: 15, primary: options.primary, subLabel: options.subLabel, onClick });
       if (options.disabled) button.setEnabled(false);
       buttons.push({ button, width });
     };
@@ -2256,30 +2594,40 @@ export class GameUI {
       view.betOptions.forEach((amount, index) => {
         addButton(`押 ${amount}`, 108, () => pick(`bet:${index}`), { primary: index === view.betIndex });
       });
-      addButton(`发牌 · 押 ${view.bet}`, 156, () => pick('deal'), { primary: true, subLabel: 'Enter', disabled: view.betOptions.length === 0 });
-      addButton('跳过赌局', 140, () => pick('skip'), { subLabel: 'Esc' });
+      addButton(`发牌 · 押 ${view.bet}`, 168, () => pick('deal'), { primary: true, subLabel: 'Enter', disabled: view.betOptions.length === 0 });
+      addButton(view.gold >= view.goal ? '兑现离场' : '提前离场', 140, () => pick('leave'), { subLabel: 'Esc' });
     } else if (view.phase === 'player') {
-      addButton('要牌', 140, () => pick('hit'), { primary: true, subLabel: 'A', disabled: !view.canHit });
-      addButton('停牌', 140, () => pick('stand'), { subLabel: 'D' });
+      addButton('要牌', 140, () => pick('hit'), { primary: view.canHit, subLabel: view.canHit ? 'A' : '已锁定', disabled: !view.canHit });
+      addButton('停牌', 140, () => pick('stand'), { primary: !view.canHit, subLabel: 'D' });
       addButton('翻倍', 150, () => pick('double'), { subLabel: 'F', disabled: !view.canDouble });
       addButton(`收手 ×${view.surrenderRate.toFixed(2)}`, 180, () => pick('surrender'), { subLabel: 'S', disabled: !view.canSurrender });
     } else {
       view.options.forEach((option, index) => {
         const focused = index === view.optionIndex;
-        addButton(option.label, option.id === 'continue' ? 260 : 180, () => pick(option.id), { primary: focused, subLabel: focused ? 'Enter' : undefined });
+        const width = option.id === 'continue' || option.id === 'cashout' ? 280 : 180;
+        addButton(option.label, width, () => pick(option.id), { primary: focused, subLabel: focused ? 'Enter' : undefined });
       });
     }
     const gap = 12;
     const totalWidth = buttons.reduce((sum, item) => sum + item.width, 0) + Math.max(0, buttons.length - 1) * gap;
     let cursorX = 720 - totalWidth / 2;
     for (const item of buttons) {
-      item.button.view.position.set(cursorX, panelTop + 500);
+      item.button.view.position.set(cursorX, panelTop + 438);
       content.addChild(item.button.view);
       cursorX += item.width + gap;
     }
     const hint = makeText(view.hint, { size: 12, color: COLORS.muted, anchor: 0.5 });
-    hint.position.set(720, panelTop + 558);
+    hint.position.set(720, panelTop + 510);
     content.addChild(hint);
+
+    // 面板外底部固定规则提示，便于玩家随时确认庄家停牌线与 21 点锁定规则。
+    const footer = makeText('庄家 17 点停牌 · 黑杰克 3× · 普通胜 2× · 平局退注 · 收手按点数分档返还 · 21 点后自动锁定要牌 · 每场胜利推进老虎机', {
+      size: 12,
+      color: COLORS.dim,
+      anchor: 0.5,
+    });
+    footer.position.set(720, panelTop + panelH + 28);
+    content.addChild(footer);
   }
 
   // 构建尖塔牌组面板的静态外壳（深色暗幕与暖金柔光），内容区在每次状态变化时重建。
@@ -3839,6 +4187,12 @@ export class GameUI {
   // 显示结算界面，区分胜利与失败并展示新纪录提示。
   showEnd(view: EndView): void {
     this.endRoot.visible = true;
+    // 独立赌局结算时保持竞技场 HUD 隐藏，避免结算面板下方透出波次与技能栏。
+    if (this.isStandaloneGamble()) {
+      this.hudRoot.visible = false;
+      this.slotRoot.visible = false;
+      this.slotSignature = '';
+    }
     const meta = this.config.meta;
     // 挑战超时使用专用标题与副标题，让超时与角色倒下在结算页一眼可辨。
     const timeout = Boolean(view.challengeTimeout);
@@ -3897,23 +4251,40 @@ export class GameUI {
       firstLabel = '攀登层数';
       const deckTotal = Math.max(1, Math.round(rules.deck.floors));
       firstValue = view.victory ? `${deckTotal} / ${deckTotal}` : `第 ${Math.min(view.wave, deckTotal)} / ${deckTotal} 层`;
+    } else if (mode === 'gamble' && view.gambleHands !== undefined) {
+      // 独立赌局：首项统计为完成手数，其余列改为胜场、目标筹码、最终筹码与最终倍率。
+      firstLabel = '完成手数';
+      const gambleMax = Math.max(1, view.gambleMaxHands ?? rules.gamble.runMaxHands);
+      firstValue = `${view.gambleHands} / ${gambleMax} 手`;
     }
-    // 牌组模式把「最终等级 / 击杀 / 装备战力」换成牌组张数 / 战斗胜场 / 遗物层数，其余玩法恢复默认列名。
+    // 牌组模式把「最终等级 / 击杀 / 装备战力」换成牌组张数 / 战斗胜场 / 遗物层数；独立赌局换成胜场 / 目标 / 最终筹码 / 倍率。
     const deckMode = mode === 'deck';
-    const statLabels = deckMode
-      ? [firstLabel, '牌组张数', '战斗胜场', '获得金币', '遗物层数', '征战用时']
-      : [firstLabel, '最终等级', '击杀怪物', '获得金币', '装备战力', '征战用时'];
+    const gambleMode = mode === 'gamble' && view.gambleHands !== undefined;
+    const statLabels = gambleMode
+      ? [firstLabel, '胜场', '目标筹码', '最终筹码', '最终倍率', '赌局用时']
+      : deckMode
+        ? [firstLabel, '牌组张数', '战斗胜场', '获得金币', '遗物层数', '征战用时']
+        : [firstLabel, '最终等级', '击杀怪物', '获得金币', '装备战力', '征战用时'];
     statLabels.forEach((label, index) => {
       if (this.endStatLabels[index]) setText(this.endStatLabels[index], label);
     });
-    const values = [
-      firstValue,
-      deckMode ? `${view.deckSize ?? 0} 张` : `Lv.${view.level}`,
-      formatNumber(view.kills),
-      formatNumber(view.gold),
-      deckMode ? `${view.deckRelics ?? 0} 层` : formatNumber(view.power),
-      formatTime(view.time),
-    ];
+    const values = gambleMode
+      ? [
+          firstValue,
+          `${view.gambleWins ?? 0} 场`,
+          formatNumber(view.gambleGoal ?? Math.max(1, rules.gamble.runGoalChips)),
+          formatNumber(view.gold),
+          `×${(view.gambleMult ?? 1).toFixed(1)}`,
+          formatTime(view.time),
+        ]
+      : [
+          firstValue,
+          deckMode ? `${view.deckSize ?? 0} 张` : `Lv.${view.level}`,
+          formatNumber(view.kills),
+          formatNumber(view.gold),
+          deckMode ? `${view.deckRelics ?? 0} 层` : formatNumber(view.power),
+          formatTime(view.time),
+        ];
     values.forEach((value, index) => setText(this.endStats[index], value));
     const seedLine = view.daily ? `每日挑战 ${view.daily} · 种子 ${view.seed ?? ''}` : view.seed ? `种子 ${view.seed}` : '';
     const isDaily = Boolean(view.daily);
@@ -4117,6 +4488,8 @@ export class GameUI {
     this.levelupRoot.visible = false;
     this.choiceRoot.visible = false;
     this.gambleRoot.visible = false;
+    this.slotRoot.visible = false;
+    this.slotSignature = '';
     this.gamblePick = null;
     this.deckRoot.visible = false;
     this.deckPick = null;
@@ -4129,6 +4502,38 @@ export class GameUI {
 
   // 根据每帧状态刷新 HUD 的数值、血条、技能冷却与首领血条。
   updateHud(state: HudState): void {
+    // 塔防模式切换左上角面板与底部技能栏：隐藏主角血条 / 技能键，改为指挥面板展示核心与塔数。
+    const towerMode = this.isTowerDefenseMode();
+    if (this.playerPanel) this.playerPanel.visible = !towerMode;
+    if (this.skillBar) this.skillBar.visible = !towerMode;
+    if (this.hudBagBtn) this.hudBagBtn.view.visible = !towerMode;
+    this.towerPanel.visible = towerMode;
+    // 玩法状态条按需显示：有状态数据且非塔防模式时展示，并把恩赐条下移避免重叠。
+    const meter = state.modeMeter;
+    const showMeter = Boolean(meter) && !towerMode;
+    this.modeMeterPanel.visible = showMeter;
+    if (showMeter && meter) {
+      if (this.modeMeterLabel) setText(this.modeMeterLabel, meter.label);
+      if (this.modeMeterValue) setText(this.modeMeterValue, meter.value, 270);
+      if (this.modeMeterFill) {
+        if (this.modeMeterFillColor !== meter.color) {
+          this.modeMeterFillColor = meter.color;
+          this.modeMeterFill.clear();
+          this.modeMeterFill.roundRect(0, 0, 346, 3, 1.5).fill(meter.color);
+        }
+        this.modeMeterFill.scale.x = clamp(meter.ratio, 0.001, 1);
+      }
+    }
+    if (this.buffStrip) this.buffStrip.position.set(36, showMeter ? 166 : 126);
+    if (towerMode) {
+      const info = state.towerHud;
+      if (info) {
+        const ratio = clamp(info.coreHp / Math.max(1, info.coreMaxHp), 0, 1);
+        if (this.tdCoreText) setText(this.tdCoreText, `核心 ${Math.ceil(info.coreHp)} / ${Math.round(info.coreMaxHp)}`);
+        if (this.tdCoreFill) this.tdCoreFill.scale.x = clamp(ratio, 0.001, 1);
+        if (this.tdTowerText) setText(this.tdTowerText, `防御塔 ${info.towers} / ${info.spots} · 第 ${state.wave} / ${state.totalWaves} 波 · 残余 ${state.remaining}`);
+      }
+    }
     setText(this.levelText, String(state.level));
     setText(this.hpText, `${Math.max(0, Math.ceil(state.hp))} / ${Math.round(state.maxHp)}`);
     this.hpFill.scale.x = clamp(state.hp / Math.max(1, state.maxHp), 0, 1);

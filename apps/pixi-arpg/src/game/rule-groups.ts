@@ -180,6 +180,9 @@ export const DEFAULT_EXTRACTION_RULES: ExtractionRules = {
 /** 默认赌坊组：第 23 轮 R8–R10 修订后的最终值。 */
 export const DEFAULT_GAMBLE_RULES: GambleRules = {
   enabled: false,
+  runGoalChips: 300,
+  runMaxHands: 12,
+  slotEveryWins: 2,
   tableInterval: 1,
   betSteps: [0.1, 0.25, 0.5],
   betMin: 10,

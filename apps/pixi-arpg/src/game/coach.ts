@@ -101,7 +101,7 @@ function towerTips(config: GameConfig): CoachTip[] {
   const coreHealPct = Math.max(0, tw.coreHealOnClearPct) + (pacingOn ? Math.max(0, config.rules.pacing.clearHealPct) : 0);
   const coreHeal = coreHealPct > 0 ? `清波回复核心 ${formatCoachPct(coreHealPct)} 生命，` : '';
   return [
-    tip('tower-1', '点亮建塔点建塔：先选空位，再挑塔种并确认。', { at: 2 }),
+    tip('tower-1', '点亮建塔点建塔：指挥官退居幕后，防御塔获得 25% 塔伤加成，先选空位再挑塔种确认。', { at: 2 }),
     tip('tower-2', `点击已建塔可升级或出售；${discount}${coreHeal}清波金币用来继续补塔。`, { intermission: true }),
     tip('tower-3', '靠近核心的敌人优先处理，必要时切换防御塔索敌目标。', { wave: 2 }),
     tip('tower-4', `${early}${restTip}`, { wave: 3 }),
@@ -115,7 +115,7 @@ function siegeTips(config: GameConfig): CoachTip[] {
   const pacingOn = isRuleGroupActive(config.rules, 'pacing');
   const coreHealPct = Math.max(0, tw.coreHealOnClearPct) + (pacingOn ? Math.max(0, config.rules.pacing.clearHealPct) : 0);
   return [
-    tip('siege-1', '先占住路径旁的高覆盖建塔点，箭塔配冰霜塔拖住来敌。', { at: 2 }),
+    tip('siege-1', '塔防无需操控主角：先占住路径旁高覆盖建塔点，箭塔配冰霜塔拖住来敌。', { at: 2 }),
     tip(
       'siege-2',
       sg.bossAttacksTower
@@ -143,14 +143,17 @@ function extractionTips(config: GameConfig): CoachTip[] {
   ];
 }
 
-// 生成命运赌坊（gamble 模式）首分钟提示。
+// 生成命运赌坊（gamble 模式）首分钟提示：独立 21 点赌局的目标、手数、老虎机与赔率说明。
 function gambleTips(config: GameConfig): CoachTip[] {
   const gm = config.rules.gamble;
+  const goal = Math.max(1, Math.round(gm.runGoalChips));
+  const hands = Math.max(1, Math.round(gm.runMaxHands));
+  const every = Math.max(1, Math.round(gm.slotEveryWins));
   return [
-    tip('gamble-1', '波间会开放赌桌：先选押注档位，再要牌、停牌或收手。', { at: 2 }),
-    tip('gamble-2', `每 ${gm.slotEveryKills} 次击杀触发老虎机，三格符号组合会带来金币或倍率。`, { kills: Math.max(1, gm.slotEveryKills) }),
-    tip('gamble-3', '倍率会放大本局金币收益，骷髅符号会扣倍率，见好就收。', { wave: 2 }),
-    tip('gamble-4', `${gm.teachingHandEnabled ? '开局教学局无风险；' : ''}收手赔率按点数分档，21 点赔率最高但风险也最大。`, { at: 14 }),
+    tip('gamble-1', `${gm.teachingHandEnabled ? '开局教学手无风险；' : ''}正式赌桌先选押注档位，再要牌、停牌、翻倍或收手。`, { at: 2 }),
+    tip('gamble-2', `在 ${hands} 手内把筹码赢到 ${goal}；每 ${every} 场胜局转一次老虎机，符号给加成或筹码。`, { at: 12 }),
+    tip('gamble-3', '达到 21 点会自动锁定要牌；停牌与庄家比点数，收手按 17 点前赔率结算。', { at: 24 }),
+    tip('gamble-4', '倍率会放大金币与老虎机奖励，骷髅会扣倍率；达成目标后记得兑现离场。', { at: 38 }),
   ];
 }
 
@@ -174,7 +177,7 @@ function survivalTips(config: GameConfig): CoachTip[] {
   const supplyCount = supplyOptions.length;
   const supplyNames = supplyOptions.map((opt) => opt.name.replace('余烬', '')).join(' / ');
   return [
-    tip('survival-1', '撑到倒计时归零即获胜；沿场边绕行走位，别被敌潮围住。', { at: 2 }),
+    tip('survival-1', '自动射击会锁定最近敌人，撑到倒计时归零即获胜；沿场边绕行走位，别被敌潮围住。', { at: 2 }),
     tip('survival-2', `进度到 ${Math.round((firstSupply / Math.max(1, config.rules.survivalSeconds)) * 100)}% 弹出补给${supplyCount}选一（${supplyNames}）：按状态挑选。`, { at: Math.max(6, firstSupply - 4) }),
     tip('survival-3', '精英潮前会全屏预警，留好闪避与爆发技能应对多只精英。', { at: Math.max(12, tl.eliteSurgeAtPct * config.rules.survivalSeconds - 9) }),
     tip('survival-4', '最后阶段进入环形弹幕，找缺口躲避并撑到倒计时归零。', { at: Math.max(20, tl.barrageStartPct * config.rules.survivalSeconds - 3) }),
@@ -185,9 +188,9 @@ function survivalTips(config: GameConfig): CoachTip[] {
 function escortTips(config: GameConfig): CoachTip[] {
   const ep = config.rules.escortPush;
   return [
-    tip('escort-1', `站在灵火 ${ep.pushRadius} 范围内且附近无敌时，灵火才会前进。`, { at: 2 }),
+    tip('escort-1', `站在灵火 ${ep.pushRadius} 范围内会自动开火推车，附近无敌时灵火才前进。`, { at: 2 }),
     tip('escort-2', `离开灵火超过 ${ep.rollbackDelay} 秒会开始回滚，别追怪追得太远。`, { at: 12 }),
-    tip('escort-3', '检查点会加时并回复灵火；守在灵火旁还能回血并获得攻速光环。', { at: 30 }),
+    tip('escort-3', '检查点会加时并回复灵火；守在灵火旁自动开火还能回血并获得攻速光环。', { at: 30 }),
     tip('escort-4', '敌人会绕过你直扑灵火，优先拦截远程与飞行怪。', { at: 52 }),
   ];
 }
@@ -197,7 +200,7 @@ function captureTips(config: GameConfig): CoachTip[] {
   const cs = config.rules.captureScore;
   const contest = cs.contestPause ? '双方同在则进度冻结' : '双方同在时敌方会反向推进';
   return [
-    tip('capture-1', `站进阵眼且圈内无敌方才会占领，${contest}。`, { at: 2 }),
+    tip('capture-1', `站进未占领的阵眼会自动开火，且圈内无敌方才会占领，${contest}。`, { at: 2 }),
     tip('capture-2', '占据点后每秒得分；同时占住两处触发双阵，得分更快。', { at: 12 }),
     tip('capture-3', `持旗手会反向削减进度（每秒 ${cs.bannermanReversePerSec}），优先击杀后再安心占点。`, { at: 30 }),
     tip('capture-4', `第 ${cs.bossAtCaptures} 次占点后首领会登场，至少守住一处据点持续得分。`, { at: 55 }),
@@ -343,7 +346,7 @@ function hordeTips(config: GameConfig): CoachTip[] {
   if (Math.max(0, Math.round(kr.tier15GoldRain)) > 0) topTierParts.push('洒落金币雨');
   const topTierText = topTierParts.length > 0 ? topTierParts.join('、') : '达到最高档位';
   return [
-    tip('horde-1', '击杀敌人会叠加连杀层数，层数越高攻速与移速越快。', { at: 2 }),
+    tip('horde-1', '靠近敌人会自动挥砍，击杀叠加连杀层数，层数越高攻速与移速越快。', { at: 2 }),
     tip('horde-2', `${kr.tierStacks.join(' / ')} 层触发档位效果：${tierEffectText}。`, { kills: kr.tierStacks[0] }),
     tip(
       'horde-3',
