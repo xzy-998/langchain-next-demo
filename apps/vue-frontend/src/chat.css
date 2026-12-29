@@ -3322,8 +3322,10 @@ html[data-theme="dark"] .continue-action {
 .task-inspector section[data-tone="mint"] { --tile: var(--ok); }
 .task-inspector section[data-tone="amber"] { --tile: var(--warn); }
 .task-inspector section[data-tone="sky"] { --tile: var(--accent-2); }
+/* 区块保持自然高度，由侧栏容器统一滚动，避免内容过多时被压缩截断。 */
 .task-inspector section {
   position: relative;
+  flex: 0 0 auto;
   overflow: hidden;
   margin: 0;
   padding: 12px 12px 12px 14px;

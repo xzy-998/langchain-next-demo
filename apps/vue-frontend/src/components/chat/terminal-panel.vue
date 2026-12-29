@@ -17,13 +17,16 @@ let term: Terminal | null = null;
 let sessionId = "";
 let detachEvent: (() => void) | null = null;
 let resizeObserver: ResizeObserver | null = null;
+// 会话创建返回前到达的终端事件先缓存，避免首个 Shell 提示符或启动输出丢失。
+let pendingEvents: ChatTerminalEvent[] = [];
 
+type ChatTerminalEvent = { type?: string; sessionId?: string; data?: string; message?: string };
 type ChatTerminalBridge = {
   create?: (cwd: string, dimensions: { cols?: number; rows?: number }) => Promise<string>;
   write?: (sessionId: string, data: string) => void;
   resize?: (sessionId: string, cols: number, rows: number) => void;
   kill?: (sessionId: string) => Promise<unknown>;
-  onEvent?: (callback: (payload: { type?: string; sessionId?: string; data?: string; message?: string }) => void) => () => void;
+  onEvent?: (callback: (payload: ChatTerminalEvent) => void) => () => void;
 };
 
 function bridge(): ChatTerminalBridge | undefined {
@@ -32,6 +35,13 @@ function bridge(): ChatTerminalBridge | undefined {
 
 function writeLocal(text: string) {
   term?.write(text.replace(/\r?\n/g, "\r\n"));
+}
+
+// 按事件类型渲染终端输出、错误提示与会话结束提示。
+function applyTerminalEvent(payload: ChatTerminalEvent) {
+  if (payload.type === "output" && typeof payload.data === "string") writeLocal(payload.data);
+  else if (payload.type === "error" && payload.message) writeLocal(`\r\n[终端错误] ${payload.message}\r\n`);
+  else if (payload.type === "exit") writeLocal("\r\n[会话已结束，点击刷新重建]\r\n");
 }
 
 async function ensureSession() {
@@ -61,15 +71,22 @@ async function ensureSession() {
       });
       resizeObserver.observe(hostEl.value);
     }
+    pendingEvents = [];
     detachEvent = api.onEvent?.((payload) => {
-      if (!payload || payload.sessionId !== sessionId) return;
-      if (payload.type === "output" && typeof payload.data === "string") writeLocal(payload.data);
-      else if (payload.type === "error" && payload.message) writeLocal(`\r\n[终端错误] ${payload.message}\r\n`);
-      else if (payload.type === "exit") writeLocal(`\r\n[会话已结束，点击刷新重建]\r\n`);
+      if (!payload) return;
+      if (!sessionId) {
+        pendingEvents.push(payload);
+        return;
+      }
+      if (payload.sessionId === sessionId) applyTerminalEvent(payload);
     }) ?? null;
     term.reset();
     writeLocal("正在连接终端…\r\n");
     sessionId = await api.create(chat.workspace.cwd || "", fitAddon.proposeDimensions() ?? {});
+    // 过滤创建返回前缓存的事件，仅重放当前会话的输出。
+    for (const payload of pendingEvents.splice(0)) {
+      if (payload.sessionId === sessionId) applyTerminalEvent(payload);
+    }
     writeLocal(`已连接（${chat.workspace.cwd || "默认目录"}）\r\n`);
     fitAddon.fit();
   } catch (error) {
@@ -105,6 +122,7 @@ async function restart() {
     }
   }
   sessionId = "";
+  pendingEvents = [];
   detachEvent?.();
   detachEvent = null;
   await ensureSession();

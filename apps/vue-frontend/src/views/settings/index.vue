@@ -22,6 +22,7 @@ import {
 } from "../../lib/device-storage";
 import type { ChatMode, Personality, ReasoningEffort } from "../../lib/chat-types";
 import { PERMISSION_LEVELS, confirmFullAccess, permissionLevelOf } from "../../lib/permission-levels";
+import { DEFAULT_CUSTOM_SENSITIVE_WORDS, countBuiltinSensitiveWords } from "../../lib/sensitive-words";
 import { downloadBlob } from "../../lib/workbench-helpers";
 import { USAGE_STATS_RETENTION_DAYS, compareUsageDays, formatPercent, formatUsageDuration, localDateKey, previousLocalDateKey, recentUsageDays, summarizeUsageDay, type UsageDaySummary, type UsageMetricDelta } from "../../lib/usage-stats";
 import {
@@ -62,6 +63,7 @@ const storageRowLabels = [
   "设备存储", "聊天存储空间占用明细", "聊天", "子智能体", "已归档聊天", "共享历史记录",
   "管理工作树", "工作树副本", "管理已归档的聊天", "清理旧聊天", "刷新统计", "各文件夹的存储用量",
 ];
+const filterRowLabels = ["敏感词过滤", "自定义敏感词", "内置敏感词库"];
 // 设置分组导航：每组含若干分类，分类下列出该区的设置项名称供搜索过滤。
 const navGroups = computed(() => [
   {
@@ -70,6 +72,7 @@ const navGroups = computed(() => [
       { id: "ai", label: "AI 能力", rows: ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知", "下一步提示"] },
       { id: "agent", label: "工作区与权限", rows: ["执行权限", "剥离 AI 署名", "工作区目录"] },
       { id: "features", label: "功能开关", rows: ["技能"] },
+      { id: "filter", label: "敏感词过滤", rows: filterRowLabels },
     ],
   },
   {
@@ -128,6 +131,22 @@ function hitAny(labels: string[]) {
 const aiRowLabels = ["对话模式", "自动分派", "对话强度", "快速档", "回复语气", "智能体", "长期记忆", "上下文自动压缩", "完成通知", "下一步提示"];
 const agentRowLabels = ["执行权限", "剥离 AI 署名", "工作区目录"];
 const generalRowLabels = ["模型连接", "快捷键", "命令面板"];
+
+// 敏感词过滤：内置词库数量在设置页打开时计算一次，自定义词草稿随输入更新、点击保存后写入会话存储。
+const builtinSensitiveCount = countBuiltinSensitiveWords();
+const sensitiveWordsDraft = ref(chat.customSensitiveWords.join("\n"));
+
+// 保存自定义敏感词：支持每行一个或用逗号分隔，保存后回填规范化词表并清理已有会话与自动记忆。
+function saveSensitiveWords() {
+  chat.setCustomSensitiveWords(sensitiveWordsDraft.value);
+  sensitiveWordsDraft.value = chat.customSensitiveWords.join("\n");
+}
+
+// 恢复默认自定义词表：内置词库不变，只把附加词恢复为默认的「无头」。
+function resetSensitiveWords() {
+  chat.setCustomSensitiveWords([...DEFAULT_CUSTOM_SENSITIVE_WORDS]);
+  sensitiveWordsDraft.value = chat.customSensitiveWords.join("\n");
+}
 
 // 从对话输入区迁入的设置项：模式、语气、快速档、分派与权限。改动即时生效并持久化。
 const modeOptions: Array<{ value: ChatMode; label: string; hint: string }> = [
@@ -1312,6 +1331,35 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
           </template>
         </section>
 
+        <section id="settings-filter" v-show="hitAny(filterRowLabels)" class="settings-cat">
+          <h2>敏感词过滤</h2>
+          <p class="cat-intro">模型生成的回复、思考过程、计划、标题与工具说明在展示前统一过滤，命中的字符替换为 *；已有会话与自动提取的长期记忆会同步清理，用户输入保持原样。</p>
+          <div v-show="hit('内置敏感词库')" class="settings-row">
+            <div class="settings-row-text">
+              <p class="settings-row-title">内置敏感词库</p>
+              <p class="muted">内置广告、色情、涉枪涉爆、网址与政治五类词条，随应用提供、不可编辑。</p>
+            </div>
+            <span class="sensitive-count">{{ builtinSensitiveCount }} 条</span>
+          </div>
+          <div v-show="hit('自定义敏感词')" class="settings-row sensitive-row">
+            <div class="settings-row-text">
+              <p class="settings-row-title">自定义敏感词</p>
+              <p class="muted">每行一个词，也可用逗号分隔；保存后立即生效并清理已有会话，默认包含「无头」。</p>
+              <textarea
+                v-model="sensitiveWordsDraft"
+                class="sensitive-input"
+                rows="5"
+                placeholder="每行一个敏感词，例如：无头"
+                aria-label="自定义敏感词"
+              ></textarea>
+              <div class="sensitive-actions">
+                <button type="button" class="settings-more" @click="saveSensitiveWords">保存</button>
+                <button type="button" class="settings-more" @click="resetSensitiveWords">恢复默认</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="settings-general" v-show="hitAny(generalRowLabels)" class="settings-cat">
           <h2>常规</h2>
           <div v-show="hit('模型连接')" class="settings-row">
@@ -1986,3 +2034,42 @@ onUnmounted(() => window.removeEventListener("keydown", onEscKey));
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+/* 敏感词过滤设置：内置词条数量与自定义词编辑区，控件间距用外边距，不依赖 gap。 */
+.settings-row.sensitive-row {
+  display: block;
+}
+.sensitive-count {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.sensitive-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.sensitive-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+}
+.sensitive-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.sensitive-actions .settings-more + .settings-more {
+  margin-left: 8px;
+}
+</style>

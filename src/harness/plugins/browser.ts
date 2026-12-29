@@ -1,8 +1,8 @@
 import type { Plugin } from "../kernel";
 import type { ToolRegistry } from "./tools";
 
-// 内置浏览器测试工具：桌面安装版由主进程驱动隐藏页面，通过 parentPort 与后端桥接。
-// 开发链路的独立 Nest 后端没有 parentPort，本插件不注册任何工具。
+// 内置浏览器测试工具：桌面安装版由主进程驱动隐藏页面，通过 parentPort 与后端桥接；
+// npm run electron:chat 开发链路通过启动脚本下发的一次性令牌经本机 HTTP 桥接调用同一个主进程驱动。
 
 type ElectronParentPort = {
   postMessage: (message: unknown) => void;
@@ -20,6 +20,16 @@ type SnapshotResult = {
 
 function parentPort(): ElectronParentPort | undefined {
   return (process as { parentPort?: ElectronParentPort }).parentPort;
+}
+
+// 开发态桥接配置：仅 npm run electron:chat 启动脚本会同时注入本机端口与一次性令牌。
+function devBridgeConfig(): { url: string; token: string } | null {
+  const port = String(process.env.CHAT_DEV_BROWSER_BRIDGE_PORT || "").trim();
+  const token = String(process.env.CHAT_DEV_BROWSER_BRIDGE_TOKEN || "").trim();
+  if (!token || !/^\d{2,5}$/.test(port)) return null;
+  const portNumber = Number(port);
+  if (!Number.isInteger(portNumber) || portNumber <= 0 || portNumber > 65535) return null;
+  return { url: `http://127.0.0.1:${portNumber}/browser`, token };
 }
 
 function formatSnapshot(result: SnapshotResult) {
@@ -41,9 +51,9 @@ export const browserPlugin: Plugin = {
   description: "内置浏览器：打开页面、读取结构、点击输入与执行断言",
   kind: "tool",
   inject: ["tools"],
-  // 仅在桌面安装版（utilityProcess 内）注册；开发链路没有 parentPort，模型不看到这些工具。
+  // 安装版（utilityProcess 内）或 electron:chat 开发桥接可用时注册；两者都不存在时模型不看到这些工具。
   apply(ctx) {
-    if (!parentPort()) return;
+    if (!parentPort() && !devBridgeConfig()) return;
     const tools = ctx.get<ToolRegistry>("tools");
     const run = (action: string, payload: Record<string, unknown>, signal?: AbortSignal) =>
       bridgeRequest(action, payload, signal);
@@ -110,12 +120,17 @@ export const browserPlugin: Plugin = {
   },
 };
 
-// 独立出来便于携带 signal：桥接实现在此文件底部统一接线。
+// 独立出来便于携带 signal：桌面安装版走 parentPort，electron:chat 开发链路走本机 HTTP 桥接。
 function bridgeRequest(action: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const port = parentPort();
-  if (!port) return Promise.reject(new Error("内置浏览器仅在桌面安装版可用"));
-  // 闭包内 TS 不保留窄化，取非空别名。
-  const active: ElectronParentPort = port;
+  if (port) return portBridgeRequest(port, action, payload, signal);
+  const config = devBridgeConfig();
+  if (config) return devBridgeRequest(config, action, payload, signal);
+  return Promise.reject(new Error("内置浏览器仅在桌面安装版或 electron:chat 开发链路可用"));
+}
+
+// 通过 Electron parentPort 桥接驱动隐藏页面：闭包内 TS 不保留窄化，取非空别名并按请求 id 匹配回包。
+function portBridgeRequest(active: ElectronParentPort, action: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const id = `bx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -145,4 +160,36 @@ function bridgeRequest(action: string, payload: Record<string, unknown>, signal?
     signal?.addEventListener("abort", onAbort, { once: true });
     active.postMessage({ type: "browser", id, action, payload });
   });
+}
+
+// 通过开发态本机 HTTP 接口驱动 Electron 主进程浏览器：携带启动脚本生成的一次性令牌，超时或中止时同步取消请求。
+async function devBridgeRequest(config: { url: string; token: string }, action: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const response = await fetch(config.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-chat-dev-bridge-token": config.token },
+      body: JSON.stringify({ action, payload }),
+      signal: controller.signal,
+    });
+    const message = (await response.json().catch(() => null)) as { ok?: boolean; result?: Record<string, unknown>; error?: string } | null;
+    if (!response.ok) throw new Error(message?.error || `浏览器桥接请求失败（HTTP ${response.status}）`);
+    if (!message) throw new Error("浏览器桥接返回内容无效");
+    if (!message.ok) throw new Error(message.error || "浏览器操作失败");
+    return message.result || {};
+  } catch (error) {
+    if (signal?.aborted) {
+      const aborted = new Error("Aborted");
+      aborted.name = "AbortError";
+      throw aborted;
+    }
+    if (controller.signal.aborted) throw new Error("浏览器操作超时");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }

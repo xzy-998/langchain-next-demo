@@ -37,10 +37,8 @@ contextBridge.exposeInMainWorld('versions', {  electronVersion: process.versions
   reveiveMessage: () => ipcRenderer.send('chat-window:notify')
 })
 
-// 桌面专属能力：系统目录选择框与内置浏览器入口。
+// 桌面专属能力：系统目录选择框、内置浏览器与文件显示入口。
 contextBridge.exposeInMainWorld('chatDesktop', {
-  // 新建一个聊天窗口：共享同一后端与缓存，独立会话视图；主进程有数量上限。
-  newWindow: () => ipcRenderer.invoke('chat-window:new'),
   // 弹出系统目录选择框（新建项目关联文件夹等）；取消时返回空字符串。
   pickDirectory: title => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录')),
   // 打开内置浏览器窗口；缺省回到 AI 上次浏览的页面。

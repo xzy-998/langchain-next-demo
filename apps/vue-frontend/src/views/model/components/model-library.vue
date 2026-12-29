@@ -5,6 +5,7 @@ import { Back, Connection, Delete, EditPen, Plus, Refresh, VideoPlay } from "@el
 import { useChatStore } from "../../../stores/chat";
 import { createWorkflowId, useWorkflowStore } from "../../../stores/workflow";
 import { LLM_PROVIDERS, PROVIDER_GROUPS, findProvider, normalizeProviderBaseUrl } from "../../../lib/llm-catalog";
+import { maskSensitiveText } from "../../../lib/sensitive-words";
 import type { ModelProfile, ModelProvider } from "../../../../../../src/workflows/workflow-types";
 
 const chat = useChatStore();
@@ -236,10 +237,11 @@ async function testConnection() {
     }
     const seconds = data.latencyMs !== undefined ? `${(data.latencyMs / 1000).toFixed(1)}s` : "";
     if (data.ok) {
-      const reply = (data.reply || "").trim().slice(0, 40);
+      // 连接测试的模型回复与错误信息先在完整文本上过滤敏感词，再按展示长度截断。
+      const reply = maskSensitiveText((data.reply || "").trim()).slice(0, 40);
       testResult.value = { ok: true, text: `连接正常${seconds ? ` · ${seconds}` : ""}${reply ? ` · 模型回复：${reply}` : ""}`, hint: data.hint };
     } else {
-      testResult.value = { ok: false, text: `连接失败${seconds ? `（${seconds}）` : ""}：${(data.error || "未知错误").slice(0, 160)}`, hint: data.hint };
+      testResult.value = { ok: false, text: `连接失败${seconds ? `（${seconds}）` : ""}：${maskSensitiveText(data.error || "未知错误").slice(0, 160)}`, hint: data.hint };
     }
   } catch {
     if (sequence === testSequence && editing.value) testResult.value = { ok: false, text: "连接失败：无法联系本机服务，请确认应用后端已启动" };

@@ -1,4 +1,6 @@
 import { equal, match } from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createHarness } from "../kernel";
 import { toolsPlugin, type ToolRegistry } from "./tools";
 import { browserPlugin } from "./browser";
@@ -30,14 +32,61 @@ function createFakePort(): FakePort {
 const portOwner = process as { parentPort?: unknown };
 
 async function main() {
-  await test("无 parentPort（开发链路）时不注册浏览器工具", async () => {
+  await test("无 parentPort（开发链路未配置桥接）时不注册浏览器工具", async () => {
     delete portOwner.parentPort;
+    delete process.env.CHAT_DEV_BROWSER_BRIDGE_PORT;
+    delete process.env.CHAT_DEV_BROWSER_BRIDGE_TOKEN;
     try {
       const ctx = createHarness([toolsPlugin, browserPlugin]);
       const names = ctx.get<ToolRegistry>("tools").list().map((tool) => tool.name);
       equal(names.some((name) => name.startsWith("browser_")), false, "独立后端不得出现浏览器工具");
     } finally {
       delete portOwner.parentPort;
+    }
+  });
+
+  await test("electron:chat 开发态桥接环境变量存在时注册工具并携带令牌请求", async () => {
+    delete portOwner.parentPort;
+    delete process.env.CHAT_DEV_BROWSER_BRIDGE_PORT;
+    delete process.env.CHAT_DEV_BROWSER_BRIDGE_TOKEN;
+    const requests: Array<{ token: string; body: { action?: string; payload?: Record<string, unknown> } }> = [];
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk) => chunks.push(chunk));
+      request.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { action?: string; payload?: Record<string, unknown> };
+        requests.push({ token: String(request.headers["x-chat-dev-bridge-token"] || ""), body });
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        if (body.action === "click") {
+          response.end(JSON.stringify({ ok: false, error: "元素不存在" }));
+          return;
+        }
+        response.end(JSON.stringify({
+          ok: true,
+          result: { title: "开发页", url: "http://example.com/", text: "开发态文本", elements: [{ i: 0, tag: "button", text: "按钮" }] },
+        }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address() as AddressInfo;
+    process.env.CHAT_DEV_BROWSER_BRIDGE_PORT = String(address.port);
+    process.env.CHAT_DEV_BROWSER_BRIDGE_TOKEN = "dev-bridge-token";
+    try {
+      const ctx = createHarness([toolsPlugin, browserPlugin]);
+      const tools = ctx.get<ToolRegistry>("tools");
+      equal(tools.list().some((tool) => tool.name === "browser_navigate"), true);
+      const snapshotText = await tools.execute("browser_snapshot", {});
+      match(snapshotText, /开发页/);
+      match(snapshotText, /开发态文本/);
+      equal(requests[0]?.token, "dev-bridge-token");
+      equal(requests[0]?.body.action, "snapshot");
+      match(await tools.execute("browser_click", { index: 0 }), /元素不存在/);
+      equal(requests[1]?.body.action, "click");
+      equal(requests[1]?.body.payload?.index, 0);
+    } finally {
+      delete process.env.CHAT_DEV_BROWSER_BRIDGE_PORT;
+      delete process.env.CHAT_DEV_BROWSER_BRIDGE_TOKEN;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 

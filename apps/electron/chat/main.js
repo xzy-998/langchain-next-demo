@@ -23,13 +23,13 @@ app.setPath('sessionData', path.join(runtimeDirectory, 'session'))
 app.setAppUserModelId('local.dialogue.workbench')
 
 let mainWindow = null
+let windowCreation = null
 let backend = null
 let tray = null
 let windowClosing = false
 let quitting = false
 let backendStopped = false
-// 多窗口聊天：primaryWindow 承载托盘与关闭策略；副窗口独立会话视图，共享同一后端与缓存。
-const chatWindows = new Set()
+// 单窗口聊天：唯一主窗口承载托盘与关闭策略，缓存与终端会话都归属该窗口。
 const deepLinkReadyWindows = new Set()
 const pendingDeepLinks = []
 const terminalOwners = new Map()
@@ -40,22 +40,15 @@ let chatOrigin = ''
 // 固定当前桌面主窗口，用于缓存握手判定与 second-instance 恢复。
 function getWindow () { return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null }
 
-// IPC 事件所属窗口：窗口操作作用于发起请求的窗口，而不是固定主窗口。
+// IPC 事件所属窗口：校验请求来自当前可信聊天主窗口。
 function windowOf (event) {
   const window = BrowserWindow.fromWebContents(event?.sender)
   return window && !window.isDestroyed() ? window : null
 }
 
-// 选择接收深度链接的聊天窗口：优先当前聚焦且已就绪的窗口，其次主窗口和首个已就绪窗口。
+// 单窗口模式：深度链接固定投递给唯一主窗口。
 function selectChatDeepLinkWindow () {
-  const alive = [...chatWindows].filter(window => !window.isDestroyed())
-  if (!alive.length) return null
-  const focused = BrowserWindow.getFocusedWindow()
-  const ready = alive.filter(window => deepLinkReadyWindows.has(window.webContents.id))
-  if (focused && ready.includes(focused)) return focused
-  if (ready.length) return ready[0]
-  if (focused && alive.includes(focused)) return focused
-  return getWindow() || alive[0]
+  return getWindow()
 }
 
 // 把窗口带到前台并恢复最小化状态，供二次唤醒或深度链接打开时使用。
@@ -80,7 +73,7 @@ function deliverChatDeepLink (raw) {
   if (target) {
     focusChatWindow(target)
   } else if (app.isReady()) {
-    void createChatWindow({}).catch(() => {})
+    void createChatWindow().catch(() => {})
   }
 }
 
@@ -138,9 +131,20 @@ function startBackend () {
   })
 }
 
-// 创建聊天窗口：主窗口承载托盘与退出策略；副窗口共享后端与缓存，独立会话视图。
-// 加载页可关闭窗口；业务页面只信任本次启动的服务地址。
-async function createChatWindow ({ primary = false } = {}) {
+// 创建唯一聊天窗口：已有窗口或正在创建时复用同一窗口，不再创建第二个窗口。
+async function createChatWindow () {
+  const existing = getWindow()
+  if (existing) {
+    focusChatWindow(existing)
+    return existing
+  }
+  if (windowCreation) return windowCreation
+  windowCreation = openChatWindow().finally(() => { windowCreation = null })
+  return windowCreation
+}
+
+// 打开聊天窗口并加载唯一主页面：加载页可关闭窗口；业务页面只信任本次启动的服务地址。
+async function openChatWindow () {
   startChatInfrastructure()
   const loadingHtml = await fs.promises.readFile(path.join(__dirname, 'loading.html'))
   const loadingUrl = `data:text/html;charset=utf-8;base64,${loadingHtml.toString('base64')}`
@@ -152,16 +156,14 @@ async function createChatWindow ({ primary = false } = {}) {
     icon: path.join(__dirname, '../icon/icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
-  if (primary) mainWindow = window
-  chatWindows.add(window)
+  mainWindow = window
   const contentsId = window.webContents.id
   window.on('closed', () => {
-    chatWindows.delete(window)
     deepLinkReadyWindows.delete(contentsId)
     if (mainWindow === window) mainWindow = null
     // 结束该窗口名下的终端会话。
     for (const [sessionId, ownerId] of [...terminalOwners]) {
-      if (ownerId === window.webContents.id) { terminalOwners.delete(sessionId); void terminalSession.kill(sessionId) }
+      if (ownerId === contentsId) { terminalOwners.delete(sessionId); void terminalSession?.kill(sessionId) }
     }
   })
   // 主框架重新导航或渲染进程退出后撤销就绪标记，期间到达的链接先排队等新页面重新领取。
@@ -170,7 +172,7 @@ async function createChatWindow ({ primary = false } = {}) {
   })
   window.webContents.on('render-process-gone', () => { deepLinkReadyWindows.delete(contentsId) })
   // 记录真正开始的关闭，切页被关窗取消时不提示启动故障。
-  window.on('close', event => { if (!event.defaultPrevented && primary) windowClosing = true })
+  window.on('close', event => { if (!event.defaultPrevented) windowClosing = true })
   const trusted = url => {
     if (loading && url === loadingUrl) return true
     try { return Boolean(chatOrigin) && new URL(url).origin === chatOrigin } catch { return false }
@@ -197,18 +199,19 @@ async function createChatWindow ({ primary = false } = {}) {
   })
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback) => callback(false))
 
-  // 首帧绘制后立即显示加载页；后端已在首窗口启动时就绪，后续窗口直接等待就绪地址。
+  // 首帧绘制后立即显示加载页；后端启动完成后切换为就绪地址。
   const firstFrame = once(window, 'ready-to-show')
   await Promise.all([window.loadURL(loadingUrl), firstFrame])
-  if (!chatWindows.has(window)) return
+  if (window.isDestroyed() || mainWindow !== window) return window
   window.show()
 
   if (!backend) chatOrigin = await startBackend()
-  if (!chatWindows.has(window)) return
+  if (window.isDestroyed() || mainWindow !== window) return window
   if (chatCache) chatCache.attachWindow(window)
   await window.loadURL(`${chatOrigin}/#/chat`)
   loading = false
   window.webContents.navigationHistory.clear()
+  return window
 }
 
 // 聊天窗口 IPC：只注册一次；信任判定按发送方所属窗口解析，操作作用于发起请求的窗口。
@@ -228,12 +231,6 @@ function startChatIpc () {
   // 标题栏通知铃铛的测试通知。
   ipcMain.on('chat-window:notify', createChatWindowIpcListener(() => {
     if (Notification.isSupported()) new Notification({ title: '998_code', body: '通知测试' }).show()
-  }))
-  // 新建聊天窗口：共享同一后端与缓存，独立会话视图；上限防止资源失控。
-  ipcMain.handle('chat-window:new', createChatWindowIpcHandler(async () => {
-    if (chatWindows.size >= 6) return ''
-    await createChatWindow({})
-    return ''
   }))
   // 深度链接：渲染层挂载后领取启动排队的链接，并标记该窗口可接收后续协议唤醒。
   ipcMain.handle('chat-deeplink:ready', createChatWindowIpcHandler((event) => {
@@ -274,18 +271,25 @@ function startChatIpc () {
     return ''
   }))
   // 内置终端：真实 PTY 会话（node-pty），渲染进程只拿 sessionId，不接触进程句柄。
-  // 事件路由到创建该会话的窗口；窗口关闭时结束其名下的全部会话。
+  // 事件路由到会话所属主窗口；窗口关闭时结束其名下全部会话。
   terminalSession = createElectronTerminalSession()
   terminalSession.onEvent(terminalEvent => {
     const ownerId = terminalOwners.get(terminalEvent.sessionId)
     const target = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && item.webContents.id === ownerId)
-    if (target) target.webContents.send('chat-terminal:event', terminalEvent)
+    if (!target) return
+    // 会话层统一发出 data 事件，聊天终端面板约定 output，这里转换事件名。
+    const payload = terminalEvent.type === 'data'
+      ? { type: 'output', sessionId: terminalEvent.sessionId, data: terminalEvent.data }
+      : terminalEvent
+    target.webContents.send('chat-terminal:event', payload)
   })
   ipcMain.handle('chat-terminal:create', createChatWindowIpcHandler(async (event, payload) => {
     const request = payload || {}
     const cwd = String(request.cwd || '').trim()
     if (!cwd || !fs.existsSync(cwd)) throw new Error('终端启动目录不存在')
-    const sessionId = await terminalSession.create(path.resolve(cwd), request.dimensions || {})
+    const created = await terminalSession.create(path.resolve(cwd), request.dimensions || {})
+    const sessionId = typeof created === 'string' ? created : created?.sessionId
+    if (!sessionId) throw new Error('终端会话创建失败')
     terminalOwners.set(sessionId, event.sender.id)
     return sessionId
   }))
@@ -297,7 +301,7 @@ function startChatIpc () {
   }))
 }
 
-// 一次性装配：IPC、终端会话、缓存模块只注册一份；窗口可以随后多次创建。
+// 一次性装配：IPC、终端会话、缓存模块只注册一份；主窗口关闭后重新打开时复用。
 let infrastructureStarted = false
 function startChatInfrastructure () {
   if (infrastructureStarted) return
@@ -305,9 +309,9 @@ function startChatInfrastructure () {
   startChatIpc()
 }
 
-// 原主流程重命名：注册 IPC 后创建主窗口。
+// 启动主流程：注册 IPC 后创建唯一主窗口。
 async function startDesktop () {
-  await createChatWindow({ primary: true })
+  await createChatWindow()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -330,7 +334,7 @@ else {
       return
     }
     if (getWindow()) focusChatWindow(mainWindow)
-    else if (app.isReady()) void createChatWindow({}).catch(() => {})
+    else if (app.isReady()) void createChatWindow().catch(() => {})
   })
   // 初始化失败直接显示安装数据目录中的诊断位置。
   app.whenReady().then(async () => {

@@ -83,10 +83,12 @@ contextBridge.exposeInMainWorld('electronApi', {
   requestUpdateDownload: () => send('notifyUpdate')
 })
 
-// 仅在聊天开发命令显式开启时，为页面提供系统目录选择与深度链接能力。
+// 仅在聊天开发命令显式开启时，为页面提供系统目录选择、文件显示、内置终端与深度链接能力。
 if (chatProjectPickerEnabled) {
   contextBridge.exposeInMainWorld('chatDesktop', {
     pickDirectory: (title) => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录')),
+    openBrowser: (url) => ipcRenderer.invoke('chat-browser:open', String(url || '')),
+    revealFile: (filePath) => ipcRenderer.invoke('chat-window:reveal-file', String(filePath || '')),
     copyText: (text) => ipcRenderer.invoke('chat-clipboard:write', String(text || ''))
   })
   // 预加载阶段先监听协议事件并缓冲，避免页面挂载前主进程推送的链接丢失。
@@ -107,6 +109,18 @@ if (chatProjectPickerEnabled) {
       return () => {
         if (deepLinkSubscriber === callback) deepLinkSubscriber = null
       }
+    }
+  })
+  // 内置终端：真实 PTY 会话，页面只持 sessionId；事件流回传输出。
+  contextBridge.exposeInMainWorld('chatTerminal', {
+    create: (cwd, dimensions) => ipcRenderer.invoke('chat-terminal:create', { cwd, dimensions }),
+    write: (sessionId, data) => ipcRenderer.send('chat-terminal:write', sessionId, data),
+    resize: (sessionId, cols, rows) => ipcRenderer.send('chat-terminal:resize', sessionId, cols, rows),
+    kill: (sessionId) => ipcRenderer.invoke('chat-terminal:kill', sessionId),
+    onEvent: (callback) => {
+      const listener = (event, payload) => callback(payload)
+      ipcRenderer.on('chat-terminal:event', listener)
+      return () => ipcRenderer.removeListener('chat-terminal:event', listener)
     }
   })
 }

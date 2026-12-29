@@ -9,7 +9,6 @@ import {
   Clock,
   Collection,
   Compass,
-  CopyDocument,
   Delete,
   EditPen,
   Folder,
@@ -207,7 +206,7 @@ function commitNewProject() {
   expandedProjects.value = next;
 }
 
-// 应用菜单命令统一入口，处理主题、终端、浏览器、窗口和临时聊天。
+// 应用菜单命令统一入口，处理主题、终端、浏览器和临时聊天。
 function runBrandMenu(command: string) {
   if (command === "theme-light") chat.setTheme("light");
   else if (command === "theme-dark") chat.setTheme("dark");
@@ -215,21 +214,10 @@ function runBrandMenu(command: string) {
   else if (command === "memory") chat.openMemoryManager();
   else if (command === "browser") openBrowser();
   else if (command === "terminal") chat.toggleTerminal();
-  else if (command === "new-window") openNewWindow();
   else if (command === "temp") {
     chat.newTemporaryThread();
     void router.push("/chat");
   }
-}
-
-// 新建聊天窗口：桌面版主进程弹出独立窗口（共享后端与缓存，独立会话视图），网页版提示不可用。
-async function openNewWindow() {
-  const desktop = window.chatDesktop;
-  if (!desktop?.newWindow) {
-    ElMessage.warning("多窗口在桌面版可用");
-    return;
-  }
-  await desktop.newWindow().catch(() => ElMessage.warning("新建窗口失败"));
 }
 
 // 用户主动打开内置浏览器：桌面版主进程弹出可见窗口，网页版提示不可用。
@@ -334,9 +322,6 @@ function restoreDeleted(id: string) {
             </el-dropdown-item>
             <el-dropdown-item command="terminal">
               <el-icon aria-hidden="true"><Monitor /></el-icon>内置终端
-            </el-dropdown-item>
-            <el-dropdown-item command="new-window">
-              <el-icon aria-hidden="true"><CopyDocument /></el-icon>新建窗口
             </el-dropdown-item>
             <el-dropdown-item divided command="temp">
               <el-icon aria-hidden="true"><Clock /></el-icon>新建临时聊天

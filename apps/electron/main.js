@@ -10,7 +10,7 @@ const { getProjectName, getProjectRoot } = require("./workbench/project/project-
 const { createAppLogger, registerProcessGuards } = require('./workbench/app-logger')
 const { describeError, showNativeError } = require('./workbench/error-feedback')
 const { openExternalUrl } = require('./workbench/external-links')
-const { bindWorkbenchWindow, createTrustedIpcHandler } = require('./workbench/ipc-guard')
+const { bindWorkbenchWindow, createTrustedIpcHandler, createTrustedIpcListener } = require('./workbench/ipc-guard')
 const { configureSessionSecurity, registerWorkbenchProtocol, registerWorkbenchScheme } = require('./workbench/app-security')
 const { resolveActivePackDirectory } = require('./workbench/runtime-resource-manager')
 const { applyNotificationIdentity, resolveNotificationAppName, workbenchAppUserModelId } = require('./workbench/notification-identity')
@@ -37,6 +37,10 @@ let sessionSecurityCleanup = null
 let currentAutoUpdateModule = null
 let chatProjectPickerCleanup = null
 let chatDeepLinkCleanup = null
+let chatBrowserOpenCleanup = null
+let chatBrowserBridgeCleanup = null
+let chatRevealFileCleanup = null
+let chatTerminalCleanup = null
 let chatCache = null
 let pendingChatDeepLinks = []
 let chatDeepLinkWindowReady = false
@@ -144,6 +148,127 @@ function registerChatProjectPickerHandler () {
     return result.canceled ? '' : result.filePaths[0]
   }))
   return () => ipcMain.removeHandler('chat-window:pick-directory')
+}
+
+// 开发态聊天工作区数据目录：与独立 NestJS 后端保持一致，默认项目根目录下 .chat-data，可由环境变量覆盖。
+function resolveDevChatDataDirectory () {
+  const configured = String(process.env.CHAT_DATA_DIRECTORY || '').trim()
+  return path.resolve(path.resolve(__dirname, '..', '..'), configured || '.chat-data')
+}
+
+// 开发态文件显示辅助模块按需加载，避免影响工作台其他模式打包时的依赖范围。
+function chatRevealHelpers () {
+  return require('./chat/reveal-file')
+}
+
+// 仅为 electron:chat 注册工作区文件显示 IPC，路径校验与安装版保持一致。
+function registerDevChatRevealFileHandler () {
+  ipcMain.handle('chat-window:reveal-file', createTrustedIpcHandler(getMainWindow, (event, rawPath) => {
+    return chatRevealHelpers().revealWorkspaceFile({
+      rawPath,
+      dataDirectory: resolveDevChatDataDirectory(),
+      showItemInFolder: target => shell.showItemInFolder(target)
+    })
+  }))
+  return () => ipcMain.removeHandler('chat-window:reveal-file')
+}
+
+// 仅为 electron:chat 注册内置终端 IPC：真实 PTY 会话，渲染进程只拿 sessionId，事件按窗口归属回传。
+function registerDevChatTerminalHandlers () {
+  const { createElectronTerminalSession } = require('./workbench/electron-terminal-session')
+  const session = createElectronTerminalSession()
+  const owners = new Map()
+  // 向会话所属主窗口转发终端事件；会话层发出 data，聊天面板约定 output，这里统一转换。
+  const removeSessionListener = session.onEvent((terminalEvent) => {
+    const ownerId = owners.get(terminalEvent.sessionId)
+    const window = getMainWindow()
+    if (!ownerId || !window || window.isDestroyed() || window.webContents.id !== ownerId) return
+    const payload = terminalEvent.type === 'data'
+      ? { type: 'output', sessionId: terminalEvent.sessionId, data: terminalEvent.data }
+      : terminalEvent
+    window.webContents.send('chat-terminal:event', payload)
+  })
+  // 向发起请求的渲染进程回传终端错误，避免输入或尺寸调整失败时静默无提示。
+  const sendError = (event, sessionId, error) => {
+    const message = error instanceof Error ? error.message : String(error)
+    if (event?.sender && !event.sender.isDestroyed()) {
+      event.sender.send('chat-terminal:event', { type: 'error', sessionId, message })
+    }
+  }
+  // 结束指定窗口名下的全部终端会话，窗口关闭时调用以避免遗留后台 Shell。
+  const releaseWindow = (contentsId) => {
+    for (const [sessionId, ownerId] of [...owners]) {
+      if (ownerId !== contentsId) continue
+      owners.delete(sessionId)
+      try { session.kill(sessionId) } catch { /* 会话已随窗口退出时忽略 */ }
+    }
+  }
+  ipcMain.handle('chat-terminal:create', createTrustedIpcHandler(getMainWindow, async (event, payload) => {
+    const request = payload || {}
+    const cwd = String(request.cwd || '').trim()
+    if (!cwd || !fs.existsSync(cwd)) throw new Error('终端启动目录不存在')
+    const created = await session.create(path.resolve(cwd), request.dimensions || {})
+    const sessionId = typeof created === 'string' ? created : created?.sessionId
+    if (!sessionId) throw new Error('终端会话创建失败')
+    owners.set(sessionId, event.sender.id)
+    return sessionId
+  }))
+  const onWrite = createTrustedIpcListener(getMainWindow, (event, sessionId, data) => {
+    if (owners.get(sessionId) !== event.sender.id) { sendError(event, sessionId, new Error('终端会话已失效')); return }
+    try { session.write(sessionId, data) } catch (error) { sendError(event, sessionId, error) }
+  })
+  const onResize = createTrustedIpcListener(getMainWindow, (event, sessionId, cols, rows) => {
+    if (owners.get(sessionId) !== event.sender.id) { sendError(event, sessionId, new Error('终端会话已失效')); return }
+    try { session.resize(sessionId, cols, rows) } catch (error) { sendError(event, sessionId, error) }
+  })
+  ipcMain.on('chat-terminal:write', onWrite)
+  ipcMain.on('chat-terminal:resize', onResize)
+  ipcMain.handle('chat-terminal:kill', createTrustedIpcHandler(getMainWindow, async (event, sessionId) => {
+    if (owners.get(sessionId) !== event.sender.id) return false
+    owners.delete(sessionId)
+    return session.kill(sessionId)
+  }))
+  // 解除 IPC 与事件监听并结束全部终端会话，应用退出时由 before-quit 调用。
+  const dispose = () => {
+    removeSessionListener()
+    session.dispose()
+    owners.clear()
+    ipcMain.removeHandler('chat-terminal:create')
+    ipcMain.removeHandler('chat-terminal:kill')
+    ipcMain.removeListener('chat-terminal:write', onWrite)
+    ipcMain.removeListener('chat-terminal:resize', onResize)
+  }
+  return { releaseWindow, dispose }
+}
+
+// 开发态聊天窗口的内置浏览器驱动按需加载，避免影响工作台其他模式。
+function chatBrowserHelpers () {
+  return require('./chat/browser-driver')
+}
+
+// 仅为 electron:chat 注册内置浏览器打开 IPC：点击侧栏入口时显示浏览器驱动中的可见窗口。
+function registerDevChatBrowserOpenHandler () {
+  ipcMain.handle('chat-browser:open', createTrustedIpcHandler(getMainWindow, async (event, url) => chatBrowserHelpers().showBrowser(url)))
+  return () => ipcMain.removeHandler('chat-browser:open')
+}
+
+// 为 electron:chat 启动开发态内置浏览器桥接：独立 Nest 后端凭启动时下发的令牌经本机接口驱动隐藏页面。
+async function startDevChatBrowserBridge () {
+  if (!chatProjectPickerEnabled) return null
+  const portText = String(process.env.CHAT_DEV_BROWSER_BRIDGE_PORT || '').trim()
+  const token = String(process.env.CHAT_DEV_BROWSER_BRIDGE_TOKEN || '').trim()
+  const port = Number(portText)
+  if (!/^\d{2,5}$/.test(portText) || !Number.isInteger(port) || port <= 0 || port > 65535 || !token) return null
+  try {
+    const { startDevBrowserBridge } = require('./chat/dev-browser-bridge')
+    const bridge = await startDevBrowserBridge({ port, token, handleCommand: chatBrowserHelpers().handleBrowserCommand })
+    console.log(`开发态内置浏览器桥接已就绪：127.0.0.1:${bridge.port}`)
+    return () => bridge.close()
+  } catch (error) {
+    console.error('开发态内置浏览器桥接启动失败:', error)
+    appLogger.error('chat-browser-bridge-failed', { message: error instanceof Error ? error.message : String(error) })
+    return null
+  }
 }
 
 // 开发态聊天窗口的深度链接辅助模块按需加载，避免影响工作台其他模式打包时的依赖范围。
@@ -327,7 +452,11 @@ const createWindow = () => {
     mainWindow.webContents.once('did-finish-load', () => windowPresentation?.reveal('did-finish-load'))
   }
 
+  // 记录聊天窗口内容视图标识，窗口关闭时用于清理该窗口名下的终端会话。
+  const chatWindowContentsId = chatProjectPickerEnabled ? mainWindow.webContents?.id || 0 : 0
   mainWindow.on('closed', () => {
+    // 窗口关闭时结束其名下的内置终端会话，避免遗留后台 Shell 进程。
+    if (chatTerminalCleanup) chatTerminalCleanup.releaseWindow(chatWindowContentsId)
     mainWindow = null
     windowPresentation = null
   })
@@ -469,6 +598,10 @@ if (!hasSingleInstance) {
     if (!businessMode) {
       if (chatProjectPickerEnabled) {
         chatProjectPickerCleanup = registerChatProjectPickerHandler()
+        chatRevealFileCleanup = registerDevChatRevealFileHandler()
+        chatTerminalCleanup = registerDevChatTerminalHandlers()
+        chatBrowserOpenCleanup = registerDevChatBrowserOpenHandler()
+        chatBrowserBridgeCleanup = await startDevChatBrowserBridge()
         chatDeepLinkCleanup = registerChatDeepLinkHandlers()
       }
     }
@@ -505,14 +638,22 @@ if (!hasSingleInstance) {
       if (typeof workbenchCleanup === 'function') workbenchCleanup()
       if (typeof nsisCleanup === 'function') nsisCleanup()
       if (typeof chatProjectPickerCleanup === 'function') chatProjectPickerCleanup()
+      if (typeof chatRevealFileCleanup === 'function') chatRevealFileCleanup()
+      if (chatTerminalCleanup) chatTerminalCleanup.dispose()
       if (typeof chatDeepLinkCleanup === 'function') chatDeepLinkCleanup()
+      if (typeof chatBrowserOpenCleanup === 'function') chatBrowserOpenCleanup()
+      if (typeof chatBrowserBridgeCleanup === 'function') chatBrowserBridgeCleanup()
       if (typeof processGuardCleanup === 'function') processGuardCleanup()
       if (typeof sessionSecurityCleanup === 'function') sessionSecurityCleanup()
       if (typeof protocolCleanup === 'function') protocolCleanup()
       if (typeof currentAutoUpdateModule?.disposeAutoUpdate === 'function') currentAutoUpdateModule.disposeAutoUpdate()
       currentAutoUpdateModule = null
       chatProjectPickerCleanup = null
+      chatRevealFileCleanup = null
+      chatTerminalCleanup = null
       chatDeepLinkCleanup = null
+      chatBrowserOpenCleanup = null
+      chatBrowserBridgeCleanup = null
       urlHeaderPage = ''
       urlHeaderController = null
       if (businessMode && developmentUserDataPath) removeDirectorySync(developmentUserDataPath)

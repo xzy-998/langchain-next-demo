@@ -211,42 +211,166 @@ function outputTail(text?: string) {
 </template>
 
 <style scoped>
-/* 任务侧栏：拍平卡片为留白 + 极淡分隔线，层级靠字重和灰度。 */
-.task-inspector header strong { font-size: 13px; }
-.task-inspector .ghost { font-size: 12px; }
-.task-inspector section {
-  padding: 14px 4px 12px;
+/* 任务侧栏：细滚动条 + 吸顶标题栏，区块统一为轻量卡片，层级由边框、留白与状态色区分。 */
+.task-inspector {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 18%, transparent) transparent;
+  overscroll-behavior: contain;
+}
+.task-inspector::-webkit-scrollbar { width: 8px; }
+.task-inspector::-webkit-scrollbar-track { background: transparent; }
+.task-inspector::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  background-clip: content-box;
+}
+.task-inspector::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink) 32%, transparent); background-clip: content-box; }
+
+/* 标题栏保持正常文档流并与下方卡片左右对齐，避免滚动时遮挡或透出下方卡片。 */
+.task-inspector header {
+  position: static;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 4px 2px;
   border: 0;
-  border-radius: 0;
   background: transparent;
 }
+.task-inspector header strong { color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: 0.01em; }
+.task-inspector .ghost {
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.task-inspector .ghost:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); background: var(--bg-2); color: var(--ink); }
+
+/* 区块卡片：细边框与柔和阴影分层，内容保持自然高度由侧栏统一滚动。 */
+.task-inspector section {
+  padding: 13px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 94%, var(--bg-2));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 4%, transparent), 0 8px 18px color-mix(in srgb, var(--ink) 4%, transparent);
+}
 .task-inspector section::before { content: none; }
-.task-inspector section + section { border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.task-inspector section[data-tone="violet"] { --tile: var(--accent); }
+.task-inspector section[data-tone="cyan"] { --tile: var(--accent-2); }
+.task-inspector section[data-tone="rose"] { --tile: var(--danger); }
+.task-inspector section[data-tone="amber"] { --tile: var(--warn); }
+.task-inspector section[data-tone="mint"] { --tile: var(--ok); }
+.task-inspector section[data-tone="sky"] { --tile: #0284c7; }
+html[data-theme="dark"] .task-inspector section[data-tone="sky"] { --tile: #7dd3fc; }
+
 .task-inspector h2 {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
-.task-inspector h2 .el-icon { color: var(--muted); }
-.task-inspector ol li { padding: 3px 0; }
-.task-inspector ol li.inProgress { color: color-mix(in srgb, var(--ink) 55%, var(--muted)); font-weight: 650; }
+.task-inspector h2 .el-icon {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tile, var(--accent-2)) 13%, transparent);
+  color: var(--tile, var(--accent-2));
+  font-size: 12px;
+}
+.head-meta {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-inspector p, .task-inspector ol, .task-inspector ul { margin: 0; }
+.task-inspector .ti-progress-title { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
+.task-inspector .ti-progress-detail { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.task-inspector .ti-progress-counters { margin-top: 7px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.task-inspector .ti-progress {
+  height: 5px;
+  margin-top: 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  overflow: hidden;
+}
+.task-inspector .ti-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tile, var(--accent-2));
+  transition: width 0.25s ease;
+}
+
+.task-inspector ol { padding: 0; list-style: none; }
+.task-inspector ol li { display: flex; align-items: flex-start; padding: 4px 0; color: var(--ink); line-height: 1.55; }
+.task-inspector ol li + li { margin-top: 1px; }
+.task-inspector .plan-mark { width: 1.3em; flex: 0 0 1.3em; color: var(--muted); font-weight: 700; }
+.task-inspector ol li.inProgress { color: var(--ink); font-weight: 600; }
+.task-inspector ol li.inProgress .plan-mark { color: var(--tile, var(--accent-2)); }
 .task-inspector ol li.completed { color: var(--muted); }
-.task-inspector .muted { font-size: 12px; }
-.task-inspector section > .chip { display: flex; width: fit-content; margin: 10px 0 0 auto; }
+.task-inspector ol li.completed .plan-mark { color: var(--ok); }
+.task-inspector .muted { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.task-inspector section > .chip {
+  display: flex;
+  width: fit-content;
+  margin: 10px 0 0 auto;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.task-inspector section > .chip:hover { border-color: color-mix(in srgb, var(--ink) 24%, var(--line)); }
 .task-inspector .chip.on { border-color: transparent; background: var(--ink); color: var(--bg); }
-.tool-list li strong { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
-.tool-list li span { flex: 0 0 auto; color: var(--muted); }
-/* 子智能体列表：状态点 + 角色/标题 + 输出尾部。 */
-.head-meta { margin-left: auto; font-weight: 400; letter-spacing: 0; }
-.sub-list, .file-list { display: grid; gap: 8px; }
-.sub-list li, .file-list li { display: flex; align-items: flex-start; gap: 8px; }
+
+/* 列表行：统一圆角浅底，工具与子智能体状态使用轻量色彩提示。 */
+.tool-list { margin: 0; padding: 0; list-style: none; }
+.tool-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-2) 75%, transparent);
+  font-size: 12px;
+}
+.tool-list li + li { margin-top: 6px; }
+.tool-list li strong { min-width: 0; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.tool-list li span { flex: 0 0 auto; margin-left: 8px; color: var(--muted); }
+
+.sub-list, .file-list { display: block; }
+.sub-list li, .file-list li {
+  display: flex;
+  align-items: flex-start;
+  padding: 8px 9px;
+  border: 1px solid color-mix(in srgb, var(--line) 66%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-2) 68%, var(--surface));
+}
+.sub-list li + li, .file-list li + li { margin-top: 6px; }
+.sub-list li.running { border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); background: color-mix(in srgb, var(--warn) 5%, var(--surface)); }
+.sub-list li.failed { border-color: color-mix(in srgb, var(--danger) 36%, var(--line)); }
 .sub-dot, .file-dot {
-  flex: 0 0 8px;
-  width: 8px;
-  height: 8px;
-  margin-top: 5px;
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  margin-right: 8px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--ink) 25%, transparent);
 }
@@ -256,14 +380,87 @@ function outputTail(text?: string) {
 .sub-dot.skipped, .file-dot.blocked { background: color-mix(in srgb, var(--ink) 18%, transparent); }
 @keyframes pulse { 50% { opacity: 0.35; } }
 .sub-body, .file-body { min-width: 0; flex: 1; }
-.sub-title { margin: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.sub-title strong { margin-right: 6px; color: var(--ink); font-size: 12px; }
-.sub-output { margin: 3px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-title { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.sub-title strong { margin-right: 5px; color: var(--ink); font-size: 12px; font-weight: 600; }
+.sub-output { margin: 3px 0 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-output.error { color: var(--danger); }
-.sub-status, .file-status { flex: 0 0 auto; padding-top: 1px; font-size: 12px; color: var(--muted); }
-li.running .sub-status, li.running .file-status { color: color-mix(in srgb, var(--warn, #d97706) 85%, var(--ink)); }
-li.completed .sub-status, li.completed .file-status { color: var(--ok); }
-li.failed .sub-status, li.error .file-status { color: var(--danger); }
-.file-name { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-dir { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-status, .file-status {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+li.running .sub-status, li.running .file-status { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); color: var(--warn); }
+li.completed .sub-status, li.completed .file-status { background: color-mix(in srgb, var(--ok) 12%, var(--surface)); color: var(--ok); }
+li.failed .sub-status, li.error .file-status { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
+.file-name { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-dir { margin: 2px 0 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 用量：三格统计卡片 + 上下文进度条。 */
+.usage-stats { display: flex; margin-bottom: 10px; }
+.usage-stats div {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-2) 78%, transparent);
+}
+.usage-stats div + div { margin-left: 6px; }
+.usage-stats span { color: var(--muted); font-size: 10.5px; }
+.usage-stats strong {
+  margin-top: 1px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-inspector .usage-cache-rate {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.task-inspector .usage-cache-rate strong { color: var(--ink); font-weight: 600; }
+.task-inspector .usage-daily-line {
+  margin: 0 0 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-2) 62%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.task-inspector .usage-cache-rate + .usage-daily-line { margin-top: 0; }
+.context-meter { display: block; }
+.context-meter-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; font-size: 11.5px; }
+.context-meter-head span { color: var(--muted); }
+.context-meter-head strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.context-meter-bar { height: 6px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.context-meter-bar i { display: block; width: var(--pct); height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+
+.workspace-path {
+  margin: 0 0 7px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-2) 78%, transparent);
+  color: var(--ink);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 </style>
