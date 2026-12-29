@@ -839,6 +839,116 @@
   align-self: flex-start;
 }
 
+/* 模板卡片：一句话签名、分类/推荐标签、特征标签与操作区 */
+.st-template-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.st-template-meta .st-template-mode {
+  margin-top: 0;
+  margin-right: 6px;
+  margin-bottom: 4px;
+}
+
+.st-template-preset {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 4px;
+  padding: 2px 9px;
+  border: 1px solid rgba(143, 209, 107, 0.28);
+  border-radius: 999px;
+  background: rgba(143, 209, 107, 0.08);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  line-height: 1.65;
+  color: #b6e39c;
+}
+
+.st-template-preset-relaxed {
+  border-color: rgba(111, 183, 255, 0.3);
+  background: rgba(111, 183, 255, 0.08);
+  color: #a9d4ff;
+}
+
+.st-template-preset-hardcore {
+  border-color: rgba(255, 138, 122, 0.32);
+  background: rgba(255, 138, 122, 0.08);
+  color: #ffb7ad;
+}
+
+.st-template-signature {
+  margin: 10px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--tpl-accent, #edbf70);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.68;
+  color: #dce3ee;
+}
+
+.st-template-features {
+  margin-top: 10px;
+  margin-bottom: 4px;
+}
+
+.st-chip-feature {
+  border-color: rgba(237, 191, 112, 0.26);
+  background: rgba(237, 191, 112, 0.07);
+  color: #e6c88f;
+}
+
+.st-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 2px -4px 0;
+}
+
+.st-template-actions .st-template-btn {
+  margin: 0 4px 4px;
+}
+
+/* 模板库按玩法支柱筛选 */
+.st-template-filter {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 14px -4px 6px;
+}
+
+.st-template-filter-btn {
+  margin: 0 4px 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--lc-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #b7c0cf;
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.st-template-filter-btn:hover {
+  border-color: var(--lc-line-strong);
+  background: rgba(255, 255, 255, 0.055);
+  color: #e7ecf4;
+}
+
+.st-template-filter-btn-active {
+  border-color: rgba(237, 191, 112, 0.62);
+  background: rgba(237, 191, 112, 0.13);
+  color: var(--lc-gold-bright);
+}
+
+.st-template-filter-btn:focus-visible {
+  outline: 2px solid var(--lc-gold-bright);
+  outline-offset: 2px;
+}
+
 /* 弹窗 */
 .st-modal-mask {
   position: fixed;
@@ -1013,6 +1123,15 @@
   font-size: 10px;
   line-height: 1.4;
   color: var(--lc-faint);
+}
+
+.st-choice-sign {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: #8e98a9;
 }
 
 .st-wizard-body {
@@ -1226,6 +1345,34 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--lc-muted);
+}
+
+.st-live-signature {
+  margin: 8px 0 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--lc-gold);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #e7ecf4;
+}
+
+.st-live-features {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 7px -3px 0;
+}
+
+.st-live-feature {
+  margin: 0 3px 4px;
+  padding: 1px 7px;
+  border: 1px solid rgba(237, 191, 112, 0.26);
+  border-radius: 999px;
+  background: rgba(237, 191, 112, 0.07);
+  font-size: 10px;
+  line-height: 1.55;
+  color: #e6c88f;
+  white-space: nowrap;
 }
 
 .st-live-stats {

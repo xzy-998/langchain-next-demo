@@ -10,6 +10,7 @@ const {
   clearDataDirConfig,
 } = require('./storage.cjs');
 const { createBackupStore } = require('./backups.cjs');
+const { mergeStorageSnapshots, copyBackupFiles } = require('./migrate.cjs');
 
 const pkg = require('../package.json');
 
@@ -83,8 +84,21 @@ function isExternalHttpUrl(url) {
   return url.startsWith('https://') || url.startsWith('http://') || url.startsWith('mailto:');
 }
 
-// 为窗口安装导航守卫：阻止拖入文件或外部链接替换应用页面。
+// 为窗口安装导航守卫：阻止拖入文件或外部链接替换应用页面；同一窗口只挂载一次。
+// 同时为每个窗口（含 window.open 子窗口）注册新窗口处理器：内部页面沿用桥接 preload，外部链接转系统浏览器。
 function attachNavigationGuards(win) {
+  if (win.__emberNavGuardsAttached) return;
+  win.__emberNavGuardsAttached = true;
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isInternalUrl(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: { ...WINDOW_OPTIONS, show: true },
+      };
+    }
+    if (isExternalHttpUrl(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (event, url) => {
     if (isInternalUrl(url)) return;
     event.preventDefault();
@@ -92,6 +106,11 @@ function attachNavigationGuards(win) {
   });
   win.webContents.on('will-attach-webview', (event) => {
     event.preventDefault();
+  });
+  // 固定窗口标题为应用名，阻止页面 document.title 改写原生标题栏，与 README 声明的窗口标题保持一致。
+  win.on('page-title-updated', (event) => {
+    event.preventDefault();
+    win.setTitle(appDisplayName);
   });
 }
 
@@ -155,57 +174,12 @@ function persistWindowState(win) {
   }
 }
 
-const PROJECT_INDEX_KEY = 'ember-maker-project-index-v1';
-
-// 合并两份作品索引 JSON：按作品标识去重并保留最近更新的一条。
-function mergeProjectIndexJson(existingRaw, currentRaw) {
-  const parseList = (raw) => {
-    try {
-      const data = JSON.parse(raw);
-      return Array.isArray(data) ? data.filter((item) => item && typeof item === 'object' && typeof item.id === 'string') : [];
-    } catch {
-      return [];
-    }
-  };
-  const merged = new Map();
-  for (const item of [...parseList(existingRaw), ...parseList(currentRaw)]) {
-    const previous = merged.get(item.id);
-    if (!previous || Number(item.updatedAt || 0) >= Number(previous.updatedAt || 0)) merged.set(item.id, item);
-  }
-  return JSON.stringify(Array.from(merged.values()));
-}
-
-// 将旧数据目录中的自动备份复制到新目录，保留目标目录已有且更新的文件。
-function copyBackupFiles(fromDir, toDir) {
-  if (!fromDir || !toDir || path.resolve(fromDir) === path.resolve(toDir)) return 0;
-  const sourceDir = path.join(fromDir, 'backups');
-  const targetDir = path.join(toDir, 'backups');
-  let count = 0;
-  try {
-    if (!fs.existsSync(sourceDir)) return 0;
-    fs.mkdirSync(targetDir, { recursive: true });
-    for (const name of fs.readdirSync(sourceDir)) {
-      if (!/^auto-backup-\d{8}-\d{6}(?:-\d+)?\.json$/.test(name)) continue;
-      const target = path.join(targetDir, name);
-      if (fs.existsSync(target)) continue;
-      fs.copyFileSync(path.join(sourceDir, name), target);
-      count += 1;
-    }
-  } catch {
-    // 备份文件复制失败时不阻断数据目录切换。
-  }
-  return count;
-}
-
 // 合并当前存储与目标目录内容并切换主进程存储实例，同时迁移自动备份文件。
-function migrateStorageTo(dir, mode) {
-  const target = createStorage(dir, mode);
+function migrateStorageTo(dir, mode, extraInfo = {}) {
+  const target = createStorage(dir, mode, extraInfo);
   const existing = target.exportAll();
   const current = currentStorage ? currentStorage.exportAll() : {};
-  const merged = { ...existing, ...current };
-  if (existing[PROJECT_INDEX_KEY] !== undefined || current[PROJECT_INDEX_KEY] !== undefined) {
-    merged[PROJECT_INDEX_KEY] = mergeProjectIndexJson(existing[PROJECT_INDEX_KEY], current[PROJECT_INDEX_KEY]);
-  }
+  const merged = mergeStorageSnapshots(existing, current);
   target.replaceAll(merged);
   const previousDir = currentStorage ? currentStorage.info().dataDir : '';
   const migratedBackups = copyBackupFiles(previousDir, target.info().dataDir);
@@ -279,11 +253,26 @@ function registerIpc() {
   });
   handle('pixi-storage:open-dir', (event) => {
     try {
-      fs.mkdirSync(currentStorage.info().dataDir, { recursive: true });
-      void shell.openPath(currentStorage.info().dataDir);
+      const dir = currentStorage.info().dataDir;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.R_OK);
+      void shell.openPath(dir).catch(() => {});
       event.returnValue = { ok: true };
     } catch (error) {
       event.returnValue = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  // 异步版打开数据目录：等待 shell.openPath 返回结果，失败时把系统错误原文回传渲染进程。
+  ipcMain.handle('pixi-storage:open-dir-async', async (event) => {
+    if (!isTrustedEvent(event)) return { ok: false, error: '不受信任的调用来源' };
+    try {
+      const dir = currentStorage.info().dataDir;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.R_OK);
+      const error = await shell.openPath(dir);
+      return error ? { ok: false, error } : { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
   handle('pixi-storage:switch-dir', (event) => {
@@ -300,6 +289,22 @@ function registerIpc() {
       const dir = picked[0];
       const userDataDir = app.getPath('userData');
       const previousDir = readDataDirConfig(userDataDir);
+      // 环境变量 PIXI_ARPG_DATA_DIR 优先于设置页自定义目录：此时切换目录重启后不会生效，直接报错且不写配置不迁移。
+      const resolved = resolveDataDir({
+        isPackaged: app.isPackaged,
+        exePath: app.getPath('exe'),
+        userDataDir,
+        env: process.env,
+      });
+      const overrideRaw = process.env.PIXI_ARPG_DATA_DIR;
+      const overrideDir = overrideRaw && String(overrideRaw).trim() ? path.resolve(String(overrideRaw)) : null;
+      if (overrideDir && resolved.dir === overrideDir) {
+        event.returnValue = {
+          ok: false,
+          error: '已通过环境变量 PIXI_ARPG_DATA_DIR 指定数据目录，请移除该环境变量并重启后再切换数据目录',
+        };
+        return;
+      }
       writeDataDirConfig(userDataDir, dir);
       let result;
       try {
@@ -320,17 +325,35 @@ function registerIpc() {
       const userDataDir = app.getPath('userData');
       const previousDir = readDataDirConfig(userDataDir);
       clearDataDirConfig(userDataDir);
-      const resolved = resolveDataDir({
-        isPackaged: app.isPackaged,
-        exePath: app.getPath('exe'),
-        userDataDir,
-        env: process.env,
-      });
       let result;
       try {
+        // 解析默认目录与迁移存储放在同一错误处理内：任一步失败都恢复原自定义目录配置，避免设置丢失。
+        const resolved = resolveDataDir({
+          isPackaged: app.isPackaged,
+          exePath: app.getPath('exe'),
+          userDataDir,
+          env: process.env,
+        });
+        // 环境变量 PIXI_ARPG_DATA_DIR 优先于设置页自定义目录：此时恢复默认目录无法改变实际数据目录，报错并保留原配置。
+        const overrideRaw = process.env.PIXI_ARPG_DATA_DIR;
+        const overrideDir = overrideRaw && String(overrideRaw).trim() ? path.resolve(String(overrideRaw)) : null;
+        if (overrideDir && resolved.dir === overrideDir) {
+          if (previousDir) writeDataDirConfig(userDataDir, previousDir);
+          else clearDataDirConfig(userDataDir);
+          event.returnValue = {
+            ok: false,
+            error: '已通过环境变量 PIXI_ARPG_DATA_DIR 指定数据目录，请移除该环境变量并重启后再恢复默认目录',
+          };
+          return;
+        }
         result = migrateStorageTo(resolved.dir, resolved.mode);
       } catch (error) {
-        if (previousDir) writeDataDirConfig(userDataDir, previousDir);
+        try {
+          if (previousDir) writeDataDirConfig(userDataDir, previousDir);
+          else clearDataDirConfig(userDataDir);
+        } catch {
+          // 恢复配置失败不掩盖原始错误，由外层返回给渲染进程。
+        }
         throw error;
       }
       event.returnValue = { ok: true, ...result };
@@ -378,10 +401,24 @@ function registerIpc() {
     try {
       if (!backupStore) backupStore = createBackupStore(currentStorage.info().dataDir);
       fs.mkdirSync(backupStore.dir, { recursive: true });
-      void shell.openPath(backupStore.dir);
+      fs.accessSync(backupStore.dir, fs.constants.R_OK);
+      void shell.openPath(backupStore.dir).catch(() => {});
       event.returnValue = { ok: true };
     } catch (error) {
       event.returnValue = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  // 异步版打开备份目录：等待 shell.openPath 返回结果，失败时把系统错误原文回传渲染进程。
+  ipcMain.handle('pixi-backup:open-dir-async', async (event) => {
+    if (!isTrustedEvent(event)) return { ok: false, error: '不受信任的调用来源' };
+    try {
+      if (!backupStore) backupStore = createBackupStore(currentStorage.info().dataDir);
+      fs.mkdirSync(backupStore.dir, { recursive: true });
+      fs.accessSync(backupStore.dir, fs.constants.R_OK);
+      const error = await shell.openPath(backupStore.dir);
+      return error ? { ok: false, error } : { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
   handle('pixi-backup:read', (event, name) => {
@@ -434,7 +471,6 @@ function createWindow(useDevServer, restoreWindowState = false) {
     }
   }
   const win = new BrowserWindow(windowOptions);
-  attachNavigationGuards(win);
   const isMainWindow = restoreWindowState;
   if (isMainWindow) {
     savedWindowState = readWindowState() || savedWindowState;
@@ -466,16 +502,8 @@ function createWindow(useDevServer, restoreWindowState = false) {
     });
   }
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isInternalUrl(url)) {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: { ...WINDOW_OPTIONS, show: true },
-      };
-    }
-    if (isExternalHttpUrl(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  // 统一由 attachNavigationGuards 注册导航守卫与新窗口处理器（幂等，browser-window-created 事件同样覆盖子窗口）。
+  attachNavigationGuards(win);
 
   win.webContents.on('did-fail-load', (_event, _code, _description, _validatedURL, isMainFrame) => {
     if (!isMainFrame) return;
@@ -525,7 +553,7 @@ function startApp() {
       env: process.env,
       customDataDir: readDataDirConfig(userDataDir),
     });
-    currentStorage = createStorage(resolved.dir, resolved.mode);
+    currentStorage = createStorage(resolved.dir, resolved.mode, resolved.customDirUnavailable ? { customDirUnavailable: resolved.customDirUnavailable } : {});
     backupStore = createBackupStore(resolved.dir);
   } catch (error) {
     dialog.showErrorBox('数据目录初始化失败', error instanceof Error ? error.message : String(error));
@@ -534,6 +562,18 @@ function startApp() {
   }
   savedWindowState = readWindowState();
   const storageInfo = currentStorage.info();
+  if (storageInfo.customDirUnavailable) {
+    try {
+      dialog.showMessageBoxSync({
+        type: 'warning',
+        title: '自定义数据目录不可用',
+        message: '此前设置的自定义数据目录当前不可写，已临时回退到默认数据目录。',
+        detail: `不可用的目录：${storageInfo.customDirUnavailable}\n当前目录：${storageInfo.dataDir}\n可在工坊「设置与数据管理」中点击「恢复默认目录」清理失效设置，或重新选择可写目录。`,
+      });
+    } catch {
+      // 提示框显示失败不影响应用启动。
+    }
+  }
   if (storageInfo.quarantinedFile) {
     try {
       dialog.showMessageBoxSync({

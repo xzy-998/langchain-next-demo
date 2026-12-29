@@ -6,11 +6,14 @@ import {
   type GamepadBindings,
   type GamepadRemapAction,
 } from './gamepad.ts';
+import type { AssistMode } from './assist.ts';
 
 export interface DesktopStorageInfo {
   mode: 'portable' | 'user' | 'custom' | 'browser';
   dataDir: string;
   quarantinedFile?: string | null;
+  /** 已保存的自定义目录不可写并回退默认目录时，记录该失效目录供设置页提示与清理。 */
+  customDirUnavailable?: string | null;
 }
 
 export interface DesktopStorageUsage {
@@ -69,11 +72,12 @@ export interface DesktopBridge {
   storage: {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
-    removeItem(key: string): void;
+    removeItem(key: string): boolean;
     info(): DesktopStorageInfo;
     keys?(): string[];
     usage?(): DesktopStorageUsage;
     openDir?(): DesktopActionBytes;
+    openDirAsync?(): Promise<DesktopActionBytes>;
     switchDir?(): DesktopStorageSwitchResult;
     resetDir?(): DesktopStorageSwitchResult;
   };
@@ -86,6 +90,7 @@ export interface DesktopBridge {
     save(content: string): DesktopBackupSaveResult;
     list(): DesktopBackupItem[];
     openDir(): DesktopActionBytes;
+    openDirAsync?(): Promise<DesktopActionBytes>;
     read?(name: string): { ok: boolean; content?: string; error?: string };
   };
 }
@@ -101,6 +106,47 @@ export type KeyAction = 'q' | 'e' | 'dash' | 'inventory' | 'pause' | 'mute';
 export type KeyBindings = Record<KeyAction, string>;
 
 export type ShowTouchControls = 'auto' | 'always' | 'never';
+
+// 判断自动模式是否显示虚拟触控操控所需的设备信号，由调用方从运行环境采集，便于单元测试。
+export interface TouchDeviceSignals {
+  /** 是否运行在 Electron 桌面端（暴露了桌面存储桥接）。 */
+  desktopApp: boolean;
+  /** navigator.userAgent。 */
+  userAgent: string;
+  /** 运行环境是否支持 matchMedia 指针能力查询。 */
+  mediaSupported: boolean;
+  /** 主指针是否为触屏等粗糙指针 (pointer: coarse)。 */
+  coarsePointer: boolean;
+  /** 主指针是否为鼠标、触控板等精细指针 (pointer: fine)。 */
+  finePointer: boolean;
+  /** 主指针是否不支持悬停 (hover: none)。 */
+  noHover: boolean;
+  /** navigator.maxTouchPoints。 */
+  maxTouchPoints: number;
+}
+
+// 移动设备 UA 关键字：用于识别手机、平板与移动系统浏览器。
+const MOBILE_UA_PATTERN = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony|Windows Phone/i;
+
+// 判断自动模式下是否按触屏主设备显示虚拟摇杆与技能按钮：手机、平板等以触控为主的设备返回 true，
+// 电脑桌面端（含 Electron 桌面应用与主指针仍为鼠标的触屏笔记本）返回 false，需要时可用「始终显示」手动开启。
+export function prefersTouchControls(signals: TouchDeviceSignals): boolean {
+  // 桌面应用始终按电脑处理。
+  if (signals.desktopApp) return false;
+  if (MOBILE_UA_PATTERN.test(signals.userAgent)) return true;
+  // iPad 在桌面版界面下 UA 与 Mac 相同，通过触控点数区分。
+  if (/Macintosh/i.test(signals.userAgent) && signals.maxTouchPoints > 1) return true;
+  if (signals.mediaSupported) {
+    // 主指针为触屏且不支持悬停，说明设备以触控为主要输入方式。
+    if (signals.coarsePointer && signals.noHover) return true;
+    // 主指针为触屏且不存在精细指针，同样按纯触屏设备处理。
+    if (signals.coarsePointer && !signals.finePointer) return true;
+    // 其余情况（主指针为鼠标或触控板，或存在精细指针的触屏笔记本）按电脑处理。
+    return false;
+  }
+  // 无法查询指针能力时退回触控点数判断。
+  return signals.maxTouchPoints > 0;
+}
 
 export const KEY_ACTIONS: Array<{ id: KeyAction; label: string; description: string }> = [
   { id: 'q', label: '裂空斩', description: '以自身为中心的环形范围伤害' },
@@ -130,6 +176,8 @@ const RESERVED_KEY_CODES: Record<string, string> = {
   ArrowLeft: '向左移动',
   ArrowRight: '向右移动',
   Tab: 'Tab 快捷背包',
+  Enter: '确认与开始',
+  NumpadEnter: '确认与开始',
   KeyP: 'P 快捷暂停',
   F3: 'F3 性能统计',
   F5: '刷新页面',
@@ -159,6 +207,30 @@ export interface ControlPrefs {
   sfxVolume: number;
   musicVolume: number;
   keyBindings: KeyBindings;
+  /** 打击停顿开关（关闭后命中不再短暂减速）。 */
+  hitStop: boolean;
+  /** 打击停顿时长倍率（0–1.5）。 */
+  hitStopScale: number;
+  /** 伤害数字显示策略：全部 / 仅暴击 / 关闭。 */
+  damageNumbers: 'all' | 'crit' | 'off';
+  /** 屏震强度倍率（0–1；reducedMotion 开启时仍为 0）。 */
+  shakeScale: number;
+  /** 辅助瞄准强度（0–1，仅触控与手柄瞄准时生效）。 */
+  aimAssist: number;
+  /** 触控摇杆死区（0.05–0.25）。 */
+  touchDeadzone: number;
+  /** 触控摇杆模式：浮动 / 固定。 */
+  touchJoystickMode: 'floating' | 'fixed';
+  /** 触控震动反馈（命中/受伤时调用 navigator.vibrate）。 */
+  touchHaptic: boolean;
+  /** 手柄灵敏度（0.5–1.5）。 */
+  gamepadSensitivity: number;
+  /** 手柄震动强度（0–1）。 */
+  gamepadVibrateStrength: number;
+  /** 手柄内死区（0.04–0.2），用于径向死区换算。 */
+  gamepadInnerDeadzone: number;
+  /** 余烬援助模式：auto 按连续失败次数自动启用，on 固定开启，off 关闭。 */
+  assistMode: AssistMode;
 }
 
 export const DEFAULT_CONTROL_PREFS: ControlPrefs = {
@@ -174,6 +246,18 @@ export const DEFAULT_CONTROL_PREFS: ControlPrefs = {
   sfxVolume: DEFAULT_SFX_VOLUME,
   musicVolume: DEFAULT_MUSIC_VOLUME,
   keyBindings: DEFAULT_KEY_BINDINGS,
+  hitStop: true,
+  hitStopScale: 1,
+  damageNumbers: 'all',
+  shakeScale: 1,
+  aimAssist: 0.6,
+  touchDeadzone: 0.1,
+  touchJoystickMode: 'floating',
+  touchHaptic: false,
+  gamepadSensitivity: 1,
+  gamepadVibrateStrength: 1,
+  gamepadInnerDeadzone: 0.08,
+  assistMode: 'auto',
 };
 
 const MIGRATION_PREFIXES = ['ember-'];
@@ -232,6 +316,8 @@ export const appStorage = {
         // 桥接异常时回退到浏览器存储。
       }
     }
+    // 内存兜底优先：浏览器存储写入失败时记录的键值不会再被 localStorage 的 null 或旧值遮蔽。
+    if (memoryStore.has(key)) return memoryStore.get(key) ?? null;
     const local = browserLocalStorage();
     if (local) {
       try {
@@ -242,12 +328,34 @@ export const appStorage = {
     }
     return memoryStore.get(key) ?? null;
   },
+  // 读取已持久化的原始值（跳过内存兜底），供事务回滚基线与变更比较使用，避免未落盘的内存值覆盖已保存数据。
+  getPersistedItem(key: string): string | null {
+    const bridge = readBridge();
+    if (bridge) {
+      ensureLocalMigration();
+      try {
+        return bridge.storage.getItem(key);
+      } catch {
+        // 桥接异常时回退到浏览器存储。
+      }
+    }
+    const local = browserLocalStorage();
+    if (local) {
+      try {
+        return local.getItem(key);
+      } catch {
+        // 浏览器存储不可用时视为无持久化值。
+      }
+    }
+    return null;
+  },
   setItem(key: string, value: string): boolean {
     const bridge = readBridge();
     if (bridge) {
       ensureLocalMigration();
       try {
         bridge.storage.setItem(key, value);
+        memoryStore.delete(key);
         return true;
       } catch {
         // 桌面端写入失败直接上报，避免写入读取路径不会查询的浏览器存储。
@@ -258,6 +366,8 @@ export const appStorage = {
     if (local) {
       try {
         local.setItem(key, value);
+        // 写入成功后清理同键的内存兜底值，避免旧内存值继续遮住最新写入。
+        memoryStore.delete(key);
         return true;
       } catch {
         // 浏览器存储写入失败时使用内存兜底。
@@ -266,28 +376,30 @@ export const appStorage = {
     memoryStore.set(key, value);
     return false;
   },
-  removeItem(key: string): void {
+  removeItem(key: string): boolean {
+    memoryStore.delete(key);
     const bridge = readBridge();
     if (bridge) {
       ensureLocalMigration();
       try {
         bridge.storage.removeItem(key);
-        return;
+        return true;
       } catch {
-        // 文件移除失败时放弃本次操作，不回退到浏览器存储。
-        return;
+        // 文件移除失败时放弃本次操作，不回退到浏览器存储，由调用方按返回值决定是否回滚。
+        return false;
       }
     }
     const local = browserLocalStorage();
     if (local) {
       try {
         local.removeItem(key);
-        return;
+        return true;
       } catch {
-        // 忽略移除异常。
+        // 移除异常时返回失败，避免上层误以为已清理旧键。
+        return false;
       }
     }
-    memoryStore.delete(key);
+    return true;
   },
   keys(): string[] {
     const bridge = readBridge();
@@ -299,20 +411,21 @@ export const appStorage = {
         // 桥接枚举失败时回退到浏览器存储。
       }
     }
+    // 合并 localStorage 与内存兜底中的键，保证写入失败的键仍能被上层枚举到。
+    const merged = new Set<string>();
     const local = browserLocalStorage();
     if (local) {
       try {
-        const list: string[] = [];
         for (let index = 0; index < local.length; index += 1) {
           const key = local.key(index);
-          if (key) list.push(key);
+          if (key) merged.add(key);
         }
-        return list;
       } catch {
         // 忽略枚举异常。
       }
     }
-    return Array.from(memoryStore.keys());
+    for (const key of memoryStore.keys()) merged.add(key);
+    return Array.from(merged);
   },
 };
 
@@ -357,17 +470,20 @@ export function getStorageUsage(): DesktopStorageUsage & { source: 'desktop' | '
   const local = browserLocalStorage();
   if (local) {
     const encoder = new TextEncoder();
-    let bytes = 0;
-    let keys = 0;
+    // 合并 localStorage 与内存兜底中的 ember- 键（内存值覆盖同键旧值），避免写入失败的键在占用统计中缺失。
+    const entries = new Map<string, string>();
     try {
       for (let index = 0; index < local.length; index += 1) {
         const key = local.key(index);
         if (!key || !key.startsWith('ember-')) continue;
-        const value = local.getItem(key) ?? '';
-        keys += 1;
-        bytes += encoder.encode(key).length + encoder.encode(value).length;
+        entries.set(key, local.getItem(key) ?? '');
       }
-      return { bytes, keys, source: 'browser' };
+      for (const [key, value] of memoryStore) {
+        if (key.startsWith('ember-')) entries.set(key, value);
+      }
+      let bytes = 0;
+      for (const [key, value] of entries) bytes += encoder.encode(key).length + encoder.encode(value).length;
+      return { bytes, keys: entries.size, source: 'browser' };
     } catch {
       // 浏览器存储不可读时回退内存统计。
     }
@@ -390,6 +506,20 @@ export function openDesktopDataDir(): DesktopActionBytes {
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// 异步打开桌面端数据目录：桌面端等待 shell.openPath 结果，失败时把系统错误原因反馈给界面。
+export async function openDesktopDataDirAsync(): Promise<DesktopActionBytes> {
+  const bridge = readBridge();
+  if (!bridge || !bridge.storage) return { ok: false, error: '当前为浏览器存储，无法打开本地目录' };
+  if (typeof bridge.storage.openDirAsync === 'function') {
+    try {
+      return await bridge.storage.openDirAsync();
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return openDesktopDataDir();
 }
 
 // 弹出目录选择框切换桌面端数据目录并迁移现存数据。
@@ -454,6 +584,20 @@ export function openDesktopBackupDir(): DesktopActionBytes {
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// 异步打开自动备份目录：桌面端等待 shell.openPath 结果，失败时把系统错误原因反馈给界面。
+export async function openDesktopBackupDirAsync(): Promise<DesktopActionBytes> {
+  const bridge = readBridge();
+  if (!bridge || !bridge.backups) return { ok: false, error: '仅桌面端支持自动备份目录' };
+  if (typeof bridge.backups.openDirAsync === 'function') {
+    try {
+      return await bridge.backups.openDirAsync();
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return openDesktopBackupDir();
 }
 
 // 读取指定自动备份文件内容，供设置页一键恢复使用。
@@ -529,6 +673,13 @@ export function matchesActionKey(code: string, action: KeyAction, prefs: Control
   return false;
 }
 
+// 判断按键码是否命中玩家自定义（相对默认键位有改动）的动作键，用于让改键优先于塔防 / 搜打撤固定热键。
+export function matchesCustomActionKey(code: string, prefs: ControlPrefs): boolean {
+  return KEY_ACTIONS.some(
+    (item) => prefs.keyBindings[item.id] !== DEFAULT_KEY_BINDINGS[item.id] && matchesActionKey(code, item.id, prefs),
+  );
+}
+
 // 校验并补齐键位绑定：按整套方案判断冲突，允许合法的交换与循环改键，仅回退真正冲突或非法的动作。
 export function sanitizeKeyBindings(input: unknown): KeyBindings {
   const result: KeyBindings = { ...DEFAULT_KEY_BINDINGS };
@@ -574,10 +725,29 @@ export function normalizeControlPrefs(input: unknown): ControlPrefs {
   const deadzone = Number(source.gamepadDeadzone);
   const sfx = Number(source.sfxVolume);
   const music = Number(source.musicVolume);
+  const hitStopScale = Number(source.hitStopScale);
+  const shakeScale = Number(source.shakeScale);
+  const aimAssist = Number(source.aimAssist);
+  const touchDeadzone = Number(source.touchDeadzone);
+  const gamepadSensitivity = Number(source.gamepadSensitivity);
+  const gamepadVibrateStrength = Number(source.gamepadVibrateStrength);
+  const gamepadInnerDeadzone = Number(source.gamepadInnerDeadzone);
   const showTouch =
     source.showTouchControls === 'always' || source.showTouchControls === 'never' || source.showTouchControls === 'auto'
       ? source.showTouchControls
       : DEFAULT_CONTROL_PREFS.showTouchControls;
+  const damageNumbers =
+    source.damageNumbers === 'all' || source.damageNumbers === 'crit' || source.damageNumbers === 'off'
+      ? source.damageNumbers
+      : DEFAULT_CONTROL_PREFS.damageNumbers;
+  const touchJoystickMode =
+    source.touchJoystickMode === 'floating' || source.touchJoystickMode === 'fixed'
+      ? source.touchJoystickMode
+      : DEFAULT_CONTROL_PREFS.touchJoystickMode;
+  const assistMode: AssistMode =
+    source.assistMode === 'on' || source.assistMode === 'off' || source.assistMode === 'auto'
+      ? source.assistMode
+      : DEFAULT_CONTROL_PREFS.assistMode;
   const gamepad: Partial<Record<GamepadRemapAction, number[]>> =
     source.gamepadBindings && typeof source.gamepadBindings === 'object'
       ? (source.gamepadBindings as Partial<Record<GamepadRemapAction, number[]>>)
@@ -599,6 +769,18 @@ export function normalizeControlPrefs(input: unknown): ControlPrefs {
     sfxVolume: Number.isFinite(sfx) ? Math.min(1, Math.max(0, sfx)) : DEFAULT_CONTROL_PREFS.sfxVolume,
     musicVolume: Number.isFinite(music) ? Math.min(1, Math.max(0, music)) : DEFAULT_CONTROL_PREFS.musicVolume,
     keyBindings: sanitizeKeyBindings(source.keyBindings),
+    hitStop: source.hitStop === undefined ? DEFAULT_CONTROL_PREFS.hitStop : Boolean(source.hitStop),
+    hitStopScale: Number.isFinite(hitStopScale) ? Math.min(1.5, Math.max(0, hitStopScale)) : DEFAULT_CONTROL_PREFS.hitStopScale,
+    damageNumbers,
+    shakeScale: Number.isFinite(shakeScale) ? Math.min(1, Math.max(0, shakeScale)) : DEFAULT_CONTROL_PREFS.shakeScale,
+    aimAssist: Number.isFinite(aimAssist) ? Math.min(1, Math.max(0, aimAssist)) : DEFAULT_CONTROL_PREFS.aimAssist,
+    touchDeadzone: Number.isFinite(touchDeadzone) ? Math.min(0.25, Math.max(0.05, touchDeadzone)) : DEFAULT_CONTROL_PREFS.touchDeadzone,
+    touchJoystickMode,
+    touchHaptic: source.touchHaptic === undefined ? DEFAULT_CONTROL_PREFS.touchHaptic : Boolean(source.touchHaptic),
+    gamepadSensitivity: Number.isFinite(gamepadSensitivity) ? Math.min(1.5, Math.max(0.5, gamepadSensitivity)) : DEFAULT_CONTROL_PREFS.gamepadSensitivity,
+    gamepadVibrateStrength: Number.isFinite(gamepadVibrateStrength) ? Math.min(1, Math.max(0, gamepadVibrateStrength)) : DEFAULT_CONTROL_PREFS.gamepadVibrateStrength,
+    gamepadInnerDeadzone: Number.isFinite(gamepadInnerDeadzone) ? Math.min(0.2, Math.max(0.04, gamepadInnerDeadzone)) : DEFAULT_CONTROL_PREFS.gamepadInnerDeadzone,
+    assistMode,
   };
 }
 

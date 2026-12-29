@@ -6,7 +6,8 @@ import {
   defaultTitleForTemplate,
   getGameTemplate,
 } from './templates.ts';
-import type { GameTemplate, TemplateId } from './templates.ts';
+import type { GameTemplate, TemplateFeatureId, TemplateId, TemplatePillar } from './templates.ts';
+import { RULE_GROUPS, isRuleGroupActive } from '../game/rule-meta.ts';
 import { THEME_PRESETS } from '../game/themes.ts';
 import { BUILTIN_EXAMPLES, type BuiltinExample } from './examples.ts';
 import { resolveAppQuery } from '../game/routes.ts';
@@ -18,6 +19,7 @@ import {
   createBackup,
   lastAutoBackupAt,
   parseBackup,
+  runAutoBackup,
   stringifyBackup,
 } from '../game/backup.ts';
 import { summarizeIssues, validateGameConfig } from '../game/validate.ts';
@@ -28,6 +30,7 @@ import {
   loadProjectDraft,
   loadProjectIndex,
   publishProject,
+  removeProjectIndexEntry,
   saveProjectDraft,
 } from '../game/storage.ts';
 import type { ProjectMeta } from '../game/storage.ts';
@@ -39,11 +42,10 @@ import {
   getDesktopStorageInfo,
   getStorageUsage,
   listDesktopBackups,
-  openDesktopBackupDir,
-  openDesktopDataDir,
+  openDesktopBackupDirAsync,
+  openDesktopDataDirAsync,
   readDesktopBackup,
   resetDesktopDataDir,
-  saveAutoBackupFile,
   saveControlPrefs,
   saveTextFile,
   switchDesktopDataDir,
@@ -52,20 +54,22 @@ import { append, button, el, hexColor } from '../editor/dom.ts';
 
 const TEMPLATE_THEME_INDEX: Record<TemplateId, number> = {
   standard: 0,
-  endless: 1,
-  bossrush: 2,
-  horde: 3,
-  defense: 1,
-  survival: 4,
+  endless: 3,
+  bossrush: 1,
+  horde: 2,
+  defense: 0,
+  survival: 2,
   bounty: 2,
   escort: 0,
   capture: 4,
   gate: 4,
   challenge: 2,
   twinboss: 1,
-  elitecarnival: 3,
-  cursetrial: 2,
-  siege: 1,
+  elitecarnival: 4,
+  cursetrial: 4,
+  siege: 2,
+  gamble: 3,
+  deck: 4,
   blank: 0,
 };
 
@@ -85,6 +89,55 @@ function templateAccent(template: GameTemplate): string {
 function templateChipLabel(template: GameTemplate | undefined): string {
   if (!template) return '导入作品';
   return template.id === 'blank' ? '空白骨架' : `${template.name}模板`;
+}
+
+/** 模板支柱的中文短标签：用于模板卡片筛选与卡片上的分类标注。 */
+const PILLAR_LABELS: Record<TemplatePillar, string> = {
+  standard: '标准远征',
+  endless: '无尽轮回',
+  horde: '千军割草',
+  bossrush: '首领连战',
+  tower: '核心塔防',
+  towerSiege: '攻城塔防',
+  survival: '绝境求生',
+  extraction: '搜打撤',
+  escort: '灵火护送',
+  capture: '据点争夺',
+  draft: '命运之门',
+  challenge: '沙漏试炼',
+  twinboss: '双王轮影',
+  elite: '精英狂欢',
+  curse: '诅咒试炼',
+  gamble: '命运赌坊',
+  deck: '尖塔牌组',
+  sandbox: '空白沙盒',
+};
+
+/** 模板推荐预设的中文标签。 */
+const PRESET_LABELS: Record<GameTemplate['recommendedPreset'], string> = {
+  balanced: '均衡推荐',
+  relaxed: '轻松上手',
+  hardcore: '硬核挑战',
+};
+
+// 由规则组元数据与三项非规则组能力拼出模板特征的中文标签，供卡片与向导展示。
+const FEATURE_LABELS: Record<TemplateFeatureId, string> = (() => {
+  const base = {} as Record<TemplateFeatureId, string>;
+  for (const group of RULE_GROUPS) base[group.id] = group.name;
+  base.bossPhase2 = '首领阶段 2';
+  base.newEnemies = '专属怪物与首领';
+  base.exclusiveBoons = '专属恩赐';
+  return base;
+})();
+
+// 将模板特征编号转换为去重后的中文标签列表，保持模板声明的顺序。
+function templateFeatureLabels(template: GameTemplate): string[] {
+  const labels: string[] = [];
+  for (const id of template.features) {
+    const label = FEATURE_LABELS[id] ?? id;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
 }
 
 // 将大数字压缩为便于海报与卡片展示的紧凑文本。
@@ -108,6 +161,18 @@ function titleGlyph(title: string, fallback: string): string {
   return chars[0] ?? fallback;
 }
 
+// 按完整码点截断文本，使结果不超过 maxUnits 个 UTF-16 单元，避免把 emoji 等代理对切成孤立代理字符。
+function truncateByCodePoint(text: string, maxUnits: number): string {
+  let result = '';
+  let units = 0;
+  for (const ch of Array.from(text)) {
+    if (units + ch.length > maxUnits) break;
+    result += ch;
+    units += ch.length;
+  }
+  return result;
+}
+
 // 统计配置中全部首领出场次数。
 function countBossEntries(config: GameConfig): number {
   let total = 0;
@@ -123,14 +188,26 @@ function countBossEntries(config: GameConfig): number {
 function modeStats(config: GameConfig): Array<{ value: string; label: string }> {
   const rules = config.rules;
   if (rules.mode === 'defense') {
+    // 塔防建造规则组启用时以建塔点数量作为核心指标，旧配置回退防御塔座数。
     return [
       { value: String(config.waves.length), label: '波次' },
-      { value: String(rules.towerCount), label: '防御塔' },
+      // 与运行期 isTowerMode 口径一致：仅走廊/蛇形路径展示建塔点，径直冲刺回退旧防御塔座数。
+      rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake')
+        ? { value: String(rules.tower.spotCount), label: '建塔点' }
+        : { value: String(rules.towerCount), label: '防御塔' },
       { value: compactNumber(rules.coreHp), label: '核心生命' },
       { value: String(config.boons.length), label: '恩赐' },
     ];
   }
   if (rules.mode === 'survival') {
+    if (rules.survivalTimeline.enabled) {
+      return [
+        { value: String(rules.survivalSeconds), label: '生存秒数' },
+        { value: String(rules.survivalTimeline.supplyAtPct.length), label: '补给节点' },
+        { value: String(rules.survivalTimeline.eliteSurgeCount), label: '精英潮' },
+        { value: String(config.boons.length), label: '恩赐' },
+      ];
+    }
     return [
       { value: String(rules.survivalSeconds), label: '生存秒数' },
       { value: String(rules.survivalInterval), label: '出怪间隔' },
@@ -139,6 +216,15 @@ function modeStats(config: GameConfig): Array<{ value: string; label: string }> 
     ];
   }
   if (rules.mode === 'bounty') {
+    // 搜打撤规则组启用时改为展示撤离目标、搜刮点与突袭时限。
+    if (rules.extraction.enabled) {
+      return [
+        { value: String(rules.extraction.raidsToWin), label: '撤离目标' },
+        { value: String(rules.extraction.lootPoints), label: '搜刮点' },
+        { value: String(rules.extraction.raidSeconds), label: '突袭秒数' },
+        { value: String(config.boons.length), label: '恩赐' },
+      ];
+    }
     return [
       { value: String(rules.bountyContracts), label: '契约' },
       { value: String(rules.bountyTargets), label: '每轮目标' },
@@ -147,10 +233,13 @@ function modeStats(config: GameConfig): Array<{ value: string; label: string }> 
     ];
   }
   if (rules.mode === 'bossrush') {
+    // 与运行期连战回血口径一致：连战规则组生效且开启祝福时叠加祝福额外回血。
+    const brExtra =
+      isRuleGroupActive(rules, 'bossRush') && rules.bossRush.blessingEnabled ? Math.max(0, rules.bossRush.blessingHealOnKillPct) : 0;
     return [
       { value: String(config.waves.length), label: '波次' },
       { value: String(countBossEntries(config)), label: '首领战' },
-      { value: `${Math.round(rules.bossRushHealPct * 100)}%`, label: '击杀回血' },
+      { value: `${Math.round(Math.max(0, rules.bossRushHealPct + brExtra) * 100)}%`, label: '击杀回血' },
       { value: String(config.boons.length), label: '恩赐' },
     ];
   }
@@ -163,6 +252,15 @@ function modeStats(config: GameConfig): Array<{ value: string; label: string }> 
     ];
   }
   if (rules.mode === 'capture') {
+    // 据点分数规则组启用时展示目标分数与每秒得分，旧配置沿用占领与时限指标。
+    if (rules.captureScore.enabled) {
+      return [
+        { value: String(rules.captureScore.targetScore), label: '目标分数' },
+        { value: `${rules.captureScore.scorePerSecond}/s`, label: '每点得分' },
+        { value: String(rules.captureTimeLimit), label: '时限秒数' },
+        { value: String(config.boons.length), label: '恩赐' },
+      ];
+    }
     return [
       { value: String(rules.captureZones), label: '据点' },
       { value: `${rules.captureSeconds}s`, label: '单点占领' },
@@ -195,6 +293,25 @@ function modeStats(config: GameConfig): Array<{ value: string; label: string }> 
       { value: String(config.boons.length), label: '恩赐' },
     ];
   }
+  // 牌组/赌坊规则组关闭后运行期退化为普通波次，卡片指标同步回退默认统计。
+  if (rules.mode === 'gamble' && rules.gamble.enabled) {
+    // 赌坊模式展示押注区间、赌桌开放间隔、老虎机节奏与倍率上限。
+    return [
+      { value: `${rules.gamble.betMin}–${rules.gamble.betMax}`, label: '押注金币' },
+      { value: String(rules.gamble.tableInterval), label: '开桌间隔' },
+      { value: String(rules.gamble.slotEveryKills), label: '老虎机击杀' },
+      { value: `×${rules.gamble.multMax}`, label: '倍率上限' },
+    ];
+  }
+  if (rules.mode === 'deck' && rules.deck.enabled) {
+    // 牌组模式展示总层数、卡池规模、首领数量与当前进阶等级。
+    return [
+      { value: String(rules.deck.floors), label: '总层数' },
+      { value: String(config.deck.cards.length), label: '卡池' },
+      { value: String(config.deck.bosses.length), label: '首领' },
+      { value: `A${rules.deck.ascension}`, label: '进阶等级' },
+    ];
+  }
   return [
     { value: String(config.waves.length), label: '波次' },
     { value: String(countBossEntries(config)), label: '首领战' },
@@ -215,6 +332,8 @@ function storageModeLabel(mode: string): string {
 function formatWhen(timestamp: number): string {
   if (!Number.isFinite(timestamp) || timestamp <= 0) return '—';
   const date = new Date(timestamp);
+  // 超出 Date 表示范围的时间戳格式化为占位符，避免显示 NaN。
+  if (Number.isNaN(date.getTime())) return '—';
   const pad = (value: number): string => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
@@ -225,6 +344,9 @@ class GameStudio {
   private libraryEl!: HTMLElement;
   private libraryCountEl!: HTMLElement;
   private templatesEl!: HTMLElement;
+  private templateGridEl!: HTMLElement;
+  private templateFilterEl!: HTMLElement;
+  private templateFilter: TemplatePillar | 'all' = 'all';
   private heroWorksEl!: HTMLElement;
   private heroPublishedEl!: HTMLElement;
   private modalHost!: HTMLElement;
@@ -285,7 +407,7 @@ class GameStudio {
     const exampleTitles = el('div', 'st-section-titles');
     exampleTitles.append(
       el('h2', 'st-section-title', '内置示例作品'),
-      el('p', 'st-section-caption', '无需创建即可直接游玩的完整示例：覆盖护送灵火、双王车轮战、命运之门、限时挑战与无尽轮回等玩法，也可作为创作时的配置参考。'),
+      el('p', 'st-section-caption', '无需创建即可直接游玩的完整示例：覆盖 17 个主题模板的标准玩法、专属规则与构筑路线，也可作为创作时的配置参考。'),
     );
     exampleHead.append(exampleTitles);
     const exampleGrid = el('div', 'st-template-grid');
@@ -297,12 +419,15 @@ class GameStudio {
     const templateTitles = el('div', 'st-section-titles');
     templateTitles.append(
       el('h2', 'st-section-title', '玩法模板库'),
-      el('p', 'st-section-caption', '按玩法类型挑选模板：波次远征、首领连战、守护核心、限时生存、悬赏猎杀、护送灵火、占领据点、命运之门、挑战模式与无尽模式；也可以从「空白 / 自定义」起步，任选玩法自由搭建。'),
+      el('p', 'st-section-caption', '按玩法支柱挑选模板：标准远征、无尽轮回、千军割草、首领连战、塔防与攻城塔防、绝境求生、搜打撤、灵火护送、据点争夺、命运之门、沙漏试炼、双王轮影、精英狂欢、诅咒试炼、命运赌坊与尖塔牌组；也可以从「空白项目」起步，任选玩法自由搭建。'),
     );
     templateHead.append(templateTitles);
-    const templateGrid = el('div', 'st-template-grid');
-    for (const template of GAME_TEMPLATES) templateGrid.append(this.buildTemplateCard(template));
-    append(this.templatesEl, templateHead, templateGrid);
+    this.templateFilterEl = el('div', 'st-template-filter');
+    this.templateFilterEl.setAttribute('role', 'group');
+    this.templateFilterEl.setAttribute('aria-label', '按玩法支柱筛选模板');
+    this.templateGridEl = el('div', 'st-template-grid');
+    append(this.templatesEl, templateHead, this.templateFilterEl, this.templateGridEl);
+    this.renderTemplateCards();
 
     main.append(library, examplesEl, this.templatesEl);
 
@@ -323,7 +448,7 @@ class GameStudio {
     const desc = el(
       'p',
       'st-hero-desc',
-      `创作器独立于内置示例游戏，不再局限单一玩法：从波次远征、首领连战、守护核心、限时生存、悬赏猎杀、护送灵火、占领据点、命运之门、挑战模式与无尽模式共 ${GAMEPLAY_MODES.length} 种玩法中任选规则，或从空白骨架出发，为小游戏起名、挑一套主题，就能生成一部拥有独立规则、首领、恩赐与掉落的新游戏。所有作品都汇总在这里，可试玩、发布、删除，或导出成可离线运行的单文件 HTML。`,
+      `创作器独立于内置示例游戏，不再局限单一玩法：从${GAMEPLAY_MODES.map((item) => item.name).join('、')}共 ${GAMEPLAY_MODES.length} 种玩法中任选规则，或从空白骨架出发，为小游戏起名、挑一套主题，就能生成一部拥有独立规则、首领、恩赐与掉落的新游戏。所有作品都汇总在这里，可试玩、发布、删除，或导出成可离线运行的单文件 HTML。`,
     );
 
     const stats = el('div', 'st-hero-stats');
@@ -420,9 +545,41 @@ class GameStudio {
     return card;
   }
 
-  // 构建单个玩法模板卡片。
+  // 按当前支柱筛选重新渲染模板筛选条与模板卡片网格，支持一键试玩模板绑定的示例。
+  private renderTemplateCards(): void {
+    const pillars: TemplatePillar[] = [];
+    for (const template of GAME_TEMPLATES) {
+      if (!pillars.includes(template.pillar)) pillars.push(template.pillar);
+    }
+    this.templateFilterEl.replaceChildren();
+    const makeFilter = (value: TemplatePillar | 'all', label: string, count: number): void => {
+      const active = this.templateFilter === value;
+      const btn = button(`${label} ${count}`, `st-template-filter-btn${active ? ' st-template-filter-btn-active' : ''}`, () => {
+        if (this.templateFilter === value) return;
+        this.templateFilter = value;
+        this.renderTemplateCards();
+        // 重绘后把焦点还给当前筛选按钮，避免键盘用户按 Enter 切换筛选后焦点掉回页面顶部。
+        this.templateFilterEl.querySelector<HTMLButtonElement>(`[data-pillar="${value}"]`)?.focus();
+      });
+      btn.dataset.pillar = value;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      this.templateFilterEl.append(btn);
+    };
+    makeFilter('all', '全部模板', GAME_TEMPLATES.length);
+    for (const pillar of pillars) {
+      const count = GAME_TEMPLATES.filter((item) => item.pillar === pillar).length;
+      makeFilter(pillar, PILLAR_LABELS[pillar], count);
+    }
+    const visible = this.templateFilter === 'all' ? GAME_TEMPLATES : GAME_TEMPLATES.filter((item) => item.pillar === this.templateFilter);
+    this.templateGridEl.replaceChildren();
+    for (const template of visible) this.templateGridEl.append(this.buildTemplateCard(template));
+  }
+
+  // 构建单个玩法模板卡片：展示一句话签名、玩法标签、特征标签、亮点与试玩/创建入口。
   private buildTemplateCard(template: GameTemplate): HTMLElement {
     const card = el('article', template.id === 'blank' ? 'st-template st-template-blank' : 'st-template');
+    card.dataset.templateId = template.id;
+    card.dataset.pillar = template.pillar;
     card.style.setProperty('--tpl-accent', templateAccent(template));
     const head = el('div', 'st-template-head');
     const glyph = el('span', 'st-template-glyph', template.glyph);
@@ -432,14 +589,38 @@ class GameStudio {
       el('div', 'st-template-tagline', template.tagline),
     );
     head.append(glyph, titles);
-    const modeChip = el('div', 'st-template-mode', template.mode === 'any' ? '全部玩法类型可选' : `${modeLabel(template.mode)} · 玩法模板`);
+    const metaRow = el('div', 'st-template-meta');
+    const modeChip = el('div', 'st-template-mode', template.mode === 'any' ? '全部玩法类型可选' : `${modeLabel(template.mode)} · ${PILLAR_LABELS[template.pillar]}`);
+    const presetChip = el('span', `st-template-preset st-template-preset-${template.recommendedPreset}`, PRESET_LABELS[template.recommendedPreset]);
+    metaRow.append(modeChip, presetChip);
+    // 一句话签名是模板差异化的核心说明；空白模板使用自身的自由创作说明。
+    const signature = el('p', 'st-template-signature', template.signature || '任选玩法类型，从空白骨架自由搭建规则、波次与内容。');
     const desc = el('p', 'st-template-desc', template.description);
+    const featureLabels = templateFeatureLabels(template);
+    const featureRow = el('div', 'st-template-chips st-template-features');
+    for (const label of featureLabels) featureRow.append(el('span', 'st-chip st-chip-feature', label));
+    if (featureLabels.length === 0) featureRow.append(el('span', 'st-chip st-chip-feature', '从零搭建'));
     const chips = el('div', 'st-template-chips');
     for (const highlight of template.highlights) chips.append(el('span', 'st-chip', highlight));
-    const btn = button(template.id === 'blank' ? '从空白创建' : '用此模板创建', 'lc-btn lc-btn-primary lc-btn-mini st-template-btn', () => {
-      this.openWizard(template.id);
-    });
-    append(card, head, modeChip, desc, chips, btn);
+    const actions = el('div', 'st-template-actions');
+    const example = template.example ? BUILTIN_EXAMPLES.find((item) => item.id === template.example) : undefined;
+    if (example) {
+      const playBtn = button('试玩示例', 'lc-btn lc-btn-primary lc-btn-mini st-template-btn', () => {
+        this.go(this.exampleUrl(example.id));
+      });
+      playBtn.title = `无需创建，直接试玩内置示例「${example.title}」`;
+      actions.append(playBtn);
+    }
+    const createBtn = button(
+      template.id === 'blank' ? '从空白创建' : '用此模板创建',
+      `${example ? 'lc-btn lc-btn-ghost' : 'lc-btn lc-btn-primary'} lc-btn-mini st-template-btn`,
+      () => {
+        this.openWizard(template.id);
+      },
+    );
+    createBtn.title = example ? `以「${template.name}」为骨架新建一部作品，可继续配置规则与内容` : '新建空白作品并任选玩法类型';
+    actions.append(createBtn);
+    append(card, head, metaRow, signature, desc, featureRow, chips, actions);
     return card;
   }
 
@@ -666,8 +847,15 @@ class GameStudio {
     const record = createProjectRecord(sourceMeta?.templateId ?? 'standard');
     const baseTitle = source.meta.title || '未命名作品';
     source.meta.id = record.id;
-    source.meta.title = `${baseTitle.slice(0, 13)} 副本`.slice(0, 16);
-    saveProjectDraft(record.id, source);
+    // 按完整码点截断标题并预留「 副本」后缀的 UTF-16 长度，避免切断 emoji 等代理对。
+    source.meta.title = `${truncateByCodePoint(baseTitle, 16 - ' 副本'.length)} 副本`;
+    if (!saveProjectDraft(record.id, source)) {
+      // 写入失败时回滚刚创建的索引条目，避免留下打不开的孤儿作品。
+      removeProjectIndexEntry(record.id);
+      this.renderLibrary();
+      this.toast('复制失败：存储空间不足或数据目录不可写，请清理后重试', 4000);
+      return;
+    }
     this.renderLibrary();
     this.toast(`已复制为《${source.meta.title}》`);
   }
@@ -710,7 +898,9 @@ class GameStudio {
       text.append(
         el('span', 'st-choice-name', template.name),
         el('span', 'st-choice-tag', template.tagline),
+        el('span', 'st-choice-sign', template.id === 'blank' ? '任选玩法自由搭建' : template.signature),
       );
+      btn.title = template.id === 'blank' ? '空白骨架：任选玩法从零编排' : `${template.name}：${template.signature}`;
       append(btn, glyph, text);
       templateButtons.push(btn);
       choiceGrid.append(btn);
@@ -799,6 +989,8 @@ class GameStudio {
     const liveInfo = el('div', 'st-live-info');
     const liveTitle = el('h3', 'st-live-title', '');
     const liveTagline = el('p', 'st-live-tagline', '');
+    const liveSignature = el('p', 'st-live-signature', '');
+    const liveFeatures = el('div', 'st-live-features', '');
     const liveStats = el('div', 'st-live-stats');
     const liveStatEls: Array<{ box: HTMLElement; value: HTMLElement; label: HTMLElement }> = [];
     for (let index = 0; index < 4; index += 1) {
@@ -810,7 +1002,7 @@ class GameStudio {
       liveStats.append(box);
     }
     const liveDesc = el('p', 'st-live-desc', '');
-    append(liveInfo, liveTitle, liveTagline, liveStats, liveDesc);
+    append(liveInfo, liveTitle, liveTagline, liveSignature, liveFeatures, liveStats, liveDesc);
     append(live, livePoster, liveInfo);
 
     const body = el('div', 'st-wizard-body');
@@ -841,6 +1033,11 @@ class GameStudio {
         item.label.textContent = stats[index]?.label ?? '';
       });
       liveDesc.textContent = template.id === 'blank' ? getGameplayMode(blankMode).description : template.description;
+      liveSignature.textContent = template.signature || '任选玩法类型，从空白骨架自由搭建规则、波次与内容。';
+      liveFeatures.replaceChildren();
+      const featureLabels = templateFeatureLabels(template);
+      for (const label of featureLabels.slice(0, 5)) liveFeatures.append(el('span', 'st-live-feature', label));
+      liveFeatures.hidden = featureLabels.length === 0;
     };
 
     const syncModeButtons = (): void => {
@@ -926,7 +1123,13 @@ class GameStudio {
         theme: THEME_PRESETS[themeIndex].theme,
         mode: templateId === 'blank' ? blankMode : undefined,
       });
-      saveProjectDraft(record.id, config);
+      if (!saveProjectDraft(record.id, config)) {
+        // 保存失败时回滚索引并留在弹窗提示，避免跳转后进入默认配置或「小游戏不存在」。
+        removeProjectIndexEntry(record.id);
+        titleError.textContent = '保存草稿失败：存储空间不足或数据目录不可写，请清理后重试。';
+        titleError.hidden = false;
+        return;
+      }
       this.closeModal();
       this.go(this.editorUrl(record.id));
     });
@@ -1009,7 +1212,12 @@ class GameStudio {
       const record = createProjectRecord('imported');
       const config = result.config;
       config.meta.id = record.id;
-      saveProjectDraft(record.id, config);
+      if (!saveProjectDraft(record.id, config)) {
+        // 保存失败时回滚索引并停留在导入弹窗，提示存储空间或目录权限问题。
+        removeProjectIndexEntry(record.id);
+        setMessage('导入失败：存储空间不足或数据目录不可写，无法写入草稿。', false);
+        return;
+      }
       this.closeModal();
       this.go(this.editorUrl(record.id));
     };
@@ -1139,8 +1347,14 @@ class GameStudio {
       const parts = [`新增 ${result.added} 部`];
       if (result.updated > 0) parts.push(`更新 ${result.updated} 部`);
       if (result.skipped > 0) parts.push(`跳过 ${result.skipped} 部`);
+      if (result.failed > 0) parts.push(`失败 ${result.failed} 部`);
       if (result.baseRestored) parts.push('已恢复示例配置');
-      this.toast(`恢复备份完成：${parts.join('，')}`, 3600);
+      if (result.baseFailed) parts.push('示例配置恢复失败已回滚');
+      const partial = result.failed > 0 || result.baseFailed === true;
+      this.toast(
+        partial ? `恢复备份部分完成：${parts.join('，')}；失败项未写入，请检查存储空间后重试` : `恢复备份完成：${parts.join('，')}`,
+        3600,
+      );
     };
 
     modal.append(
@@ -1175,7 +1389,7 @@ class GameStudio {
         'p',
         'st-settings-desc',
         storageInfo
-          ? `当前模式：${storageModeLabel(storageInfo.mode)} · 数据文件 storage.json，作品、备份与设置均写入该目录。`
+          ? `当前模式：${storageModeLabel(storageInfo.mode)} · 数据文件 storage.json，作品、备份与设置均写入该目录。${storageInfo.customDirUnavailable ? `此前设置的自定义目录不可写（${storageInfo.customDirUnavailable}），已临时回退到默认目录，可点击「恢复默认目录」清理失效设置。` : ''}`
           : '当前运行在浏览器网页模式，数据保存在站点 localStorage；安装桌面端后可使用独立数据目录、自动备份与便携模式。',
       ),
     );
@@ -1186,8 +1400,8 @@ class GameStudio {
       `存储占用：${usageSize} · ${usage.keys} 项数据${storageInfo ? '' : ' · 浏览器估算值'}`,
     );
     const storageActions = el('div', 'st-settings-actions');
-    const openDirBtn = button('打开数据目录', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
-      const result = openDesktopDataDir();
+    const openDirBtn = button('打开数据目录', 'lc-btn lc-btn-ghost lc-btn-mini', async () => {
+      const result = await openDesktopDataDirAsync();
       this.toast(result.ok ? '已在系统文件管理器中打开数据目录' : `打开目录失败：${result.error ?? '仅桌面端支持'}`);
     });
     if (!storageInfo) openDirBtn.disabled = true;
@@ -1225,7 +1439,8 @@ class GameStudio {
         3600,
       );
     });
-    if (!storageInfo || storageInfo.mode !== 'custom') resetDirBtn.disabled = true;
+    // 自定义目录失效回退默认目录时同样允许「恢复默认目录」，用于清理失效配置；浏览器模式仍禁用。
+    if (!storageInfo || (storageInfo.mode !== 'custom' && !storageInfo.customDirUnavailable)) resetDirBtn.disabled = true;
     storageActions.append(openDirBtn, switchBtn, resetDirBtn);
     storageSection.append(pathBox, usageRow, storageActions);
 
@@ -1250,18 +1465,22 @@ class GameStudio {
         this.toast('仅桌面端支持自动备份目录');
         return;
       }
-      const text = stringifyBackup(createBackup());
-      const result = saveAutoBackupFile(text);
+      // 立即备份复用自动备份流程，写入文件的同时更新最近自动备份时间戳，避免随后轮询重复写一份。
+      const result = runAutoBackup(true);
       if (!result.ok) {
         this.toast(`立即备份失败：${result.error ?? '未知错误'}`);
+        return;
+      }
+      if (result.skipped) {
+        this.toast('当前没有可备份的作品或示例配置改动，已跳过备份');
         return;
       }
       this.openSettings();
       this.toast(`已保存自动备份${result.path ? `：${result.path}` : ''}（当前保留 ${result.count ?? 5} 份）`, 3800);
     });
     if (!storageInfo) backupNowBtn.disabled = true;
-    const openBackupBtn = button('打开备份目录', 'lc-btn lc-btn-ghost lc-btn-mini', () => {
-      const result = openDesktopBackupDir();
+    const openBackupBtn = button('打开备份目录', 'lc-btn lc-btn-ghost lc-btn-mini', async () => {
+      const result = await openDesktopBackupDirAsync();
       this.toast(result.ok ? '已打开备份目录' : `打开备份目录失败：${result.error ?? '仅桌面端支持'}`);
     });
     if (!storageInfo) openBackupBtn.disabled = true;
@@ -1339,8 +1558,15 @@ class GameStudio {
     const parts = [`新增 ${result.added} 部`];
     if (result.updated > 0) parts.push(`更新 ${result.updated} 部`);
     if (result.skipped > 0) parts.push(`跳过 ${result.skipped} 部`);
+    if (result.failed > 0) parts.push(`失败 ${result.failed} 部`);
     if (result.baseRestored) parts.push('已恢复示例配置与历史');
-    this.toast(`已恢复自动备份 ${name}：${parts.join('，')}`, 3800);
+    if (result.baseFailed) parts.push('示例配置恢复失败已回滚');
+    this.toast(
+      result.failed > 0 || result.baseFailed === true
+        ? `恢复自动备份 ${name} 部分完成：${parts.join('，')}；失败项未写入，请检查存储空间后重试`
+        : `已恢复自动备份 ${name}：${parts.join('，')}`,
+      3800,
+    );
   }
 
   // 构建弹窗标题栏与关闭按钮。

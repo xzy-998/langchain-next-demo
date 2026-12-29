@@ -109,12 +109,20 @@ function readButton(pad: GamepadLike, index: number): boolean {
   return Boolean(button.pressed) || (typeof button.value === 'number' && button.value > 0.5);
 }
 
-// 对双轴输入应用径向死区并归一化最大幅度为 1。
-function applyRadialDeadzone(x: number, y: number, deadzone: number): { x: number; y: number; active: boolean } {
+/** 手柄径向死区：先按内死区（防漂移）重映射到 0–1，再按主死区去除死区并归一化最大幅度为 1。 */
+export function applyGamepadRadialDeadzone(
+  x: number,
+  y: number,
+  deadzone: number,
+  innerDeadzone = 0,
+): { x: number; y: number; active: boolean } {
   const length = Math.hypot(x, y);
-  const zone = Math.min(0.9, Math.max(0, deadzone));
-  if (length < zone) return { x: 0, y: 0, active: false };
-  const magnitude = Math.min(1, (length - zone) / Math.max(0.001, 1 - zone));
+  const innerZone = Math.min(0.5, Math.max(0, innerDeadzone));
+  const zone = Math.min(0.9, Math.max(innerZone, deadzone));
+  if (length <= innerZone || length < zone) return { x: 0, y: 0, active: false };
+  const rescaled = Math.min(1, (length - innerZone) / Math.max(0.001, 1 - innerZone));
+  if (rescaled < zone) return { x: 0, y: 0, active: false };
+  const magnitude = Math.min(1, (rescaled - zone) / Math.max(0.001, 1 - zone));
   return { x: (x / length) * magnitude, y: (y / length) * magnitude, active: true };
 }
 
@@ -137,6 +145,10 @@ function actionPressed(pad: GamepadLike, indices: readonly number[] | undefined,
 export interface GamepadReadOptions {
   bindings?: Partial<GamepadBindings> | null;
   deadzone?: number;
+  /** 内死区（0–0.2）：小于该幅度的输入视为摇杆漂移直接归零。 */
+  innerDeadzone?: number;
+  /** 灵敏度（0.5–1.5）：对移动与瞄准输出幅度做缩放；缺省为 1。 */
+  sensitivity?: number;
 }
 
 // 将单个标准布局手柄映射为移动、瞄准与按键状态。
@@ -146,9 +158,20 @@ export function readGamepad(pad: GamepadLike | null | undefined, options: Gamepa
     typeof options.deadzone === 'number' && Number.isFinite(options.deadzone)
       ? options.deadzone
       : GAMEPAD_DEADZONE;
+  const innerDeadzone =
+    typeof options.innerDeadzone === 'number' && Number.isFinite(options.innerDeadzone)
+      ? Math.min(0.5, Math.max(0, options.innerDeadzone))
+      : 0;
+  const sensitivity =
+    typeof options.sensitivity === 'number' && Number.isFinite(options.sensitivity)
+      ? Math.min(1.5, Math.max(0.5, options.sensitivity))
+      : 1;
   const bindings = options.bindings;
-  const move = applyRadialDeadzone(readAxis(pad, 0), readAxis(pad, 1), deadzone);
-  const aimRaw = applyRadialDeadzone(readAxis(pad, 2), readAxis(pad, 3), deadzone);
+  const moveRaw = applyGamepadRadialDeadzone(readAxis(pad, 0), readAxis(pad, 1), deadzone, innerDeadzone);
+  const aimRaw = applyGamepadRadialDeadzone(readAxis(pad, 2), readAxis(pad, 3), deadzone, innerDeadzone);
+  const moveLength = Math.hypot(moveRaw.x, moveRaw.y);
+  const moveMagnitude = Math.min(1, moveLength * sensitivity);
+  const move = moveLength > 0 ? { x: (moveRaw.x / moveLength) * moveMagnitude, y: (moveRaw.y / moveLength) * moveMagnitude } : { x: 0, y: 0 };
   const aimLength = Math.hypot(aimRaw.x, aimRaw.y);
   return {
     connected: true,
@@ -163,7 +186,8 @@ export function readGamepad(pad: GamepadLike | null | undefined, options: Gamepa
     e: actionPressed(pad, bindings?.e, DEFAULT_GAMEPAD_BINDINGS.e),
     dash: actionPressed(pad, bindings?.dash, DEFAULT_GAMEPAD_BINDINGS.dash),
     pause: actionPressed(pad, bindings?.pause, DEFAULT_GAMEPAD_BINDINGS.pause),
-    confirm: readButtonState(pad, 0) || readButtonState(pad, 9),
+    // 确认键只对应 A（键 0）；Start（键 9）固定承担暂停 / 跳过 / 离开等返回语义，不再兼任确认。
+    confirm: readButtonState(pad, 0),
     inventory: actionPressed(pad, bindings?.inventory, DEFAULT_GAMEPAD_BINDINGS.inventory),
   };
 }
@@ -217,16 +241,18 @@ export function sanitizeGamepadBindings(input: unknown): GamepadBindings {
   return result;
 }
 
-// 检查某个手柄按键是否已被其他动作占用，返回冲突的动作名称。
+// 检查某个手柄按键是否已被其他动作占用，返回冲突的动作名称；按钮 0 为固定确认键，其他动作改绑到 A 返回 'confirm'。
 export function findGamepadBindingConflict(
   bindings: GamepadBindings,
   action: GamepadRemapAction,
   buttonIndex: number,
-): GamepadRemapAction | null {
+): GamepadRemapAction | 'confirm' | null {
   for (const other of Object.keys(bindings) as GamepadRemapAction[]) {
     if (other === action) continue;
     if (bindings[other].includes(buttonIndex)) return other;
   }
+  // 确认键固定为 A（按钮 0）：普攻改绑到其他按键后，其余动作仍不能占用 A，避免在搜打撤 / 塔防中被确认逻辑吞掉。
+  if (buttonIndex === 0 && action !== 'attack') return 'confirm';
   return null;
 }
 

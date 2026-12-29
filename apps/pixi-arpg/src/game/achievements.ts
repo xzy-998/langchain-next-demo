@@ -29,6 +29,10 @@ export interface MetaProgress {
   endlessBestWave: number;
   /** 挑战模式历史最高评级（0–4）。 */
   challengeBestRank: number;
+  /** 历史最高余烬印记等级（0–10）。 */
+  emberMarkBest: number;
+  /** 在余烬援助生效时通关的次数。 */
+  assistClears: number;
 }
 
 // 创建一份空的图鉴与成就进度。
@@ -48,6 +52,8 @@ export function emptyMetaProgress(): MetaProgress {
     modesPlayed: [],
     endlessBestWave: 0,
     challengeBestRank: 0,
+    emberMarkBest: 0,
+    assistClears: 0,
   };
 }
 
@@ -91,6 +97,8 @@ export function normalizeMetaProgress(raw: unknown): MetaProgress {
   base.maxSetPieces = readCount(source.maxSetPieces);
   base.endlessBestWave = readCount(source.endlessBestWave);
   base.challengeBestRank = Math.min(4, readCount(source.challengeBestRank));
+  base.emberMarkBest = Math.min(10, readCount(source.emberMarkBest));
+  base.assistClears = readCount(source.assistClears);
   if (Array.isArray(source.modesPlayed)) {
     base.modesPlayed = Array.from(
       new Set(source.modesPlayed.filter((item): item is string => typeof item === 'string')),
@@ -123,6 +131,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'codex_scholar', name: '图鉴学者', glyph: '鉴', color: 0x9be37a, desc: '击败全部种类的普通怪物。' },
   { id: 'endless_walker', name: '无尽行者', glyph: '尽', color: 0x7fe3a8, desc: '在无尽模式中坚持到第 15 波。' },
   { id: 'challenge_master', name: '挑战宗师', glyph: '挑', color: 0xff6b8a, desc: '在挑战模式中取得 S 级评级。' },
+  { id: 'assist_rise', name: '绝境余烬', glyph: '援', color: 0x7fe3a8, desc: '在余烬援助生效时通关任意玩法。' },
+  { id: 'mark_tempered', name: '印记淬炼', glyph: '印', color: 0xffb347, desc: '将任意作品的余烬印记提升到 Lv.3。' },
+  { id: 'mark_overlord', name: '十重余烬', glyph: '轮', color: 0xff6b8a, desc: '将任意作品的余烬印记提升到 Lv.10。' },
 ];
 
 // 按编号查找成就定义。
@@ -150,6 +161,9 @@ export function evaluateAchievements(progress: MetaProgress): string[] {
   if (enemyKindsCleared >= ENEMY_TYPES.length && ENEMY_TYPES.length > 0) satisfied.push('codex_scholar');
   if (progress.endlessBestWave >= 15) satisfied.push('endless_walker');
   if (progress.challengeBestRank >= 4) satisfied.push('challenge_master');
+  if (progress.assistClears >= 1) satisfied.push('assist_rise');
+  if (progress.emberMarkBest >= 3) satisfied.push('mark_tempered');
+  if (progress.emberMarkBest >= 10) satisfied.push('mark_overlord');
   return satisfied;
 }
 

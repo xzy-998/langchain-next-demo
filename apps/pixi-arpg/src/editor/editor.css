@@ -2374,3 +2374,404 @@
     animation: none !important;
   }
 }
+
+/* 规则组元数据分区 */
+.lc-rule-groups {
+  display: flex;
+  flex-direction: column;
+}
+
+.lc-rule-group {
+  margin-bottom: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--lc-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.lc-rule-group:last-child {
+  margin-bottom: 0;
+}
+
+.lc-rule-group-active {
+  border-color: rgba(237, 191, 112, 0.36);
+  background: rgba(237, 191, 112, 0.05);
+}
+
+.lc-rule-group-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.lc-rule-group-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lc-rule-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 3px;
+}
+
+.lc-rule-group-name {
+  margin: 0 8px 4px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #d6dce8;
+}
+
+.lc-rule-group-active .lc-rule-group-name {
+  color: var(--lc-gold-bright);
+}
+
+.lc-rule-group-badge {
+  margin: 0 8px 4px 0;
+  padding: 1px 7px;
+  border: 1px solid var(--lc-line-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--lc-faint);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.lc-rule-group-badge-on {
+  border-color: rgba(237, 191, 112, 0.55);
+  color: #23180a;
+  background: rgba(237, 191, 112, 0.82);
+}
+
+.lc-rule-group-mode {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--lc-faint);
+}
+
+.lc-rule-group-offmode .lc-rule-group-mode {
+  color: #d0b7a6;
+}
+
+.lc-rule-group-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--lc-muted);
+}
+
+.lc-rule-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin: 1px 0 0 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--lc-line);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+.lc-rule-toggle-input {
+  width: 15px;
+  height: 15px;
+  margin: 0 6px 0 0;
+  accent-color: var(--lc-gold);
+  cursor: pointer;
+}
+
+.lc-rule-toggle-label {
+  font-size: 12px;
+  color: #c6cedc;
+}
+
+.lc-rule-group-body {
+  margin-top: 11px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--lc-line);
+}
+
+.lc-rule-advanced {
+  margin-top: 4px;
+}
+
+.lc-rule-advanced-summary {
+  padding: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #a9b2c2;
+  cursor: pointer;
+}
+
+.lc-rule-advanced-summary:hover {
+  color: var(--lc-gold-bright);
+}
+
+.lc-rule-advanced-grid {
+  margin-top: 4px;
+}
+
+.lc-rule-disabled .lc-rule-advanced-summary {
+  color: var(--lc-faint);
+}
+
+.lc-rule-group-empty {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--lc-faint);
+}
+
+.lc-rule-multi {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.lc-multi-btn {
+  margin: 0 8px 8px 0;
+  padding: 6px 10px;
+  border: 1px solid #232b39;
+  border-radius: 8px;
+  background: #0b0f16;
+  color: #b9c3d4;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.lc-multi-btn:hover {
+  border-color: var(--lc-line-strong);
+  background: #0d121a;
+}
+
+.lc-multi-btn:focus-visible {
+  outline: 2px solid var(--lc-gold-bright);
+  outline-offset: 2px;
+}
+
+.lc-multi-btn-on {
+  border-color: rgba(237, 191, 112, 0.6);
+  background: rgba(237, 191, 112, 0.14);
+  color: var(--lc-gold-bright);
+}
+
+.lc-rule-weights {
+  margin: 0 -6px;
+}
+
+.lc-rule-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.lc-rule-list-item {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 8px 8px 0;
+}
+
+.lc-rule-list-input {
+  width: 76px;
+  flex: 0 0 76px;
+}
+
+.lc-rule-list-note {
+  margin: 0 10px 8px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lc-faint);
+}
+
+/* 规则型恩赐只读效果块 */
+.lc-rule-boon-info {
+  margin: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(95, 227, 212, 0.28);
+  border-radius: 10px;
+  background: rgba(95, 227, 212, 0.06);
+}
+
+.lc-rule-boon-info .lc-field-label {
+  margin-bottom: 4px;
+}
+
+.lc-rule-boon-text {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #d6dce8;
+}
+
+.lc-rule-boon-key {
+  margin-top: 4px;
+  font-family: var(--lc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #82cbc4;
+  word-break: break-all;
+}
+
+/* 牌组内容分区 */
+.lc-deck-offmode {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--lc-muted);
+}
+
+.lc-deck-starting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.lc-deck-total {
+  margin-right: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #b9c3d4;
+}
+
+.lc-deck-mismatch {
+  color: #ffcf8a;
+}
+
+.lc-deck-start-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin: 0 -6px;
+}
+
+.lc-deck-start-select {
+  flex: 1 1 220px;
+}
+
+.lc-deck-start-count {
+  flex: 1 1 110px;
+  max-width: 150px;
+}
+
+.lc-deck-start-row .lc-icon-btn {
+  margin: 0 6px 6px;
+}
+
+.lc-deck-cards {
+  display: flex;
+  flex-direction: column;
+}
+
+.lc-deck-card-editor {
+  margin-bottom: 9px;
+  border: 1px solid var(--lc-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+
+.lc-deck-card-editor:last-child {
+  margin-bottom: 0;
+}
+
+.lc-deck-card-editor[open] {
+  border-color: rgba(237, 191, 112, 0.32);
+  background: rgba(237, 191, 112, 0.035);
+}
+
+.lc-deck-card-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.lc-deck-card-summary::-webkit-details-marker {
+  display: none;
+}
+
+.lc-deck-card-summary:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.lc-deck-card-summary:focus-visible {
+  outline: 2px solid var(--lc-gold-bright);
+  outline-offset: -2px;
+}
+
+.lc-deck-card-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  margin-right: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+}
+
+.lc-deck-card-name {
+  margin-right: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #d6dce8;
+}
+
+.lc-deck-card-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--lc-muted);
+}
+
+.lc-deck-card-id {
+  margin-left: 8px;
+  font-family: var(--lc-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: #667186;
+  word-break: break-all;
+}
+
+.lc-deck-card-editor > .lc-grid {
+  padding: 4px 10px 0;
+}
+
+.lc-deck-delta {
+  margin: 6px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(237, 191, 112, 0.34);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #e6c992;
+  background: rgba(237, 191, 112, 0.06);
+}
+
+.lc-deck-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 10px 12px;
+}
+
+@media (max-width: 680px) {
+  .lc-rule-group-head {
+    flex-wrap: wrap;
+  }
+
+  .lc-rule-toggle {
+    margin: 6px 0 0;
+  }
+
+  .lc-deck-start-count {
+    max-width: none;
+  }
+}

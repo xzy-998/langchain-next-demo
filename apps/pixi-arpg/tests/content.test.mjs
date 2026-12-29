@@ -92,6 +92,8 @@ function fullProgress() {
   progress.modesPlayed = ['standard', 'bossrush', 'survival', 'gate', 'challenge', 'endless'];
   progress.endlessBestWave = 15;
   progress.challengeBestRank = 4;
+  progress.emberMarkBest = 10;
+  progress.assistClears = 1;
   for (const kind of BOSS_KINDS) progress.bossKills[kind] = 1;
   for (const type of ENEMY_TYPES) progress.enemyKills[type] = 1;
   return progress;
@@ -103,9 +105,9 @@ function setItem(rng, config, setId, slot) {
 }
 
 test('每日挑战词缀按日期确定性地抽取两条且覆盖整个词缀池', () => {
-  assert.equal(DAILY_MODIFIERS.length, 6);
+  assert.equal(DAILY_MODIFIERS.length, 8);
   assert.equal(DAILY_MODIFIER_COUNT, 2);
-  assert.equal(new Set(DAILY_MODIFIERS.map((item) => item.id)).size, 6);
+  assert.equal(new Set(DAILY_MODIFIERS.map((item) => item.id)).size, 8);
   for (const modifier of DAILY_MODIFIERS) {
     assert.ok(modifier.name.length > 0 && modifier.desc.length > 0);
     assert.equal(getDailyModifier(modifier.id)?.id, modifier.id);
@@ -117,6 +119,15 @@ test('每日挑战词缀按日期确定性地抽取两条且覆盖整个词缀�
   assert.equal(new Set(first).size, DAILY_MODIFIER_COUNT);
   assert.deepEqual(getDailyModifiers('2026-12-25'), first, '同一天的词缀应完全一致');
   for (const id of first) assert.ok(DAILY_MODIFIERS.some((item) => item.id === id));
+
+  // 指定抽取数量：挑战模式每日试炼可抽取三条，结果确定且不重复；越界数量按词缀池上限裁剪。
+  const triple = getDailyModifiers('2026-12-25', 3);
+  assert.equal(triple.length, 3);
+  assert.equal(new Set(triple).size, 3);
+  assert.deepEqual(triple.slice(0, 2), first, '扩充数量时前两条应与默认抽取一致');
+  assert.deepEqual(getDailyModifiers('2026-12-25', 3), triple);
+  assert.equal(getDailyModifiers('2026-12-25', 0).length, 0);
+  assert.equal(getDailyModifiers('2026-12-25', 99).length, DAILY_MODIFIERS.length);
 
   const text = formatDailyModifiers('2026-12-25');
   assert.ok(text.includes(getDailyModifier(first[0]).name));
@@ -224,8 +235,9 @@ test('传奇词缀与套装三档：史诗以上装备可携带，2 / 3 / 5 件�
 });
 
 test('精英词缀与祭坛、命运之门、波次事件池完整且抽取结果合法', () => {
-  assert.equal(ELITE_AFFIXES.length, 5);
-  assert.deepEqual(ELITE_AFFIXES.map((affix) => affix.id).sort(), ['brutal', 'shielded', 'split', 'swift', 'volatile']);
+  // 原 5 条词缀（swift/shielded/split/volatile/brutal）保留，WP2 新增 frostRing/mortar/regen 共 8 条。
+  assert.equal(ELITE_AFFIXES.length, 8);
+  assert.deepEqual(ELITE_AFFIXES.map((affix) => affix.id).sort(), ['brutal', 'frostRing', 'mortar', 'regen', 'shielded', 'split', 'swift', 'volatile']);
   for (const affix of ELITE_AFFIXES) {
     assert.equal(getEliteAffix(affix.id)?.id, affix.id);
     assert.ok(affix.name.length > 0 && affix.desc.length > 0);
@@ -352,7 +364,7 @@ test('无尽模式开启轮换首领时对首领伤害恩赐仍进入抽取池',
 });
 
 test('成就评估覆盖全部徽章且图鉴五页按进度解锁内容', () => {
-  assert.equal(ACHIEVEMENTS.length, 14);
+  assert.equal(ACHIEVEMENTS.length, 17);
   assert.equal(CODEX_TABS.length, 5);
   assert.deepEqual(CODEX_TABS.map((tab) => tab.id), ['enemy', 'boss', 'boon', 'gear', 'achievement']);
   for (const achievement of ACHIEVEMENTS) {
@@ -379,9 +391,21 @@ test('成就评估覆盖全部徽章且图鉴五页按进度解锁内容', () =>
   assert.ok(!nearList.includes('challenge_master'));
   nearUnlock.endlessBestWave = 15;
   nearUnlock.challengeBestRank = 4;
+  nearUnlock.emberMarkBest = 2;
+  nearUnlock.assistClears = 0;
   const unlockedList = evaluateAchievements(nearUnlock);
   assert.ok(unlockedList.includes('endless_walker'));
   assert.ok(unlockedList.includes('challenge_master'));
+  assert.ok(!unlockedList.includes('mark_tempered'), '余烬印记 Lv.2 未达到 Lv.3 成就阈值');
+  assert.ok(!unlockedList.includes('assist_rise'));
+  nearUnlock.emberMarkBest = 3;
+  nearUnlock.assistClears = 1;
+  const markList = evaluateAchievements(nearUnlock);
+  assert.ok(markList.includes('mark_tempered'));
+  assert.ok(markList.includes('assist_rise'));
+  assert.ok(!markList.includes('mark_overlord'));
+  nearUnlock.emberMarkBest = 10;
+  assert.ok(evaluateAchievements(nearUnlock).includes('mark_overlord'));
 
   const normalized = normalizeMetaProgress(progress);
   assert.equal(normalized.achievements.length, satisfied.length);
@@ -389,6 +413,9 @@ test('成就评估覆盖全部徽章且图鉴五页按进度解锁内容', () =>
   assert.ok(normalized.modesPlayed.includes('gate'));
   assert.equal(normalized.endlessBestWave, 15);
   assert.equal(normalized.challengeBestRank, 4);
+  assert.equal(normalized.emberMarkBest, 10);
+  assert.equal(normalized.assistClears, 1);
+  assert.equal(normalizeMetaProgress({ emberMarkBest: 99 }).emberMarkBest, 10, '余烬印记最高等级应裁剪到 10');
   assert.equal(normalizeMetaProgress({ challengeBestRank: 99 }).challengeBestRank, 4, '挑战最高评级应裁剪到 4');
   assert.equal(normalizeMetaProgress({ endlessBestWave: -5 }).endlessBestWave, 0);
   assert.deepEqual(normalizeMetaProgress('bad'), emptyMetaProgress());
@@ -398,7 +425,7 @@ test('成就评估覆盖全部徽章且图鉴五页按进度解锁内容', () =>
   const enemyView = buildCodexView('enemy', config, empty);
   assert.equal(enemyView.tab, 'enemy');
   assert.equal(enemyView.cards.length, ENEMY_TYPES.length);
-  assert.equal(ENEMY_TYPES.length, 9);
+  assert.equal(ENEMY_TYPES.length, 25);
   assert.ok(enemyView.cards.every((card) => card.locked), '空进度时怪物图鉴应全部锁定');
   const unlockedEnemy = buildCodexView('enemy', config, normalized).cards.find((card) => card.key === 'enemy-flyer');
   assert.ok(unlockedEnemy && !unlockedEnemy.locked && unlockedEnemy.footer.includes('已击杀'));
@@ -406,7 +433,7 @@ test('成就评估覆盖全部徽章且图鉴五页按进度解锁内容', () =>
 
   const bossView = buildCodexView('boss', config, normalized);
   assert.equal(bossView.cards.length, BOSS_KINDS.length);
-  assert.equal(BOSS_KINDS.length, 6);
+  assert.equal(BOSS_KINDS.length, 13);
   const lockedBoss = buildCodexView('boss', config, empty).cards;
   assert.ok(lockedBoss.every((card) => card.locked));
   const unlockedBoss = bossView.cards.find((card) => card.key === 'boss-arbiter');
@@ -464,7 +491,7 @@ test('导出操作说明包含新玩法要点、新流派提示与故事区块',
   const captureHtml = buildStandaloneHtml(capture, engine, { mode: 'lite', engineGzipBase64: 'AA==' });
   assert.ok(captureHtml.includes('占领全部'));
   assert.ok(captureHtml.includes('影刃冲刺会穿过敌人造成伤害并标记破绽'));
-  assert.ok(captureHtml.includes('精英怪物随机携带迅捷、护盾、分裂、爆裂、狂怒词缀'));
+  assert.ok(captureHtml.includes('精英怪物随机携带迅捷、护盾、分裂、爆裂、狂怒、冰环、投石、再生词缀'));
   assert.ok(captureHtml.includes('套装 2 / 3 / 5 件逐档激活'));
 
   const gate = buildGameFromTemplate('gate', { id: 'export-gate', title: '选门导出' });
@@ -482,8 +509,9 @@ test('导出操作说明包含新玩法要点、新流派提示与故事区块',
   const challengeHtml = buildStandaloneHtml(challenge, engine, { mode: 'lite', engineGzipBase64: 'AA==' });
   assert.ok(challengeHtml.includes('倒计时归零即失败'));
   assert.ok(challengeHtml.includes('挑战词缀：狂热战意 · 精英入侵'));
-  assert.ok(challengeHtml.includes('S 级需剩余 50% 以上'));
-  assert.ok(challengeHtml.includes('余烬祭坛'));
+  assert.ok(challengeHtml.includes('时间、承伤、连击与无伤全清四项加权'));
+  assert.ok(challengeHtml.includes('S 级需剩余 35% 以上满分'));
+  assert.ok(!challengeHtml.includes('余烬祭坛'), '沙漏试炼默认关闭祭坛，导出说明不应写入祭坛段落');
 
   const endless = buildGameFromTemplate('endless', { id: 'export-endless', title: '无尽导出' });
   const endlessHtml = buildStandaloneHtml(endless, engine, { mode: 'lite', engineGzipBase64: 'AA==' });

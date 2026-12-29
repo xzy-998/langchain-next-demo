@@ -19,6 +19,7 @@ const SKIP = process.env.PIXI_ARPG_SKIP_ELECTRON_SMOKE === '1';
 
 const HARNESS_SOURCE = `
 const { app, BrowserWindow } = require('electron');
+app.commandLine.appendSwitch('mute-audio');
 const fs = require('node:fs');
 
 const manifestPath = process.argv[process.argv.length - 1];
@@ -125,7 +126,12 @@ async function runScenario(win, scenario) {
   check(started.obstacles.every(function (o) { return o.hp > 0 && o.maxHp >= o.hp && o.kind; }), '障碍物状态无效');
   if (scenario.mode === 'defense') {
     check(started.core && started.core.alive, '守护核心玩法缺少核心');
-    check(started.towers.length === scenario.towerCount, '防御塔数量应为 ' + scenario.towerCount + '，实际 ' + started.towers.length);
+    if (scenario.towerMode) {
+      check(Array.isArray(started.defenseTowers), '塔防建造模式缺少防御塔列表');
+      check(started.towerSpots && started.towerSpots.length === scenario.towerSpots, '塔防建塔点数量应为 ' + scenario.towerSpots + '，实际 ' + (started.towerSpots ? started.towerSpots.length : 0));
+    } else {
+      check(started.towers.length === scenario.towerCount, '防御塔数量应为 ' + scenario.towerCount + '，实际 ' + started.towers.length);
+    }
   }
   if (scenario.mode === 'survival') check(started.survivalLeft > 0, '限时生存倒计时未启动');
   if (scenario.mode === 'bounty') check(started.bounty && started.bounty.round >= 1 && started.bounty.modifier, '悬赏契约未启动');
@@ -338,7 +344,8 @@ async function runScenario(win, scenario) {
           else break;
         }
       };
-      for (var i = 0; i < 14; i += 1) {
+      // 无尽轮回开启后，每轮末会弹出轮回宝箱消耗一次循环，多推进两波确保越过第 15 波成就门槛。
+      for (var i = 0; i < 16; i += 1) {
         if (api.getState().state !== 'playing') break;
         settle();
         api.skipWave();
@@ -388,11 +395,18 @@ async function runScenario(win, scenario) {
       api.setEscortProgress(0.999);
       api.step(400);
     } else if (mode === 'capture') {
+      api.setInvincible(true);
       var zones = api.getState().zones;
       for (var i = 0; i < zones.length; i += 1) api.setZoneCaptured(i, true);
       api.step(100);
+      // 据点分数规则开启时，双阵占满后需按每秒得分累积到目标分数才结算胜利。
+      var capWp8 = api.getState().wp8;
+      if (api.getState().state === 'playing' && capWp8 && capWp8.capture) api.step(22000);
     } else if (mode === 'challenge') {
       api.setInvincible(true);
+      // 沙漏评分规则开启时，达到 S 级需要足够高的最大连击；直接写入连击快照供评级验证。
+      var challengeWp8 = api.getState().wp8;
+      if (challengeWp8 && challengeWp8.combo) api.setChallengeCombo(32);
       var settle = function () {
         for (var g = 0; g < 8; g += 1) {
           var s = api.getState();
@@ -602,6 +616,8 @@ test('独立导出 HTML 可在 Electron 离线运行并完成十种玩法完整�
         styleName: getCombatStyle(plan.style).name,
         obstacleCount: plan.obstacleCount,
         towerCount: config.rules.towerCount,
+        towerMode: Boolean(config.rules.tower.enabled),
+        towerSpots: config.rules.tower.spotCount,
         captureZones: config.rules.captureZones,
         challengeSeconds: config.rules.challengeSeconds,
         endlessWaves: config.waves.length,

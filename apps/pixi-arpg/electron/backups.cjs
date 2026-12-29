@@ -83,9 +83,15 @@ function createBackupStore(dataDir, limit = DEFAULT_LIMIT) {
         fs.writeFileSync(target, text, 'utf8');
       }
       const files = list();
-      for (let index = maxFiles; index < files.length; index += 1) {
+      // 轮换时无条件保留刚写入的备份，再按列表顺序保留其余最新的 maxFiles - 1 份；系统时钟回拨导致文件名时间戳偏旧时也不会删除刚保存的文件。
+      const targetPath = path.resolve(target);
+      const others = files.filter((file) => path.resolve(file.path) !== targetPath);
+      const keepOthers = new Set(others.slice(0, Math.max(0, maxFiles - 1)).map((file) => path.resolve(file.path)));
+      for (const file of files) {
+        const filePath = path.resolve(file.path);
+        if (filePath === targetPath || keepOthers.has(filePath)) continue;
         try {
-          fs.unlinkSync(files[index].path);
+          fs.unlinkSync(file.path);
         } catch {
           // 单个旧备份清理失败时继续处理其余文件。
         }

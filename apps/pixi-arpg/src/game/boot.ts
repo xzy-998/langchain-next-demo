@@ -113,7 +113,7 @@ function mountControlDock(host: HTMLElement): void {
   // 追加一行三选一设置项，选中值通过 patch 写回操控偏好并通知游戏刷新布局。
   const addOptionRow = (
     label: string,
-    options: Array<{ label: string; value: string | number }>,
+    options: Array<{ label: string; value: string | number; title?: string }>,
     current: (value: ControlPrefs) => string | number,
     patch: (value: string | number) => Partial<ControlPrefs>,
   ): void => {
@@ -125,6 +125,7 @@ function mountControlDock(host: HTMLElement): void {
       btn.type = 'button';
       btn.className = 'control-opt';
       btn.textContent = option.label;
+      if (option.title) btn.title = option.title;
       btn.dataset.value = String(option.value);
       btn.setAttribute('aria-pressed', 'false');
       btn.addEventListener('click', () => {
@@ -301,12 +302,42 @@ function mountControlDock(host: HTMLElement): void {
   addOptionRow(
     '显示触控按钮',
     [
-      { label: '自动', value: 'auto' },
-      { label: '始终显示', value: 'always' },
-      { label: '始终隐藏', value: 'never' },
+      { label: '自动', value: 'auto', title: '手机、平板等触屏设备自动显示，电脑端自动隐藏' },
+      { label: '始终显示', value: 'always', title: '任何设备都显示虚拟摇杆与技能按钮' },
+      { label: '始终隐藏', value: 'never', title: '任何设备都隐藏虚拟摇杆与技能按钮' },
     ],
     (value) => value.showTouchControls,
     (value) => ({ showTouchControls: value === 'always' || value === 'never' ? value : 'auto' }),
+  );
+  addOptionRow(
+    '虚拟摇杆模式',
+    [
+      { label: '浮动', value: 'floating', title: '在触摸落点处生成摇杆，适合单手与拇指快速换向' },
+      { label: '固定', value: 'fixed', title: '摇杆固定在左下角，触摸底座即可推动' },
+    ],
+    (value) => value.touchJoystickMode,
+    (value) => ({ touchJoystickMode: value === 'fixed' ? 'fixed' : 'floating' }),
+  );
+  addRangeRow(
+    '触控摇杆死区',
+    0.05,
+    0.25,
+    0.01,
+    (value) => value.touchDeadzone,
+    (value) => ({ touchDeadzone: value }),
+  );
+  addToggleRow(
+    '触控震动',
+    (value) => value.touchHaptic,
+    (value) => ({ touchHaptic: value }),
+  );
+  addRangeRow(
+    '辅助瞄准',
+    0,
+    1,
+    0.05,
+    (value) => value.aimAssist,
+    (value) => ({ aimAssist: value }),
   );
 
   addSectionTitle('手柄支持');
@@ -360,7 +391,8 @@ function mountControlDock(host: HTMLElement): void {
         if (!states[index] || previous[index]) continue;
         const conflict = findGamepadBindingConflict(prefs.gamepadBindings, action, index);
         if (conflict) {
-          showPadStatus(`无法绑定：与「${GAMEPAD_ACTION_LABELS[conflict]}」冲突，请换一个按键。`, true);
+          const conflictLabel = conflict === 'confirm' ? '确认（A 键）' : GAMEPAD_ACTION_LABELS[conflict];
+          showPadStatus(`无法绑定：与「${conflictLabel}」冲突，请换一个按键。`, true);
           previous = states;
           return;
         }
@@ -398,10 +430,34 @@ function mountControlDock(host: HTMLElement): void {
     (value) => value.gamepadDeadzone,
     (value) => ({ gamepadDeadzone: value }),
   );
+  addRangeRow(
+    '摇杆内死区',
+    0.04,
+    0.2,
+    0.01,
+    (value) => value.gamepadInnerDeadzone,
+    (value) => ({ gamepadInnerDeadzone: value }),
+  );
+  addRangeRow(
+    '手柄灵敏度',
+    0.5,
+    1.5,
+    0.05,
+    (value) => value.gamepadSensitivity,
+    (value) => ({ gamepadSensitivity: value }),
+  );
   addToggleRow(
     '手柄震动',
     (value) => value.gamepadVibrate,
     (value) => ({ gamepadVibrate: value }),
+  );
+  addRangeRow(
+    '震动强度',
+    0,
+    1,
+    0.05,
+    (value) => value.gamepadVibrateStrength,
+    (value) => ({ gamepadVibrateStrength: value }),
   );
   const padHint = document.createElement('p');
   padHint.className = 'control-hint';
@@ -431,10 +487,54 @@ function mountControlDock(host: HTMLElement): void {
     (value) => value.screenShake,
     (value) => ({ screenShake: value }),
   );
+  addRangeRow(
+    '屏震强度',
+    0,
+    1,
+    0.05,
+    (value) => value.shakeScale,
+    (value) => ({ shakeScale: value }),
+  );
+  addToggleRow(
+    '打击停顿',
+    (value) => value.hitStop,
+    (value) => ({ hitStop: value }),
+  );
+  addRangeRow(
+    '停顿强度',
+    0,
+    1.5,
+    0.1,
+    (value) => value.hitStopScale,
+    (value) => ({ hitStopScale: value }),
+  );
+  addOptionRow(
+    '伤害数字',
+    [
+      { label: '全部', value: 'all', title: '显示普通伤害与暴击伤害数字' },
+      { label: '仅暴击', value: 'crit', title: '只显示暴击伤害数字，画面更清爽' },
+      { label: '关闭', value: 'off', title: '完全不显示伤害数字' },
+    ],
+    (value) => value.damageNumbers,
+    (value) => ({ damageNumbers: value === 'crit' || value === 'off' ? value : 'all' }),
+  );
   addToggleRow(
     '减少动效',
     (value) => value.reducedMotion,
     (value) => ({ reducedMotion: value }),
+  );
+
+  // 余烬援助设置：连续失败时自动提供保底增益，避免卡关；手动开启固定为 2 级。
+  addSectionTitle('余烬援助');
+  addOptionRow(
+    '援助模式',
+    [
+      { label: '自动', value: 'auto', title: '连续失败后自动逐级启用援助（最高 3 级），胜利后清零' },
+      { label: '开启', value: 'on', title: '始终保持至少 2 级援助' },
+      { label: '关闭', value: 'off', title: '不启用任何援助增益' },
+    ],
+    (value) => value.assistMode,
+    (value) => ({ assistMode: value === 'on' || value === 'off' ? value : 'auto' }),
   );
 
   const resetBtn = document.createElement('button');
@@ -635,10 +735,10 @@ export async function bootGame(host: HTMLElement, config: GameConfig, options: B
   }
 }
 
-// 独立导出的单文件作品重新载入时回到当前页面，应用内仍返回 index.html 入口。
+// 独立导出的单文件作品重新载入时回到当前页面；应用内返回 index.html 入口并保留当前查询参数（project / example / preview 等），避免预览重载脱离预览模式。
 function resolveReloadUrl(): string {
   const standalone = (window as unknown as { __EMBER_RIFT_CONFIG__?: unknown }).__EMBER_RIFT_CONFIG__;
-  return standalone ? window.location.href : resolveAppUrl();
+  return standalone ? window.location.href : resolveAppUrl(window.location.search);
 }
 
 // 在主循环异常时渲染错误提示与重新载入入口。

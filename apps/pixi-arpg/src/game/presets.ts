@@ -1,6 +1,7 @@
 import type { CombatStyle, GameConfig, ModeRules, TowerKindMode } from './types.ts';
 import { createDefaultGameConfig, normalizeGameConfig } from './schema.ts';
 import { DEFAULT_MODE_RULES } from './modes.ts';
+import { cloneRuleGroups } from './rule-groups.ts';
 import { DAILY_MODIFIERS, type DailyModifierId } from './daily.ts';
 import { CHALLENGE_MODIFIER_LIMIT } from './challenge.ts';
 import { getGameTemplate } from '../studio/templates.ts';
@@ -88,9 +89,9 @@ const PRESERVED_RULE_SWITCHES: Array<
   'endlessBossEnabled',
 ];
 
-// 按作品模板获取预设基准数值：已知模板沿用其专属调校，其余使用标准基板。
+// 按作品模板获取预设基准数值：已知模板沿用其专属调校（含标准模板 buildStandard 的线性成长归零等调校），其余使用标准基板。
 function presetBaseline(config: GameConfig, templateId?: string): GameConfig {
-  if (!templateId || templateId === 'imported' || templateId === 'blank' || templateId === 'standard') {
+  if (!templateId || templateId === 'imported' || templateId === 'blank') {
     return createDefaultGameConfig();
   }
   const template = getGameTemplate(templateId);
@@ -117,6 +118,8 @@ export function applyRulePreset(config: GameConfig, presetId: RulePresetId, temp
     towerKindMode: currentRules.towerKindMode,
   };
   for (const key of PRESERVED_RULE_SWITCHES) rules[key] = currentRules[key];
+  // 规则组属于玩法特色：预设只重置或缩放旧数值，不修改任何规则组的 enabled 与组内字段。
+  Object.assign(rules, cloneRuleGroups(currentRules));
   // 挑战词缀属于构筑选择而非可缩放数值：缩放预设保留当前词缀，均衡预设回退模板默认。
   if (presetId !== 'balanced' && mode === 'challenge') rules.challengeModifierIds = [...currentRules.challengeModifierIds];
   next.rules = rules;
@@ -308,5 +311,16 @@ export function randomizeGameplay(config: GameConfig, rng: () => number = Math.r
   next.scaling.eliteDamageMult = roundTo(defaults.scaling.eliteDamageMult * randomFloat(rng, 0.9, 1.15), 2);
   next.scaling.bossHpMult = roundTo(defaults.scaling.bossHpMult * randomFloat(rng, 0.9, 1.12), 2);
   next.scaling.bossDamageMult = roundTo(defaults.scaling.bossDamageMult * randomFloat(rng, 0.9, 1.12), 2);
+  // 规则组保持启用状态与专属模板组不变，仅对已启用的 pacing / lootRules 做小幅数值浮动。
+  if (rules.pacing.enabled) {
+    rules.pacing.hpGrowthPerWave = roundTo(defaults.rules.pacing.hpGrowthPerWave * randomFloat(rng, 0.92, 1.08), 3);
+    rules.pacing.dmgGrowthPerWave = roundTo(defaults.rules.pacing.dmgGrowthPerWave * randomFloat(rng, 0.92, 1.08), 3);
+    rules.pacing.clearGoldBase = randomInt(rng, 14, 26);
+    rules.pacing.clearGoldGrowth = randomInt(rng, 3, 6);
+  }
+  if (rules.lootRules.enabled) {
+    rules.lootRules.luckSoftCap = randomInt(rng, 40, 80);
+    rules.lootRules.forgeReforgeCostBase = randomInt(rng, 40, 80);
+  }
   return normalizeGameConfig(next);
 }

@@ -21,6 +21,20 @@ export interface AltarEventDef {
   flavor: string;
 }
 
+/** 血誓之门 / 诅咒契约（下一波诅咒）的统一倍率：事件描述与运行期结算共用同一组系数。 */
+export const WAVE_CURSE = {
+  speedPct: 0.25,
+  damagePct: 0.15,
+  hpPct: 0.25,
+  goldPct: 0.6,
+  luck: 15,
+} as const;
+
+// 由 WAVE_CURSE 生成诅咒效果描述，保证文案与实际倍率始终一致。
+export function waveCurseDesc(): string {
+  return `下一波敌人移速 +${WAVE_CURSE.speedPct * 100}%、生命 +${WAVE_CURSE.hpPct * 100}%、伤害 +${WAVE_CURSE.damagePct * 100}%，但金币获取 +${WAVE_CURSE.goldPct * 100}%、装备幸运 +${WAVE_CURSE.luck}。`;
+}
+
 export const ALTAR_EVENTS: AltarEventDef[] = [
   {
     id: 'sacrifice',
@@ -51,7 +65,7 @@ export const ALTAR_EVENTS: AltarEventDef[] = [
     name: '诅咒契约',
     glyph: '咒',
     color: 0xc58bff,
-    desc: '下一波敌人移速 +25%、伤害 +15%，但金币获取 +60%。',
+    desc: waveCurseDesc(),
     flavor: '“拿走的每一枚金币，都在暗处记着账。”',
   },
   {
@@ -154,7 +168,7 @@ export const GATE_POOL: GateDef[] = [
     name: '血誓之门',
     glyph: '誓',
     color: 0xc58bff,
-    desc: '下一波敌人生命与伤害 +25%，但金币 +60%、装备幸运 +20。',
+    desc: waveCurseDesc(),
     flavor: '门扉以暗红脉搏跳动，仿佛一颗活着的脏器。',
   },
 ];

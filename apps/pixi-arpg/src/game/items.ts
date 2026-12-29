@@ -7,6 +7,16 @@ import {
   type ItemSetId,
   type LegendaryAffixId,
 } from './affixes.ts';
+import {
+  activeLootRules,
+  affixCountForRarity,
+  affixTierForWave,
+  affixTierMultiplier,
+  canCompoundAffix,
+  COMPOUND_AFFIX_SCALE,
+  effectiveLuck,
+  type LegendaryPityTracker,
+} from './loot-rules.ts';
 
 let itemIdSeed = 1;
 const MAX_ITEM_LEVEL = 24;
@@ -16,6 +26,12 @@ export interface ItemGenOptions {
   affixId?: LegendaryAffixId;
   setId?: ItemSetId;
   preferredSetId?: ItemSetId;
+  /** 本次生成所在的波次（用于词缀档位；缺省按装备等级估算）。 */
+  wave?: number;
+  /** 强制本次史诗装备附带传奇词缀（测试或特殊奖励用）。 */
+  forceLegendary?: boolean;
+  /** 传奇词缀保底计数器（开启掉落强化后由对局状态传入）。 */
+  pity?: LegendaryPityTracker;
 }
 
 // 保留指定小数位，避免装备词条出现浮点误差。
@@ -66,9 +82,11 @@ export function salvageValue(item: Item): number {
   return 10 + item.rarity * 18 + item.level * 3;
 }
 
-// 根据配置中的稀有度档数与波次幸运值掷出装备稀有度。
+// 根据配置中的稀有度档数与波次幸运值掷出装备稀有度；开启掉落强化时幸运先经过软上限折算。
 export function rollRarity(rng: Rng, wave: number, bonus: number, config: GameConfig): Rarity {
-  const luck = Math.max(0, wave - 1) * 2 + bonus;
+  const rawLuck = Math.max(0, wave - 1) * 2 + bonus;
+  const lootRules = activeLootRules(config.rules);
+  const luck = lootRules ? effectiveLuck(rawLuck, lootRules) : rawLuck;
   const weights = [
     Math.max(6, 46 - luck * 1.6),
     32,
@@ -84,6 +102,47 @@ export function rollRarity(rng: Rng, wave: number, bonus: number, config: GameCo
     if (roll <= 0) return index as Rarity;
   }
   return 0;
+}
+
+// 按属性键掷出一条随机词条的数值：affixScale 已包含词缀档位与复合系数，jitter 为 0.86–1.14 的浮动。
+function affixValueFor(key: StatKey, clampedLevel: number, affixScale: number, jitter: number): number {
+  let value = 0;
+  switch (key) {
+    case 'attack':
+      value = Math.round((2.5 + clampedLevel * 0.75) * affixScale * jitter);
+      break;
+    case 'maxHp':
+      value = Math.round((14 + clampedLevel * 5.2) * affixScale * jitter);
+      break;
+    case 'defense':
+      value = Math.round((1.4 + clampedLevel * 0.5) * affixScale * jitter);
+      break;
+    case 'crit':
+      value = roundTo((0.02 + clampedLevel * 0.0022) * affixScale * jitter, 4);
+      break;
+    case 'critDamage':
+      value = roundTo((0.08 + clampedLevel * 0.006) * affixScale * jitter, 3);
+      break;
+    case 'attackSpeed':
+      value = roundTo((0.035 + clampedLevel * 0.0025) * affixScale * jitter, 3);
+      break;
+    case 'moveSpeed':
+      value = roundTo((0.025 + clampedLevel * 0.0015) * affixScale * jitter, 3);
+      break;
+    case 'skillPower':
+      value = roundTo((0.05 + clampedLevel * 0.005) * affixScale * jitter, 3);
+      break;
+    case 'cooldown':
+      value = roundTo((0.028 + clampedLevel * 0.0022) * affixScale * jitter, 3);
+      break;
+    case 'lifesteal':
+      value = roundTo((0.014 + clampedLevel * 0.0012) * affixScale * jitter, 3);
+      break;
+    case 'bossDamage':
+      value = roundTo((0.05 + clampedLevel * 0.004) * affixScale * jitter, 3);
+      break;
+  }
+  return value;
 }
 
 // 生成单件装备，包含主属性、随机词条、名称与战力评分；史诗与传说装备可附带传奇词缀与套装。
@@ -123,63 +182,46 @@ export function generateItem(
     stats.cooldown = roundTo((0.035 + clampedLevel * 0.003) * (1 + rarityIndex * 0.16) * rng.range(0.94, 1.06), 3);
   }
 
+  // 词条生成：旧路径按稀有度序号取词条数；开启掉落强化后改按掉落强化规则（含普通装备 30% 额外词条），
+  // 并按波次档位放大词条数值，T4 及以上档位追加一条复合词条。
+  const lootRules = activeLootRules(config.rules);
   const affixScale = (0.85 + rarityIndex * 0.22) * (0.85 + levelScale * 0.15);
+  const tier = lootRules ? affixTierForWave(options?.wave ?? clampedLevel, lootRules) : 1;
+  const tierMul = lootRules ? affixTierMultiplier(tier) : 1;
+  const affixCount = lootRules ? affixCountForRarity(rarityIndex, lootRules, rng.next()) : rarityIndex;
   const affixPool = rng.shuffle(STAT_ORDER.filter((key) => !(key in stats)));
-  for (let index = 0; index < rarityIndex && index < affixPool.length; index += 1) {
-    const key = affixPool[index];
+  let usedAffix = 0;
+  for (let index = 0; index < affixCount && usedAffix < affixPool.length; index += 1) {
+    const key = affixPool[usedAffix];
+    usedAffix += 1;
     const jitter = rng.range(0.86, 1.14);
-    let value = 0;
-    switch (key) {
-      case 'attack':
-        value = Math.round((2.5 + clampedLevel * 0.75) * affixScale * jitter);
-        break;
-      case 'maxHp':
-        value = Math.round((14 + clampedLevel * 5.2) * affixScale * jitter);
-        break;
-      case 'defense':
-        value = Math.round((1.4 + clampedLevel * 0.5) * affixScale * jitter);
-        break;
-      case 'crit':
-        value = roundTo((0.02 + clampedLevel * 0.0022) * affixScale * jitter, 4);
-        break;
-      case 'critDamage':
-        value = roundTo((0.08 + clampedLevel * 0.006) * affixScale * jitter, 3);
-        break;
-      case 'attackSpeed':
-        value = roundTo((0.035 + clampedLevel * 0.0025) * affixScale * jitter, 3);
-        break;
-      case 'moveSpeed':
-        value = roundTo((0.025 + clampedLevel * 0.0015) * affixScale * jitter, 3);
-        break;
-      case 'skillPower':
-        value = roundTo((0.05 + clampedLevel * 0.005) * affixScale * jitter, 3);
-        break;
-      case 'cooldown':
-        value = roundTo((0.028 + clampedLevel * 0.0022) * affixScale * jitter, 3);
-        break;
-      case 'lifesteal':
-        value = roundTo((0.014 + clampedLevel * 0.0012) * affixScale * jitter, 3);
-        break;
-      case 'bossDamage':
-        value = roundTo((0.05 + clampedLevel * 0.004) * affixScale * jitter, 3);
-        break;
-    }
+    const value = affixValueFor(key, clampedLevel, affixScale * tierMul, jitter);
+    if (value > 0) stats[key] = value;
+  }
+  if (lootRules && affixCount >= 1 && canCompoundAffix(tier, lootRules) && usedAffix < affixPool.length) {
+    const key = affixPool[usedAffix];
+    const jitter = rng.range(0.86, 1.14);
+    const value = affixValueFor(key, clampedLevel, affixScale * tierMul * COMPOUND_AFFIX_SCALE, jitter);
     if (value > 0) stats[key] = value;
   }
 
-  // 史诗装备有半数概率附带传奇词缀或套装，传说装备必定同时附带。
+  // 史诗装备有半数概率附带传奇词缀或套装，传说装备必定同时附带；开启掉落强化后受传奇词缀保底约束。
   let affixId: LegendaryAffixId | undefined;
   let setId: ItemSetId | undefined;
   if (config.rules.legendaryAffixEnabled !== false && rarityIndex >= 3) {
     const opts = options ?? {};
     const affixChance = rarityIndex >= 4 ? 1 : 0.5;
+    const forced = opts.forceLegendary === true || (lootRules !== null && opts.pity !== undefined && opts.pity.shouldForce(lootRules));
     if (opts.affixId) affixId = opts.affixId;
-    else if (rng.next() < affixChance) affixId = rollLegendaryAffix(rng);
+    else if (rng.next() < affixChance || forced) affixId = rollLegendaryAffix(rng);
     const setChance = rarityIndex >= 4 ? 1 : 0.55;
     if (opts.setId) setId = opts.setId;
     else if (rng.next() < setChance) {
       if (opts.preferredSetId && rng.next() < 0.65) setId = opts.preferredSetId;
       else setId = rollItemSet(rng);
+    }
+    if (lootRules !== null && opts.pity !== undefined) {
+      opts.pity.record(rarityIndex, affixId !== undefined, lootRules);
     }
   }
 
@@ -228,7 +270,7 @@ export function generateLootItem(
 ): Item {
   const rarity = Math.max(minRarity, rollRarity(rng, wave, bonus, config)) as Rarity;
   const level = Math.max(1, wave + (rarity >= 3 ? 1 : 0));
-  return generateItem(rng, level, rarity, config, slot, options);
+  return generateItem(rng, level, rarity, config, slot, { ...(options ?? {}), wave });
 }
 
 // 返回装备槽对应的中文名称与图标字。

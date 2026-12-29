@@ -1,4 +1,4 @@
-import type { Item, SlotId } from './types.ts';
+import type { Item, ModeRules, SlotId } from './types.ts';
 import type { Rng } from './rng.ts';
 
 // 传奇装备词缀：史诗与传说装备有概率附带，提供具名战斗效果。
@@ -169,24 +169,29 @@ export const ITEM_SETS: ItemSetDef[] = [
   },
 ];
 
-// 精英词缀：精英怪物登场时随机携带一种，改变其战斗特性。
-export type EliteAffixId = 'swift' | 'shielded' | 'split' | 'volatile' | 'brutal';
+// 精英词缀类别：进攻 / 防御 / 控制（召唤）三类，用于精英狂欢模式的类别上限约束。
+export type EliteAffixCategory = 'offense' | 'defense' | 'control';
+
+// 精英词缀：精英怪物登场时随机携带，改变其战斗特性（精英狂欢模式可携带 1–4 条）。
+export type EliteAffixId = 'swift' | 'shielded' | 'split' | 'volatile' | 'brutal' | 'frostRing' | 'mortar' | 'regen';
 
 export interface EliteAffixDef {
   id: EliteAffixId;
   name: string;
   glyph: string;
   color: number;
+  category: EliteAffixCategory;
   desc: string;
 }
 
 export const ELITE_AFFIXES: EliteAffixDef[] = [
-  { id: 'swift', name: '迅捷', glyph: '迅', color: 0x8fdcff, desc: '移动速度 +30%。' },
+  { id: 'swift', name: '迅捷', glyph: '迅', color: 0x8fdcff, category: 'offense', desc: '移动速度 +30%。' },
   {
     id: 'shielded',
     name: '护盾',
     glyph: '盾',
     color: 0x9be37a,
+    category: 'defense',
     desc: '获得相当于 35% 生命的护盾，脱战 3 秒后缓慢恢复。',
   },
   {
@@ -194,6 +199,7 @@ export const ELITE_AFFIXES: EliteAffixDef[] = [
     name: '分裂',
     glyph: '裂',
     color: 0xc58bff,
+    category: 'control',
     desc: '死亡时分裂成 2 个小型个体。',
   },
   {
@@ -201,10 +207,44 @@ export const ELITE_AFFIXES: EliteAffixDef[] = [
     name: '爆裂',
     glyph: '爆',
     color: 0xff8a5c,
+    category: 'offense',
     desc: '死亡时引发爆炸，0.35 秒后对周围造成伤害。',
   },
-  { id: 'brutal', name: '狂怒', glyph: '怒', color: 0xff6b6b, desc: '造成的伤害 +30%。' },
+  { id: 'brutal', name: '狂怒', glyph: '怒', color: 0xff6b6b, category: 'offense', desc: '造成的伤害 +30%。' },
+  {
+    id: 'frostRing',
+    name: '冰环',
+    glyph: '冰',
+    color: 0x8fdcff,
+    category: 'control',
+    desc: '蓄力 0.8 秒后释放 90 半径冰环，冻结范围内主角 1.2 秒（冷却 12 秒）。',
+  },
+  {
+    id: 'mortar',
+    name: '投石',
+    glyph: '石',
+    color: 0xffb347,
+    category: 'offense',
+    desc: '前摇 0.9 秒后在 3 处固定落点投下 70 半径石块，造成 1.2 倍伤害（冷却 6 秒）。',
+  },
+  {
+    id: 'regen',
+    name: '再生',
+    glyph: '生',
+    color: 0x6fe08a,
+    category: 'defense',
+    desc: '每秒回复 2% 最大生命，受击后中断 3 秒。',
+  },
 ];
+
+/** 精英词缀元信息索引：按编号查询名称、类别与说明（精英狂欢规则面板与图鉴共用）。 */
+export const AFFIX_META: Record<EliteAffixId, EliteAffixDef> = ELITE_AFFIXES.reduce(
+  (acc, affix) => {
+    acc[affix.id] = affix;
+    return acc;
+  },
+  {} as Record<EliteAffixId, EliteAffixDef>,
+);
 
 // 按编号查找传奇词缀定义。
 export function getLegendaryAffix(id: string | undefined): LegendaryAffixDef | undefined {
@@ -237,6 +277,93 @@ export function rollItemSet(rng: Rng): ItemSetId {
 // 随机掷出一条精英词缀。
 export function rollEliteAffix(rng: Rng): EliteAffixId {
   return rng.pick(ELITE_AFFIXES).id;
+}
+
+/** 精英词缀抽取选项：`allowed` 用于限定本次可出现的词缀（如模板仅启用部分词缀）。 */
+export interface EliteAffixRollOptions {
+  allowed?: EliteAffixId[];
+}
+
+/**
+ * 按精英狂欢规则计算当前可用的精英词缀池：
+ * 受 `frostRingEnabled / mortarEnabled / regenEnabled` 三个新词缀开关与可选 `allowed` 白名单约束。
+ */
+export function eliteAffixPool(rules: Pick<ModeRules, 'eliteCarnival'>, options?: EliteAffixRollOptions): EliteAffixDef[] {
+  const ec = rules.eliteCarnival;
+  return ELITE_AFFIXES.filter((affix) => {
+    if (options?.allowed && !options.allowed.includes(affix.id)) return false;
+    if (affix.id === 'frostRing' && !ec.frostRingEnabled) return false;
+    if (affix.id === 'mortar' && !ec.mortarEnabled) return false;
+    if (affix.id === 'regen' && !ec.regenEnabled) return false;
+    return true;
+  });
+}
+
+/** 计算精英狂欢在当前词缀池（含新词缀开关）与类别上限下的实际最大词缀条数；0 表示精英不会携带任何词缀。 */
+export function eliteAffixEffectiveMax(rules: Pick<ModeRules, 'eliteCarnival'>): number {
+  const ec = rules.eliteCarnival;
+  const maxAffix = Math.max(1, Math.min(4, Math.round(ec.affixMaxCount)));
+  const limits: Record<EliteAffixCategory, number> = {
+    offense: Math.max(0, Math.round(ec.offenseMax)),
+    defense: Math.max(0, Math.round(ec.defenseMax)),
+    control: Math.max(0, Math.round(ec.controlMax)),
+  };
+  const available: Record<EliteAffixCategory, number> = { offense: 0, defense: 0, control: 0 };
+  for (const affix of eliteAffixPool(rules)) available[affix.category] += 1;
+  // 每类最多抽到「类别上限」与「该类别池内可用词缀数」的较小值，总数再受 affixMaxCount 限制。
+  const categoryCap = (Object.keys(limits) as EliteAffixCategory[]).reduce(
+    (sum, category) => sum + Math.min(limits[category], available[category]),
+    0,
+  );
+  return Math.min(maxAffix, categoryCap);
+}
+
+/**
+ * 计算某波精英应携带的词缀数量：
+ * 波次 < `minWaveFor3` 时在 1–min(2, affixMaxCount) 间随机；达到后随机 2–affixMaxCount（不重复）。
+ */
+export function eliteAffixCount(rng: Rng, rules: Pick<ModeRules, 'eliteCarnival'>, wave: number): number {
+  const ec = rules.eliteCarnival;
+  const maxCount = Math.max(1, Math.min(4, Math.round(ec.affixMaxCount)));
+  if (wave >= ec.minWaveFor3) {
+    const low = Math.min(2, maxCount);
+    return Math.max(low, Math.min(maxCount, rng.int(low, maxCount)));
+  }
+  const high = Math.min(2, maxCount);
+  return Math.max(1, Math.min(high, rng.int(1, high)));
+}
+
+/**
+ * 精英狂欢的词缀生成算法（纯函数、可复现）：
+ * 1. 按 `eliteAffixCount` 决定数量（波 1–4 取 1–2 条，之后取 2–`affixMaxCount` 条）；
+ * 2. 从可用词缀池不放回抽取，每次检查所属类别（进攻/防御/控制）是否已达上限；
+ * 3. 所有类别都达上限或池耗尽时提前结束，返回值不含重复词缀。
+ */
+export function rollEliteAffixes(
+  rng: Rng,
+  rules: Pick<ModeRules, 'eliteCarnival'>,
+  wave: number,
+  options?: EliteAffixRollOptions,
+): EliteAffixId[] {
+  const ec = rules.eliteCarnival;
+  const remaining = [...eliteAffixPool(rules, options)];
+  const limits: Record<EliteAffixCategory, number> = {
+    offense: Math.max(0, Math.round(ec.offenseMax)),
+    defense: Math.max(0, Math.round(ec.defenseMax)),
+    control: Math.max(0, Math.round(ec.controlMax)),
+  };
+  const counts: Record<EliteAffixCategory, number> = { offense: 0, defense: 0, control: 0 };
+  const want = eliteAffixCount(rng, rules, wave);
+  const picked: EliteAffixId[] = [];
+  // 每轮随机抽一个候选；若该类别已满则仅从待选池移除，直到选够数量或候选耗尽。
+  while (picked.length < want && remaining.length > 0) {
+    const index = rng.int(0, remaining.length - 1);
+    const candidate = remaining.splice(index, 1)[0];
+    if (counts[candidate.category] >= limits[candidate.category]) continue;
+    counts[candidate.category] += 1;
+    picked.push(candidate.id);
+  }
+  return picked;
 }
 
 // 统计当前装备栏中各套装的件数。

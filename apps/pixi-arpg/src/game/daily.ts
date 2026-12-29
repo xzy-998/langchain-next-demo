@@ -6,7 +6,9 @@ export type DailyModifierId =
   | 'frenzy'
   | 'elite_invasion'
   | 'glass_cannon'
-  | 'melee_only';
+  | 'melee_only'
+  | 'blood_tax'
+  | 'swift_stride';
 
 export interface DailyModifierDef {
   id: DailyModifierId;
@@ -60,6 +62,20 @@ export const DAILY_MODIFIERS: DailyModifierDef[] = [
     color: 0xedbf70,
     desc: '普攻只能近战挥砍（灵弓流派亦然），近战伤害 +25%。',
   },
+  {
+    id: 'blood_tax',
+    name: '枯血税',
+    glyph: '税',
+    color: 0xd94f5c,
+    desc: '受到的治疗效果 -30%，金币获取 +25%。',
+  },
+  {
+    id: 'swift_stride',
+    name: '轻装疾行',
+    glyph: '轻',
+    color: 0x7fe3a8,
+    desc: '移动速度 +15%，敌人生命 +10%。',
+  },
 ];
 
 // 每日词缀每天固定抽取两条。
@@ -75,8 +91,8 @@ export function dailyDateSeed(dateKey: string): number {
   return hash >>> 0;
 }
 
-// 按日期确定性抽取当日词缀，同一天多次调用返回完全一致的结果。
-export function getDailyModifiers(dateKey: string): DailyModifierId[] {
+// 按日期确定性抽取当日词缀，同一天多次调用返回完全一致的结果；count 省略时取默认两条。
+export function getDailyModifiers(dateKey: string, count = DAILY_MODIFIER_COUNT): DailyModifierId[] {
   const pool = DAILY_MODIFIERS.map((item) => item.id);
   let state = dailyDateSeed(dateKey) || 1;
   const next = (): number => {
@@ -84,7 +100,8 @@ export function getDailyModifiers(dateKey: string): DailyModifierId[] {
     return state / 4294967296;
   };
   const picked: DailyModifierId[] = [];
-  while (picked.length < Math.min(DAILY_MODIFIER_COUNT, pool.length)) {
+  const target = Math.max(0, Math.min(Number.isFinite(count) ? Math.floor(count) : DAILY_MODIFIER_COUNT, pool.length));
+  while (picked.length < target) {
     const index = Math.floor(next() * pool.length) % pool.length;
     const [id] = pool.splice(index, 1);
     picked.push(id);

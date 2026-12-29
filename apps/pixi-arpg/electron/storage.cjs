@@ -57,16 +57,20 @@ function resolveDataDir(options) {
     const customDir = path.resolve(String(override));
     if (canWriteDir(customDir)) return { dir: customDir, mode: 'custom' };
   }
+  // 自定义目录已保存但临时不可写时记录 customDirUnavailable 并回退默认目录，渲染进程据此提示并允许「恢复默认目录」清理失效配置。
+  let customDirUnavailable = null;
   if (customDataDir) {
     const savedDir = path.resolve(String(customDataDir));
     if (canWriteDir(savedDir)) return { dir: savedDir, mode: 'custom' };
+    customDirUnavailable = savedDir;
   }
+  const extra = customDirUnavailable ? { customDirUnavailable } : {};
   if (isPackaged && exePath) {
     const portableDir = path.join(path.dirname(exePath), 'data');
-    if (canWriteDir(portableDir)) return { dir: portableDir, mode: 'portable' };
+    if (canWriteDir(portableDir)) return { dir: portableDir, mode: 'portable', ...extra };
   }
   const userDir = path.join(userDataDir, 'data');
-  if (canWriteDir(userDir)) return { dir: userDir, mode: 'user' };
+  if (canWriteDir(userDir)) return { dir: userDir, mode: 'user', ...extra };
   throw new Error(`无法创建可写的数据目录：${userDir}`);
 }
 
@@ -89,8 +93,8 @@ function readEntries(target) {
   }
 }
 
-// 创建基于 storage.json 的同步键值存储，采用临时文件替换方式降低写入损坏风险。
-function createStorage(dataDir, mode = 'user') {
+// 创建基于 storage.json 的同步键值存储，采用临时文件替换方式降低写入损坏风险；extraInfo 会原样合并到 info() 结果。
+function createStorage(dataDir, mode = 'user', extraInfo = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   const file = path.join(dataDir, STORE_FILE);
   const existed = fs.existsSync(file);
@@ -174,7 +178,7 @@ function createStorage(dataDir, mode = 'user') {
       return { bytes, keys: Object.keys(data).length };
     },
     info() {
-      return { mode, dataDir, quarantinedFile };
+      return { ...(extraInfo && typeof extraInfo === 'object' ? extraInfo : {}), mode, dataDir, quarantinedFile };
     },
   };
 }

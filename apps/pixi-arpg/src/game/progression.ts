@@ -1,9 +1,47 @@
-import type { BoonCounts, BoonDef, GameConfig, Item, PlayerStats, SlotId, StatKey } from './types.ts';
+import type { BoonCounts, BoonDef, BoonEffect, GameConfig, Item, PlayerStats, RuleBoonKey, SlotId, StatKey } from './types.ts';
 import type { Rng } from './rng.ts';
 import { SLOT_ORDER } from './config.ts';
 import { countSetPieces } from './affixes.ts';
+import { collectRuleBonus, isRuleGroupActive } from './rule-meta.ts';
 
 export const BASE_CRIT_DAMAGE = 1.6;
+
+/** 当前生效的一条恩赐：直接拥有的按层数计；`requires` 满足而自动激活的按 1 层计（auto=true）。 */
+export interface ActiveBoon {
+  boon: BoonDef;
+  stacks: number;
+  auto: boolean;
+}
+
+/**
+ * 计算当前生效的全部恩赐：先收集直接拥有（层数 > 0，夹在 maxStacks 以内）的恩赐，
+ * 再检查带 `requires` 的恩赐——两个前置恩赐都已拥有（层数 > 0）且自身尚未拥有时自动激活 1 层。
+ */
+export function collectActiveBoons(boons: readonly BoonDef[], owned: BoonCounts): ActiveBoon[] {
+  const active: ActiveBoon[] = [];
+  for (const boon of boons) {
+    const stacks = Math.min(boon.maxStacks, Math.max(0, owned[boon.id] ?? 0));
+    if (stacks > 0) active.push({ boon, stacks, auto: false });
+  }
+  for (const boon of boons) {
+    if (!boon.requires || boon.requires.length < 2) continue;
+    if ((owned[boon.id] ?? 0) > 0) continue;
+    const [first, second] = boon.requires;
+    if ((owned[first] ?? 0) > 0 && (owned[second] ?? 0) > 0) {
+      active.push({ boon, stacks: Math.min(boon.maxStacks, 1), auto: true });
+    }
+  }
+  return active;
+}
+
+/**
+ * 汇总当前生效恩赐提供的规则加成（rule 类型主效果与 extraEffects 均按层数累加）。
+ * 未在 `boons` 列表中的恩赐编号会被忽略。
+ */
+export function computeRuleBonus(boons: readonly BoonDef[], owned: BoonCounts): Partial<Record<RuleBoonKey, number>> {
+  const active = collectActiveBoons(boons, owned).map((entry) => ({ id: entry.boon.id, stacks: entry.stacks }));
+  return collectRuleBonus(boons as unknown as Parameters<typeof collectRuleBonus>[0], active);
+}
 
 const STAT_KEYS: StatKey[] = [
   'attack',
@@ -25,12 +63,13 @@ export function xpForLevel(level: number, config: GameConfig): number {
   return Math.floor(tuning.xpBase * Math.pow(Math.max(1, level), tuning.xpExponent));
 }
 
-// 汇总当前等级、装备与恩赐加成后的完整角色属性。
+// 汇总当前等级、装备与恩赐加成后的完整角色属性；extraBoons 用于传入模板专属恩赐（如共鸣恩赐）。
 export function computeStats(
   level: number,
   equipped: Partial<Record<SlotId, Item>>,
   boons: BoonCounts,
   config: GameConfig,
+  extraBoons: readonly BoonDef[] = [],
 ): PlayerStats {
   const tuning = config.player;
   const stats: PlayerStats = {
@@ -77,19 +116,23 @@ export function computeStats(
     bossDamage: 1,
   };
 
-  for (const boon of config.boons) {
-    const stacks = Math.min(boon.maxStacks, Math.max(0, boons[boon.id] ?? 0));
-    if (stacks <= 0) continue;
-    const effect = boon.effect;
+  // 直接拥有的恩赐与 requires 自动激活的恩赐（如共鸣恩赐）一起结算；主效果与 extraEffects 均按层数生效。
+  const allBoons = [...config.boons, ...extraBoons];
+  const applyEffect = (effect: BoonEffect, stacks: number): void => {
     if (effect.kind === 'stat') {
       if (effect.mode === 'multiply') {
         multipliers[effect.key] *= 1 + effect.value * stacks;
       } else {
         stats[effect.key] += effect.value * stacks;
       }
-    } else {
+    } else if (effect.kind === 'special') {
       stats[effect.key] += effect.value * stacks;
     }
+    // 规则类恩赐不改角色面板，由 computeRuleBonus 汇总后在对应子系统中读取。
+  };
+  for (const entry of collectActiveBoons(allBoons, boons)) {
+    applyEffect(entry.boon.effect, entry.stacks);
+    for (const extra of entry.boon.extraEffects ?? []) applyEffect(extra, entry.stacks);
   }
   for (const key of STAT_KEYS) {
     stats[key] *= multipliers[key];
@@ -164,9 +207,9 @@ export function rollDamage(
   return { amount: Math.max(1, Math.round(damage)), crit };
 }
 
-// 对生命低于阈值的敌人应用处决增伤。
-export function applyExecute(stats: PlayerStats, hpRatio: number, amount: number): number {
-  if (hpRatio > 0.3 || stats.executeDamage <= 0) return amount;
+// 对生命低于阈值的敌人应用处决增伤；threshold 默认 0.3，可由共鸣恩赐 executeThresholdBonus 抬高。
+export function applyExecute(stats: PlayerStats, hpRatio: number, amount: number, threshold = 0.3): number {
+  if (hpRatio > Math.max(0.05, threshold) || stats.executeDamage <= 0) return amount;
   return Math.max(1, Math.round(amount * (1 + stats.executeDamage)));
 }
 
@@ -183,27 +226,76 @@ export function cooldownOf(baseCooldown: number, cooldownReduction: number): num
 }
 
 // 从配置恩赐池中随机抽取未满层的选项；按当前玩法与流派过滤掉当前无效的恩赐。
-export function drawBoons(rng: Rng, config: GameConfig, boons: BoonCounts, count = 3): BoonDef[] {
+// allowExclusive：允许经三选一池给出的专属恩赐 id（如赌坊模式给出 GAMBLE_EXCLUSIVE_IDS），默认不放开。
+export function drawBoons(
+  rng: Rng,
+  config: GameConfig,
+  boons: BoonCounts,
+  count = 3,
+  allowExclusive: readonly string[] = [],
+): BoonDef[] {
   const rules = config.rules;
-  const hasBossEncounter =
+  // 规则组直接生成首领的玩法同样视为有首领遭遇：据点达标、护送分段与搜打撤猎场主都不依赖波次里的 boss- 条目。
+  // 搜打撤猎场主在 houndmasterAt=1 时与撤离倒计时同时结束，按运行期口径不会登场，因此仅在时间点小于 1 时计入。
+  const ruleGroupBoss =
+    (rules.mode === 'capture' &&
+      isRuleGroupActive(rules, 'captureScore') &&
+      Math.round(rules.captureZones) >= Math.max(1, Math.round(rules.captureScore.bossAtCaptures))) ||
+    (rules.mode === 'escort' && isRuleGroupActive(rules, 'escortPush')) ||
+    (rules.mode === 'bounty' && isRuleGroupActive(rules, 'extraction') && rules.extraction.houndmasterAt < 1);
+  // 波次里的 boss- 条目只对波次驱动玩法生效：非波次玩法（占领据点/护送/搜打撤）与关闭牌组规则组的牌组模式不读取波次编排；
+  // 守护核心也改为按波次中确有首领条目判断，不再无条件视为存在首领遭遇。
+  const waveDrivenBoss =
+    rules.mode === 'standard' ||
     rules.mode === 'bossrush' ||
     rules.mode === 'defense' ||
+    rules.mode === 'gate' ||
+    rules.mode === 'challenge' ||
+    rules.mode === 'endless' ||
+    rules.mode === 'gamble' ||
+    (rules.mode === 'deck' && !rules.deck.enabled);
+  const hasBossEncounter =
+    ruleGroupBoss ||
+    rules.mode === 'bossrush' ||
     (rules.mode === 'endless' && rules.endlessBossEnabled) ||
-    config.waves.some((wave) => wave.entries.some((entry) => entry.type.startsWith('boss-')));
-  const hasDefenseTower = rules.mode === 'defense' && rules.towerCount > 0;
+    (waveDrivenBoss && config.waves.some((wave) => wave.entries.some((entry) => entry.type.startsWith('boss-'))));
+  // 与战斗内塔防建造判定保持一致：防御规则组启用且路径为 lane/snake 时由自由建塔接管，忽略旧 towerCount/towerKindMode 字段。
+  const towerBuildMode =
+    isRuleGroupActive(rules, 'tower') && (rules.tower.path === 'lane' || rules.tower.path === 'snake');
+  // 旧炮塔阵列仅在防御模式生效：其他玩法运行期不会创建防御塔，避免非塔防抽取塔芯/霜噬等无效恩赐。
+  const legacyTowerMode = rules.mode === 'defense' && !towerBuildMode;
+  const legacyTowerCount = Math.min(6, Math.max(0, Math.round(rules.towerCount)));
+  // kind 列表按顺序循环取用，循环模式下第 3 座起才出现冰塔，单类型模式仅 frost 时提供冰源。
+  const legacyHasFrost =
+    legacyTowerMode &&
+    legacyTowerCount > 0 &&
+    rules.towerKindsEnabled &&
+    (rules.towerKindMode === 'frost' || (rules.towerKindMode === 'cycle' && legacyTowerCount >= 3));
+  const hasDefenseTower = towerBuildMode || (legacyTowerMode && legacyTowerCount > 0);
   const hasFrostSource =
     rules.combatStyle === 'frost' ||
-    (hasDefenseTower &&
-      rules.towerKindsEnabled &&
-      (rules.towerKindMode === 'cycle' || rules.towerKindMode === 'frost'));
+    (towerBuildMode && rules.tower.enabledKinds.includes('frost')) ||
+    legacyHasFrost;
   const isUseful = (boon: BoonDef): boolean => {
     const effect = boon.effect;
     if (effect.kind === 'stat' && effect.key === 'bossDamage') return hasBossEncounter;
     if (effect.kind === 'special' && effect.key === 'towerPower') return hasDefenseTower;
-    if (effect.kind === 'special' && effect.key === 'frostAmplify') return hasFrostSource;
+    // 霜噬（rime）是非霜冻流派下共鸣恩赐「冰心共鸣」「冰火同炉」的前置，命运之门开启共鸣时保留进随机池。
+    if (effect.kind === 'special' && effect.key === 'frostAmplify') {
+      return hasFrostSource || (isRuleGroupActive(rules, 'gateDraft') && rules.gateDraft.resonanceEnabled);
+    }
     return true;
   };
-  const available = config.boons.filter((boon) => (boons[boon.id] ?? 0) < boon.maxStacks && isUseful(boon));
+  // 专属恩赐（exclusive）与带前置条件的共鸣恩赐默认不进入随机三选一池，只能由模板机制（allowExclusive）、
+  // 前置满足自动激活或赌坊等专属三选一给出。
+  const allowSet = new Set(allowExclusive);
+  const available = config.boons.filter(
+    (boon) =>
+      (!boon.exclusive || allowSet.has(boon.id)) &&
+      !(boon.requires && boon.requires.length > 0) &&
+      (boons[boon.id] ?? 0) < boon.maxStacks &&
+      isUseful(boon),
+  );
   return rng.shuffle(available).slice(0, Math.min(count, available.length));
 }
 

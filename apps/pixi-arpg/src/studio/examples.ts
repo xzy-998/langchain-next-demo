@@ -3,7 +3,7 @@ import { THEME_PRESETS } from '../game/themes.ts';
 import { GAME_TEMPLATES, buildGameFromTemplate } from './templates.ts';
 import type { TemplateId } from './templates.ts';
 
-// 内置完整示例作品：可直接从工坊或 ?example=<id> 进入游玩。
+// 内置完整示例作品：可直接从工坊或 ?example=<id> 进入游玩，每个示例绑定一个模板并补充主题与流派。
 export interface BuiltinExample {
   id: string;
   title: string;
@@ -18,29 +18,101 @@ export interface BuiltinExample {
 
 export const BUILTIN_EXAMPLES: BuiltinExample[] = [
   {
+    id: 'standard',
+    title: '余烬远征 · 初火',
+    glyph: '烬',
+    tagline: '20 波四王标准远征 · 烬刃流派',
+    description: '用三选一恩赐与装备构筑，按精英波与首领节奏打穿 20 波：第 1 波 4 爬行者 + 1 弓手，第 5/10/15/20 波熔核巨像、霜狱督军、虚空主母与深渊君王依次镇守，4 枚专属恩赐在升级时随基础恩赐一同出现。',
+    template: 'standard',
+    themeIndex: 0,
+    combatStyle: 'ember',
+  },
+  {
+    id: 'endless',
+    title: '回廊无尽',
+    glyph: '尽',
+    tagline: '每轮指数增强 + 轮次宝箱 · 烬刃流派',
+    description: '八波一轮、循环往复：每轮敌人生命 ×1.22、伤害 ×1.12，第 3 轮起附加轮换词缀，第 12 轮后进入软上限与终末回廊；轮末六位首领轮换坐镇，轮回宝箱给恩赐三选一并让你选择继续深入或存分撤离。',
+    template: 'endless',
+    themeIndex: 3,
+    combatStyle: 'ember',
+  },
+  {
+    id: 'horde',
+    title: '疾风千军',
+    glyph: '潮',
+    tagline: '16 波怪潮 + 疾风连杀 15 层 · 灵弓流派',
+    description: '16 波高密度怪潮：击杀叠加疾风连杀层数（每层攻速 +2%、移速 +1%，5 层解锁拾取范围强化与额外移速，10 层起每 5 秒释放余烬冲击波，15 层起触发金币雨、刷新闪避冷却并有 20% 概率引发余烬风暴）；第 5 波喘息、第 8 波熔核巨像、第 16 波深渊君王，swarmling 与 leaper 让潮水一浪快过一浪。',
+    template: 'horde',
+    themeIndex: 2,
+    combatStyle: 'bow',
+  },
+  {
+    id: 'bossrush',
+    title: '四王试炼',
+    glyph: '王',
+    tagline: '四王 + 连战祝福 + 阶段 2 · 烬刃流派',
+    description: '四波四王高难连战：熔核巨像、霜狱督军、虚空主母、深渊君王依次登场，每位带 4 名护卫；半血进入阶段 2 释放新招，击杀回复 30% 生命并从六种连战祝福中三选一，专属恩赐可在升级时抽到。',
+    template: 'bossrush',
+    themeIndex: 1,
+    combatStyle: 'ember',
+  },
+  {
+    id: 'defense',
+    title: '核心守卫 · 铁壁',
+    glyph: '核',
+    tagline: '单路线 12 建塔点 + 4 塔种 · 烬刃流派',
+    description: '在旧路旁 12 个建塔点自由建塔：箭塔、速射塔、重炮塔、冰霜塔各司其职，首座箭塔半价 25 金；10 波定稿压力曲线从旧路初潮一路打到深渊终主，升级、出售与索敌优先级都由你决定。',
+    template: 'defense',
+    themeIndex: 0,
+    combatStyle: 'ember',
+  },
+  {
+    id: 'survival',
+    title: '永夜求生',
+    glyph: '弹',
+    tagline: '90 秒时间轴 + 补给三选一 · 灵弓流派',
+    description: '90 秒时间轴生存：敌潮每 1.05 秒刷 3 只（同屏上限 44），28%/50%/72% 进度触发三选一补给，40% 触发 3 只精英潮，89% 起每 3.5 秒一轮环形弹幕；撑到倒计时归零，黎明会替你清场。',
+    template: 'survival',
+    themeIndex: 2,
+    combatStyle: 'bow',
+  },
+  {
+    id: 'bounty',
+    title: '残域搜刮',
+    glyph: '猎',
+    tagline: '210 秒搜打撤 + 8+2 背包 + 撤离点 · 灵弓流派',
+    description: '进图搜刮、读条捡宝、完成 3 个悬赏目标，再从 2 个撤离点带着战利品活着离开：5 个搜刮点三档读条、背包 8 格 + 安全箱 2 格、犬王 0.6 进度登场；死亡掉包 70% 与 20% 金币，营地可治疗、扩容、升级保险箱与投保，成功撤离 3 次通关。',
+    template: 'bounty',
+    themeIndex: 2,
+    combatStyle: 'bow',
+  },
+  {
     id: 'escort',
     title: '余烬护送',
     glyph: '护',
-    tagline: '护送灵火 · 灵弓流派',
-    description: '护住一簇灵火穿过长夜：敌人会绕过你直扑灵火，灵弓自动瞄准射出追踪箭矢，沿途会遇到裂翼蝠妖、唤魔图腾与裂殖软泥。',
+    tagline: '三段推车 + 检查点 + 加时 · 灵弓流派',
+    description: '护住一簇灵火穿过三段长夜：站在灵火旁且周围无敌人时才会推进，离开 3 秒后以 25% 回滚；检查点回复 12% 灵火、加时 6 秒并刷出 2 只精英，最终段霜狱督军守门，倒计时归零时在灵火旁可触发加时。',
     template: 'escort',
     themeIndex: 0,
+    combatStyle: 'bow',
   },
   {
-    id: 'twinboss',
-    title: '双王轮影',
-    glyph: '双',
-    tagline: '双王车轮战 · 霜刃流派',
-    description: '六波双首领车轮战：熔核巨像、霜狱督军、千面幻后与机关裁决者轮番登场，同一波的第二位首领会等前一位倒下后立刻接战。',
-    template: 'twinboss',
-    themeIndex: 1,
+    id: 'capture',
+    title: '影刃夺阵',
+    glyph: '占',
+    tagline: '双据点分数 + 双阵加成 + 加时 · 影刃流派',
+    description: '在 150 秒内争夺两处阵眼：圈内无敌人读条 12 秒占领，累计拿到 60 分即可获胜，超时进入加时赛或判负；首占奖励金币、冲击波与回血，双阵期间每秒 3 分且伤害 +10%，持旗手会反向削减进度，第 2 次占点后机关裁决者登场。',
+    template: 'capture',
+    themeIndex: 4,
+    combatStyle: 'shadow',
   },
   {
     id: 'gate',
     title: '命门行者',
     glyph: '门',
-    tagline: '命运之门 · 影刃流派',
-    description: '每清一波推开一扇命运之门：恩赐、金币、装备或血誓诅咒由你选择；影刃冲刺穿敌留下破绽标记，再以高暴击普攻收尾。',
+    tagline: '稀有度门 + 跳过/刷新/放逐 + 共鸣 · 影刃流派',
+    description: '每清一波推开三选一命运之门：稀有度随 5/10 波分段提升，可跳过换金币、刷新或放逐，30% 概率出现血誓诅咒门；集齐前置恩赐自动触发 10 枚共鸣恩赐，第 5/10/12 波由熔核巨像、千面幻后与深渊君王守门。',
     template: 'gate',
     themeIndex: 4,
     combatStyle: 'shadow',
@@ -49,42 +121,93 @@ export const BUILTIN_EXAMPLES: BuiltinExample[] = [
     id: 'challenge',
     title: '沙漏试炼',
     glyph: '挑',
-    tagline: '挑战模式 · S 级试炼',
-    description: '倒计时 210 秒内清空八波来敌：狂热战意与精英入侵双词缀抬高压力，雷刃连锁清群，通关按剩余时间评定 S / A / B / C 评级。',
+    tagline: '综合评分 100 + S 级 + 每日词缀 · 雷刃流派',
+    description: '倒计时 210 秒内清空八波来敌并击败熔核巨像与霜狱督军：默认狂热战意与精英入侵双词缀，时间 40 / 生存 25 / 连击 20 / 无伤 15 四项综合评分，S 级需 ≥90 分且至少 3 项达 80%；每日挑战按日期固定抽 3 条词缀。',
     template: 'challenge',
     themeIndex: 2,
+    combatStyle: 'storm',
   },
   {
-    id: 'endless',
-    title: '回廊无尽',
-    glyph: '尽',
-    tagline: '无尽模式 · 八波轮回',
-    description: '八波一轮、循环无尽：每轮敌人与精英递增，末波由熔核巨像、霜狱督军、虚空主母等六位首领依次轮换坐镇，挑战最高波次纪录。',
-    template: 'endless',
+    id: 'twinboss',
+    title: '双王轮影',
+    glyph: '双',
+    tagline: '同场双王 + 令牌轮换 + 狂暴继承 · 霜刃流派',
+    description: '六场同场双王：两位首领共用一枚进攻令牌，每 3.5 秒轮换、轮换前 0.5 秒预警，只有持令牌者进攻；一位倒下后另一位回复 30% 生命、提速并继承其招牌招式；六场遭遇按表推进，半血阶段 2 与连战祝福全程生效。',
+    template: 'twinboss',
+    themeIndex: 1,
+    combatStyle: 'frost',
+  },
+  {
+    id: 'elitecarnival',
+    title: '精英狂欢 · 词缀盛宴',
+    glyph: '冠',
+    tagline: '8 词缀组合 + 精英猎手回馈 · 雷刃流派',
+    description: '十波精英狂潮：精英按类别上限随机携带 1–3 条词缀，冰环、投石与再生 3 种新词缀加入混池；击杀精英回复 12% 生命并刷新技能，6 秒连杀触发冲击波；第 5 波精英之王带 3 词缀与宝箱，第 10 波深渊君王与精英之王同场，精英必掉装备。',
+    template: 'elitecarnival',
+    themeIndex: 4,
+    combatStyle: 'storm',
+  },
+  {
+    id: 'cursetrial',
+    title: '血月诅咒',
+    glyph: '咒',
+    tagline: '自选诅咒 + 试炼等级 + 奖励倍率 · 影刃流派',
+    description: '十波高压试炼：开局与每两波在试炼祭坛三选一签下诅咒契约（可跳过回 20% 生命），试炼等级提升奖励金币与幸运倍率（0.5–3.0）；每波附带血月、金雨、猎杀令或疾风天象事件，终局深渊君王与千面幻后同场，咒痕怪 hexpriest 会叠加易伤印记。',
+    template: 'cursetrial',
+    themeIndex: 4,
+    combatStyle: 'shadow',
+  },
+  {
+    id: 'siege',
+    title: '王城攻防',
+    glyph: '城',
+    tagline: '蛇形长路 + 6 塔 + 首领攻城拆塔 · 灵弓流派',
+    description: '在蛇形长路上布置 12 个建塔点与 6 种防御塔：首领进入塔 90px 停步攻城，爆破工冲向防御塔自爆，塔被毁后可半价重建；12 波定稿压力曲线包含熔核巨像、机关裁决者与终局破城之王 + 深渊君王同场，灵弓流派可远程补防。',
+    template: 'siege',
+    themeIndex: 2,
+    combatStyle: 'bow',
+  },
+  {
+    id: 'gamble',
+    title: '千金一掷',
+    glyph: '赌',
+    tagline: '21 点押注 + 老虎机 + 筹码×倍率 · 烬刃流派',
+    description: '在命运赌坊押上金币：开局 100 筹码与无风险教学局，波间开桌进行 21 点（要牌/停牌/翻倍/收手），击杀每满 8 只转一次老虎机并显示 8 种符号与倍率；三连同符号触发对应符号的专属强化（如骰子筹码 ×10、宝石倍率 +0.3、星触发恩赐三选一），骷髅单格/两连削减倍率、三连转为厄运，正确时离场才是赢家。',
+    template: 'gamble',
     themeIndex: 3,
+    combatStyle: 'ember',
+  },
+  {
+    id: 'deck',
+    title: '尖塔攀登',
+    glyph: '塔',
+    tagline: '抽牌/能量/意图 + 12 层 + 3 首领 · 雷刃流派',
+    description: '每回合抽 5 张牌、3 点能量：读懂敌人头顶意图，在攻击与格挡之间分配能量；12 层尖塔由典藏长、钟楼夫人与尖塔之主分段镇守，营地可休息回血或升级卡牌，精英与首领掉落 6 枚专属遗物，每场胜利三选一加牌可跳过换金币。',
+    template: 'deck',
+    themeIndex: 4,
+    combatStyle: 'storm',
   },
 ];
 
-// 按编号查找内置示例定义。
-export function getBuiltinExample(id: string | null | undefined): BuiltinExample | undefined {
-  if (!id) return undefined;
+// 按编号获取内置示例定义。
+export function getBuiltinExample(id: string): BuiltinExample | undefined {
   return BUILTIN_EXAMPLES.find((item) => item.id === id);
 }
 
-// 按示例编号构建可直接游玩的完整配置，未知编号返回 null。
+// 按编号构建内置示例的完整配置：套用绑定模板后覆盖标题、主题与可选流派。
 export function buildExampleConfig(id: string): GameConfig | null {
   const example = getBuiltinExample(id);
   if (!example) return null;
   const template = GAME_TEMPLATES.find((item) => item.id === example.template);
+  if (!template) return null;
   const preset = THEME_PRESETS[example.themeIndex] ?? THEME_PRESETS[0];
   const config = buildGameFromTemplate(example.template, {
     id: `example-${example.id}`,
     title: example.title,
     tagline: example.tagline,
     theme: preset.theme,
-    mode: template && template.mode !== 'any' ? template.mode : undefined,
+    mode: template.mode === 'any' ? undefined : template.mode,
   });
-  // 示例指定了流派时覆盖模板默认流派，保证介绍文案与实际玩法一致。
   if (example.combatStyle) config.rules.combatStyle = example.combatStyle;
   return config;
 }

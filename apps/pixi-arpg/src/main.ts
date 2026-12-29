@@ -84,8 +84,20 @@ async function bootstrap(): Promise<void> {
   // 内置示例作品：通过 ?example=<id> 直接运行完整示例配置，与常规存档隔离。
   const exampleId = params.get('example');
   if (exampleId) {
-    const { buildExampleConfig } = await import('./studio/examples.ts');
-    const exampleConfig = buildExampleConfig(exampleId);
+    let exampleConfig: ReturnType<typeof import('./studio/examples.ts').buildExampleConfig> = null;
+    try {
+      const { buildExampleConfig } = await import('./studio/examples.ts');
+      exampleConfig = buildExampleConfig(exampleId);
+    } catch (error) {
+      // 示例模块加载失败时展示可重试的错误提示，避免启动占位页永久停留。
+      console.error(error);
+      showNoticePage(host, '示例加载失败', '内置示例资源加载异常，请检查网络或刷新页面后重试。', [
+        { label: '重新载入', href: resolveAppQuery({ example: exampleId }) },
+        { label: '返回游戏工坊', href: resolveAppQuery({ studio: '1' }) },
+        { label: '打开示例游戏', href: resolveAppQuery({}) },
+      ]);
+      return;
+    }
     if (!exampleConfig) {
       showNoticePage(host, '示例不存在', '未找到对应的内置示例作品，可返回游戏工坊重新选择。', [
         { label: '返回游戏工坊', href: resolveAppQuery({ studio: '1' }) },
@@ -99,7 +111,7 @@ async function bootstrap(): Promise<void> {
 
   // 实时预览优先消费编辑器写入的配置负载，避免 iframe 缺少桌面存储桥接时读到旧数据。
   if (preview) {
-    const payloadConfig = consumePreviewPayload();
+    const payloadConfig = consumePreviewPayload(projectId ?? null);
     if (payloadConfig) {
       await bootGame(host, payloadConfig, { preview: true, workspace: Boolean(projectId), editorEnabled: false });
       return;

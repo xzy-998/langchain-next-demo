@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
-import { createDefaultGameConfig, parseGameConfig, stringifyGameConfig } from '../src/game/schema.ts';
+import { createDefaultGameConfig, normalizeGameConfig, parseGameConfig, stringifyGameConfig } from '../src/game/schema.ts';
 import { COMBAT_STYLES, getCombatStyle } from '../src/game/modes.ts';
 import { autoFixGameConfig, validateGameConfig, summarizeIssues } from '../src/game/validate.ts';
 import { RULE_PRESETS, applyRulePreset, randomizeGameplay } from '../src/game/presets.ts';
@@ -20,12 +20,13 @@ import {
   readGamepad,
   sanitizeGamepadBindings,
 } from '../src/game/gamepad.ts';
-import { buildCoverSvg, buildStandaloneHtml, formatFileSize } from '../src/game/html-export.ts';
+import { buildCoverSvg, buildStandaloneHtml, formatFileSize, titleFirstGlyph } from '../src/game/html-export.ts';
 import { buildGameFromTemplate } from '../src/studio/templates.ts';
 
 const require = createRequire(import.meta.url);
 const { STORE_FILE, resolveDataDir, createStorage, readDataDirConfig, writeDataDirConfig, clearDataDirConfig } = require('../electron/storage.cjs');
 const { createBackupStore } = require('../electron/backups.cjs');
+const { PROJECT_INDEX_KEY, PROJECT_TOMBSTONES_KEY, mergeStorageSnapshots, copyBackupFiles } = require('../electron/migrate.cjs');
 
 const localBacking = new Map();
 const fakeLocalStorage = {
@@ -288,6 +289,20 @@ test('手柄映射处理径向死区、按键与边沿触发', () => {
   assert.equal(findActiveGamepad([null, { connected: false, axes: [], buttons: [] }, active]), active);
 });
 
+test('手柄确认键只对应 A 键，Start 仅承担暂停与返回语义', () => {
+  const makeButtons = (pressedIndex) => Array.from({ length: 17 }, (_, index) => ({ pressed: index === pressedIndex, value: index === pressedIndex ? 1 : 0 }));
+  const startOnly = readGamepad({ axes: [0, 0, 0, 0], buttons: makeButtons(9) });
+  assert.equal(startOnly.pause, true);
+  assert.equal(startOnly.confirm, false);
+  assert.equal(startOnly.attack, false);
+  const confirmOnly = readGamepad({ axes: [0, 0, 0, 0], buttons: makeButtons(0) });
+  assert.equal(confirmOnly.confirm, true);
+  assert.equal(confirmOnly.pause, false);
+  const edges = gamepadPressedEdges(startOnly, { ...emptyGamepadReading(), connected: true });
+  assert.equal(edges.pause, true);
+  assert.equal(edges.confirm, false);
+});
+
 test('草稿历史版本、作品备份恢复与本地挑战榜工作正常', () => {
   const first = createDefaultGameConfig();
   first.meta.title = '历史第一版';
@@ -330,7 +345,7 @@ test('草稿历史版本、作品备份恢复与本地挑战榜工作正常', ()
   storage.deleteProject(record.id);
   assert.equal(storage.loadProjectIndex().length, 0);
   const firstRestore = backup.applyBackup(parsed.backup, { overwrite: true, restoreBase: true });
-  assert.deepEqual(firstRestore, { added: 1, updated: 0, skipped: 0, baseRestored: true });
+  assert.deepEqual(firstRestore, { added: 1, updated: 0, skipped: 0, failed: 0, baseRestored: true });
   assert.equal(storage.loadProjectIndex().length, 1);
   assert.equal(storage.loadProjectDraft(record.id).meta.title, '备份作品二版');
   assert.equal(storage.loadProjectPublished(record.id).meta.title, '备份作品二版');
@@ -338,9 +353,9 @@ test('草稿历史版本、作品备份恢复与本地挑战榜工作正常', ()
   assert.equal(storage.loadDraftConfig().meta.title, '历史第二版');
 
   const skippedRestore = backup.applyBackup(parsed.backup, { overwrite: false, restoreBase: false });
-  assert.deepEqual(skippedRestore, { added: 0, updated: 0, skipped: 1, baseRestored: false });
+  assert.deepEqual(skippedRestore, { added: 0, updated: 0, skipped: 1, failed: 0, baseRestored: false });
   const overwriteRestore = backup.applyBackup(parsed.backup, { overwrite: true, restoreBase: false });
-  assert.deepEqual(overwriteRestore, { added: 0, updated: 1, skipped: 0, baseRestored: false });
+  assert.deepEqual(overwriteRestore, { added: 0, updated: 1, skipped: 0, failed: 0, baseRestored: false });
 
   const dup = parsed.backup.projects[0];
   const duplicateBackup = { ...parsed.backup, projects: [dup, dup] };
@@ -438,7 +453,7 @@ test('导出 HTML 包含标题、封面、操作说明、流派配置与内联�
   const coverSvg = buildCoverSvg(config);
   assert.match(coverSvg, /width="1200" height="630"/);
   assert.ok(coverSvg.includes('导出的堡垒'));
-  assert.ok(coverSvg.includes('守护核心'));
+  assert.ok(coverSvg.includes('核心守卫'));
   assert.ok(coverSvg.includes('雷刃'));
 
   const engine = 'window.__OK__=1;console.log("</script>");';
@@ -451,7 +466,7 @@ test('导出 HTML 包含标题、封面、操作说明、流派配置与内联�
   assert.ok(html.includes('触控'));
   assert.ok(html.includes('手柄'));
   assert.ok(html.includes('玩法要点'));
-  assert.ok(html.includes('防御塔自动协防'));
+  assert.ok(html.includes('建塔点'));
   assert.ok(html.includes('雷刃攻速更快'));
   assert.ok(html.includes('.control-dock'));
   assert.ok(html.includes('导出的堡垒'));
@@ -521,6 +536,12 @@ test('操控偏好支持键位冲突校验、手柄重映射、死区震动与�
   assert.equal(prefs.matchesActionKey('KeyR', 'q', updated), true);
   assert.equal(prefs.matchesActionKey('KeyQ', 'e', updated), false);
   assert.equal(prefs.matchesActionKey('KeyP', 'pause', prefs.normalizeControlPrefs({})), true);
+  // matchesCustomActionKey：仅当按键被自定义为某个动作的改键时返回 true，供固定玩法快捷键让位。
+  assert.equal(prefs.matchesCustomActionKey('KeyN', prefs.normalizeControlPrefs({})), false);
+  assert.equal(prefs.matchesCustomActionKey('KeyR', updated), true, 'q 改到 KeyR 后 KeyR 属于自定义动作键');
+  assert.equal(prefs.matchesCustomActionKey('KeyQ', updated), false, '默认键位不算自定义占用');
+  assert.equal(prefs.matchesCustomActionKey('KeyF', prefs.normalizeControlPrefs({ keyBindings: { q: 'KeyF' } })), true);
+  assert.equal(prefs.matchesCustomActionKey('KeyF', prefs.normalizeControlPrefs({})), false);
   assert.equal(prefs.keyLabel('Space'), '空格');
   assert.equal(prefs.keyLabel('KeyR'), 'R');
 
@@ -558,6 +579,51 @@ test('操控偏好支持键位冲突校验、手柄重映射、死区震动与�
   assert.equal(effect.params.duration, 120);
   assert.ok(effect.params.strongMagnitude > 0.79);
   assert.equal(pulseGamepad([null], 0.5, 50), false);
+});
+
+test('自动模式触控按钮按设备类型识别：手机与平板显示，电脑与触屏笔记本隐藏', () => {
+  const desktopUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+  const base = {
+    desktopApp: false,
+    userAgent: desktopUa,
+    mediaSupported: true,
+    coarsePointer: false,
+    finePointer: true,
+    noHover: false,
+    maxTouchPoints: 0,
+  };
+  // 普通电脑与触屏笔记本（主指针仍是鼠标，仅额外报告触控点数）都不显示触控按钮。
+  assert.equal(prefs.prefersTouchControls(base), false);
+  assert.equal(prefs.prefersTouchControls({ ...base, maxTouchPoints: 10 }), false);
+  // Electron 桌面端始终按电脑处理，即使运行环境带有移动 UA 或触屏信号。
+  assert.equal(
+    prefs.prefersTouchControls({
+      ...base,
+      desktopApp: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36',
+      coarsePointer: true,
+      finePointer: false,
+      noHover: true,
+      maxTouchPoints: 5,
+    }),
+    false,
+  );
+  // 安卓手机与平板按 UA 识别为触屏设备。
+  const mobileUa = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
+  const tabletUa = 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+  assert.equal(prefs.prefersTouchControls({ ...base, userAgent: mobileUa, coarsePointer: true, finePointer: false, noHover: true, maxTouchPoints: 5 }), true);
+  assert.equal(prefs.prefersTouchControls({ ...base, userAgent: tabletUa, coarsePointer: true, finePointer: false, noHover: true, maxTouchPoints: 5 }), true);
+  // 没有移动 UA 时按主指针能力判断：触屏为主且无悬停、或不存在精细指针时显示；存在精细指针时按电脑处理。
+  assert.equal(prefs.prefersTouchControls({ ...base, coarsePointer: true, finePointer: false, noHover: true, maxTouchPoints: 5 }), true);
+  assert.equal(prefs.prefersTouchControls({ ...base, coarsePointer: true, finePointer: false, noHover: false, maxTouchPoints: 5 }), true);
+  assert.equal(prefs.prefersTouchControls({ ...base, coarsePointer: true, finePointer: true, noHover: false, maxTouchPoints: 5 }), false);
+  // iPad 桌面版界面的 UA 与 Mac 相同，用触控点数区分。
+  const ipadUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+  assert.equal(prefs.prefersTouchControls({ ...base, userAgent: ipadUa, finePointer: true, maxTouchPoints: 5 }), true);
+  assert.equal(prefs.prefersTouchControls({ ...base, userAgent: ipadUa, finePointer: true, maxTouchPoints: 0 }), false);
+  // 无法查询指针能力时退回触控点数判断。
+  assert.equal(prefs.prefersTouchControls({ ...base, mediaSupported: false, finePointer: false, maxTouchPoints: 5 }), true);
+  assert.equal(prefs.prefersTouchControls({ ...base, mediaSupported: false, finePointer: false, maxTouchPoints: 0 }), false);
 });
 
 test('历史版本备注与固定保留、崩溃恢复草稿、备份序列化均正常工作', () => {
@@ -690,7 +756,7 @@ test('配置 JSON 可完整往返并支持单作品导出导入', () => {
   if (!parsed.ok) return;
   assert.equal(parsed.config.meta.id, 'roundtrip');
   assert.equal(parsed.config.rules.mode, 'bossrush');
-  assert.equal(createDefaultGameConfig().version, 5);
+  assert.equal(createDefaultGameConfig().version, 6);
   assert.equal(stringifyGameConfig(parsed.config), text);
 });
 
@@ -854,6 +920,7 @@ test('桌面自动备份在空数据时跳过、有内容后写入并受间隔�
 
 test('导出操作说明按规则开关动态生成，封面长标题自动缩放', () => {
   const defense = buildGameFromTemplate('defense', { id: 'guide-defense', title: '无塔堡垒' });
+  defense.rules.tower.enabled = false;
   defense.rules.towerCount = 0;
   defense.rules.towerKindsEnabled = false;
   defense.rules.coreRepairEnabled = false;
@@ -866,6 +933,7 @@ test('导出操作说明按规则开关动态生成，封面长标题自动缩�
   assert.ok(!defenseHtml.includes('清空波次与击败首领可修复核心'));
 
   const survival = buildGameFromTemplate('survival', { id: 'guide-survival', title: '静默生存' });
+  survival.rules.survivalTimeline.enabled = false;
   survival.rules.survivalSupplyEnabled = false;
   survival.rules.survivalEliteSurgeEnabled = false;
   survival.rules.survivalBarrageEnabled = false;
@@ -902,4 +970,213 @@ test('导出操作说明按规则开关动态生成，封面长标题自动缩�
   const cover = buildCoverSvg(longTitle);
   assert.ok(cover.includes('textLength="680"'));
   assert.ok(cover.includes('lengthAdjust="spacingAndGlyphs"'));
+});
+
+test('数据目录合并迁移：同标识按更新时间取较新内容，已删除作品不复活', () => {
+  const draftKey = (id) => `ember-maker-project-${id}-draft-v1`;
+  const pubKey = (id) => `ember-maker-project-${id}-published-v1`;
+  const histKey = (id) => `ember-maker-project-${id}-history-v1`;
+  const runsKey = (id) => `ember-rift-runs-${id}-v1`;
+  const entry = (id, updatedAt, publishedAt = null) => ({ id, templateId: 'standard', createdAt: 10, updatedAt, publishedAt });
+  const existing = {
+    [PROJECT_INDEX_KEY]: JSON.stringify([entry('p-new', 300, 250), entry('p-del', 50), entry('p-pub', 150, 140)]),
+    [draftKey('p-new')]: 'target-new-draft',
+    [pubKey('p-new')]: 'target-new-pub',
+    [histKey('p-new')]: '["target-new-hist"]',
+    [draftKey('p-del')]: 'deleted-draft',
+    [pubKey('p-del')]: 'deleted-pub',
+    [runsKey('p-del')]: '{"old":true}',
+    'ember-rift-runs-p-del:daily:2026-12-24-v1': '{"old":true}',
+    [draftKey('p-pub')]: 'old-draft',
+    [pubKey('p-pub')]: 'kept-pub',
+    'ember-theme-v1': 'existing-theme',
+  };
+  const current = {
+    [PROJECT_INDEX_KEY]: JSON.stringify([entry('p-new', 200, 180), entry('p-del', 40), entry('p-pub', 200, null), entry('p-added', 500)]),
+    [draftKey('p-new')]: 'source-old-draft',
+    [pubKey('p-new')]: 'source-old-pub',
+    [histKey('p-new')]: '["source-old-hist"]',
+    [draftKey('p-added')]: 'added-draft',
+    [draftKey('p-pub')]: 'new-draft',
+    [PROJECT_TOMBSTONES_KEY]: JSON.stringify({ 'p-del': 1000 }),
+    'ember-theme-v1': 'current-theme',
+  };
+  const merged = mergeStorageSnapshots(existing, current);
+  const index = JSON.parse(merged[PROJECT_INDEX_KEY]);
+  assert.deepEqual(index.map((item) => item.id).sort(), ['p-added', 'p-new', 'p-pub']);
+  const newer = index.find((item) => item.id === 'p-new');
+  assert.equal(newer.updatedAt, 300);
+  assert.equal(newer.publishedAt, 250);
+  // 目标目录更新时间更晚：保留目标草稿、历史与已发布版本，不被旧目录覆盖。
+  assert.equal(merged[draftKey('p-new')], 'target-new-draft');
+  assert.equal(merged[pubKey('p-new')], 'target-new-pub');
+  assert.equal(merged[histKey('p-new')], '["target-new-hist"]');
+  // 已删除作品：清理目标目录残留内容与战绩，索引与合并结果中保留删除记录。
+  assert.equal(merged[draftKey('p-del')], undefined);
+  assert.equal(merged[pubKey('p-del')], undefined);
+  assert.equal(merged[runsKey('p-del')], undefined);
+  assert.equal(merged['ember-rift-runs-p-del:daily:2026-12-24-v1'], undefined);
+  assert.deepEqual(JSON.parse(merged[PROJECT_TOMBSTONES_KEY]), { 'p-del': 1000 });
+  assert.equal(merged[draftKey('p-added')], 'added-draft');
+  // 只有一边有发布版时保留发布版，草稿取更新时间较新的一边。
+  const pPub = index.find((item) => item.id === 'p-pub');
+  assert.equal(pPub.updatedAt, 200);
+  assert.equal(pPub.publishedAt, 140);
+  assert.equal(merged[draftKey('p-pub')], 'new-draft');
+  assert.equal(merged[pubKey('p-pub')], 'kept-pub');
+  assert.equal(merged['ember-theme-v1'], 'current-theme');
+
+  // 当前目录作品更新时间更晚：以当前目录内容覆盖目标目录旧版本。
+  const reverse = mergeStorageSnapshots(
+    { [PROJECT_INDEX_KEY]: JSON.stringify([entry('p', 100, 90)]), [draftKey('p')]: 'old', [pubKey('p')]: 'oldpub' },
+    { [PROJECT_INDEX_KEY]: JSON.stringify([entry('p', 200, 180)]), [draftKey('p')]: 'new', [pubKey('p')]: 'newpub' },
+  );
+  assert.equal(reverse[draftKey('p')], 'new');
+  assert.equal(reverse[pubKey('p')], 'newpub');
+  assert.equal(JSON.parse(reverse[PROJECT_INDEX_KEY])[0].updatedAt, 200);
+});
+
+test('删除作品写入删除记录，备份恢复后清除记录', () => {
+  const record = storage.createProjectRecord('standard');
+  assert.equal(storage.loadProjectTombstones()[record.id], undefined);
+  storage.deleteProject(record.id);
+  assert.equal(typeof storage.loadProjectTombstones()[record.id], 'number');
+  const config = buildGameFromTemplate('standard', { id: record.id, title: '恢复作品' });
+  storage.restoreProjectBackup({ meta: record, draft: config, published: null, history: [] });
+  assert.equal(storage.loadProjectTombstones()[record.id], undefined);
+  assert.equal(storage.loadProjectDraft(record.id).meta.title, '恢复作品');
+});
+
+test('数据目录迁移拷贝自动备份并裁剪到最近 5 份', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ember-migrate-'));
+  try {
+    const from = path.join(temp, 'from');
+    const to = path.join(temp, 'to');
+    fs.mkdirSync(path.join(from, 'backups'), { recursive: true });
+    fs.mkdirSync(path.join(to, 'backups'), { recursive: true });
+    const sourceNames = ['20261228-010000', '20261228-020000', '20261228-030000'];
+    const targetNames = ['20261228-000000', '20261228-040000', '20261228-050000', '20261228-060000'];
+    for (const name of sourceNames) fs.writeFileSync(path.join(from, 'backups', `auto-backup-${name}.json`), name);
+    for (const name of targetNames) fs.writeFileSync(path.join(to, 'backups', `auto-backup-${name}.json`), name);
+    const copied = copyBackupFiles(from, to, 5);
+    assert.equal(copied, 3);
+    const remaining = fs.readdirSync(path.join(to, 'backups')).filter((name) => name.startsWith('auto-backup-')).sort();
+    assert.equal(remaining.length, 5);
+    assert.ok(!remaining.includes('auto-backup-20261228-000000.json'));
+    assert.ok(!remaining.includes('auto-backup-20261228-010000.json'));
+    assert.ok(remaining.includes('auto-backup-20261228-030000.json'));
+    assert.ok(remaining.includes('auto-backup-20261228-060000.json'));
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('本地挑战榜已满且未进榜时名次返回 0', () => {
+  const gameId = 'rank-check';
+  for (let index = 0; index < 20; index += 1) {
+    storage.addRunHistory(gameId, { score: 1000 + index, wave: 1, level: 1, kills: 1, gold: 0, power: 0, time: 10, at: index, victory: true });
+  }
+  const missed = storage.addRunHistory(gameId, { score: 1, wave: 1, level: 1, kills: 1, gold: 0, power: 0, time: 10, at: 99, victory: false });
+  assert.equal(missed.rank, 0);
+  assert.equal(missed.entries.length, 20);
+  assert.ok(missed.entries.every((item) => item.score > 1));
+  const top = storage.addRunHistory(gameId, { score: 99999, wave: 1, level: 1, kills: 1, gold: 0, power: 0, time: 10, at: 100, victory: true });
+  assert.equal(top.rank, 1);
+  assert.equal(top.entries[0].score, 99999);
+});
+
+test('规则预设以模板构建为基准，起始牌组与塔防等级边界配置可通过体检与修复', () => {
+  // 标准模板线性成长归零：带 templateId 的预设沿用模板调校，避免与 pacing 指数成长双重叠加。
+  const standard = buildGameFromTemplate('standard', { id: 'preset-standard', title: '预设基准' });
+  assert.equal(standard.scaling.enemyHpPerWave, 0);
+  const hardWithTemplate = applyRulePreset(standard, 'hardcore', 'standard');
+  assert.equal(hardWithTemplate.scaling.enemyHpPerWave, 0);
+  const hardWithoutTemplate = applyRulePreset(standard, 'hardcore');
+  assert.ok(hardWithoutTemplate.scaling.enemyHpPerWave > 0);
+
+  // 起始牌组张数允许 1–1200，不再被旧元数据夹到 5–30，实际张数 40 可正常校验与自动修复。
+  const deck = buildGameFromTemplate('deck', { id: 'deck-size', title: '牌组张数' });
+  deck.deck.startingDeck = [
+    { cardId: 'strike', count: 20 },
+    { cardId: 'defend', count: 20 },
+  ];
+  deck.rules.deck.startingDeckSize = 40;
+  const deckFixed = autoFixGameConfig(deck);
+  assert.equal(deckFixed.config.rules.deck.startingDeckSize, 40);
+  assert.ok(!validateGameConfig(deckFixed.config).some((issue) => issue.message.includes('起始牌组张数')));
+
+  // 塔防最高等级 1：升级列表允许为空并通过体检；遗留多余列表可被一键修复截断为空。
+  const oneLevel = buildGameFromTemplate('defense', { id: 'tower-one-level', title: '单级塔防' });
+  oneLevel.rules.tower.maxLevel = 1;
+  oneLevel.rules.tower.upgradeCostPct = [];
+  oneLevel.rules.tower.upgradeDamageMul = [];
+  oneLevel.rules.tower.upgradeRangeBonus = [];
+  oneLevel.rules.tower.upgradeHasteBonus = [];
+  const oneLevelIssues = validateGameConfig(normalizeGameConfig(oneLevel));
+  assert.ok(!oneLevelIssues.some((issue) => issue.message.includes('最高等级')));
+  const toFix = buildGameFromTemplate('defense', { id: 'tower-one-fix', title: '单级修复' });
+  toFix.rules.tower.maxLevel = 1;
+  const fixed = autoFixGameConfig(toFix);
+  assert.deepEqual(fixed.config.rules.tower.upgradeCostPct, []);
+  assert.deepEqual(fixed.config.rules.tower.upgradeDamageMul, []);
+  assert.deepEqual(fixed.config.rules.tower.upgradeRangeBonus, []);
+  assert.deepEqual(fixed.config.rules.tower.upgradeHasteBonus, []);
+  assert.ok(fixed.fixed >= 1);
+  assert.ok(!validateGameConfig(fixed.config).some((issue) => issue.message.includes('最高等级')));
+});
+
+test('牌组起始牌组编号与卡牌编号使用同一套清洗规则', () => {
+  const config = buildGameFromTemplate('deck', { id: 'deck-card-id', title: '牌组编号' });
+  config.deck.cards = [
+    { ...config.deck.cards[0], id: '火球Strike', name: '火球打击' },
+    { ...config.deck.cards[1], id: 'defend', name: '防御' },
+  ];
+  config.deck.startingDeck = [
+    { cardId: '火球Strike', count: 3 },
+    { cardId: 'defend', count: 2 },
+  ];
+  const normalized = normalizeGameConfig(config);
+  const cardIds = normalized.deck.cards.map((card) => card.id);
+  assert.ok(cardIds.includes('--Strike'));
+  assert.deepEqual(normalized.deck.startingDeck, [
+    { cardId: '--Strike', count: 3 },
+    { cardId: 'defend', count: 2 },
+  ]);
+});
+
+test('HTML 导出首字按完整字符截取，玩法说明与引擎门槛及波次公式一致', () => {
+  assert.equal(titleFirstGlyph('🔥余烬测试'), '🔥');
+  assert.equal(titleFirstGlyph('余烬裂隙'), '余');
+  assert.equal(titleFirstGlyph(''), '烬');
+  const emoji = createDefaultGameConfig();
+  emoji.meta.title = '🔥余烬测试';
+  const cover = buildCoverSvg(emoji);
+  assert.ok(cover.includes('>🔥</text>'));
+  assert.doesNotThrow(() => encodeURIComponent(cover));
+  const emojiHtml = buildStandaloneHtml(emoji, '/*engine*/');
+  assert.ok(emojiHtml.includes('<div class="boot-mark">🔥</div>'));
+
+  // 标准模板启用波次节奏：喘息波按 breatherAfterWave + 1 展示，清波金币按 ×波 计算。
+  const standard = buildGameFromTemplate('standard', { id: 'guide-standard', title: '节奏说明' });
+  const standardHtml = buildStandaloneHtml(standard, '/*engine*/');
+  assert.ok(standardHtml.includes('×(波-1)') === false);
+  assert.ok(standardHtml.includes('清波金币 '));
+  assert.ok(standardHtml.includes(`第 ${standard.rules.pacing.breatherAfterWave + 1} 波为喘息波`));
+
+  // 塔防说明：路径改为 direct 时不再进入自由建塔说明，回退旧炮塔协防描述。
+  const defense = buildGameFromTemplate('defense', { id: 'guide-defense', title: '塔防说明' });
+  defense.rules.siege.enabled = true;
+  defense.rules.siege.bossAttacksTower = true;
+  const laneHtml = buildStandaloneHtml(defense, '/*engine*/');
+  assert.ok(laneHtml.includes('建塔点'));
+  assert.ok(laneHtml.includes('×波 金币'));
+  assert.ok(laneHtml.includes('首领靠近会停下攻击防御塔'));
+  defense.rules.siege.bossAttacksTower = false;
+  const noSiegeBossHtml = buildStandaloneHtml(defense, '/*engine*/');
+  assert.ok(noSiegeBossHtml.includes('攻城机制'));
+  assert.ok(!noSiegeBossHtml.includes('首领靠近会停下攻击防御塔'));
+  defense.rules.tower.path = 'direct';
+  const directHtml = buildStandaloneHtml(defense, '/*engine*/');
+  assert.ok(!directHtml.includes('建塔点'));
+  assert.ok(directHtml.includes('座防御塔自动协防'));
 });

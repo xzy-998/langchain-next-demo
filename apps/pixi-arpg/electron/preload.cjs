@@ -33,6 +33,11 @@ contextBridge.exposeInMainWorld('pixiArpgDesktop', {
     openDir() {
       return invokeSync('pixi-storage:open-dir') || { ok: false, error: '无法打开数据目录' };
     },
+    openDirAsync() {
+      return ipcRenderer
+        .invoke('pixi-storage:open-dir-async')
+        .catch((error) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+    },
     switchDir() {
       return invokeSync('pixi-storage:switch-dir') || { ok: false, error: '切换数据目录失败' };
     },
@@ -58,6 +63,11 @@ contextBridge.exposeInMainWorld('pixiArpgDesktop', {
     },
     openDir() {
       return invokeSync('pixi-backup:open-dir') || { ok: false, error: '无法打开备份目录' };
+    },
+    openDirAsync() {
+      return ipcRenderer
+        .invoke('pixi-backup:open-dir-async')
+        .catch((error) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }));
     },
     read(name) {
       return invokeSync('pixi-backup:read', String(name)) || { ok: false, error: '读取备份失败' };

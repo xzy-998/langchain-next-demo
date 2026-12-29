@@ -10,7 +10,9 @@ import {
   W,
   mixColor,
 } from './config.ts';
-import type { BoonDef, GameConfig, Item, PlayerStats, RecordData, RunRecordEntry, RunResult, SlotId } from './types.ts';
+import type { BoonDef, ChallengePbSnapshot, GameConfig, Item, PlayerStats, RecordData, RunRecordEntry, RunResult, SlotId } from './types.ts';
+import type { ChallengeScoreBreakdown } from './rule-mechanics.ts';
+import { isRuleGroupActive } from './rule-meta.ts';
 import { getCombatStyle, getGameplayMode } from './modes.ts';
 import type { GlowTextures } from './art.ts';
 import { itemStatLines, itemSummary, rarityLabel, salvageValue } from './items.ts';
@@ -91,6 +93,190 @@ export interface HudState {
   objectiveCompact?: string;
   objectiveRatio?: number;
   objectiveColor?: number;
+  /** 波次节奏规则的下一波预告文本（休整期且开启 previewEnabled 时提供）。 */
+  wavePreview?: string;
+  /** 赌坊老虎机浮动面板视图（滚动中或结算停留期间提供，其余为 null/缺省）。 */
+  slot?: SlotSpinView | null;
+  /** 首分钟引导提示文本：仅在引导展示期间提供，HUD 底部左侧显示。 */
+  coachTip?: string;
+  /** 本局生效的余烬援助等级（0 表示未启用），用于在 HUD 底部种子行展示援助标记。 */
+  assistLevel?: number;
+  /** 本局生效的余烬印记等级（0 表示未启用），用于在 HUD 底部种子行展示印记标记。 */
+  emberMarkLevel?: number;
+}
+
+/** 老虎机单格符号视图。 */
+export interface SlotReelView {
+  glyph: string;
+  color: number;
+  spinning: boolean;
+}
+
+/** 老虎机顶部浮动面板视图：三格符号、标题、效果摘要与滚动进度。 */
+export interface SlotSpinView {
+  reels: SlotReelView[];
+  title: string;
+  detail: string;
+  spinning: boolean;
+  first: boolean;
+  progress: number;
+}
+
+/** 赌桌单张牌面视图：hidden 为庄家暗牌（盖牌）。 */
+export interface GambleCardView {
+  rank: string;
+  suit: string;
+  red: boolean;
+  hidden?: boolean;
+}
+
+/** 赌桌结果阶段选项视图（下一手 / 离开 / 继续）。 */
+export interface GambleOptionView {
+  id: string;
+  label: string;
+}
+
+/** 命运赌坊 21 点赌桌视图：押注阶段、玩家出牌阶段或结果阶段。 */
+export interface GambleTableView {
+  phase: 'bet' | 'player' | 'result';
+  teaching: boolean;
+  gold: number;
+  mult: number;
+  wave: number;
+  betOptions: number[];
+  betIndex: number;
+  bet: number;
+  stake: number;
+  playerCards: GambleCardView[];
+  dealerCards: GambleCardView[];
+  playerValue: number;
+  dealerValue: number;
+  dealerHidden: boolean;
+  outcome: string | null;
+  resultTitle: string;
+  resultDetail: string;
+  payout: number;
+  net: number;
+  canHit: boolean;
+  canDouble: boolean;
+  canSurrender: boolean;
+  surrenderRate: number;
+  options: GambleOptionView[];
+  optionIndex: number;
+  hint: string;
+  introLine: string;
+}
+
+/** 牌组单张卡牌视图（手牌与奖励候选共用）。 */
+export interface DeckCardView {
+  uid: string;
+  cardId: string;
+  name: string;
+  glyph: string;
+  color: number;
+  typeName: string;
+  rarityName: string;
+  /** 稀有度 0 普通 / 1 稀有 / 2 史诗。 */
+  rarity: number;
+  costText: string;
+  desc: string;
+  /** 当前能量下是否可打出（奖励候选恒为 true）。 */
+  playable: boolean;
+  upgraded: boolean;
+  target: 'enemy' | 'all' | 'self' | 'none';
+}
+
+/** 牌组敌人视图：生命/格挡、当前意图预告与状态层数。 */
+export interface DeckEnemyView {
+  uid: string;
+  name: string;
+  glyph: string;
+  hp: number;
+  maxHp: number;
+  block: number;
+  strength: number;
+  vulnerable: number;
+  weak: number;
+  burn: number;
+  intentLabel: string;
+  intentKind: string;
+  isBoss: boolean;
+  isElite: boolean;
+  phase: number;
+  alive: boolean;
+  targeted: boolean;
+}
+
+/** 牌组遗物视图。 */
+export interface DeckRelicView {
+  id: string;
+  name: string;
+  glyph: string;
+  color: number;
+  stacks: number;
+  desc: string;
+}
+
+/** 牌组奖励阶段视图：来源、金币/遗物奖励与三选一候选。 */
+export interface DeckRewardView {
+  source: 'normal' | 'elite' | 'boss';
+  sourceLabel: string;
+  goldGained: number;
+  skipGold: number;
+  relic?: { name: string; glyph: string; color: number; desc: string; stacks: number };
+  choices: DeckCardView[];
+  focusIndex: number;
+}
+
+/** 牌组营地阶段视图：休息回复量与可选升级牌列表。 */
+export interface DeckCampView {
+  healAmount: number;
+  hp: number;
+  maxHp: number;
+  afterHealHp: number;
+  candidates: Array<{ uid: string; name: string; glyph: string; color: number; descBefore: string; descAfter: string }>;
+  focusIndex: number;
+}
+
+/** 尖塔牌组面板视图：战斗、奖励、营地或终局阶段。 */
+export interface DeckView {
+  phase: 'battle' | 'reward' | 'camp' | 'victory' | 'defeat';
+  title: string;
+  floor: number;
+  totalFloors: number;
+  floorKind: 'normal' | 'elite' | 'boss' | 'camp';
+  floorKindLabel: string;
+  ascension: number;
+  hp: number;
+  maxHp: number;
+  gold: number;
+  relics: DeckRelicView[];
+  summary: string;
+  turn: number;
+  energy: number;
+  maxEnergy: number;
+  block: number;
+  strength: number;
+  vulnerable: number;
+  weak: number;
+  incoming: number;
+  drawCount: number;
+  discardCount: number;
+  exhaustCount: number;
+  hand: DeckCardView[];
+  enemies: DeckEnemyView[];
+  powers: string[];
+  focusIndex: number;
+  /** 操作失败原因提示（空串表示无错误）。 */
+  hint: string;
+  /** 首分钟引导提示文本（无引导时为空）。 */
+  coachTip?: string;
+  /** 最近一条战斗日志。 */
+  lastLog: string;
+  /** 底部键位提示行。 */
+  footer: string;
+  reward?: DeckRewardView;
+  camp?: DeckCampView;
 }
 
 export interface LevelUpView {
@@ -116,6 +302,16 @@ export interface InventoryView {
   autoSalvageBelow: number;
   filterRarity: number;
   filterSlot: SlotId | 'all';
+  /** 铁匠重铸费用：按当前波次计算，仅掉落强化开启时有效。 */
+  reforgeCost: number;
+  /** 本局剩余可重铸次数。 */
+  reforgeLeft: number;
+  /** 当前是否可以重铸（规则开启且次数未用尽）。 */
+  reforgeEnabled: boolean;
+  /** 是否开启定向套装掉落规则（开启时在属性列显示定向套装切换按钮）。 */
+  targetFarmEnabled: boolean;
+  /** 当前定向套装选择显示文本（自动或套装名）。 */
+  targetSetLabel: string;
 }
 
 export interface PauseView {
@@ -130,6 +326,10 @@ export interface PauseView {
   challengeLeft?: number;
   /** 挑战模式暂停时实际生效的词缀名称串（含每日与挑战词缀去重后的合并结果）。 */
   challengeModifiers?: string;
+  /** 本局生效的余烬援助说明；未启用时为空。 */
+  assistText?: string;
+  /** 本局生效的余烬印记说明；未启用时为空。 */
+  markText?: string;
 }
 
 export interface EndView extends RunResult {
@@ -145,6 +345,12 @@ export interface EndView extends RunResult {
   ending?: string;
   /** 挑战模式本局评级（0 表示未通关或非挑战模式，1–4 对应 C / B / A / S）。 */
   challengeRank?: number;
+  /** 挑战模式综合评级的字母档位（含 D 档 0 分未达标，仅综合评分开启时提供）。 */
+  challengeRankKey?: 'S' | 'A' | 'B' | 'C' | 'D';
+  /** 挑战模式综合评分明细（含未通关封顶评级）：失败结算页用于展示分项与封顶结果。 */
+  challengeScore?: ChallengeScoreBreakdown;
+  /** 挑战模式通关后的分项 PB 快照（仅开启「记录分项 PB」且为综合评分时提供）。 */
+  challengePb?: ChallengePbSnapshot;
   /** 挑战模式通关时的剩余秒数。 */
   challengeRemaining?: number;
   /** 挑战模式本局启用的词缀名称串（已剔除与每日词缀重复的条目）。 */
@@ -157,6 +363,42 @@ export interface EndView extends RunResult {
   bestChallengeTime?: number;
   /** 本局结算时新解锁的成就，结算面板会列出名称。 */
   newAchievements?: AchievementDef[];
+  /** 搜打撤模式：已成功撤离次数。 */
+  extractionDone?: number;
+  /** 搜打撤模式：通关所需成功撤离次数。 */
+  extractionTotal?: number;
+  /** 搜打撤模式：最近一次撤离或阵亡结算的三栏明细。 */
+  extraction?: ExtractionSettlementView;
+  /** 赌坊模式：结算页摘要行（牌局手数、净收益与最终倍率）。 */
+  gambleSummary?: string;
+  /** 牌组模式：结算页摘要行（攀登层数、胜场、金币与牌组张数）。 */
+  deckSummary?: string;
+  /** 牌组模式：结算时牌组张数（替换结算页的「最终等级」列）。 */
+  deckSize?: number;
+  /** 牌组模式：结算时遗物总层数（替换结算页的「装备战力」列）。 */
+  deckRelics?: number;
+  /** 失败结算的具体败因（显示在结算页副标题下方，如「灵火生命归零，护火失败」）。 */
+  defeatReason?: string;
+  /** 失败结算的改进建议（按玩法自动生成，并入结算摘要行）。 */
+  defeatTip?: string;
+  /** 余烬援助与本局连败说明（显示在结算摘要行）。 */
+  assistSummary?: string;
+  /** 余烬印记等级、加成与通关提升说明（显示在结算摘要行）。 */
+  markSummary?: string;
+}
+
+/** 搜打撤结算页的单栏明细（带出 / 流失 / 保留）。 */
+export interface ExtractionSettlementColumn {
+  title: string;
+  color: number;
+  lines: string[];
+}
+
+/** 搜打撤结算页视图：撤离成功或阵亡后的三栏明细与摘要行。 */
+export interface ExtractionSettlementView {
+  outcome: 'extracted' | 'dead';
+  columns: ExtractionSettlementColumn[];
+  summary: string;
 }
 
 export interface ChoiceCard {
@@ -167,6 +409,8 @@ export interface ChoiceCard {
   desc: string;
   flavor: string;
   tag?: string;
+  /** 卡片底部操作提示文案，缺省显示「确认选择」。 */
+  actionLabel?: string;
 }
 
 export interface ChoiceView {
@@ -204,10 +448,12 @@ export interface UIActions {
   onBagPage(delta: number): void;
   onEquipSelected(): void;
   onSalvageSelected(): void;
+  onReforgeSelected(): void;
   onEquipBest(): void;
   onCycleAutoSalvage(): void;
   onCycleFilterRarity(): void;
   onCycleFilterSlot(): void;
+  onCycleTargetSet(): void;
   onDismissIntro(): void;
   onOpenCodex(): void;
   onCloseCodex(): void;
@@ -315,6 +561,19 @@ export class GameUI {
   private titleRoot = new Container();
   private levelupRoot = new Container();
   private choiceRoot = new Container();
+  private gambleRoot = new Container();
+  private gambleContent = new Container();
+  private gamblePick: ((cmd: string) => void) | null = null;
+  private deckRoot = new Container();
+  private deckContent = new Container();
+  private deckPick: ((action: string) => void) | null = null;
+  private slotRoot = new Container();
+  private slotTitle?: ReturnType<typeof makeText>;
+  private slotDetail?: ReturnType<typeof makeText>;
+  private slotProgressG = new Graphics();
+  private slotReelBoxes: Graphics[] = [];
+  private slotReelGlyphs: Array<ReturnType<typeof makeText>> = [];
+  private slotSignature = '';
   private inventoryRoot = new Container();
   private pauseRoot = new Container();
   private endRoot = new Container();
@@ -402,6 +661,7 @@ export class GameUI {
   private titleRecordCache = '';
   private seedText!: ReturnType<typeof makeText>;
   private hudHintText!: ReturnType<typeof makeText>;
+  private coachText!: ReturnType<typeof makeText>;
   private skillKeyTexts: Array<ReturnType<typeof makeText>> = [];
   private hudBagBtn!: MiniButton;
   private inventoryCloseBtn!: MiniButton;
@@ -423,10 +683,13 @@ export class GameUI {
   private endModifiersText!: ReturnType<typeof makeText>;
   private endStoryText!: ReturnType<typeof makeText>;
   private endAchievementText!: ReturnType<typeof makeText>;
+  /** 搜打撤结算三栏明细容器（带出 / 流失 / 保留），非搜打撤局隐藏。 */
+  private endExtractRoot = new Container();
 
   // 结算界面引用
   private endTitle!: ReturnType<typeof makeText>;
   private endSubtitle!: ReturnType<typeof makeText>;
+  private endCauseText!: ReturnType<typeof makeText>;
   private endStats: ReturnType<typeof makeText>[] = [];
   private endStatLabels: Array<ReturnType<typeof makeText>> = [];
   private endRecordText!: ReturnType<typeof makeText>;
@@ -453,6 +716,8 @@ export class GameUI {
       this.pauseRoot,
       this.levelupRoot,
       this.choiceRoot,
+      this.gambleRoot,
+      this.deckRoot,
       this.inventoryRoot,
       this.endRoot,
       this.titleRoot,
@@ -460,9 +725,12 @@ export class GameUI {
       this.introRoot,
     );
     this.buildHud();
+    this.buildSlotOverlay();
     this.buildTitle();
     this.buildLevelUp();
     this.buildChoice();
+    this.buildGamble();
+    this.buildDeck();
     this.buildInventory();
     this.buildPause();
     this.buildEnd();
@@ -528,6 +796,7 @@ export class GameUI {
     const mode = this.config.rules.mode;
     if (mode === 'survival') return '';
     if (mode === 'bounty') return `第 ${wave} 份契约`;
+    if (mode === 'deck') return `第 ${wave} 层`;
     return `第 ${wave} 波`;
   }
 
@@ -537,6 +806,8 @@ export class GameUI {
     this.titleRoot.visible = true;
     this.levelupRoot.visible = false;
     this.choiceRoot.visible = false;
+    this.gambleRoot.visible = false;
+    this.deckRoot.visible = false;
     this.inventoryRoot.visible = false;
     this.pauseRoot.visible = false;
     this.endRoot.visible = false;
@@ -556,6 +827,7 @@ export class GameUI {
     if (rules.mode === 'gate') return `命运之门 1 / ${this.config.waves.length}`;
     if (rules.mode === 'challenge') return `限时挑战 ${formatTime(rules.challengeSeconds)}`;
     if (rules.mode === 'endless') return '无尽模式 · 第 1 波';
+    if (rules.mode === 'deck') return `尖塔牌组 · 第 1 / ${Math.max(1, rules.deck.floors)} 层`;
     return `第 1 / ${this.config.waves.length} 波`;
   }
 
@@ -565,7 +837,12 @@ export class GameUI {
     if (rules.mode === 'defense') return `核心 ${rules.coreHp} / ${rules.coreHp} · 第 1 / ${this.config.waves.length} 波`;
     if (rules.mode === 'survival') return `已坚持 00:00 · 场上敌人 0`;
     if (rules.mode === 'bounty') return `倒计时 ${formatTime(rules.bountySeconds)} · 目标 ${rules.bountyTargets}`;
-    if (rules.mode === 'bossrush') return `连胜 0 · 击杀回血 ${Math.round(rules.bossRushHealPct * 100)}%`;
+    if (rules.mode === 'bossrush') {
+      // 与战斗内连战击杀回血口径一致：基础回血 + 连战规则组生效且开启祝福时的额外回血。
+      const groupActive = isRuleGroupActive(rules, 'bossRush');
+      const extra = groupActive && rules.bossRush.blessingEnabled ? Math.max(0, rules.bossRush.blessingHealOnKillPct) : 0;
+      return `连胜 0 · 击杀回血 ${Math.round(Math.max(0, rules.bossRushHealPct + extra) * 100)}%`;
+    }
     if (rules.mode === 'escort') return `灵火 ${Math.round(rules.escortFlameHp)} / ${Math.round(rules.escortFlameHp)} · 路程 0%`;
     if (rules.mode === 'capture') return `剩余 ${formatTime(rules.captureTimeLimit)} · 占领进度 0%`;
     if (rules.mode === 'challenge') {
@@ -577,6 +854,7 @@ export class GameUI {
     }
     if (rules.mode === 'endless') return `残余 0 · ${this.config.waves[0]?.theme ?? ''}`;
     if (rules.mode === 'gate') return `${this.config.waves[0]?.theme ?? ''} · 残余 0`;
+    if (rules.mode === 'deck') return '生命 100 / 100 · 金币 0 · 牌组 10 张';
     return `${this.config.waves[0]?.theme ?? ''} · 残余 0`;
   }
 
@@ -846,6 +1124,11 @@ export class GameUI {
     });
     this.hudHintText.position.set(28, 790);
     hud.addChild(this.hudHintText);
+    // 首分钟引导提示：显示在底部操作提示上方，获得提示期间常亮，其余时间隐藏。
+    this.coachText = makeText('', { size: 13, color: COLORS.goldBright, weight: 'bold', anchor: [0, 0.5], stroke: 0x0b0704, strokeWidth: 3 });
+    this.coachText.position.set(28, 764);
+    this.coachText.visible = false;
+    hud.addChild(this.coachText);
     this.seedText = makeText('种子 1', { size: 12, color: COLORS.muted, anchor: 0.5 });
     this.seedText.position.set(760, 790);
     this.seedText.eventMode = 'static';
@@ -996,11 +1279,18 @@ export class GameUI {
             : rules.towerKindMode === 'cannon'
               ? '全重炮塔'
               : '全冰霜塔';
+      // 塔防建造模式（走廊/蛇形）由玩家手动建塔，不再生成自动防御塔，特性卡需与引擎 isTowerMode 口径一致。
+      const towerBuildMode = rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake');
+      // 攻城规则未开启时防御塔不会受损，标题卡不再宣称可重建；开启时按配置的重建费用比例显示。
+      const siegeActive = towerBuildMode && isRuleGroupActive(rules, 'siege');
+      const towerFeature: [string, string, string, number] = towerBuildMode
+        ? ['塔', '自由建塔', `沿${rules.tower.path === 'snake' ? '蛇形' : '走廊'}路径布防 · 初始金币 ${rules.tower.startGold} · 最高 ${Math.round(rules.tower.maxLevel)} 级`, COLORS.goldBright]
+        : ['塔', '炮塔协防', rules.towerKindsEnabled ? `${rules.towerCount} 座自动防御塔 · ${towerStyle}` : `${rules.towerCount} 座基础防御塔 · 单发炮击`, COLORS.goldBright];
       features = [
         ['核', '守护核心', `核心 ${rules.coreHp} 生命${rules.coreRegen > 0 ? ` · 每秒回复 ${Math.round(rules.coreRegen * 1000) / 10}%` : ''}`, COLORS.teal],
-        ['塔', '炮塔协防', rules.towerKindsEnabled ? `${rules.towerCount} 座自动防御塔 · ${towerStyle}` : `${rules.towerCount} 座基础防御塔 · 单发炮击`, COLORS.goldBright],
+        towerFeature,
         ['潮', `${waveCount} 波围攻`, `${enemyKinds} 类怪物直扑核心`, COLORS.emberBright],
-        ['守', '守住核心', rules.coreRepairEnabled ? '清波与击杀首领可修复核心' : '核心不会自动修复', COLORS.ice],
+        ['守', '守住核心', towerBuildMode ? (siegeActive ? `塔被毁可按 ${Math.round(rules.siege.rebuildCostPct * 100)}% 费用重建，漏怪会扣减核心` : '漏怪会扣减核心') : rules.coreRepairEnabled ? '清波与击杀首领可修复核心' : '核心不会自动修复', COLORS.ice],
       ];
     } else if (rules.mode === 'survival') {
       const supplyLine: [string, string, string, number] = rules.survivalSupplyEnabled
@@ -1033,11 +1323,16 @@ export class GameUI {
         ['金', rules.bountyLootEnabled ? '悬赏奖励' : '无额外战利品', rules.bountyLootEnabled ? '每份契约掉落金币与高稀有装备' : '契约完成仅回复生命并推进', COLORS.teal],
       ];
     } else if (rules.mode === 'bossrush') {
+      // 连战祝福是否生效取决于连战规则组开关，回血同步叠加祝福额外回血，避免规则组覆盖旧字段时标题卡口径失真。
+      const brGroupActive = isRuleGroupActive(rules, 'bossRush');
+      const brBlessingOn = brGroupActive ? rules.bossRush.blessingEnabled : rules.bossRushBlessingEnabled;
+      const brExtraHeal = brGroupActive && rules.bossRush.blessingEnabled ? Math.max(0, rules.bossRush.blessingHealOnKillPct) : 0;
+      const brHealPct = Math.round(Math.max(0, rules.bossRushHealPct + brExtraHeal) * 100);
       features = [
-        ['王', `${waveCount} 王连战`, `击败首领回复 ${Math.round(rules.bossRushHealPct * 100)}% 生命`, COLORS.emberBright],
-        ['祝', rules.bossRushBlessingEnabled ? '连战祝福' : '无连战祝福', rules.bossRushBlessingEnabled ? '每位首领必掉随机恩赐祝福' : '击败首领不再赠送额外恩赐', COLORS.violet],
+        ['王', `${waveCount} 王连战`, `击败首领回复 ${brHealPct}% 生命`, COLORS.emberBright],
+        ['祝', brBlessingOn ? '连战祝福' : '无连战祝福', brBlessingOn ? '每位首领必掉随机恩赐祝福' : '击败首领不再赠送额外恩赐', COLORS.violet],
         ['宝', '丰厚战利品', `${this.config.loot.bossItemCount} 件首领装备与大量金币`, COLORS.goldBright],
-        ['连', rules.bossRushBlessingEnabled ? '连胜追踪' : '首领连战', rules.bossRushBlessingEnabled ? '连胜层数实时显示 · 越战越强' : '逐波击败首领即可通关', COLORS.teal],
+        ['连', brBlessingOn ? '连胜追踪' : '首领连战', brBlessingOn ? '连胜层数实时显示 · 越战越强' : '逐波击败首领即可通关', COLORS.teal],
       ];
     } else if (rules.mode === 'escort') {
       features = [
@@ -1060,9 +1355,17 @@ export class GameUI {
       const modLine: [string, string, string, number] = mods
         ? ['词', `挑战词缀 · 已启用 ${modIds.length} 条`, mods, COLORS.violet]
         : ['净', '纯净挑战', '未附加额外词缀 · 仅以时限定胜负', COLORS.violet];
+      // 综合评分开启时特性卡改述四项加权与 S–D 评级，纯时间模式仍按剩余时间阈值定档。
+      const cs = rules.challengeScore;
+      const compositeMode = cs.enabled && cs.mode === 'composite';
+      // 权重允许合法小数，最多保留两位小数并使用与暂停面板一致的短标签，确保说明在 212px 列宽内完整显示。
+      const fmtWeight = (value: number): string => String(Math.round((Number.isFinite(value) ? value : 0) * 100) / 100);
+      const rateFeature: [string, string, string, number] = compositeMode
+        ? ['评', 'S–D 综合评分', `时${fmtWeight(cs.weightTime)}/生${fmtWeight(cs.weightSurvival)}/连${fmtWeight(cs.weightCombo)}/伤${fmtWeight(cs.weightNoHit)}`, COLORS.goldBright]
+        : ['评', 'S / A / B / C 评级', '剩余 50% / 30% / 15% 时间定档', COLORS.goldBright];
       features = [
         ['时', '限时通关', `倒计时 ${formatTime(rules.challengeSeconds)} · 清空 ${waveCount} 波`, 0xff6b8a],
-        ['评', 'S / A / B / C 评级', '剩余 50% / 30% / 15% 时间定档', COLORS.goldBright],
+        rateFeature,
         modLine,
         ['录', '战绩留档', '最高评级与最快通关用时', COLORS.teal],
       ];
@@ -1082,9 +1385,11 @@ export class GameUI {
         ['榜', '波次纪录', '倒下即结算 · 刷新最高波次纪录', COLORS.teal],
       ];
     } else if (rules.mode === 'gate') {
+      // 选门草案下诅咒门只在总开关开启且替换概率大于 0 时出现，标题卡门数随之在六/七种间切换。
+      const curseGatesActive = rules.gateCurseEnabled && (!rules.gateDraft.enabled || rules.gateDraft.curseGateChance > 0);
       features = [
         ['门', `${waveCount} 波选门`, `每波清场后 ${rules.gateChoices} 选 1 命运之门`, COLORS.violet],
-        ['择', '七种门扉', rules.gateCurseEnabled ? '恩赐·财富·复苏·武装·力量·生机·诅咒' : '恩赐·财富·复苏·武装·力量·生机', COLORS.goldBright],
+        ['择', curseGatesActive ? '七种门扉' : '六种门扉', curseGatesActive ? '恩赐·财富·复苏·武装·力量·生机·诅咒' : '恩赐·财富·复苏·武装·力量·生机', COLORS.goldBright],
         ['刃', '流派开局', `${getCombatStyle(rules.combatStyle).name} · 恩赐构筑逐波累积`, COLORS.emberBright],
         ['变', '波次事件', rules.waveEventsEnabled ? '血月 / 金雨 / 猎杀令 / 疾风随机降临' : `${enemyKinds} 类怪物 · 连杀赏金`, COLORS.teal],
       ];
@@ -1503,14 +1808,16 @@ export class GameUI {
     root.addChild(this.choiceTag, this.choiceTitle, this.choiceSubtitle, lines, this.choiceCards, this.choiceFooter);
   }
 
-  // 重建抉择卡片列表，展示选项名称、说明、氛围文案与快捷键。
+  // 重建抉择卡片列表，展示选项名称、说明、氛围文案与快捷键；选项达到 5 张时切换为紧凑排布。
   private rebuildChoiceCards(view: ChoiceView): void {
     this.choiceCards.removeChildren().forEach((child) => child.destroy({ children: true }));
     this.choiceSelectors = [];
-    const cardW = 300;
-    const cardH = 386;
-    const cardGap = 24;
     const count = view.choices.length;
+    // 5 张及以上（营地 5 项、多选恩赐等）收窄卡片宽度与间距，保证整排不超出 1440 宽度。
+    const compact = count >= 5;
+    const cardW = compact ? 240 : 300;
+    const cardH = 386;
+    const cardGap = compact ? 16 : 24;
     const totalWidth = count * cardW + Math.max(0, count - 1) * cardGap;
     const startCenter = 720 - totalWidth / 2 + cardW / 2;
     const top = 242;
@@ -1560,25 +1867,54 @@ export class GameUI {
         root.addChild(tagText);
       }
 
-      const sealGlow = makeGlowSprite(this.textures.glow, card.color, 1.5, 0.35);
+      const sealGlow = makeGlowSprite(this.textures.glow, card.color, compact ? 1.2 : 1.5, 0.35);
       sealGlow.position.set(cardW / 2, 96);
-      const seal = makeGlyphSeal(card.glyph, card.color, 74);
+      const seal = makeGlyphSeal(card.glyph, card.color, compact ? 62 : 74);
       seal.position.set(cardW / 2, 96);
       root.addChild(sealGlow, seal);
 
-      const name = makeText(card.name, { size: 28, font: 'display', color: COLORS.bone, weight: 'bold', anchor: 0.5, letterSpacing: 3, shadow: true });
-      name.position.set(cardW / 2, 164);
+      const name = makeText(card.name, {
+        size: compact ? 22 : 28,
+        font: 'display',
+        color: COLORS.bone,
+        weight: 'bold',
+        anchor: 0.5,
+        letterSpacing: compact ? 2 : 3,
+        shadow: true,
+      });
+      name.position.set(cardW / 2, compact ? 156 : 164);
       root.addChild(name);
       const sep = new Graphics();
-      drawDivider(sep, cardW / 2, 192, 210, card.color, 0.4);
+      drawDivider(sep, cardW / 2, compact ? 182 : 192, compact ? 170 : 210, card.color, 0.4);
       root.addChild(sep);
-      const desc = makeText(card.desc, { size: 16.5, color: COLORS.bone, anchor: [0.5, 0], align: 'center', wrap: 240, lineHeight: 24 });
-      desc.position.set(cardW / 2, 208);
+      const desc = makeText(card.desc, {
+        size: compact ? 14.5 : 16.5,
+        color: COLORS.bone,
+        anchor: [0.5, 0],
+        align: 'center',
+        wrap: compact ? 196 : 240,
+        lineHeight: compact ? 21 : 24,
+      });
+      desc.position.set(cardW / 2, compact ? 196 : 208);
       root.addChild(desc);
-      const flavor = makeText(card.flavor, { size: 12.5, font: 'serif', color: COLORS.muted, anchor: [0.5, 0], align: 'center', wrap: 244, lineHeight: 19 });
-      flavor.position.set(cardW / 2, 316);
+      const flavor = makeText(card.flavor, {
+        size: compact ? 11.5 : 12.5,
+        font: 'serif',
+        color: COLORS.muted,
+        anchor: [0.5, 0],
+        align: 'center',
+        wrap: compact ? 198 : 244,
+        lineHeight: compact ? 17 : 19,
+      });
+      flavor.position.set(cardW / 2, compact ? 306 : 316);
       root.addChild(flavor);
-      const chooseText = makeText('确认选择', { size: 14, color: card.color, weight: 'bold', anchor: 0.5, letterSpacing: 2 });
+      const chooseText = makeText(card.actionLabel ?? '确认选择', {
+        size: compact ? 13 : 14,
+        color: card.color,
+        weight: 'bold',
+        anchor: 0.5,
+        letterSpacing: compact ? 1 : 2,
+      });
       chooseText.position.set(cardW / 2, 364);
       root.addChild(chooseText);
 
@@ -1654,6 +1990,978 @@ export class GameUI {
   hideChoice(): void {
     this.choiceRoot.visible = false;
     this.choicePick = null;
+  }
+
+  // 构建顶部中央的老虎机浮动面板（三格符号、标题、摘要与滚动进度条），默认隐藏。
+  private buildSlotOverlay(): void {
+    const root = this.slotRoot;
+    root.position.set(720 - 260, 106);
+    root.visible = false;
+    const bg = new Graphics();
+    drawChamferPanel(bg, 520, 64, {
+      cut: 10,
+      fill: 0x140f0a,
+      fillAlpha: 0.94,
+      line: 0xffcf5c,
+      lineAlpha: 0.75,
+      accent: COLORS.ember,
+      accentAlpha: 0.9,
+    });
+    root.addChild(bg);
+    for (let index = 0; index < 3; index += 1) {
+      const reel = new Container();
+      reel.position.set(16 + index * 52, 9);
+      const box = new Graphics();
+      const glyph = makeText('?', { size: 22, font: 'display', weight: 'bold', color: COLORS.goldBright, anchor: 0.5, shadow: true });
+      glyph.position.set(23, 23);
+      reel.addChild(box, glyph);
+      root.addChild(reel);
+      this.slotReelBoxes.push(box);
+      this.slotReelGlyphs.push(glyph);
+    }
+    this.slotTitle = makeText('', { size: 15, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true });
+    this.slotTitle.position.set(184, 8);
+    this.slotDetail = makeText('', { size: 11.5, color: COLORS.bone });
+    this.slotDetail.position.set(184, 30);
+    this.slotProgressG.position.set(16, 57);
+    root.addChild(this.slotTitle, this.slotDetail, this.slotProgressG);
+    this.hudRoot.addChild(root);
+  }
+
+  // 更新老虎机浮动面板：滚动时轮换符号并显示进度条，定格后展示最终符号、标题与效果摘要。
+  private updateSlotOverlay(view: SlotSpinView | null): void {
+    if (!view) {
+      if (this.slotRoot.visible) this.slotRoot.visible = false;
+      this.slotSignature = '';
+      return;
+    }
+    const title = this.slotTitle;
+    const detail = this.slotDetail;
+    if (!title || !detail) return;
+    this.slotRoot.visible = true;
+    const signature = `${view.reels.map((reel) => reel.glyph).join('|')}|${view.title}|${view.detail}|${view.spinning ? 's' : 'd'}|${view.first ? 'f' : ''}`;
+    if (signature !== this.slotSignature) {
+      this.slotSignature = signature;
+      view.reels.forEach((reel, index) => {
+        const box = this.slotReelBoxes[index];
+        const glyph = this.slotReelGlyphs[index];
+        if (!box || !glyph) return;
+        setText(glyph, reel.glyph);
+        glyph.style.fill = hex(reel.color);
+        box.clear();
+        box.roundRect(0, 0, 46, 46, 8).fill({ color: reel.spinning ? 0x1a1410 : 0x0e1220, alpha: 0.95 });
+        box.roundRect(0, 0, 46, 46, 8).stroke({ width: 1.6, color: reel.spinning ? 0x8a6a3a : 0xffcf5c, alpha: reel.spinning ? 0.6 : 0.9 });
+        if (!reel.spinning) box.roundRect(4, 4, 38, 38, 6).stroke({ width: 1, color: reel.color, alpha: 0.35 });
+      });
+      setText(title, view.title, 330);
+      title.style.fill = hex(view.spinning ? 0xffe6a8 : view.first ? 0xffe066 : COLORS.goldBright);
+      setText(detail, view.detail, 330);
+    }
+    this.slotProgressG.clear();
+    if (view.spinning) {
+      this.slotProgressG.roundRect(0, 0, 150, 4, 2).fill({ color: 0x2a2018, alpha: 0.9 });
+      this.slotProgressG.roundRect(0, 0, Math.max(4, 150 * clamp(view.progress, 0, 1)), 4, 2).fill(0xffcf5c);
+    }
+  }
+
+  // 构建命运赌坊 21 点赌桌的静态外壳（暗幕与柔光），内容区在每次状态变化时重建。
+  private buildGamble(): void {
+    const root = this.gambleRoot;
+    const back = new Graphics();
+    back.rect(0, 0, W, H).fill({ color: 0x04060d, alpha: 0.84 });
+    root.addChild(back);
+    const glow = makeGlowSprite(this.textures.glow, 0xffcf5c, 8, 0.08);
+    glow.position.set(720, 450);
+    root.addChild(glow);
+    root.addChild(this.gambleContent);
+  }
+
+  // 显示 21 点赌桌：按视图重建牌面、点数、结果与操作按钮，并绑定命令回调。
+  showGambleTable(view: GambleTableView, onAction: (cmd: string) => void): void {
+    this.gamblePick = onAction;
+    this.gambleContent.removeChildren().forEach((child) => child.destroy({ children: true }));
+    this.rebuildGambleTable(view);
+    // 赌桌出现时收起中央播报，避免与牌桌标题重叠。
+    this.announceRoot.visible = false;
+    this.gambleRoot.visible = true;
+  }
+
+  // 关闭 21 点赌桌。
+  hideGambleTable(): void {
+    this.gambleRoot.visible = false;
+    this.gamblePick = null;
+  }
+
+  // 重建赌桌内容：标题与资源行、庄家 / 玩家牌面、点数与结果横幅、押注档位或操作按钮与底部提示。
+  private rebuildGambleTable(view: GambleTableView): void {
+    const content = this.gambleContent;
+    const pick = (cmd: string): void => {
+      this.gamblePick?.(cmd);
+    };
+    const panelLeft = 250;
+    const panelTop = 150;
+    const panelW = 940;
+    const panelH = 590;
+    const panel = new Graphics();
+    drawChamferPanel(panel, panelW, panelH, {
+      cut: 18,
+      fill: 0x0a1713,
+      fillAlpha: 0.98,
+      line: 0xffcf5c,
+      lineAlpha: 0.72,
+      accent: 0x2f8f6f,
+      accentAlpha: 0.9,
+      innerLine: true,
+    });
+    panel.position.set(panelLeft, panelTop);
+    content.addChild(panel);
+    // 墨绿台呢与金色内框
+    const felt = new Graphics();
+    felt.roundRect(panelLeft + 22, panelTop + 86, panelW - 44, 400, 16).fill({ color: 0x0c2a22, alpha: 0.94 });
+    felt.roundRect(panelLeft + 22, panelTop + 86, panelW - 44, 400, 16).stroke({ width: 1.5, color: 0x2f8f6f, alpha: 0.55 });
+    felt.roundRect(panelLeft + 30, panelTop + 94, panelW - 60, 384, 12).stroke({ width: 1, color: 0xffcf5c, alpha: 0.16 });
+    content.addChild(felt);
+
+    // 标题行：赌桌名、教学局徽标、筹码 / 倍率 / 波次与说明行
+    const title = makeText('命运赌坊 · 21 点', { size: 24, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true, letterSpacing: 2 });
+    title.position.set(panelLeft + 32, panelTop + 18);
+    content.addChild(title);
+    if (view.teaching) {
+      const badge = new Graphics();
+      badge.roundRect(panelLeft + 288, panelTop + 23, 76, 26, 8).fill({ color: 0xffcf5c, alpha: 0.18 });
+      badge.roundRect(panelLeft + 288, panelTop + 23, 76, 26, 8).stroke({ width: 1.2, color: 0xffcf5c, alpha: 0.75 });
+      const badgeText = makeText('教学局', { size: 13, weight: 'bold', color: 0xffe6a8, anchor: 0.5 });
+      badgeText.position.set(panelLeft + 326, panelTop + 36);
+      content.addChild(badge, badgeText);
+    }
+    const res = makeText(`筹码 ${formatNumber(view.gold)}   倍率 ×${view.mult.toFixed(1)}   第 ${view.wave} 波`, { size: 15, weight: 'bold', color: COLORS.gold, anchor: [1, 0] });
+    res.position.set(panelLeft + panelW - 32, panelTop + 24);
+    content.addChild(res);
+    const intro = makeText(view.introLine, { size: 12, color: COLORS.muted });
+    intro.position.set(panelLeft + 32, panelTop + 54);
+    setText(intro, view.introLine, panelW - 64);
+    content.addChild(intro);
+
+    // 牌面绘制：明牌为象牙白底 + 点数花色，暗牌为墨绿底金色「赌」字
+    const cardW = 76;
+    const cardH = 108;
+    const cardGap = 12;
+    const drawCard = (card: GambleCardView, x: number, y: number): void => {
+      const root = new Container();
+      root.position.set(x, y);
+      const g = new Graphics();
+      if (card.hidden) {
+        g.roundRect(0, 0, cardW, cardH, 10).fill(0x10241d);
+        g.roundRect(0, 0, cardW, cardH, 10).stroke({ width: 2, color: 0xffcf5c, alpha: 0.75 });
+        g.roundRect(6, 6, cardW - 12, cardH - 12, 7).stroke({ width: 1, color: 0xffcf5c, alpha: 0.35 });
+        root.addChild(g);
+        const mark = makeText('赌', { size: 30, font: 'display', weight: 'bold', color: 0xffcf5c, anchor: 0.5 });
+        mark.position.set(cardW / 2, cardH / 2);
+        mark.alpha = 0.8;
+        root.addChild(mark);
+      } else {
+        const ink = card.red ? 0xd6453a : 0x23252e;
+        g.roundRect(0, 0, cardW, cardH, 10).fill(0xf7f0e2);
+        g.roundRect(0, 0, cardW, cardH, 10).stroke({ width: 2, color: 0xffcf5c, alpha: 0.6 });
+        root.addChild(g);
+        const rank = makeText(card.rank, { size: 22, weight: 'bold', color: ink });
+        rank.position.set(8, 6);
+        const suit = makeText(card.suit, { size: 34, color: ink, anchor: 0.5 });
+        suit.position.set(cardW / 2, cardH / 2 + 4);
+        const suitSmall = makeText(card.suit, { size: 15, color: ink, anchor: [1, 1] });
+        suitSmall.position.set(cardW - 8, cardH - 6);
+        root.addChild(rank, suit, suitSmall);
+      }
+      content.addChild(root);
+    };
+    const drawHand = (cards: GambleCardView[], y: number): void => {
+      if (cards.length === 0) return;
+      const total = cards.length * cardW + (cards.length - 1) * cardGap;
+      const startX = 720 - total / 2;
+      cards.forEach((card, index) => drawCard(card, startX + index * (cardW + cardGap), y));
+    };
+
+    // 庄家区：未发牌显示等待，玩家阶段只亮明牌点数
+    const dealerLabel = makeText(
+      view.dealerCards.length === 0
+        ? '庄家 · 等待发牌'
+        : view.dealerHidden
+          ? `庄家 · 明牌 ${view.dealerValue} 点`
+          : `庄家 · ${view.dealerValue} 点${view.dealerCards.length > 2 ? '（补牌后）' : ''}`,
+      { size: 14, weight: 'bold', color: COLORS.gold },
+    );
+    dealerLabel.position.set(panelLeft + 40, panelTop + 98);
+    content.addChild(dealerLabel);
+    drawHand(view.dealerCards, panelTop + 110);
+
+    // 中央信息区：押注提示 / 出牌提示 / 结果标题与说明
+    let bannerTitle = '';
+    let bannerSub = '';
+    let bannerColor: number = COLORS.goldBright;
+    if (view.phase === 'bet') {
+      bannerTitle = '请选择押注档位';
+      bannerSub = '庄家 17 点停牌 · 黑杰克 3× · 普通胜 2× · 平局退注 · 落败或爆牌失去押注';
+    } else if (view.phase === 'player') {
+      bannerTitle = view.canHit ? '要牌，还是停牌？' : '21 点！停牌赢面最大';
+      bannerSub = `你 ${view.playerValue} 点 · 庄家明牌 ${view.dealerValue} 点 · 本手押注 ${view.stake} · 当前倍率 ×${view.mult.toFixed(1)}`;
+    } else {
+      bannerTitle = view.resultTitle;
+      bannerSub = view.resultDetail;
+      bannerColor =
+        view.outcome === 'blackjack' || view.outcome === 'win'
+          ? COLORS.goldBright
+          : view.outcome === 'push' || view.outcome === 'surrender'
+            ? COLORS.ice
+            : 0xff8a7a;
+    }
+    const banner = makeText(bannerTitle, {
+      size: view.phase === 'result' ? 34 : 26,
+      font: 'display',
+      weight: 'bold',
+      color: bannerColor,
+      anchor: 0.5,
+      shadow: true,
+      stroke: 0x06110d,
+      strokeWidth: 5,
+    });
+    banner.position.set(720, panelTop + 242);
+    const bannerDetail = makeText(bannerSub, { size: 13, color: COLORS.bone, anchor: 0.5 });
+    bannerDetail.position.set(720, panelTop + 278);
+    setText(bannerDetail, bannerSub, 760);
+    content.addChild(banner, bannerDetail);
+
+    // 玩家区
+    const playerLabel = makeText(view.playerCards.length === 0 ? '你 · 等待发牌' : `你 · ${view.playerValue} 点 · 押注 ${view.stake}`, {
+      size: 14,
+      weight: 'bold',
+      color: 0x9be36b,
+    });
+    playerLabel.position.set(panelLeft + 40, panelTop + 296);
+    content.addChild(playerLabel);
+    drawHand(view.playerCards, panelTop + 304);
+
+    // 控制区：按阶段生成按钮（押注档位 + 发牌 + 跳过 / 要牌 · 停牌 · 翻倍 · 收手 / 结果选项）
+    const buttons: Array<{ button: ReturnType<typeof makeButton>; width: number }> = [];
+    const addButton = (
+      label: string,
+      width: number,
+      onClick: () => void,
+      options: { primary?: boolean; subLabel?: string; disabled?: boolean } = {},
+    ): void => {
+      const button = makeButton({ label, width, height: 44, fontSize: 15, primary: options.primary, subLabel: options.subLabel, onClick });
+      if (options.disabled) button.setEnabled(false);
+      buttons.push({ button, width });
+    };
+    if (view.phase === 'bet') {
+      view.betOptions.forEach((amount, index) => {
+        addButton(`押 ${amount}`, 108, () => pick(`bet:${index}`), { primary: index === view.betIndex });
+      });
+      addButton(`发牌 · 押 ${view.bet}`, 156, () => pick('deal'), { primary: true, subLabel: 'Enter', disabled: view.betOptions.length === 0 });
+      addButton('跳过赌局', 140, () => pick('skip'), { subLabel: 'Esc' });
+    } else if (view.phase === 'player') {
+      addButton('要牌', 140, () => pick('hit'), { primary: true, subLabel: 'A', disabled: !view.canHit });
+      addButton('停牌', 140, () => pick('stand'), { subLabel: 'D' });
+      addButton('翻倍', 150, () => pick('double'), { subLabel: 'F', disabled: !view.canDouble });
+      addButton(`收手 ×${view.surrenderRate.toFixed(2)}`, 180, () => pick('surrender'), { subLabel: 'S', disabled: !view.canSurrender });
+    } else {
+      view.options.forEach((option, index) => {
+        const focused = index === view.optionIndex;
+        addButton(option.label, option.id === 'continue' ? 260 : 180, () => pick(option.id), { primary: focused, subLabel: focused ? 'Enter' : undefined });
+      });
+    }
+    const gap = 12;
+    const totalWidth = buttons.reduce((sum, item) => sum + item.width, 0) + Math.max(0, buttons.length - 1) * gap;
+    let cursorX = 720 - totalWidth / 2;
+    for (const item of buttons) {
+      item.button.view.position.set(cursorX, panelTop + 500);
+      content.addChild(item.button.view);
+      cursorX += item.width + gap;
+    }
+    const hint = makeText(view.hint, { size: 12, color: COLORS.muted, anchor: 0.5 });
+    hint.position.set(720, panelTop + 558);
+    content.addChild(hint);
+  }
+
+  // 构建尖塔牌组面板的静态外壳（深色暗幕与暖金柔光），内容区在每次状态变化时重建。
+  private buildDeck(): void {
+    const root = this.deckRoot;
+    const back = new Graphics();
+    back.rect(0, 0, W, H).fill({ color: 0x04060d, alpha: 0.93 });
+    root.addChild(back);
+    const glow = makeGlowSprite(this.textures.glow, 0xffb347, 9, 0.07);
+    glow.position.set(720, 280);
+    root.addChild(glow);
+    root.addChild(this.deckContent);
+  }
+
+  // 显示牌组面板：按视图重建战斗/奖励/营地/终局面板并绑定操作回调。
+  showDeck(view: DeckView, onAction: (action: string) => void): void {
+    this.deckPick = onAction;
+    this.deckContent.removeChildren().forEach((child) => child.destroy({ children: true }));
+    this.rebuildDeck(view);
+    this.announceRoot.visible = false;
+    this.deckRoot.visible = true;
+  }
+
+  // 关闭牌组面板。
+  hideDeck(): void {
+    this.deckRoot.visible = false;
+    this.deckPick = null;
+  }
+
+  // 按阶段分发牌组面板绘制：战斗、奖励、营地或终局。
+  private rebuildDeck(view: DeckView): void {
+    if (view.phase === 'battle') {
+      this.rebuildDeckBattle(view);
+    } else if (view.phase === 'reward' && view.reward) {
+      this.rebuildDeckReward(view);
+    } else if (view.phase === 'camp' && view.camp) {
+      this.rebuildDeckCamp(view);
+    } else {
+      this.rebuildDeckOutcome(view);
+    }
+  }
+
+  // 绘制牌组面板顶栏：标题、难度与层类型徽标、生命条、金币、遗物栏与底部装饰线。
+  private drawDeckTopBar(view: DeckView): void {
+    const content = this.deckContent;
+    const title = makeText(view.title, { size: 22, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true, letterSpacing: 1 });
+    title.position.set(40, 18);
+    content.addChild(title);
+    // 难度徽标：A0 显示「标准难度」，其余显示进阶等级。
+    const ascText = view.ascension > 0 ? `进阶 A${view.ascension}` : '标准难度';
+    const ascColor = view.ascension > 0 ? 0xff8a5c : COLORS.muted;
+    const ascBadge = new Graphics();
+    ascBadge.roundRect(40, 56, 88, 24, 7).fill({ color: ascColor, alpha: 0.16 });
+    ascBadge.roundRect(40, 56, 88, 24, 7).stroke({ width: 1.1, color: ascColor, alpha: 0.7 });
+    const ascLabel = makeText(ascText, { size: 12, weight: 'bold', color: ascColor, anchor: 0.5 });
+    ascLabel.position.set(84, 68);
+    content.addChild(ascBadge, ascLabel);
+    // 层类型徽标：战斗 / 精英战 / 首领战 / 营地。
+    const kindColor = view.floorKind === 'boss' ? 0xff8a5c : view.floorKind === 'elite' ? 0x9b7bff : view.floorKind === 'camp' ? 0x6fe08a : 0xffb347;
+    const kindBadge = new Graphics();
+    kindBadge.roundRect(136, 56, 72, 24, 7).fill({ color: kindColor, alpha: 0.16 });
+    kindBadge.roundRect(136, 56, 72, 24, 7).stroke({ width: 1.1, color: kindColor, alpha: 0.7 });
+    const kindLabel = makeText(view.floorKindLabel, { size: 12, weight: 'bold', color: kindColor, anchor: 0.5 });
+    kindLabel.position.set(172, 68);
+    content.addChild(kindBadge, kindLabel);
+
+    // 生命条与数值
+    const hpX = 476;
+    const hpY = 30;
+    const hpW = 264;
+    const hpRatio = clamp(view.hp / Math.max(1, view.maxHp), 0, 1);
+    const hpLabel = makeText(`生命 ${Math.max(0, view.hp)} / ${Math.round(view.maxHp)}`, { size: 13.5, weight: 'bold', color: 0xff9c8a });
+    hpLabel.position.set(hpX, hpY - 24);
+    const hpBg = new Graphics();
+    hpBg.roundRect(hpX, hpY, hpW, 16, 8).fill({ color: 0x1a1016, alpha: 0.95 });
+    hpBg.roundRect(hpX, hpY, Math.max(6, hpW * hpRatio), 16, 8).fill(view.hp / Math.max(1, view.maxHp) <= 0.3 ? 0xff5548 : 0xc94b4b);
+    hpBg.roundRect(hpX, hpY, hpW, 16, 8).stroke({ width: 1.2, color: 0xff8a7a, alpha: 0.45 });
+    content.addChild(hpLabel, hpBg);
+
+    const goldText = makeText(`金币 ${formatNumber(view.gold)}`, { size: 15, weight: 'bold', color: COLORS.gold });
+    goldText.position.set(hpX + hpW + 22, hpY - 5);
+    content.addChild(goldText);
+
+    // 遗物栏：菱形印章 + 名称（多层时附层数）
+    const relicLabel = makeText('遗物', { size: 12, color: COLORS.muted });
+    relicLabel.position.set(914, 22);
+    content.addChild(relicLabel);
+    if (view.relics.length === 0) {
+      const empty = makeText('暂无遗物', { size: 12, color: COLORS.dim });
+      empty.position.set(930, 56);
+      content.addChild(empty);
+    }
+    view.relics.forEach((relic, index) => {
+      const cx = 932 + index * 70;
+      const seal = makeGlyphSeal(relic.glyph, relic.color, 30);
+      seal.position.set(cx, 62);
+      content.addChild(seal);
+      const label = relic.stacks > 1 ? `${relic.name} ×${relic.stacks}` : relic.name;
+      const name = makeText(label, { size: 10.5, color: COLORS.bone, anchor: [0.5, 0] });
+      setText(name, label, 68);
+      name.position.set(cx, 80);
+      content.addChild(name);
+    });
+
+    // 顶栏底部分隔线
+    const line = new Graphics();
+    line.moveTo(32, 106).lineTo(W - 32, 106).stroke({ width: 1.2, color: 0xffb347, alpha: 0.22 });
+    content.addChild(line);
+  }
+
+  // 意图类型对应的展示颜色：攻击红、格挡冰蓝、增益橙、减益紫、状态琥珀、未知灰。
+  private deckIntentColor(kind: string): number {
+    if (kind === 'attack' || kind === 'attackMulti') return 0xff8a7a;
+    if (kind === 'block') return COLORS.ice;
+    if (kind === 'buff' || kind === 'charge') return 0xffb347;
+    if (kind === 'debuff' || kind === 'discard') return 0xc58bff;
+    if (kind === 'addStatus') return 0xffd27a;
+    return COLORS.muted;
+  }
+
+  // 创建牌组卡牌视觉：费用圆标、纹章、名称、类型/稀有度行、描述与快捷键角标；支持悬停抬升与点击。
+  private makeDeckCard(
+    card: DeckCardView,
+    cardW: number,
+    cardH: number,
+    opts: { keyLabel?: string; onClick?: () => void; highlight?: boolean } = {},
+  ): Container {
+    const root = new Container();
+    const rarityColor = card.rarity >= 2 ? 0xffcf5c : card.rarity === 1 ? 0x5cb8ff : 0x9aa7bd;
+    const edge = card.upgraded ? 0xffe2a1 : rarityColor;
+    const neutral = card.typeName === '状态' || card.typeName === '诅咒';
+    const fill = mixColor(0x121a2e, card.color, neutral ? 0.04 : 0.16);
+    const frame = new Graphics();
+    // 重绘卡框：默认细描边，悬停或手柄焦点时加粗并加亮。
+    const drawFrame = (hovered: boolean): void => {
+      frame.clear();
+      frame.roundRect(0, 0, cardW, cardH, 10).fill({ color: fill, alpha: 0.98 });
+      frame.roundRect(0, 0, cardW, cardH, 10).stroke({ width: hovered ? 2.6 : 1.8, color: edge, alpha: hovered || opts.highlight ? 1 : 0.72 });
+      frame.roundRect(5, 5, cardW - 10, cardH - 10, 7).stroke({ width: 1, color: card.color, alpha: 0.24 });
+      if (opts.highlight) frame.roundRect(-4, -4, cardW + 8, cardH + 8, 13).stroke({ width: 2, color: COLORS.goldBright, alpha: 0.8 });
+    };
+    drawFrame(false);
+    root.addChild(frame);
+
+    // 费用圆标：可出为暖金、不可出为暗红、状态/诅咒为灰。
+    const orbColor = neutral ? 0x4a5468 : card.playable ? 0xffb347 : 0x5a2222;
+    const orbTextColor = neutral ? COLORS.bone : card.playable ? 0x241206 : 0xff9c8a;
+    const orb = new Graphics();
+    orb.circle(20, 20, 17).fill({ color: orbColor, alpha: 0.98 });
+    orb.circle(20, 20, 17).stroke({ width: 1.6, color: 0x0a0e1a, alpha: 0.55 });
+    root.addChild(orb);
+    const cost = makeText(card.costText, { size: 17, font: 'num', weight: 'bold', color: orbTextColor, anchor: 0.5 });
+    cost.position.set(20, 20);
+    root.addChild(cost);
+
+    // 右上角快捷键角标
+    if (opts.keyLabel) {
+      const key = makeText(opts.keyLabel, { size: 11, font: 'num', weight: 'bold', color: COLORS.muted, anchor: [1, 0] });
+      key.position.set(cardW - 9, 7);
+      root.addChild(key);
+    }
+
+    // 纹章、名称与类型/稀有度行
+    const wide = cardW >= 132;
+    const sealSize = wide ? 44 : 36;
+    const sealY = wide ? 56 : 50;
+    const seal = makeGlyphSeal(card.glyph, card.color, sealSize);
+    seal.position.set(cardW / 2, sealY);
+    root.addChild(seal);
+    const nameY = sealY + sealSize / 2 + 12;
+    const name = makeText(card.name, { size: wide ? 15 : 13.5, font: 'display', weight: 'bold', color: COLORS.bone, anchor: 0.5 });
+    setText(name, card.name, cardW - 14);
+    name.position.set(cardW / 2, nameY);
+    root.addChild(name);
+    const sep = new Graphics();
+    drawDivider(sep, cardW / 2, nameY + 17, cardW - 34, edge, 0.35);
+    root.addChild(sep);
+    const meta = makeText(card.rarityName ? `${card.typeName} · ${card.rarityName}` : card.typeName, { size: 10.5, color: rarityColor, anchor: 0.5 });
+    meta.position.set(cardW / 2, nameY + 31);
+    root.addChild(meta);
+    const desc = makeText(card.desc, {
+      size: wide ? 12 : 10.5,
+      color: card.playable ? COLORS.bone : 0xb9c0cf,
+      anchor: [0.5, 0],
+      align: 'center',
+      wrap: cardW - 16,
+      lineHeight: wide ? 16 : 14,
+    });
+    desc.position.set(cardW / 2, nameY + 47);
+    root.addChild(desc);
+    if (!neutral && !card.playable) root.alpha = 0.74;
+
+    if (opts.onClick) {
+      let restY: number | null = null;
+      root.eventMode = 'static';
+      root.cursor = 'pointer';
+      root.hitArea = new Rectangle(0, 0, cardW, cardH);
+      root.on('pointerover', () => {
+        if (restY === null) restY = root.y;
+        root.y = restY - 8;
+        drawFrame(true);
+      });
+      root.on('pointerout', () => {
+        if (restY !== null) {
+          root.y = restY;
+          restY = null;
+        }
+        drawFrame(false);
+      });
+      root.on('pointertap', (event) => {
+        event.stopPropagation();
+        opts.onClick?.();
+      });
+    }
+    return root;
+  }
+
+  // 解析牌组面板提示行：错误提示优先，其次为首分钟引导提示，最后回退键位页脚。
+  private deckHintLine(view: DeckView): { line: string; color: number; weight: 'bold' | 'normal' } {
+    if (view.hint) return { line: view.hint, color: 0xff8a7a, weight: 'bold' };
+    if (view.coachTip) return { line: `引导 · ${view.coachTip}`, color: COLORS.goldBright, weight: 'bold' };
+    return { line: view.footer, color: COLORS.muted, weight: 'normal' };
+  }
+
+  // 绘制牌组战斗阶段：顶栏、敌人区、玩家状态条、操作行、手牌行与底部提示。
+  private rebuildDeckBattle(view: DeckView): void {
+    const content = this.deckContent;
+    const pick = (action: string): void => {
+      this.deckPick?.(action);
+    };
+    this.drawDeckTopBar(view);
+
+    // ---- 敌人区：居中一排，最多 4 只，每只 236×184 ----
+    const enemyW = 236;
+    const enemyH = 184;
+    const enemyGap = 18;
+    const enemies = view.enemies;
+    const totalEnemyW = enemies.length * enemyW + Math.max(0, enemies.length - 1) * enemyGap;
+    const enemyStartX = 720 - totalEnemyW / 2;
+    const enemyTop = 120;
+    const aliveCount = enemies.filter((enemy) => enemy.alive).length;
+    enemies.forEach((enemy, index) => {
+      const card = new Container();
+      card.position.set(enemyStartX + index * (enemyW + enemyGap), enemyTop);
+      const color = enemy.isBoss ? 0xff8a5c : enemy.isElite ? 0x9b7bff : 0x9aa7bd;
+      const bg = new Graphics();
+      // 重绘敌人面板：存活时按选中目标高亮描边，阵亡时整体变暗。
+      const drawEnemy = (hovered: boolean): void => {
+        bg.clear();
+        if (!enemy.alive) {
+          bg.roundRect(0, 0, enemyW, enemyH, 12).fill({ color: 0x0c101a, alpha: 0.62 });
+          bg.roundRect(0, 0, enemyW, enemyH, 12).stroke({ width: 1.2, color: COLORS.dim, alpha: 0.3 });
+          return;
+        }
+        bg.roundRect(0, 0, enemyW, enemyH, 12).fill({ color: enemy.targeted ? 0x1a172c : 0x0e1526, alpha: 0.97 });
+        bg.roundRect(0, 0, enemyW, enemyH, 12).stroke({
+          width: enemy.targeted ? 2.6 : hovered ? 2 : 1.4,
+          color: enemy.targeted ? COLORS.goldBright : color,
+          alpha: enemy.targeted ? 1 : hovered ? 0.95 : 0.55,
+        });
+        if (enemy.targeted) bg.roundRect(4, 4, enemyW - 8, enemyH - 8, 9).stroke({ width: 1, color: COLORS.goldBright, alpha: 0.35 });
+      };
+      drawEnemy(false);
+      card.addChild(bg);
+
+      const seal = makeGlyphSeal(enemy.glyph, color, 34, { dim: !enemy.alive });
+      seal.position.set(30, 30);
+      card.addChild(seal);
+      const name = makeText(enemy.name, { size: 15, font: 'display', weight: 'bold', color: enemy.alive ? COLORS.bone : COLORS.dim, anchor: [0, 0.5] });
+      setText(name, enemy.name, enemyW - 92);
+      name.position.set(54, 24);
+      card.addChild(name);
+      const tag = enemy.isBoss ? (enemy.phase >= 2 ? '首领 · 阶段 II' : '首领') : enemy.isElite ? '精英' : '';
+      if (tag) {
+        const tagText = makeText(tag, { size: 10.5, weight: 'bold', color, anchor: [0, 0.5] });
+        tagText.position.set(54, 42);
+        card.addChild(tagText);
+      }
+      if (enemy.targeted && enemy.alive) {
+        const tagBg = new Graphics();
+        tagBg.roundRect(enemyW - 52, 10, 42, 20, 6).fill({ color: COLORS.goldBright, alpha: 0.95 });
+        const targetTag = makeText('目标', { size: 11, weight: 'bold', color: 0x241206, anchor: 0.5 });
+        targetTag.position.set(enemyW - 31, 20);
+        card.addChild(tagBg, targetTag);
+      }
+
+      if (enemy.alive) {
+        // 生命条与数值
+        const barX = 16;
+        const barY = 66;
+        const barW = enemyW - 32;
+        const hpRatio = clamp(enemy.hp / Math.max(1, enemy.maxHp), 0, 1);
+        const hpG = new Graphics();
+        hpG.roundRect(barX, barY, barW, 14, 7).fill({ color: 0x1a1016, alpha: 0.95 });
+        hpG.roundRect(barX, barY, Math.max(4, barW * hpRatio), 14, 7).fill(enemy.isBoss ? 0xd8583f : 0xc94b4b);
+        hpG.roundRect(barX, barY, barW, 14, 7).stroke({ width: 1, color: 0xff8a7a, alpha: 0.4 });
+        card.addChild(hpG);
+        const hpText = makeText(`${Math.max(0, enemy.hp)} / ${enemy.maxHp}`, { size: 11, font: 'num', weight: 'bold', color: COLORS.bone, anchor: 0.5, stroke: 0x05070f, strokeWidth: 3 });
+        hpText.position.set(enemyW / 2, barY + 7);
+        card.addChild(hpText);
+        // 格挡徽标
+        if (enemy.block > 0) {
+          const blockG = new Graphics();
+          blockG.roundRect(enemyW - 66, 88, 52, 20, 6).fill({ color: 0x12314a, alpha: 0.95 });
+          blockG.roundRect(enemyW - 66, 88, 52, 20, 6).stroke({ width: 1, color: COLORS.ice, alpha: 0.7 });
+          const blockText = makeText(`挡 ${enemy.block}`, { size: 11, weight: 'bold', color: COLORS.ice, anchor: 0.5 });
+          blockText.position.set(enemyW - 40, 98);
+          card.addChild(blockG, blockText);
+        }
+        // 意图徽标
+        const intentColor = this.deckIntentColor(enemy.intentKind);
+        const intentW = enemy.block > 0 ? enemyW - 92 : enemyW - 28;
+        const intentBg = new Graphics();
+        intentBg.roundRect(14, 88, intentW, 22, 7).fill({ color: intentColor, alpha: 0.16 });
+        intentBg.roundRect(14, 88, intentW, 22, 7).stroke({ width: 1, color: intentColor, alpha: 0.6 });
+        const intentText = makeText(`意图：${enemy.intentLabel}`, { size: 11.5, weight: 'bold', color: intentColor, anchor: [0, 0.5] });
+        setText(intentText, `意图：${enemy.intentLabel}`, intentW - 12);
+        intentText.position.set(22, 99);
+        card.addChild(intentBg, intentText);
+        // 状态层数行
+        const status: string[] = [];
+        if (enemy.strength > 0) status.push(`力量+${enemy.strength}`);
+        if (enemy.vulnerable > 0) status.push(`易伤${enemy.vulnerable}`);
+        if (enemy.weak > 0) status.push(`虚弱${enemy.weak}`);
+        if (enemy.burn > 0) status.push(`灼伤${enemy.burn}`);
+        const statusLine = status.length > 0 ? status.join(' · ') : '无状态';
+        const statusText = makeText(statusLine, { size: 11, color: status.length > 0 ? COLORS.bone : COLORS.dim, anchor: 0.5 });
+        setText(statusText, statusLine, enemyW - 24);
+        statusText.position.set(enemyW / 2, 130);
+        card.addChild(statusText);
+        // 多目标时提示可点击切换目标
+        if (aliveCount > 1) {
+          const tip = makeText(enemy.targeted ? '当前目标' : '点击设为目标', { size: 10, color: enemy.targeted ? COLORS.goldBright : COLORS.dim, anchor: 0.5 });
+          tip.position.set(enemyW / 2, 160);
+          card.addChild(tip);
+        }
+        card.eventMode = 'static';
+        card.cursor = 'pointer';
+        card.hitArea = new Rectangle(0, 0, enemyW, enemyH);
+        card.on('pointerover', () => drawEnemy(true));
+        card.on('pointerout', () => drawEnemy(false));
+        card.on('pointertap', (event) => {
+          event.stopPropagation();
+          pick(`target:${enemy.uid}`);
+        });
+      } else {
+        const dead = makeText('已击败', { size: 16, font: 'display', weight: 'bold', color: COLORS.dim, anchor: 0.5 });
+        dead.position.set(enemyW / 2, enemyH / 2 + 8);
+        card.addChild(dead);
+      }
+      content.addChild(card);
+    });
+
+    // ---- 玩家状态条：能量珠、格挡与增益、来袭伤害与能力、牌堆计数与回合数 ----
+    const panelX = 180;
+    const panelY = 320;
+    const panelW = 1080;
+    const panelH = 104;
+    const panel = new Graphics();
+    drawChamferPanel(panel, panelW, panelH, { cut: 14, fill: 0x0b1120, fillAlpha: 0.95, line: 0xffb347, lineAlpha: 0.35, accent: 0xffb347, accentAlpha: 0.5, innerLine: false });
+    panel.position.set(panelX, panelY);
+    content.addChild(panel);
+
+    const orbG = new Graphics();
+    const orbStep = 30;
+    for (let i = 0; i < view.maxEnergy; i += 1) {
+      const cx = 208 + i * orbStep;
+      orbG.circle(cx, 350, 13).fill({ color: i < view.energy ? 0xffb347 : 0x1d2437, alpha: 0.98 });
+      orbG.circle(cx, 350, 13).stroke({ width: 1.4, color: i < view.energy ? 0xffe2a1 : 0x3a4766, alpha: 0.85 });
+    }
+    content.addChild(orbG);
+    const energyText = makeText(`能量 ${view.energy} / ${view.maxEnergy}`, { size: 11.5, weight: 'bold', color: COLORS.gold });
+    energyText.position.set(208, 372);
+    content.addChild(energyText);
+
+    const blockText = makeText(`格挡 ${view.block}`, { size: 15.5, weight: 'bold', color: view.block > 0 ? COLORS.ice : COLORS.dim });
+    blockText.position.set(404, 334);
+    content.addChild(blockText);
+    const buffParts: string[] = [];
+    if (view.strength > 0) buffParts.push(`力量 +${view.strength}`);
+    if (view.vulnerable > 0) buffParts.push(`易伤 ${view.vulnerable}`);
+    if (view.weak > 0) buffParts.push(`虚弱 ${view.weak}`);
+    const buffText = makeText(buffParts.length > 0 ? buffParts.join(' · ') : '无增益 / 减益', { size: 11.5, color: buffParts.length > 0 ? COLORS.bone : COLORS.dim });
+    setText(buffText, buffParts.length > 0 ? buffParts.join(' · ') : '无增益 / 减益', 190);
+    buffText.position.set(404, 364);
+    content.addChild(buffText);
+
+    const hpAfter = Math.max(0, view.hp - Math.max(0, view.incoming - view.block));
+    const lethal = view.incoming > 0 && hpAfter <= 0;
+    const incomingColor = view.incoming <= 0 ? 0x9be36b : lethal ? 0xff5548 : 0xffb347;
+    const incomingLine =
+      view.incoming <= 0
+        ? '本回合没有来袭伤害'
+        : `本回合来袭 ${view.incoming} 点${view.block > 0 ? ` · 格挡后掉血 ${Math.max(0, view.incoming - view.block)}` : ''}${lethal ? ' · 致命！' : ''}`;
+    const incomingText = makeText(incomingLine, { size: 15, weight: 'bold', color: incomingColor });
+    setText(incomingText, incomingLine, 380);
+    incomingText.position.set(612, 334);
+    content.addChild(incomingText);
+    if (view.powers.length > 0) {
+      const powerLine = `能力：${view.powers.join(' · ')}`;
+      const powersText = makeText(powerLine, { size: 11, color: 0xc58bff, wrap: 370, lineHeight: 15 });
+      powersText.position.set(612, 358);
+      content.addChild(powersText);
+    }
+
+    const pileDraw = makeText(`抽牌堆 ${view.drawCount}`, { size: 12.5, weight: 'bold', color: COLORS.bone, anchor: [1, 0] });
+    pileDraw.position.set(1244, 332);
+    const pileRest = makeText(`弃牌堆 ${view.discardCount} · 消耗 ${view.exhaustCount}`, { size: 12, color: COLORS.muted, anchor: [1, 0] });
+    pileRest.position.set(1244, 354);
+    const turnText = makeText(`第 ${Math.max(1, view.turn)} 回合`, { size: 12, color: COLORS.gold, anchor: [1, 0] });
+    turnText.position.set(1244, 376);
+    content.addChild(pileDraw, pileRest, turnText);
+
+    // ---- 操作行：左侧提示、右侧切换目标与结束回合按钮 ----
+    const battleHint = this.deckHintLine(view);
+    const hintText = makeText(battleHint.line, { size: 13, weight: battleHint.weight, color: battleHint.color, anchor: [0, 0.5] });
+    setText(hintText, battleHint.line, 640);
+    hintText.position.set(40, 462);
+    content.addChild(hintText);
+
+    const targetBtn = makeButton({ label: '切换目标', width: 132, height: 44, fontSize: 14, subLabel: 'Tab', onClick: () => pick('targetNext') });
+    targetBtn.view.position.set(924, 440);
+    content.addChild(targetBtn.view);
+    const endBtn = makeButton({ label: '结束回合', width: 168, height: 44, fontSize: 16, primary: true, subLabel: '空格', onClick: () => pick('endTurn') });
+    endBtn.view.position.set(1076, 440);
+    content.addChild(endBtn.view);
+
+    // ---- 手牌行：按张数自适应卡宽（5 张 164，10 张收窄到 124 仍不超出 1440） ----
+    const hand = view.hand;
+    const n = hand.length;
+    const cardGap = 12;
+    const cardH = 250;
+    const cardW = clamp(Math.floor((1360 - cardGap * Math.max(0, n - 1)) / Math.max(1, n)), 112, 164);
+    const handTotalW = n * cardW + Math.max(0, n - 1) * cardGap;
+    const handStartX = 720 - handTotalW / 2;
+    const handTop = 506;
+    if (n === 0) {
+      const empty = makeText('手牌已空 · 按空格或点击「结束回合」', { size: 16, color: COLORS.muted, anchor: 0.5 });
+      empty.position.set(720, handTop + cardH / 2);
+      content.addChild(empty);
+    }
+    hand.forEach((card, index) => {
+      const cardView = this.makeDeckCard(card, cardW, cardH, {
+        keyLabel: index < 9 ? String(index + 1) : undefined,
+        highlight: index === view.focusIndex,
+        onClick: () => pick(`play:${card.uid}`),
+      });
+      cardView.position.set(handStartX + index * (cardW + cardGap), handTop);
+      content.addChild(cardView);
+    });
+
+    // ---- 底部：键位提示与最近一条战斗日志 ----
+    const footer = makeText(view.footer, { size: 11.5, color: COLORS.muted, anchor: 0.5 });
+    footer.position.set(720, 780);
+    content.addChild(footer);
+    if (view.lastLog) {
+      const log = makeText(view.lastLog, { size: 12, color: 0xc3ccdd, anchor: 0.5 });
+      setText(log, view.lastLog, 1100);
+      log.position.set(720, 806);
+      content.addChild(log);
+    }
+  }
+
+  // 绘制牌组奖励阶段：战斗胜利标题、金币/遗物奖励、三选一卡牌与跳过按钮。
+  private rebuildDeckReward(view: DeckView): void {
+    const reward = view.reward;
+    if (!reward) return;
+    const content = this.deckContent;
+    const pick = (action: string): void => {
+      this.deckPick?.(action);
+    };
+    this.drawDeckTopBar(view);
+    const px = 220;
+    const py = 120;
+    const pw = 1000;
+    const ph = 660;
+    const panel = new Graphics();
+    drawChamferPanel(panel, pw, ph, { cut: 18, fill: 0x0a1120, fillAlpha: 0.98, line: 0xffb347, lineAlpha: 0.6, accent: 0xffb347, accentAlpha: 0.85, innerLine: true });
+    panel.position.set(px, py);
+    content.addChild(panel);
+
+    const title = makeText(`${reward.sourceLabel} · 三选一牌奖励`, { size: 26, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true, letterSpacing: 2 });
+    title.position.set(px + 36, py + 18);
+    content.addChild(title);
+    const goldNote = reward.goldGained > 0 ? ` · 获得金币 +${reward.goldGained}` : '';
+    const subLine = `第 ${view.floor} / ${view.totalFloors} 层 · 选择一张牌加入牌组${goldNote}`;
+    const sub = makeText(subLine, { size: 13, color: COLORS.muted });
+    setText(sub, subLine, pw - 72);
+    sub.position.set(px + 38, py + 58);
+    content.addChild(sub);
+
+    let cardsTop = py + 92;
+    if (reward.relic) {
+      const relic = reward.relic;
+      const seal = makeGlyphSeal(relic.glyph, relic.color, 34);
+      seal.position.set(px + 56, py + 116);
+      content.addChild(seal);
+      const relicName = makeText(`获得遗物 · ${relic.name}${relic.stacks > 1 ? ` ×${relic.stacks}` : ''}`, { size: 15, weight: 'bold', color: relic.color });
+      relicName.position.set(px + 82, py + 92);
+      const relicDesc = makeText(relic.desc, { size: 12, color: COLORS.bone });
+      setText(relicDesc, relic.desc, pw - 140);
+      relicDesc.position.set(px + 82, py + 114);
+      content.addChild(relicName, relicDesc);
+      cardsTop = py + 142;
+    }
+
+    const cardW = 180;
+    const cardH = 272;
+    const cardGap = 42;
+    const total = reward.choices.length;
+    const startX = 720 - (total * cardW + Math.max(0, total - 1) * cardGap) / 2;
+    reward.choices.forEach((choice, index) => {
+      const cardView = this.makeDeckCard(choice, cardW, cardH, {
+        keyLabel: String(index + 1),
+        highlight: index === reward.focusIndex,
+        onClick: () => pick(`reward:${index}`),
+      });
+      cardView.position.set(startX + index * (cardW + cardGap), cardsTop);
+      content.addChild(cardView);
+    });
+
+    const skipLabel = `跳过 · 获得 ${reward.skipGold} 金币`;
+    // 手柄焦点移到「跳过」时同步高亮按钮，保证焦点位置与确认后的行为一致。
+    const skipBtn = makeButton({
+      label: skipLabel,
+      width: 300,
+      height: 46,
+      fontSize: 15,
+      primary: reward.focusIndex === reward.choices.length,
+      subLabel: 'S',
+      onClick: () => pick('skip'),
+    });
+    skipBtn.view.position.set(720 - 150, cardsTop + cardH + 18);
+    content.addChild(skipBtn.view);
+
+    const rewardHint = this.deckHintLine(view);
+    const hintText = makeText(rewardHint.line, { size: 13, weight: rewardHint.weight, color: rewardHint.color, anchor: 0.5 });
+    setText(hintText, rewardHint.line, pw - 80);
+    hintText.position.set(720, py + ph - 36);
+    content.addChild(hintText);
+  }
+
+  // 绘制牌组营地阶段：左侧休息块、右侧可升级牌列表（两列自适应行高）与底部提示。
+  private rebuildDeckCamp(view: DeckView): void {
+    const camp = view.camp;
+    if (!camp) return;
+    const content = this.deckContent;
+    const pick = (action: string): void => {
+      this.deckPick?.(action);
+    };
+    this.drawDeckTopBar(view);
+    const px = 190;
+    const py = 126;
+    const pw = 1060;
+    const ph = 648;
+    const panel = new Graphics();
+    drawChamferPanel(panel, pw, ph, { cut: 18, fill: 0x0a1120, fillAlpha: 0.98, line: 0x6fe08a, lineAlpha: 0.55, accent: 0x6fe08a, accentAlpha: 0.8, innerLine: true });
+    panel.position.set(px, py);
+    content.addChild(panel);
+
+    const title = makeText(`营地 · 第 ${view.floor} / ${view.totalFloors} 层`, { size: 26, font: 'display', weight: 'bold', color: COLORS.goldBright, shadow: true, letterSpacing: 2 });
+    title.position.set(px + 36, py + 18);
+    content.addChild(title);
+    const subLine = '篝火噼啪作响：休息回复生命，或磨砺一张牌——二选一，随后前往下一层。';
+    const sub = makeText(subLine, { size: 13, color: COLORS.muted });
+    setText(sub, subLine, pw - 72);
+    sub.position.set(px + 38, py + 58);
+    content.addChild(sub);
+
+    // 左侧休息块
+    const restX = px + 32;
+    const restY = py + 92;
+    const restW = 264;
+    const restH = 300;
+    const restPanel = new Graphics();
+    drawChamferPanel(restPanel, restW, restH, { cut: 14, fill: 0x0c1c18, fillAlpha: 0.95, line: 0x6fe08a, lineAlpha: 0.5, accent: 0x6fe08a, accentAlpha: 0.7, innerLine: false });
+    restPanel.position.set(restX, restY);
+    content.addChild(restPanel);
+    const restTitle = makeText('休息', { size: 22, font: 'display', weight: 'bold', color: 0x9be36b, letterSpacing: 2 });
+    restTitle.position.set(restX + 24, restY + 14);
+    content.addChild(restTitle);
+    const restLine1 = makeText(`回复 ${camp.healAmount} 点生命`, { size: 14.5, weight: 'bold', color: COLORS.bone });
+    restLine1.position.set(restX + 24, restY + 58);
+    const restLine2 = makeText(`当前 ${camp.hp} / ${camp.maxHp}  →  休息后 ${camp.afterHealHp} / ${camp.maxHp}`, { size: 12, color: 0x9be36b });
+    setText(restLine2, `当前 ${camp.hp} / ${camp.maxHp}  →  休息后 ${camp.afterHealHp} / ${camp.maxHp}`, restW - 40);
+    restLine2.position.set(restX + 24, restY + 86);
+    content.addChild(restLine1, restLine2);
+    const restNote = makeText(
+      camp.hp >= camp.maxHp ? '生命已满，休息不会溢出。' : camp.healAmount <= 0 ? '进阶压制了营地回复量。' : '休息会消耗本次营地机会。',
+      { size: 11.5, color: COLORS.dim },
+    );
+    restNote.position.set(restX + 24, restY + 112);
+    content.addChild(restNote);
+    const restBtn = makeButton({ label: '休息', width: 210, height: 46, fontSize: 16, primary: camp.focusIndex === 0, subLabel: 'R', onClick: () => pick('rest') });
+    restBtn.view.position.set(restX + 27, restY + 224);
+    content.addChild(restBtn.view);
+
+    // 右侧升级牌列表
+    const listX = px + 320;
+    const listW = pw - 320 - 30;
+    const headerText = camp.candidates.length > 0 ? `升级一张牌（${camp.candidates.length} 张可选）` : '升级一张牌';
+    const header = makeText(headerText, { size: 15, weight: 'bold', color: COLORS.gold });
+    header.position.set(listX, py + 92);
+    content.addChild(header);
+    const candidates = camp.candidates;
+    if (candidates.length === 0) {
+      const none = makeText('牌组中没有可升级的牌，只能休息。', { size: 14, color: COLORS.muted });
+      none.position.set(listX, py + 136);
+      content.addChild(none);
+    } else {
+      const colGap = 16;
+      const colW = Math.floor((listW - colGap) / 2);
+      const rows = Math.ceil(candidates.length / 2);
+      const top = py + 122;
+      const availH = py + ph - top - 36;
+      const rowH = clamp(Math.floor(availH / Math.max(1, rows)) - 6, 30, 54);
+      const twoLine = rowH >= 44;
+      candidates.forEach((candidate, index) => {
+        const col = index % 2;
+        const row = Math.floor(index / 2);
+        const root = new Container();
+        root.position.set(listX + col * (colW + colGap), top + row * (rowH + 6));
+        const focused = camp.focusIndex - 1 === index;
+        const bg = new Graphics();
+        // 重绘升级候选行：悬停或手柄焦点时加亮描边。
+        const drawRow = (hovered: boolean): void => {
+          bg.clear();
+          bg.roundRect(0, 0, colW, rowH, 8).fill({ color: hovered || focused ? 0x1a2440 : 0x101a2c, alpha: 0.96 });
+          bg.roundRect(0, 0, colW, rowH, 8).stroke({ width: hovered || focused ? 2 : 1.2, color: focused ? COLORS.goldBright : COLORS.gold, alpha: hovered || focused ? 0.95 : 0.4 });
+        };
+        drawRow(false);
+        root.addChild(bg);
+        const sealSize = twoLine ? 30 : 22;
+        const seal = makeGlyphSeal(candidate.glyph, candidate.color, sealSize);
+        seal.position.set(16 + sealSize / 2, rowH / 2);
+        root.addChild(seal);
+        const textX = 16 + sealSize + 10;
+        if (twoLine) {
+          const nameText = makeText(`${index + 1}. ${candidate.name}`, { size: 13.5, font: 'display', weight: 'bold', color: COLORS.bone });
+          setText(nameText, `${index + 1}. ${candidate.name}`, colW - textX - 12);
+          nameText.position.set(textX, 4);
+          const afterText = makeText(`→ ${candidate.descAfter}`, { size: 11.5, color: 0x9be36b });
+          setText(afterText, `→ ${candidate.descAfter}`, colW - textX - 12);
+          afterText.position.set(textX, 25);
+          root.addChild(nameText, afterText);
+        } else {
+          const line = `${index + 1}. ${candidate.name} → ${candidate.descAfter}`;
+          const lineText = makeText(line, { size: 11.5, color: COLORS.bone });
+          setText(lineText, line, colW - textX - 12);
+          lineText.position.set(textX, rowH / 2 - 9);
+          root.addChild(lineText);
+        }
+        root.eventMode = 'static';
+        root.cursor = 'pointer';
+        root.hitArea = new Rectangle(0, 0, colW, rowH);
+        root.on('pointerover', () => drawRow(true));
+        root.on('pointerout', () => drawRow(false));
+        root.on('pointertap', (event) => {
+          event.stopPropagation();
+          pick(`upgrade:${candidate.uid}`);
+        });
+        content.addChild(root);
+      });
+    }
+
+    const campHint = this.deckHintLine(view);
+    const hintText = makeText(campHint.line, { size: 13, weight: campHint.weight, color: campHint.color, anchor: 0.5 });
+    setText(hintText, campHint.line, pw - 80);
+    hintText.position.set(720, py + ph - 34);
+    content.addChild(hintText);
+  }
+
+  // 绘制牌组终局占位（正常流程会直接进入结算页，这里仅作兜底展示）。
+  private rebuildDeckOutcome(view: DeckView): void {
+    const content = this.deckContent;
+    this.drawDeckTopBar(view);
+    const win = view.phase === 'victory';
+    const title = makeText(win ? '尖塔已登顶' : '倒在攀登途中', { size: 40, font: 'display', weight: 'bold', color: win ? COLORS.goldBright : 0xff8a7a, anchor: 0.5, shadow: true });
+    title.position.set(720, 420);
+    const summary = makeText(view.summary, { size: 15, color: COLORS.bone, anchor: 0.5 });
+    summary.position.set(720, 476);
+    content.addChild(title, summary);
   }
 
   // 构建图鉴与成就面板的静态外壳，内容区在每次切页时重绘。
@@ -1911,7 +3219,7 @@ export class GameUI {
     const statsX = 28;
     const statsY = 86;
     const statsBg = new Graphics();
-    drawChamferPanel(statsBg, 300, 524, { cut: 12, fill: 0x0d1424, fillAlpha: 0.82, line: COLORS.line, lineAlpha: 0.6 });
+    drawChamferPanel(statsBg, 300, 544, { cut: 12, fill: 0x0d1424, fillAlpha: 0.82, line: COLORS.line, lineAlpha: 0.6 });
     statsBg.position.set(statsX, statsY);
     body.addChild(statsBg);
     const statsTitle = makeText('角色属性', { size: 17, font: 'display', color: COLORS.gold, weight: 'bold', letterSpacing: 2 });
@@ -1941,11 +3249,16 @@ export class GameUI {
     const slotFilterBtn = makeMiniButton(`部位:${filterSlotText}`, 92, 24, () => this.actions.onCycleFilterSlot(), { fontSize: 10 });
     slotFilterBtn.view.position.set(statsX + 249, statsY + 506);
     body.addChild(autoBtn.view, rarityFilterBtn.view, slotFilterBtn.view);
+    if (view.targetFarmEnabled) {
+      const targetBtn = makeMiniButton(`定向套装:${view.targetSetLabel}  T`, 204, 24, () => this.actions.onCycleTargetSet(), { fontSize: 10 });
+      targetBtn.view.position.set(statsX + 150, statsY + 476);
+      body.addChild(targetBtn.view);
+    }
 
     // 中列：当前装备
     const eqX = 344;
     const eqBg = new Graphics();
-    drawChamferPanel(eqBg, 360, 524, { cut: 12, fill: 0x0d1424, fillAlpha: 0.82, line: COLORS.line, lineAlpha: 0.6 });
+    drawChamferPanel(eqBg, 360, 544, { cut: 12, fill: 0x0d1424, fillAlpha: 0.82, line: COLORS.line, lineAlpha: 0.6 });
     eqBg.position.set(eqX, statsY);
     body.addChild(eqBg);
     const eqTitle = makeText('当前装备', { size: 17, font: 'display', color: COLORS.gold, weight: 'bold', letterSpacing: 2 });
@@ -2000,7 +3313,7 @@ export class GameUI {
     // 右列：背包
     const bagX = 720;
     const bagBg = new Graphics();
-    drawChamferPanel(bagBg, 528, 524, { cut: 12, fill: 0x0d1424, fillAlpha: 0.82, line: COLORS.line, lineAlpha: 0.6 });
+    drawChamferPanel(bagBg, 528, 544, { cut: 12, fill: 0x0d1424, fillAlpha: 0.82, line: COLORS.line, lineAlpha: 0.6 });
     bagBg.position.set(bagX, statsY);
     body.addChild(bagBg);
     const bagTitle = makeText('背包', { size: 17, font: 'display', color: COLORS.gold, weight: 'bold', letterSpacing: 2 });
@@ -2178,20 +3491,31 @@ export class GameUI {
         if (nextTierDef) setLine += ` · 下一档 ${nextTierDef.pieces} 件「${nextTierDef.name}」`;
         extraParts.push(setLine);
       }
-      const statsRaw = `选中属性：${lines.join('  ·  ')}${extraParts.length > 0 ? `\n${extraParts.join('\n')}` : ''}`;
-      const statsText = makeText(statsRaw, { size: 11, color: extraParts.length > 0 ? COLORS.bone : COLORS.muted, wrap: 336, lineHeight: 14 });
-      // 属性差文本行数会随词条数量变化，属性摘要紧随其后避免长文本重叠。
+      // 铁匠重铸信息随选中装备展示：费用、本局剩余次数与开启状态。
+      const reforgeLine = view.reforgeEnabled
+        ? `铁匠重铸：${view.reforgeCost} 金（本局剩余 ${view.reforgeLeft} 次，按 R 重掷词条）`
+        : '铁匠重铸：未开启或本局次数已用尽';
+      const statsRaw = `选中属性：${lines.join('  ·  ')}${extraParts.length > 0 ? `\n${extraParts.join('\n')}` : ''}\n${reforgeLine}`;
+      const statsText = makeText(statsRaw, { size: 11, color: extraParts.length > 0 ? COLORS.bone : COLORS.muted, wrap: 496, lineHeight: 13 });
+      // 属性差文本行数会随词条数量变化，属性摘要紧随其后避免长文本重叠；说明区采用整列宽度，避免与操作按钮互相遮挡。
       statsText.position.set(bagX + 16, detailY + 25 + diffText.height + 2);
       body.addChild(statsText);
 
-      const equipBtn = makeMiniButton('装备 Enter', 90, 32, () => this.actions.onEquipSelected(), { fontSize: 12 });
-      equipBtn.view.position.set(bagX + 386, detailY + 62);
+      // 选中装备的操作按钮固定在面板顶部操作栏（标题与一键最优之间），详情区全部留给属性与词缀说明。
+      const equipBtn = makeMiniButton('装备 Enter', 84, 32, () => this.actions.onEquipSelected(), { fontSize: 11 });
+      equipBtn.view.position.set(650, 51);
+      const reforgeBtn = makeMiniButton('重铸 R', 82, 32, () => this.actions.onReforgeSelected(), {
+        fontSize: 11,
+        color: 0xffe2a1,
+        disabled: !view.reforgeEnabled || view.gold < view.reforgeCost,
+      });
+      reforgeBtn.view.position.set(746, 51);
       const salvageBtn = makeMiniButton(`分解 +${salvageValue(selectedItem)}`, 90, 32, () => this.actions.onSalvageSelected(), {
-        fontSize: 12,
+        fontSize: 11,
         color: 0xffc1b8,
       });
-      salvageBtn.view.position.set(bagX + 476, detailY + 62);
-      body.addChild(equipBtn.view, salvageBtn.view);
+      salvageBtn.view.position.set(856, 51);
+      body.addChild(equipBtn.view, reforgeBtn.view, salvageBtn.view);
     } else {
       const hint = makeText('选择一件背包装备即可查看当前装备对比与属性差；按 F 一键换上各部位最高战力，左侧可设置自动分解与掉落筛选。', {
         size: 12,
@@ -2305,10 +3629,14 @@ export class GameUI {
     this.endTitle = makeText('', { size: 56, font: 'display', color: COLORS.goldBright, weight: 'bold', anchor: 0.5, letterSpacing: 8, stroke: 0x0b0704, strokeWidth: 6, shadow: true });
     this.endTitle.position.set(380, 58);
     this.endSubtitle = makeText('', { size: 15, font: 'serif', color: COLORS.muted, anchor: 0.5, letterSpacing: 1 });
-    this.endSubtitle.position.set(380, 112);
+    this.endSubtitle.position.set(380, 108);
+    // 失败败因行：位于副标题与分割线之间，胜利时隐藏。
+    this.endCauseText = makeText('', { size: 12.5, color: 0xffb3a6, weight: 'bold', anchor: 0.5, letterSpacing: 0.5 });
+    this.endCauseText.position.set(380, 126);
+    this.endCauseText.visible = false;
     const divider = new Graphics();
     drawDivider(divider, 380, 136, 480, COLORS.gold, 0.5);
-    panel.addChild(this.endTitle, this.endSubtitle, divider);
+    panel.addChild(this.endTitle, this.endSubtitle, this.endCauseText, divider);
 
     const labels = ['到达波次', '最终等级', '击杀怪物', '获得金币', '装备战力', '征战用时'];
     labels.forEach((label, index) => {
@@ -2329,8 +3657,9 @@ export class GameUI {
     this.endRecordText.position.set(380, 352);
     this.endScoreText = makeText('', { size: 14, color: COLORS.bone, anchor: 0.5 });
     this.endScoreText.position.set(380, 328);
-    this.endModifiersText = makeText('', { size: 12, color: COLORS.goldDim, anchor: 0.5 });
-    this.endModifiersText.position.set(380, 374);
+    // 摘要行改为顶部对齐并限宽换行：词缀 + 分项 PB 较长时自动折成两行，不再溢出 760 宽结算面板。
+    this.endModifiersText = makeText('', { size: 12, color: COLORS.goldDim, anchor: [0.5, 0], align: 'center', wrap: 700, lineHeight: 16 });
+    this.endModifiersText.position.set(380, 366);
     // 结算时新解锁的成就：放在属性统计与评分行之间的空白带中，避免与词缀行、新纪录徽标重叠。
     this.endAchievementText = makeText('', { size: 12, color: COLORS.goldBright, weight: 'bold', anchor: 0.5 });
     this.endAchievementText.position.set(380, 303);
@@ -2347,7 +3676,11 @@ export class GameUI {
     this.endStoryText.position.set(380, 392);
     this.endNewRecord = makeText('◆ 新的最佳战绩 ◆', { size: 15, color: COLORS.goldBright, weight: 'bold', anchor: 0.5, letterSpacing: 2 });
     this.endNewRecord.position.set(380, 462);
-    panel.addChild(this.endScoreText, this.endRecordText, this.endModifiersText, this.endAchievementText, this.endStoryText, this.endNewRecord);
+    // 搜打撤三栏结算区：位于词缀/摘要行下方、新纪录徽标上方，内容在 showEnd 中按结算视图重建。
+    // 三列结算列以 380 为水平中心（cx = 150 + index * 230），根容器不再额外偏移，避免整体右移 40px。
+    this.endExtractRoot.position.set(0, 392);
+    this.endExtractRoot.visible = false;
+    panel.addChild(this.endScoreText, this.endRecordText, this.endModifiersText, this.endAchievementText, this.endStoryText, this.endExtractRoot, this.endNewRecord);
 
     this.endPrimary = makeButton({ label: '再度启程', width: 292, height: 56, primary: true, fontSize: 21, subLabel: 'Enter', onClick: () => this.actions.onRestart() });
     this.endPrimary.view.position.set(80, 486);
@@ -2358,9 +3691,10 @@ export class GameUI {
   }
 
   // 显示标题页并刷新历史最佳战绩与本地挑战榜，按玩法口径展示进度并附带今日最佳与今日词缀。
-  showTitle(record: RecordData, runs: RunRecordEntry[] = [], daily: { date: string; runs: number; score: number } | null = null, dailyModifiers = ''): void {
+  showTitle(record: RecordData, runs: RunRecordEntry[] = [], daily: { date: string; runs: number; score: number } | null = null, dailyModifiers = '', assistInfo = ''): void {
     this.resetVisibility();
-    setText(this.titleDailyText, `今日词缀：${dailyModifiers || '无'}`);
+    const dailyLine = `今日词缀：${dailyModifiers || '无'}`;
+    setText(this.titleDailyText, assistInfo ? `${dailyLine}\n余烬援助：${assistInfo}` : dailyLine);
     // 预览模式为沙盒试玩：不展示历史战绩与挑战榜，改为提示战绩不会保存。
     if (this.previewMode) {
       setText(this.titleRecordText, '预览模式 · 战绩不会保存', 720);
@@ -2404,6 +3738,8 @@ export class GameUI {
     this.pauseRoot.visible = false;
     this.levelupRoot.visible = false;
     this.choiceRoot.visible = false;
+    this.gambleRoot.visible = false;
+    this.deckRoot.visible = false;
     this.inventoryRoot.visible = false;
     this.endRoot.visible = false;
     this.codexRoot.visible = false;
@@ -2444,22 +3780,36 @@ export class GameUI {
     this.pauseRoot.visible = true;
     const mode = this.config.rules.mode;
     const rules = this.config.rules;
+    // 暂停面板底部的说明行统一承载挑战词缀/评级与余烬援助状态，任意一项存在即可见。
+    const pauseInfoParts: string[] = [];
     if (mode === 'survival') {
       setText(this.pauseStatLabels[0], '已坚持');
       setText(this.pauseStats[0], formatTime(view.time));
     } else if (mode === 'bounty') {
-      setText(this.pauseStatLabels[0], '当前契约');
-      setText(this.pauseStats[0], `第 ${Math.min(view.wave, rules.bountyContracts)} / ${rules.bountyContracts} 份`);
+      if (rules.extraction?.enabled) {
+        // 搜打撤模式按突袭次数口径展示进度，与 HUD 与结算页保持一致。
+        const raidsToWin = Math.max(1, rules.extraction.raidsToWin);
+        setText(this.pauseStatLabels[0], '突袭进度');
+        setText(this.pauseStats[0], `第 ${Math.min(view.wave, raidsToWin)} / ${raidsToWin} 次`);
+      } else {
+        setText(this.pauseStatLabels[0], '当前契约');
+        setText(this.pauseStats[0], `第 ${Math.min(view.wave, rules.bountyContracts)} / ${rules.bountyContracts} 份`);
+      }
     } else if (mode === 'challenge') {
       setText(this.pauseStatLabels[0], '挑战剩余');
       setText(this.pauseStats[0], formatCountdown(view.challengeLeft ?? 0));
       // 暂停面板补充展示当前生效词缀与按剩余时间估算的评级，弥补 HUD 首领战与可读宽度限制下缺失的信息。
       const mods = view.challengeModifiers ?? formatModifierList(rules.challengeModifierIds);
-      const rankDef = getChallengeRankDef(evaluateChallengeRank((view.challengeLeft ?? 0) / Math.max(1, rules.challengeSeconds)));
-      const info = [mods ? `词缀：${mods}` : '无附加词缀'];
-      if (rankDef) info.push(`当前评级 ${rankDef.key} 级`);
-      setText(this.pauseModifiersText, info.join('  ·  '), 460);
-      this.pauseModifiersText.visible = true;
+      const cs = rules.challengeScore;
+      const compositeMode = cs.enabled && cs.mode === 'composite';
+      const rankDef = compositeMode
+        ? undefined
+        : getChallengeRankDef(evaluateChallengeRank((view.challengeLeft ?? 0) / Math.max(1, rules.challengeSeconds)));
+      // 综合评分模式下评级取决于时间/生存/连击/无伤四项，不再用剩余时间单独估算当前评级。
+      // 提示信息放在词缀串之前，避免词缀达到 7 条以上时尾部截断丢失评分/评级提示。
+      const hint = compositeMode ? '综合评分中（时/生/连/伤）' : rankDef ? `当前评级 ${rankDef.key} 级` : '';
+      const info = [hint, mods ? `词缀：${mods}` : '无附加词缀'].filter(Boolean);
+      pauseInfoParts.push(info.join('  ·  '));
     } else if (mode === 'endless') {
       setText(this.pauseStatLabels[0], '无尽波次');
       setText(this.pauseStats[0], `第 ${view.wave} 波`);
@@ -2470,8 +3820,11 @@ export class GameUI {
       );
       setText(this.pauseStats[0], `第 ${view.wave} / ${this.config.waves.length} 波`);
     }
-    // 词缀与评级说明行仅挑战模式显示，其余玩法在切换至此状态时隐藏。
-    this.pauseModifiersText.visible = mode === 'challenge';
+    // 词缀与评级说明行仅挑战模式显示，其余玩法在切换至此状态时隐藏；余烬援助生效时与挑战说明并列展示。
+    if (view.assistText) pauseInfoParts.push(view.assistText);
+    if (view.markText) pauseInfoParts.push(view.markText);
+    setText(this.pauseModifiersText, pauseInfoParts.join('  ·  '), 500);
+    this.pauseModifiersText.visible = pauseInfoParts.length > 0;
     const rest = [`Lv.${view.level}`, formatNumber(view.kills), formatNumber(view.gold), formatNumber(view.power), formatTime(view.time)];
     rest.forEach((value, index) => setText(this.pauseStats[index + 1], value));
     this.pauseMuted = view.muted;
@@ -2498,6 +3851,9 @@ export class GameUI {
     const endSubText = timeout ? '倒计时归零，未在时限内清空全部波次' : view.victory ? meta.victorySub : meta.defeatSub;
     setText(this.endSubtitle, endSubText);
     this.endSubtitle.style.fontSize = Array.from(endSubText).length > 36 ? 12 : 15;
+    const causeText = !view.victory && view.defeatReason ? `败因：${view.defeatReason}` : '';
+    setText(this.endCauseText, causeText, 660);
+    this.endCauseText.visible = causeText.length > 0;
     const mode = this.config.rules.mode;
     const rules = this.config.rules;
     let firstLabel = '到达波次';
@@ -2505,6 +3861,12 @@ export class GameUI {
     if (mode === 'survival') {
       firstLabel = '生存时长';
       firstValue = formatTime(view.time);
+    } else if (mode === 'bounty' && rules.extraction?.enabled) {
+      // 搜打撤：首项统计改为成功撤离次数；关闭规则组时仍显示旧的完成契约口径。
+      firstLabel = '成功撤离';
+      const total = view.extractionTotal ?? rules.extraction.raidsToWin;
+      const done = view.extractionDone ?? (view.victory ? total : 0);
+      firstValue = `${done} / ${total}`;
     } else if (mode === 'bounty') {
       firstLabel = '完成契约';
       const done = view.victory ? rules.bountyContracts : clamp(view.wave - 1, 0, rules.bountyContracts);
@@ -2530,14 +3892,26 @@ export class GameUI {
     } else if (mode === 'endless') {
       firstLabel = '坚持波次';
       firstValue = `第 ${view.wave} 波`;
+    } else if (mode === 'deck') {
+      // 牌组：首项统计为攀登层数（通关为总层数 / 总层数，失败为倒下所在层）。
+      firstLabel = '攀登层数';
+      const deckTotal = Math.max(1, Math.round(rules.deck.floors));
+      firstValue = view.victory ? `${deckTotal} / ${deckTotal}` : `第 ${Math.min(view.wave, deckTotal)} / ${deckTotal} 层`;
     }
-    setText(this.endStatLabels[0], firstLabel);
+    // 牌组模式把「最终等级 / 击杀 / 装备战力」换成牌组张数 / 战斗胜场 / 遗物层数，其余玩法恢复默认列名。
+    const deckMode = mode === 'deck';
+    const statLabels = deckMode
+      ? [firstLabel, '牌组张数', '战斗胜场', '获得金币', '遗物层数', '征战用时']
+      : [firstLabel, '最终等级', '击杀怪物', '获得金币', '装备战力', '征战用时'];
+    statLabels.forEach((label, index) => {
+      if (this.endStatLabels[index]) setText(this.endStatLabels[index], label);
+    });
     const values = [
       firstValue,
-      `Lv.${view.level}`,
+      deckMode ? `${view.deckSize ?? 0} 张` : `Lv.${view.level}`,
       formatNumber(view.kills),
       formatNumber(view.gold),
-      formatNumber(view.power),
+      deckMode ? `${view.deckRelics ?? 0} 层` : formatNumber(view.power),
       formatTime(view.time),
     ];
     values.forEach((value, index) => setText(this.endStats[index], value));
@@ -2567,25 +3941,98 @@ export class GameUI {
     let rankColor: number | undefined;
     if (mode === 'challenge') {
       const rankDef = view.victory ? getChallengeRankDef(view.challengeRank ?? 0) : undefined;
-      rankColor = rankDef?.color ?? 0xff8a7a;
       if (rankDef) {
+        rankColor = rankDef.color;
         modifierParts.push(`挑战评级 ${rankDef.key} 级（${rankDef.name}） · 剩余 ${formatCountdown(view.challengeRemaining ?? 0)}`);
+      } else if (view.victory && view.challengeRankKey === 'D') {
+        // 综合评分 D 档同样属于通关：展示 D 级未达标与剩余时间，不再套用「角色倒下 · 未获得评级」。
+        rankColor = 0x9aa7bd;
+        modifierParts.push(`挑战评级 D 级（未达标） · 剩余 ${formatCountdown(view.challengeRemaining ?? 0)}`);
+      } else if (!view.victory && view.challengeScore) {
+        // 未通关失败：展示综合评分总分、封顶后的评级与四项分项，让 failRankCap 封顶结果可见。
+        const bd = view.challengeScore;
+        rankColor = bd.rankColor;
+        modifierParts.push(
+          `综合评分 ${bd.total.toFixed(1)} · 评级 ${bd.rankKey} 级${bd.capped ? '（未通关封顶）' : `（${bd.rankName}）`} · 时间 ${bd.time.score} / 生存 ${bd.survival.score} / 连击 ${bd.combo.score} / 无伤 ${bd.noHit.score}`,
+        );
+        modifierParts.push(`${timeout ? '倒计时归零' : '角色倒下'} · 未通关`);
       } else {
+        rankColor = 0xff8a7a;
         modifierParts.push(`${timeout ? '倒计时归零' : '角色倒下'} · 未获得评级`);
       }
+      // 分项 PB：开启「记录分项 PB」且通关后展示历史各分项最高得分。
+      if (view.challengePb) {
+        const pb = view.challengePb;
+        modifierParts.push(`分项 PB：总分 ${pb.total}（时间 ${pb.time} / 生存 ${pb.survival} / 连击 ${pb.combo} / 无伤 ${pb.noHit}）`);
+      }
     }
-    const modifiersLine = modifierParts.join('  ·  ');
+    const extractionView = view.extraction;
+    // 赌坊：摘要行并入牌局手数、净收益与最终倍率；牌组：摘要行并入攀登层数、胜场、金币与牌组张数。
+    if (view.gambleSummary) modifierParts.push(view.gambleSummary);
+    if (view.deckSummary) modifierParts.push(view.deckSummary);
+    // 余烬援助与失败建议：帮助连续失败或卡关的玩家明确下一局改进方向。
+    if (view.assistSummary) modifierParts.push(view.assistSummary);
+    if (view.markSummary) modifierParts.push(view.markSummary);
+    // 搜打撤结算下方固定显示三栏明细，失败建议改由撤离摘要与三栏承载，避免摘要折行挤压三栏空间。
+    if (!view.victory && view.defeatTip && !extractionView) modifierParts.push(`建议：${view.defeatTip}`);
+    // 搜打撤：词缀行位置改为显示本次撤离/阵亡摘要，并在下方三栏列出带出、流失与保留。
+    const modifiersLine = (extractionView ? [extractionView.summary, ...modifierParts] : modifierParts).filter(Boolean).join('  ·  ');
     this.endModifiersText.text = modifiersLine;
-    // 挑战结果行使用评级色或失败红，提高与暗色面板的对比度；其他玩法保留原暗金色。
-    this.endModifiersText.style.fill = hex(mode === 'challenge' ? (rankColor ?? COLORS.goldDim) : COLORS.goldDim);
+    // 挑战结果行使用评级色或失败红，提高与暗色面板的对比度；搜打撤成功用青绿，其他玩法保留原暗金色。
+    const modifiersColor =
+      mode === 'challenge'
+        ? (rankColor ?? COLORS.goldDim)
+        : extractionView
+          ? (extractionView.outcome === 'extracted' ? 0x5fe3a0 : 0xff8a7a)
+          : COLORS.goldDim;
+    this.endModifiersText.style.fill = hex(modifiersColor);
     this.endModifiersText.visible = modifiersLine.length > 0;
+    // 重建搜打撤三栏结算区；非搜打撤局清空并隐藏，避免残留上一局内容。
+    this.endExtractRoot.removeChildren().forEach((child) => child.destroy({ children: true }));
+    this.endExtractRoot.visible = false;
+    let extractBodyHeight = 0;
+    if (extractionView) {
+      extractionView.columns.forEach((column, index) => {
+        const cx = 150 + index * 230;
+        const header = makeText(column.title, { size: 13, font: 'display', weight: 'bold', color: column.color, anchor: 0.5, letterSpacing: 2 });
+        header.position.set(cx, 0);
+        const body = makeText(column.lines.join('\n'), {
+          size: 11.5,
+          color: COLORS.bone,
+          anchor: [0.5, 0],
+          align: 'center',
+          wrap: 208,
+          lineHeight: 16,
+        });
+        body.position.set(cx, 15);
+        this.endExtractRoot.addChild(header, body);
+        extractBodyHeight = Math.max(extractBodyHeight, 15 + body.height);
+      });
+      this.endExtractRoot.visible = true;
+    }
     // 结算时新解锁的成就：列出名称，避免只在战斗状态播报而在结算页缺失。
     const achLine = view.newAchievements?.length ? `新成就：${view.newAchievements.map((item) => item.name).join('、')}` : '';
     setText(this.endAchievementText, achLine, 700);
     this.endAchievementText.visible = achLine.length > 0;
-    const endingText = view.ending ?? '';
-    // 结局文案可含多行：按新纪录徽标是否显示限制总高度，超出时缩小字号或截断，避免压住徽标与按钮。
-    const storyMaxHeight = this.endNewRecord.visible ? 60 : 88;
+    // 摘要行折行后其底边可能下探：搜打撤三栏与故事文案按摘要底边动态下移，避免互相重叠。
+    const modifierBottom = this.endModifiersText.visible ? 366 + this.endModifiersText.height + 8 : 392;
+    this.endExtractRoot.position.y = Math.max(392, modifierBottom + 4);
+    if (extractionView) {
+      const columnsBottom = this.endExtractRoot.position.y + extractBodyHeight;
+      const recordY = Math.max(462, columnsBottom + 12);
+      this.endNewRecord.position.y = Math.min(474, recordY);
+      // 摘要折行把三栏推低后，若剩余空间不足以容纳新纪录徽标则隐藏，避免压住三栏明细或底部按钮。
+      if (recordY > 474) this.endNewRecord.visible = false;
+    } else {
+      this.endNewRecord.position.y = 462;
+    }
+    this.endStoryText.position.y = Math.max(392, modifierBottom);
+    // 搜打撤结算占用故事文案区域，此时不再显示结局文案。
+    const endingText = extractionView ? '' : (view.ending ?? '');
+    // 结局文案可含多行：按剩余可用高度限制总高度，超出时缩小字号或截断，避免压住徽标与按钮。
+    const storyBaseMax = this.endNewRecord.visible ? 60 : 88;
+    const storyAvailable = Math.max(20, (this.endNewRecord.visible ? 456 : 478) - this.endStoryText.position.y);
+    const storyMaxHeight = Math.min(storyBaseMax, storyAvailable);
     if (endingText.length > 0) {
       fitTextHeight(this.endStoryText, endingText, storyMaxHeight, 14, 20, 11);
     } else {
@@ -2595,7 +4042,7 @@ export class GameUI {
       this.endStoryText.text = '';
     }
     this.endStoryText.visible = endingText.length > 0;
-    const primaryLabel = view.victory ? '再度启程' : '再次挑战';
+    const primaryLabel = view.victory ? '再度启程' : '一键重试';
     if (this.endPrimaryLabel !== primaryLabel) {
       this.endPrimaryLabel = primaryLabel;
       this.endPrimary.setLabel(primaryLabel);
@@ -2669,6 +4116,10 @@ export class GameUI {
     this.lowHpFill = 0;
     this.levelupRoot.visible = false;
     this.choiceRoot.visible = false;
+    this.gambleRoot.visible = false;
+    this.gamblePick = null;
+    this.deckRoot.visible = false;
+    this.deckPick = null;
     this.inventoryRoot.visible = false;
     this.pauseRoot.visible = false;
     this.endRoot.visible = false;
@@ -2687,8 +4138,17 @@ export class GameUI {
     setText(this.goldText, formatNumber(state.gold));
     setText(this.killText, formatNumber(state.kills));
     setText(this.timerText, `用时 ${formatTime(state.time)}`);
-    setText(this.seedText, `${state.seedText} · 点击复制`);
-    this.seedText.tint = state.dailyChallenge ? COLORS.goldBright : COLORS.muted;
+    const assistTag = (state.assistLevel ?? 0) > 0 ? ` · 援助 Lv.${state.assistLevel}` : '';
+    const markTag = (state.emberMarkLevel ?? 0) > 0 ? ` · 印记 Lv.${state.emberMarkLevel}` : '';
+    setText(this.seedText, `${state.seedText}${assistTag}${markTag} · 点击复制`);
+    this.seedText.tint = state.dailyChallenge
+      ? COLORS.goldBright
+      : (state.assistLevel ?? 0) > 0 || (state.emberMarkLevel ?? 0) > 0
+        ? COLORS.gold
+        : COLORS.muted;
+    const coachLine = state.coachTip ? `引导 · ${state.coachTip}` : '';
+    setText(this.coachText, coachLine);
+    this.coachText.visible = coachLine.length > 0;
     this.soundBtn.setLabel(state.muted ? '音效 关' : '音效 开');
 
     const boss = state.boss;
@@ -2705,10 +4165,11 @@ export class GameUI {
       const roman = boss.phase >= 3 ? 'III' : boss.phase === 2 ? 'II' : 'I';
       setText(this.bossHpText, `${formatNumber(Math.max(0, boss.hp))} / ${formatNumber(boss.maxHp)}`);
       this.bossFill.scale.x = clamp(boss.hp / Math.max(1, boss.maxHp), 0.001, 1);
-      // 首领血条占据目标面板位置时，为守护核心、首领连战、挑战与无尽模式保留紧凑的目标进度信息。
+      // 首领血条占据目标面板位置时，为所有提供紧凑目标文本的玩法保留紧凑进度信息，
+      // 避免标准/命运之门等玩法在首领战期间隐藏目标行导致狂暴继承等关键状态不可见。
       const bossMode = this.config.rules.mode;
       let objectiveWidth = 0;
-      if (bossMode === 'defense' || bossMode === 'bossrush' || bossMode === 'challenge' || bossMode === 'endless') {
+      if (state.objectiveCompact || bossMode === 'defense' || bossMode === 'bossrush' || bossMode === 'challenge' || bossMode === 'endless' || bossMode === 'bounty') {
         const title = state.objectiveTitle ?? `第 ${state.wave} / ${state.totalWaves} 波`;
         const sub = state.objectiveSub ?? '';
         // 优先使用玩法提供的紧凑目标文本，避免长副标题在首领血条旁被截断。
@@ -2740,11 +4201,13 @@ export class GameUI {
       this.waveSub.tint = objectiveColor === COLORS.crimson ? 0xffb7ad : 0xffffff;
       if (state.objectiveTitle) {
         setText(this.waveTitle, state.objectiveTitle, 330);
-        setText(this.waveSub, state.objectiveSub ?? '', 330);
+        // 休整期存在下一波预告时优先写入副标题，避免 buildObjective 恒返回标题导致预告在运行期永不显示。
+        setText(this.waveSub, state.wavePreview ? `下一波预告 · ${state.wavePreview}` : state.objectiveSub ?? '', 330);
         this.waveFill.scale.x = clamp(state.objectiveRatio ?? 0.001, 0.001, 1);
       } else {
         setText(this.waveTitle, `第 ${state.wave} / ${state.totalWaves} 波`, 330);
-        setText(this.waveSub, `${state.theme} · 残余 ${state.remaining}`, 330);
+        // 波次预告（塔防下一波构成、节奏试炼下一阶段提示等）优先展示在副标题，没有预告时回退到主题与残余数。
+        setText(this.waveSub, state.wavePreview ? `下一波预告 · ${state.wavePreview}` : `${state.theme} · 残余 ${state.remaining}`, 330);
         const ratio = state.waveTotal > 0 ? 1 - state.remaining / state.waveTotal : 0;
         this.waveFill.scale.x = clamp(ratio, 0.001, 1);
       }
@@ -2790,6 +4253,7 @@ export class GameUI {
 
     const low = state.hp / Math.max(1, state.maxHp) < 0.3 ? (this.reducedMotion ? 0.42 : 0.5 + 0.5 * Math.sin(this.elapsed * 7)) : 0;
     this.lowHpFill = low;
+    this.updateSlotOverlay(state.slot ?? null);
   }
 
   // 显示当前恩赐构筑提示，列出恩赐名称、层数与效果说明。

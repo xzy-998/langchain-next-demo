@@ -1,7 +1,16 @@
 import type { GameConfig, SpawnType, WaveEntry } from './types.ts';
 import { createDefaultGameConfig, isValidGameId, normalizeGameConfig } from './schema.ts';
+import { DECK_CARDS } from './deck-content.ts';
+import {
+  RULE_CROSS_CHECKS,
+  RULE_GROUPS,
+  autoFixRuleGroups,
+  isRuleBoonKey,
+  validateRuleGroups,
+  type RuleIssueSink,
+} from './rule-meta.ts';
 
-export type ValidationSection = 'meta' | 'rules' | 'player' | 'scaling' | 'enemies' | 'bosses' | 'waves' | 'boons' | 'loot';
+export type ValidationSection = 'meta' | 'rules' | 'player' | 'scaling' | 'enemies' | 'bosses' | 'waves' | 'boons' | 'loot' | 'deck';
 
 export type ValidationSeverity = 'error' | 'warn';
 
@@ -9,6 +18,8 @@ export interface ConfigIssue {
   section: ValidationSection;
   severity: ValidationSeverity;
   message: string;
+  /** 可选的字段路径（如 `rules.tower.spotCount`），供编辑器定位与测试断言使用。 */
+  path?: string;
 }
 
 // 汇总校验结果中的错误与提醒数量，供面板徽标和状态样式使用。
@@ -25,8 +36,10 @@ export function summarizeIssues(issues: ConfigIssue[]): { errors: number; warnin
 // 对当前草稿做语义体检：在数值裁剪之外检查会导致玩法无法推进或体验异常的配置组合。
 export function validateGameConfig(config: GameConfig): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
-  const add = (section: ValidationSection, severity: ValidationSeverity, message: string): void => {
-    issues.push({ section, severity, message });
+  const add = (section: ValidationSection, severity: ValidationSeverity, message: string, path?: string): void => {
+    const issue: ConfigIssue = { section, severity, message };
+    if (path) issue.path = path;
+    issues.push(issue);
   };
 
   if (!isValidGameId(config.meta.id)) {
@@ -160,7 +173,33 @@ export function validateGameConfig(config: GameConfig): ConfigIssue[] {
   ) {
     if (rules.altarInterval < 2) add('rules', 'error', '余烬祭坛间隔至少需要 2 波。');
   }
+
+  // v6 规则组校验：仅检查 enabled 的组，字段范围/枚举/列表由元数据自动生成，跨字段由 RULE_CROSS_CHECKS 提供。
+  const addRuleIssue: RuleIssueSink = (severity, message, path) => {
+    const fullPath = path ? (path.startsWith('rules.') ? path : `rules.${path}`) : undefined;
+    add('rules', severity, message, fullPath);
+  };
+  validateRuleGroups(rules, addRuleIssue);
+  const ruleRecord = rules as unknown as Record<string, Record<string, unknown> | undefined>;
+  for (const meta of RULE_GROUPS) {
+    const groupValue = ruleRecord[meta.id];
+    if (!groupValue || groupValue.enabled !== true) continue;
+    if (!meta.modes.includes(rules.mode)) {
+      add('rules', 'warn', `规则组「${meta.name}」已启用，但当前玩法「${rules.mode}」不会让它生效。`, `rules.${meta.id}.enabled`);
+    }
+  }
+  for (const item of RULE_CROSS_CHECKS) {
+    const groupValue = ruleRecord[item.group];
+    if (!groupValue || groupValue.enabled !== true) continue;
+    const message = item.check(rules, config);
+    if (message) {
+      const groupName = RULE_GROUPS.find((group) => group.id === item.group)?.name ?? item.group;
+      add('rules', item.severity, `【${groupName}】${message}`, `rules.${item.group}`);
+    }
+  }
+
   if (config.boons.length === 0) add('boons', 'warn', '恩赐池为空，升级时不会提供构筑选项。');
+  if (config.boons.length > 40) add('boons', 'warn', `恩赐池共 ${config.boons.length} 项，超过 40 项上限，保存与导出时只会保留前 40 项。`);
   const boonIds = new Set<string>();
   for (const boon of config.boons) {
     if (!boon.id.trim()) add('boons', 'error', '存在未填写编号的恩赐。');
@@ -168,6 +207,26 @@ export function validateGameConfig(config: GameConfig): ConfigIssue[] {
     boonIds.add(boon.id);
     if (!boon.name.trim()) add('boons', 'error', `恩赐「${boon.id || '未命名'}」缺少名称。`);
     if (boon.maxStacks < 1) add('boons', 'error', `恩赐「${boon.name || boon.id}」的可叠加层数必须至少为 1。`);
+    if (boon.effect.kind === 'rule' && !isRuleBoonKey(boon.effect.key)) {
+      add('boons', 'error', `恩赐「${boon.name || boon.id}」的规则效果键「${String(boon.effect.key)}」不在支持的规则键列表中。`);
+    }
+    for (const extra of boon.extraEffects ?? []) {
+      if (extra.kind === 'rule' && !isRuleBoonKey(extra.key)) {
+        add('boons', 'error', `恩赐「${boon.name || boon.id}」的附加效果键「${String(extra.key)}」不在支持的规则键列表中。`);
+      }
+    }
+  }
+  // 共鸣恩赐的前置恩赐必须都在恩赐池中（放在第二遍以支持任意声明顺序）。
+  for (const boon of config.boons) {
+    if (!boon.requires) continue;
+    const [first, second] = boon.requires;
+    if (!first || !second || first === second) {
+      add('boons', 'error', `共鸣恩赐「${boon.name || boon.id}」需要两个不同的前置恩赐编号。`);
+      continue;
+    }
+    for (const req of boon.requires) {
+      if (!boonIds.has(req)) add('boons', 'error', `共鸣恩赐「${boon.name || boon.id}」需要的前置恩赐「${req}」不在恩赐池中。`);
+    }
   }
 
   const loot = config.loot;
@@ -179,6 +238,62 @@ export function validateGameConfig(config: GameConfig): ConfigIssue[] {
   if (loot.bossItemCount < 1) add('loot', 'error', '首领掉落装备数量必须至少为 1。');
   for (const [slot, def] of Object.entries(loot.slots)) {
     if (def.names.length === 0) add('loot', 'error', `装备部位「${def.label || slot}」的名称池为空。`);
+  }
+
+  // 牌组内容校验：卡牌唯一性/数值、起始牌组引用、意图敌人与意图首领的完整性。
+  const deck = config.deck;
+  if (deck) {
+    const cardIds = new Set<string>();
+    for (const card of deck.cards) {
+      if (!card.id.trim()) add('deck', 'error', '存在未填写编号的卡牌。', 'deck.cards');
+      else if (cardIds.has(card.id)) add('deck', 'error', `卡牌编号「${card.id}」重复，请确保每张卡牌编号唯一。`, `deck.cards.${card.id}`);
+      cardIds.add(card.id);
+      if (!card.name.trim()) add('deck', 'error', `卡牌「${card.id || '未命名'}」缺少名称。`, `deck.cards.${card.id}`);
+      if (typeof card.cost === 'number' && (!Number.isInteger(card.cost) || card.cost < 0 || card.cost > 5)) {
+        add('deck', 'error', `卡牌「${card.name || card.id}」的费用需为 0–5 的整数或 X。`, `deck.cards.${card.id}`);
+      }
+      for (const [key, value] of Object.entries(card.values)) {
+        if (key === 'upgradeDelta' || typeof value !== 'number') continue;
+        if (!Number.isFinite(value) || value < 0) add('deck', 'error', `卡牌「${card.name || card.id}」的数值 ${key} 不能为负数。`, `deck.cards.${card.id}`);
+      }
+    }
+    for (const entry of deck.startingDeck) {
+      if (!cardIds.has(entry.cardId)) add('deck', 'error', `起始牌组引用了不存在的卡牌「${entry.cardId}」。`, 'deck.startingDeck');
+      if (!Number.isInteger(entry.count) || entry.count < 1) add('deck', 'error', `起始牌组中「${entry.cardId}」的张数至少为 1。`, 'deck.startingDeck');
+    }
+    for (const enemy of deck.enemies) {
+      if (enemy.hp <= 0) add('deck', 'error', `牌组敌人「${enemy.name || enemy.id}」的生命必须大于 0。`, `deck.enemies.${enemy.id}`);
+      if (!Array.isArray(enemy.intents) || enemy.intents.length === 0) add('deck', 'error', `牌组敌人「${enemy.name || enemy.id}」至少需要 1 条意图。`, `deck.enemies.${enemy.id}`);
+    }
+    for (const boss of deck.bosses) {
+      if (boss.hp <= 0) add('deck', 'error', `牌组首领「${boss.name || boss.id}」的生命必须大于 0。`, `deck.bosses.${boss.id}`);
+      if (!Array.isArray(boss.phase1) || boss.phase1.length === 0) add('deck', 'error', `牌组首领「${boss.name || boss.id}」的阶段 1 至少需要 1 条意图。`, `deck.bosses.${boss.id}`);
+      if (!Array.isArray(boss.phase2) || boss.phase2.length === 0) add('deck', 'error', `牌组首领「${boss.name || boss.id}」的阶段 2 至少需要 1 条意图。`, `deck.bosses.${boss.id}`);
+      if (!(boss.phase2AtPct > 0 && boss.phase2AtPct < 1)) add('deck', 'error', `牌组首领「${boss.name || boss.id}」的阶段 2 触发血量需在 0–100% 之间。`, `deck.bosses.${boss.id}`);
+    }
+    // 防卡关：起始牌组必须至少有一张可打出的牌、一张可造成伤害的牌，且至少一张伤害牌费用不超过初始能量，
+    // 否则战斗要么无法出牌要么永远无法击杀敌人。
+    const startingDefs = deck.startingDeck
+      .filter((entry) => Number.isInteger(entry.count) && entry.count >= 1)
+      .map((entry) => ({ entry, card: deck.cards.find((item) => item.id === entry.cardId) }))
+      .filter((item): item is { entry: (typeof deck.startingDeck)[number]; card: NonNullable<typeof item.card> } => Boolean(item.card));
+    if (deck.startingDeck.length > 0 && startingDefs.length > 0) {
+      const energy = Math.max(1, Math.round(rules.deck.energy));
+      const activeStarters = startingDefs.filter(({ card }) => card.type !== 'status' && card.type !== 'curse');
+      const damageStarters = activeStarters.filter(({ card }) => (card.values.damage ?? 0) > 0 || (card.values.burn ?? 0) > 0);
+      const isPlayableAt = (card: (typeof activeStarters)[number]['card']): boolean => card.cost === 'X' || card.cost <= energy;
+      if (activeStarters.length === 0) {
+        add('deck', 'error', '起始牌组没有可打出的卡牌（全部为状态或诅咒牌），牌组战斗无法推进。', 'deck.startingDeck');
+      } else if (damageStarters.length === 0) {
+        add('deck', 'error', '起始牌组没有任何可以造成伤害的卡牌，牌组战斗将无法击杀敌人，请加入攻击牌。', 'deck.startingDeck');
+      } else if (!damageStarters.some(({ card }) => isPlayableAt(card))) {
+        const costs = damageStarters
+          .map(({ card }) => card.cost)
+          .filter((cost): cost is number => typeof cost === 'number' && Number.isFinite(cost));
+        const minCost = costs.length > 0 ? Math.min(...costs) : energy + 1;
+        add('deck', 'error', `起始牌组中的伤害牌费用都高于每回合 ${energy} 点能量（最低 ${minCost} 费），战斗无法打出伤害牌。`, 'deck.startingDeck');
+      }
+    }
   }
 
   return issues;
@@ -347,6 +462,8 @@ export function autoFixGameConfig(input: GameConfig): AutoFixResult {
     rules.endlessElitePerCycle = Math.min(3, Math.max(0, Math.round(rules.endlessElitePerCycle || 0)));
   }
   rules.altarInterval = Math.min(10, Math.max(2, Math.round(rules.altarInterval || 2)));
+  // v6 规则组自动修复：裁剪越界值、修正列表长度/升序/权重和，再执行跨字段修复。
+  autoFixRuleGroups(rules, config);
 
   if (config.boons.length === 0) {
     config.boons = defaults.boons.map((boon) => ({
@@ -389,10 +506,56 @@ export function autoFixGameConfig(input: GameConfig): AutoFixResult {
     }
   }
 
+  // 牌组防卡关修复：起始牌组缺少伤害牌时补入攻击牌，全部费用高于能量时抬高能量至最低可用费用。
+  if (config.rules.mode === 'deck' && config.rules.deck.enabled && config.deck) {
+    const deck = config.deck;
+    const starterCards = deck.startingDeck
+      .filter((entry) => entry.count >= 1)
+      .map((entry) => deck.cards.find((card) => card.id === entry.cardId))
+      .filter((card): card is NonNullable<typeof card> => Boolean(card && card.type !== 'status' && card.type !== 'curse'));
+    const lacksDamage = starterCards.length === 0 || !starterCards.some((card) => (card.values.damage ?? 0) > 0 || (card.values.burn ?? 0) > 0);
+    if (lacksDamage) {
+      let candidate = deck.cards.find(
+        (card) => card.type !== 'status' && card.type !== 'curse' && ((card.values.damage ?? 0) > 0 || (card.values.burn ?? 0) > 0),
+      );
+      if (!candidate) {
+        const fallback = DECK_CARDS.find((card) => card.id === 'strike');
+        if (fallback) {
+          candidate = JSON.parse(JSON.stringify(fallback)) as typeof fallback;
+          deck.cards.push(candidate);
+        }
+      }
+      if (candidate) {
+        const existing = deck.startingDeck.find((entry) => entry.cardId === candidate!.id);
+        if (existing) existing.count = Math.max(1, existing.count + 1);
+        else deck.startingDeck.push({ cardId: candidate.id, count: 2 });
+      }
+    }
+    // 再次读取修复后的起始牌组：若伤害牌费用高于能量，把能量抬到最低伤害牌费用，保证每回合能打出伤害。
+    const energy = Math.max(1, Math.round(config.rules.deck.energy));
+    let hasPlayableDamage = false;
+    let minDamageCost = Infinity;
+    for (const entry of deck.startingDeck) {
+      if (!(Number.isInteger(entry.count) && entry.count >= 1)) continue;
+      const card = deck.cards.find((item) => item.id === entry.cardId);
+      if (!card || card.type === 'status' || card.type === 'curse') continue;
+      if (!((card.values.damage ?? 0) > 0 || (card.values.burn ?? 0) > 0)) continue;
+      if (card.cost === 'X' || card.cost <= energy) {
+        hasPlayableDamage = true;
+      } else if (typeof card.cost === 'number' && Number.isFinite(card.cost)) {
+        minDamageCost = Math.min(minDamageCost, card.cost);
+      }
+    }
+    if (!hasPlayableDamage && Number.isFinite(minDamageCost)) {
+      config.rules.deck.energy = Math.min(10, Math.max(energy, minDamageCost));
+    }
+  }
+
   const normalized = normalizeGameConfig(config);
   const remaining = validateGameConfig(normalized);
   const afterSummary = summarizeIssues(remaining);
   const changed = JSON.stringify(normalized) !== JSON.stringify(input);
   const fixedErrors = Math.max(0, beforeSummary.errors - afterSummary.errors);
-  return { config: normalized, changed, fixed: changed ? Math.max(1, fixedErrors) : 0, remaining };
+  // 仅统计真正减少的错误数：只有归一化差异而无错误减少时不应显示为已修复。
+  return { config: normalized, changed, fixed: changed ? fixedErrors : 0, remaining };
 }

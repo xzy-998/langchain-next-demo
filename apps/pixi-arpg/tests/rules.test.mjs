@@ -49,7 +49,7 @@ const FEATURE_FLAGS = [
 test('默认配置为当前版本且特色开关默认全部开启', () => {
   const config = createDefaultGameConfig();
   assert.equal(config.version, CURRENT_GAME_VERSION);
-  assert.equal(CURRENT_GAME_VERSION, 5);
+  assert.equal(CURRENT_GAME_VERSION, 6);
   assert.equal(config.rules.combatStyle, 'ember');
   assert.equal(config.rules.obstacleCount, 3);
   assert.equal(config.rules.altarInterval, 4);
@@ -263,7 +263,7 @@ test('配置序列化与解析可完整往返', () => {
 });
 
 test('玩法类型与塔型枚举校验', () => {
-  assert.equal(GAMEPLAY_MODES.length, 10);
+  assert.equal(GAMEPLAY_MODES.length, 12);
   assert.equal(COMBAT_STYLES.length, 5);
   for (const mode of GAMEPLAY_MODES) {
     assert.equal(isGameplayMode(mode.id), true);
@@ -290,11 +290,13 @@ test('全部模板生成当前版本配置且玩法匹配', () => {
     if (template.mode !== 'any') {
       assert.equal(config.rules.mode, template.mode, `${template.id} 玩法应为 ${template.mode}`);
     }
-    // 不与波次/祭坛冲突的模板默认开启全部特色开关；护送与占点没有波次，选门与首领连战关闭祭坛。
+    // 不与波次/祭坛冲突的模板默认开启全部特色开关；护送、占点、生存与搜打撤没有波次，首领连战与沙漏试炼关闭波次事件。
     const waveFree = template.mode === 'escort' || template.mode === 'capture' || template.mode === 'survival' || template.mode === 'bounty';
+    const noWaveEvents = waveFree || template.id === 'twinboss' || template.id === 'gate' || template.id === 'bossrush' || template.id === 'challenge';
+    const noAltar = waveFree || template.id === 'gate' || template.id === 'twinboss' || template.id === 'bossrush' || template.id === 'challenge' || template.id === 'cursetrial';
     for (const flag of FEATURE_FLAGS) {
-      if (flag === 'waveEventsEnabled' && (waveFree || template.id === 'twinboss' || template.id === 'gate')) continue;
-      if (flag === 'altarEnabled' && (template.id === 'gate' || template.id === 'twinboss' || waveFree)) continue;
+      if (flag === 'waveEventsEnabled' && noWaveEvents) continue;
+      if (flag === 'altarEnabled' && noAltar) continue;
       assert.equal(config.rules[flag], true, `${template.id} 的 ${flag} 默认应开启`);
     }
     if (template.id !== 'blank') {
@@ -395,9 +397,10 @@ test('无尽模板以八波为一轮循环，逐轮强化并轮换首领，恩�
   const endless = buildGameFromTemplate('endless', { id: 'endless-check', title: '无尽试炼' });
   assert.equal(endless.rules.mode, 'endless');
   assert.equal(endless.waves.length, 8);
-  assert.equal(endless.boons.length, 20);
-  assert.equal(new Set(endless.boons.map((boon) => boon.id)).size, 20);
-  assert.equal(new Set(endless.boons.map((boon) => boon.name)).size, 20);
+  assert.equal(endless.boons.length, 30);
+  assert.equal(new Set(endless.boons.map((boon) => boon.id)).size, 30);
+  assert.equal(new Set(endless.boons.map((boon) => boon.name)).size, 30);
+  assert.equal(endless.boons.filter((boon) => boon.exclusive === true).length, 6, '无尽模板含 6 枚专属恩赐');
   // 末波不编排首领，由轮换首领按轮次坐镇。
   assert.equal(endless.waves.every((wave) => !wave.entries.some((entry) => entry.type.startsWith('boss-'))), true);
 
