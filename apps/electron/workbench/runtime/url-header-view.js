@@ -39,6 +39,23 @@ function attachUrlHeader (window, pageUrl, webPreferences, onError) {
     pageView.setBounds({ x: 0, y: 40, width, height: Math.max(0, height - 40) })
     headerView.setBounds({ x: 0, y: 0, width, height: overlay ? height : Math.min(height, headerHeight) })
   }
+  // 读取业务页面在根视图中的原点，供嵌入式原生视图把页面内坐标换算成窗口坐标。
+  const getPageOrigin = () => {
+    const bounds = pageView.getBounds()
+    return { x: bounds.x, y: bounds.y }
+  }
+  // 将嵌入式原生视图插在业务页面之上、标题栏之下，保持标题栏弹层始终位于最上层。
+  const attachOverlayView = (view) => {
+    if (!view) return
+    const headerIndex = Array.from(rootView.children || []).indexOf(headerView)
+    if (headerIndex >= 0) rootView.addChildView(view, headerIndex)
+    else rootView.addChildView(view)
+  }
+  // 面板收起或页面切换时从根视图移除嵌入式原生视图，保留视图自身供下次挂载。
+  const detachOverlayView = (view) => {
+    if (!view) return
+    try { rootView.removeChildView(view) } catch {}
+  }
   // 仅允许标题栏请求展开更新弹窗或提示区域，限制普通提示高度。
   const onLayout = (event, layout) => {
     if (!isTrustedSender(event)) return
@@ -80,7 +97,7 @@ function attachUrlHeader (window, pageUrl, webPreferences, onError) {
     if (!pageContents.isDestroyed()) pageContents.close({ waitForBeforeUnload: false })
   }
   window.once('closed', cleanup)
-  return { isTrustedSender, loadHeaderPage }
+  return { isTrustedSender, loadHeaderPage, getPageOrigin, attachOverlayView, detachOverlayView }
 }
 
 module.exports = { attachUrlHeader }

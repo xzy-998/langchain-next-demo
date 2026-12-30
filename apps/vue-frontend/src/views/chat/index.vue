@@ -5,7 +5,6 @@ import { WarningFilled } from "@element-plus/icons-vue";
 import ChatTimeline from "../../components/chat/chat-timeline.vue";
 import ChatComposer from "../../components/chat/chat-composer.vue";
 import TurnActivity from "../../components/chat/turn-activity.vue";
-import TerminalPanel from "../../components/chat/terminal-panel.vue";
 import { useChatStore } from "../../stores/chat";
 
 const chat = useChatStore();
@@ -45,10 +44,13 @@ function onKey(event: KeyboardEvent) {
   } else if (meta && key === "o") {
     event.preventDefault();
     void chat.copyLast("full");
-  } else if (meta && key === "b") {
+  } else if (meta && key === "b" && !event.shiftKey) {
     event.preventDefault();
     chat.toggleInspector();
-  } else if (meta && key === "`") {
+  } else if (meta && event.shiftKey && key === "b") {
+    event.preventDefault();
+    void chat.toggleBrowserPanel();
+  } else if (meta && (key === "`" || event.code === "Backquote")) {
     event.preventDefault();
     chat.toggleTerminal();
   } else if (meta && event.shiftKey && key === "e") {
@@ -81,7 +83,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <button type="button" class="chip on" :disabled="chat.loading || chat.compacting" @click="chat.compactThread()">{{ chat.compacting ? "压缩中…" : "压缩上下文" }}</button>
     </div>
 
-    <!-- 消息区、实时改动进度、内置终端和底部输入区。 -->
+    <!-- 消息区、实时改动进度和底部输入区；终端与浏览器在右侧工具栏中展示。 -->
     <ChatTimeline />
     <!-- 移动类操作的 5 秒撤销条（归档等）。 -->
     <div v-if="chat.undoToast" class="undo-toast">
@@ -89,7 +91,6 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <button type="button" @click="chat.undoLastAction()">撤销</button>
     </div>
     <TurnActivity />
-    <TerminalPanel />
     <ChatComposer v-if="chat.thread.workflow?.status !== 'running'" />
   </section>
 </template>

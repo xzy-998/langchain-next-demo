@@ -7,6 +7,10 @@ const path = require('node:path')
 const PREFIX = 'enc:v1:'
 const KEY_FILE = 'secret.key'
 const keysByDirectory = new Map()
+// 敏感字段正常远小于该上限；超长内容拒绝加密并清理，避免 Base64 转换超过运行时的字符串长度上限。
+const MAX_SECRET_PLAINTEXT_LENGTH = 32 * 1024 * 1024
+const MAX_SECRET_STORED_LENGTH = 48 * 1024 * 1024
+const MAX_DECRYPT_LAYERS = 32
 
 // 字段名含 apikey/secret/token/password/credential/auth 即视为敏感（api-key 连字符变体也算）；
 // env/headers 这类专用于携带凭据的容器整体视为敏感；容器（如 apiKeys 映射）整体视为敏感。
@@ -37,14 +41,16 @@ function forgetKey (directory) {
 }
 
 function encryptValue (directory, plain) {
+  const text = String(plain)
+  if (text.length > MAX_SECRET_PLAINTEXT_LENGTH) throw new Error('敏感字段内容过长，无法加密保存')
   const iv = nodeCrypto.randomBytes(12)
   const cipher = nodeCrypto.createCipheriv('aes-256-gcm', loadKey(directory), iv)
-  const encrypted = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()])
+  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
   return `${PREFIX}${iv.toString('base64')}:${cipher.getAuthTag().toString('base64')}:${encrypted.toString('base64')}`
 }
 
-function decryptValue (directory, stored) {
-  if (typeof stored !== 'string' || !stored.startsWith(PREFIX)) return stored
+// 解密单层密文；参数缺失、密钥不匹配或内容损坏时返回空串。
+function decryptOnce (directory, stored) {
   try {
     const [ivPart, tagPart, dataPart] = stored.slice(PREFIX.length).split(':')
     if (!ivPart || !tagPart || !dataPart) return ''
@@ -55,6 +61,20 @@ function decryptValue (directory, stored) {
     // 密钥不匹配（如手动恢复旧目录）时不抛错，清空让用户重新填写。
     return ''
   }
+}
+
+// 兼容历史版本对未修改敏感字段的重复加密：逐层解出明文，超过上限或仍为密文时按损坏清空。
+function decryptValue (directory, stored) {
+  if (typeof stored !== 'string' || !stored.startsWith(PREFIX)) return stored
+  if (stored.length > MAX_SECRET_STORED_LENGTH) return ''
+  let current = stored
+  for (let depth = 0; depth < MAX_DECRYPT_LAYERS && current.startsWith(PREFIX); depth += 1) {
+    if (current.length > MAX_SECRET_STORED_LENGTH) return ''
+    const plain = decryptOnce(directory, current)
+    if (!plain) return ''
+    current = plain
+  }
+  return current.startsWith(PREFIX) ? '' : current
 }
 
 // 深遍历：命中敏感键名的字符串值被转换；敏感容器（对象/数组）内所有字符串叶子都被转换，其余原样保留（兼容旧明文数据）。

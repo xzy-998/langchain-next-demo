@@ -40,7 +40,7 @@ function buildTypeScript (index, text, submit) {
   return `(() => {
     const el = document.querySelector('[data-bx-idx="${Number(index)}"]');
     if (!el) return JSON.stringify({ error: '元素不存在或页面已变化，请重新 browser_snapshot' });
-    const value = JSON.parse(${literal});
+    const value = ${literal};
     el.focus();
     if (el.isContentEditable) {
       el.textContent = value;

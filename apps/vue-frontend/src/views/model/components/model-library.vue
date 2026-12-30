@@ -6,6 +6,7 @@ import { useChatStore } from "../../../stores/chat";
 import { createWorkflowId, useWorkflowStore } from "../../../stores/workflow";
 import { LLM_PROVIDERS, PROVIDER_GROUPS, findProvider, normalizeProviderBaseUrl } from "../../../lib/llm-catalog";
 import { maskSensitiveText } from "../../../lib/sensitive-words";
+import { MAX_MODEL_API_KEY_LENGTH } from "../../../lib/workflow-state";
 import type { ModelProfile, ModelProvider } from "../../../../../../src/workflows/workflow-types";
 
 const chat = useChatStore();
@@ -339,7 +340,7 @@ function subModelOptions(draft: ModelProvider | null): ModelProfile[] {
           <label>备注<el-input v-model="editing.remark" aria-label="供应商备注" placeholder="例如：公司专用账号" /></label>
         </div>
         <label class="field-block">官网链接<el-input v-model="editing.website" aria-label="官网链接" placeholder="https://platform.deepseek.com" /></label>
-        <label class="field-block">API Key<span class="required">*</span><el-input v-model="editing.apiKey" type="password" show-password autocomplete="off" aria-label="供应商 API Key" placeholder="保存后在本地加密保留" /></label>
+        <label class="field-block">API Key<span class="required">*</span><el-input v-model="editing.apiKey" type="password" show-password autocomplete="off" :maxlength="MAX_MODEL_API_KEY_LENGTH" aria-label="供应商 API Key" placeholder="保存后在本地加密保留" /></label>
         <label class="field-block">API 请求地址<span class="required">*</span><el-input v-model="editing.baseUrl" aria-label="API 请求地址" placeholder="https://api.deepseek.com/v1" @blur="normalizeDraftBaseUrl" /></label>
         <div class="conn-row">
           <button type="button" class="chip" :disabled="testLoading" @click="testConnection">

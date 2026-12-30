@@ -4,7 +4,23 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { registerChatCacheHandlers, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
 const { bindWorkbenchWindow, createChatWindowIpcHandler, createChatWindowIpcListener } = require('../workbench/ipc-guard')
-const { handleBrowserCommand, showBrowser } = require('./browser-driver')
+const {
+  activateBrowserTab,
+  closeBrowserTab,
+  configureBrowserHost,
+  disposeBrowser,
+  getBrowserState,
+  goBackBrowser,
+  goForwardBrowser,
+  handleBrowserCommand,
+  handleWindowClosed,
+  navigateBrowser,
+  newBrowserTab,
+  reloadBrowser,
+  setPanelBounds,
+  showBrowser,
+  stopBrowser
+} = require('./browser-driver')
 const { createElectronTerminalSession } = require('../workbench/electron-terminal-session')
 const { stopChatBackend } = require('./backend-lifecycle')
 const { DEEP_LINK_SCHEME, extractDeepLinkFromArgv, isChatDeepLink, normalizeChatDeepLink } = require('./deep-link')
@@ -161,6 +177,7 @@ async function openChatWindow () {
   window.on('closed', () => {
     deepLinkReadyWindows.delete(contentsId)
     if (mainWindow === window) mainWindow = null
+    handleWindowClosed()
     // 结束该窗口名下的终端会话。
     for (const [sessionId, ownerId] of [...terminalOwners]) {
       if (ownerId === contentsId) { terminalOwners.delete(sessionId); void terminalSession?.kill(sessionId) }
@@ -250,8 +267,51 @@ function startChatIpc () {
     const result = await dialog.showOpenDialog(requester, { title: String(title || '选择目录'), properties: ['openDirectory', 'createDirectory'] })
     return result.canceled ? '' : result.filePaths[0]
   }))
-  // 用户主动打开内置浏览器：可选传入地址，缺省回到 AI 上次浏览的页面。
+  // 用户主动打开内置浏览器右侧面板：可选传入地址，缺省回到 AI 上次浏览的页面。
+  configureBrowserHost({
+    getWindow,
+    // 安装版主窗口没有独立标题栏视图，面板原生视图直接叠加在窗口内容视图上。
+    addView: (view) => {
+      const window = getWindow()
+      if (!window) return
+      window.contentView.addChildView(view)
+    },
+    removeView: (view) => {
+      const window = getWindow()
+      if (!window) return
+      window.contentView.removeChildView(view)
+    },
+    getPageOrigin: () => ({ x: 0, y: 0 }),
+    // 页面内 Ctrl+L 等快捷键把焦点从原生视图归还给渲染层，地址栏才能接收键盘输入。
+    focusRenderer: () => {
+      const window = getWindow()
+      if (window && !window.isDestroyed()) window.webContents.focus()
+    },
+    notify: (payload) => {
+      const window = getWindow()
+      if (!window) return
+      window.webContents.send('chat-browser:event', payload)
+    }
+  })
   ipcMain.handle('chat-browser:open', createChatWindowIpcHandler(async (event, url) => showBrowser(url)))
+  // 地址栏导航、标签页管理与前进后退操作；与工具命令共用同一浏览器驱动。
+  ipcMain.handle('chat-browser:navigate', createChatWindowIpcHandler(async (event, url) => navigateBrowser(url)))
+  ipcMain.handle('chat-browser:new-tab', createChatWindowIpcHandler(async (event, url) => newBrowserTab(url)))
+  ipcMain.handle('chat-browser:activate-tab', createChatWindowIpcHandler(async (event, tabId) => activateBrowserTab(tabId)))
+  ipcMain.handle('chat-browser:close-tab', createChatWindowIpcHandler(async (event, tabId) => closeBrowserTab(tabId)))
+  ipcMain.handle('chat-browser:back', createChatWindowIpcHandler(async () => goBackBrowser()))
+  ipcMain.handle('chat-browser:forward', createChatWindowIpcHandler(async () => goForwardBrowser()))
+  ipcMain.handle('chat-browser:stop', createChatWindowIpcHandler(async () => stopBrowser()))
+  // 在系统默认浏览器中打开当前网页，仅放行 http/https 地址。
+  ipcMain.handle('chat-browser:external', createChatWindowIpcHandler(async (event, url) => {
+    const target = String(url || '').trim()
+    if (!/^https?:\/\//i.test(target)) throw new Error('只允许打开 http/https 页面')
+    await shell.openExternal(target)
+    return true
+  }))
+  ipcMain.handle('chat-browser:state', createChatWindowIpcHandler(() => getBrowserState()))
+  ipcMain.handle('chat-browser:reload', createChatWindowIpcHandler(() => reloadBrowser()))
+  ipcMain.on('chat-browser:bounds', createChatWindowIpcListener((_event, bounds) => setPanelBounds(bounds)))
   // 工具卡路径点击：在系统文件管理器中显示工作区文件。每次现读工作区根目录（后端持久化文件）并
   // 校验路径边界，只放行工作区内的路径；返回空字符串表示成功，否则为给用户的错误提示。
   ipcMain.handle('chat-window:reveal-file', createChatWindowIpcHandler((event, rawPath) => {
@@ -359,5 +419,5 @@ else {
     void stopChatBackend(backend).finally(() => { backendStopped = true; app.quit() })
   })
   // 应用退出后结束内置后端并清理托盘，避免保留监听端口。
-  app.on('will-quit', () => { quitting = true; backend?.kill(); tray?.destroy() })
+  app.on('will-quit', () => { quitting = true; disposeBrowser(); backend?.kill(); tray?.destroy() })
 }

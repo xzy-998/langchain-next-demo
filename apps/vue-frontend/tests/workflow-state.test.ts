@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../src/lib/workflow-state.ts";
+import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion, sanitizeStoredApiKey, isValidModelApiKey, MAX_MODEL_API_KEY_LENGTH } from "../src/lib/workflow-state.ts";
 import type { Thread } from "../src/lib/chat-types.ts";
 import type { WorkflowTask } from "../../../src/workflows/workflow-types.ts";
 
@@ -76,4 +76,14 @@ thread.workflow!.gitCommands = [{ id: "git-operation", command: "status --short"
 assert.equal(interruptWorkflow(thread, "连接中断"), true);
 assert.equal(thread.workflow!.gitCommands[0].status, "interrupted");
 assert.equal(thread.workflow!.gitCommands[0].exitCode, undefined);
+// 模型密钥清理与长度校验：合法值原样保留，超长或残留密文前缀的损坏值清空，保存前拦截超长输入。
+assert.equal(sanitizeStoredApiKey("saved-model-key"), "saved-model-key");
+assert.equal(sanitizeStoredApiKey(` ${"k".repeat(MAX_MODEL_API_KEY_LENGTH)} `), ` ${"k".repeat(MAX_MODEL_API_KEY_LENGTH)} `);
+assert.equal(sanitizeStoredApiKey("k".repeat(MAX_MODEL_API_KEY_LENGTH + 1)), "");
+assert.equal(sanitizeStoredApiKey("enc:v1:iv:tag:data"), "");
+assert.equal(sanitizeStoredApiKey(123), "");
+assert.equal(isValidModelApiKey("saved-model-key"), true);
+assert.equal(isValidModelApiKey("k".repeat(MAX_MODEL_API_KEY_LENGTH)), true);
+assert.equal(isValidModelApiKey("k".repeat(MAX_MODEL_API_KEY_LENGTH + 1)), false);
+assert.equal(isValidModelApiKey(undefined), false);
 console.log("ok 本地模型密钥恢复、运行快照排除密钥、流式产物、审批更新与重启中断");

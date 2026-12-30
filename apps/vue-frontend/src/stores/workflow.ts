@@ -6,7 +6,7 @@ import { getChatCache } from "../lib/chat-cache";
 import { isDevFileStorageEnabled, readDevModelConfig, writeDevModelConfig, type DevWorkflowConfig } from "../lib/dev-storage";
 import { normalizeProviderBaseUrl } from "../lib/llm-catalog";
 import { isTransientConnectionError, readSse } from "../lib/sse";
-import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion } from "../lib/workflow-state";
+import { applyWorkflowEvent, createWorkflowState, interruptWorkflow, workflowConfigSnapshot, workflowDiscussion, sanitizeStoredApiKey, isValidModelApiKey, MAX_MODEL_API_KEY_LENGTH } from "../lib/workflow-state";
 import { addWorkflowReviewNote, setWorkflowReviewNoteStatus } from "../lib/workflow-review";
 import type { Thread } from "../lib/chat-types";
 import type { BranchWorkspaceTarget } from "../../../../src/workspaces/workspace-types";
@@ -36,18 +36,19 @@ function initialRoles(): WorkflowRole[] {
 
 // 旧版扁平 models + apiKeys 一次性迁移为按「地址+密钥」分组的供应商；模型 id 原样保留，角色绑定不失效。
 function migrateLegacyProviders(saved: { providers?: ModelProvider[]; models?: ModelProfile[]; apiKeys?: Record<string, string> }): ModelProvider[] {
-  if (Array.isArray(saved.providers)) return saved.providers;
+  if (Array.isArray(saved.providers)) return saved.providers.map((provider) => ({ ...provider, apiKey: sanitizeStoredApiKey(provider.apiKey) }));
   const legacy: ModelProfile[] = Array.isArray(saved.models) ? saved.models : [];
   if (!legacy.length) return [];
   const keys: Record<string, string> = saved.apiKeys || {};
   const groups = new Map<string, ModelProvider>();
   for (const model of legacy) {
-    const groupKey = `${model.baseUrl}::${keys[model.id] || ""}`;
+    const key = sanitizeStoredApiKey(keys[model.id] || "");
+    const groupKey = `${model.baseUrl}::${key}`;
     let provider = groups.get(groupKey);
     if (!provider) {
       let host = "";
       try { host = new URL(model.baseUrl).hostname; } catch { /* 非法地址按原样分组 */ }
-      provider = { id: createWorkflowId(), name: host || "现有配置", remark: "由旧版模型列表迁移", website: "", apiKey: keys[model.id] || "", baseUrl: model.baseUrl, presetId: "", models: [], subModelId: "", subEffort: "" };
+      provider = { id: createWorkflowId(), name: host || "现有配置", remark: "由旧版模型列表迁移", website: "", apiKey: key, baseUrl: model.baseUrl, presetId: "", models: [], subModelId: "", subEffort: "" };
       groups.set(groupKey, provider);
     }
     provider.models.push(model);
@@ -215,6 +216,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
     if (!provider.baseUrl.trim()) return "请填写 API 请求地址";
     const baseUrl = normalizeProviderBaseUrl(provider.baseUrl);
     try { if (!["http:", "https:"].includes(new URL(baseUrl).protocol)) return "接口地址必须使用 HTTP 或 HTTPS"; } catch { return "接口地址格式不正确"; }
+    if (!isValidModelApiKey(provider.apiKey)) return `API Key 长度不能超过 ${MAX_MODEL_API_KEY_LENGTH} 个字符`;
     const previous = providers.value.find((item) => item.id === provider.id);
     const value: ModelProvider = { ...provider, name: provider.name.trim(), baseUrl, apiKey: provider.apiKey.trim(), website: provider.website.trim(), remark: provider.remark.trim(), models: provider.models.map((model) => ({ ...model, baseUrl: normalizeProviderBaseUrl(model.baseUrl || baseUrl) })) };
     providers.value = providers.value.some((item) => item.id === value.id)
@@ -252,6 +254,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
     const provider = providers.value.find((item) => item.id === id);
     if (!provider) return "供应商不存在";
     if (!provider.apiKey.trim() || !provider.baseUrl.trim()) return "请先补全该供应商的 Key 和请求地址";
+    if (!isValidModelApiKey(provider.apiKey)) return "该供应商的 API Key 长度异常，请重新填写";
     const model = provider.models.find((item) => item.id === modelId) || provider.models.find((item) => item.model.trim());
     if (!model) return "请先在该供应商下添加模型";
     chat.provider = "custom";
@@ -323,7 +326,9 @@ export const useWorkflowStore = defineStore("workflow", () => {
     if (template.steps.some((id) => !selectedRoles.some((role) => role.id === id))) { error.value = "流程存在已删除的角色"; return; }
     const selectedModels = models.value.filter((model) => selectedRoles.some((role) => role.modelId === model.id));
     for (const role of selectedRoles) {
-      if (!selectedModels.some((model) => model.id === role.modelId) || !apiKeys.value[role.modelId]?.trim()) { error.value = `请为「${role.name}」绑定模型并填写密钥`; return; }
+      const key = apiKeys.value[role.modelId]?.trim() || "";
+      if (!selectedModels.some((model) => model.id === role.modelId) || !key) { error.value = `请为「${role.name}」绑定模型并填写密钥`; return; }
+      if (!isValidModelApiKey(key)) { error.value = `角色「${role.name}」的模型 API Key 长度异常，请重新填写`; return; }
     }
     const config = workflowConfigSnapshot(selectedModels, selectedRoles, [template]);
     chat.newThread();
@@ -348,7 +353,9 @@ export const useWorkflowStore = defineStore("workflow", () => {
     for (const model of run.models) {
       const current = models.value.find(item => item.id === model.id);
       if (!current || current.baseUrl !== model.baseUrl || current.model !== model.model) { error.value = `模型「${model.name}」的连接已变更，请新建任务`; return; }
-      if (!apiKeys.value[model.id]?.trim()) { error.value = `请补充模型「${model.name}」的密钥`; return; }
+      const key = apiKeys.value[model.id]?.trim() || "";
+      if (!key) { error.value = `请补充模型「${model.name}」的密钥`; return; }
+      if (!isValidModelApiKey(key)) { error.value = `模型「${model.name}」的 API Key 长度异常，请重新填写`; return; }
       connectedModels.push({ ...model, apiKey: apiKeys.value[model.id] });
     }
     const request: WorkflowRequest = { runId: id, goal: `${thread.goal}\n\n# 用户追加任务\n${message.trim()}`, mode: run.mode, maxTurns: run.maxTurns, maxRepairRounds: run.maxRepairRounds, steps: [ownerId, ...run.steps.filter(roleId => roleId !== ownerId)], roles: run.roles, models: connectedModels, history: workflowDiscussion(thread), permission, ...(run.workspace ? { workspace: run.workspace } : {}), ...(run.mode === "coordinated" ? { tasks: run.tasks, taskContinuation: run.status === "completed" ? "extend" : "resume" } : {}) };

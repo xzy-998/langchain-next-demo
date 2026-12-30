@@ -41,8 +41,36 @@ contextBridge.exposeInMainWorld('versions', {  electronVersion: process.versions
 contextBridge.exposeInMainWorld('chatDesktop', {
   // 弹出系统目录选择框（新建项目关联文件夹等）；取消时返回空字符串。
   pickDirectory: title => ipcRenderer.invoke('chat-window:pick-directory', String(title || '选择目录')),
-  // 打开内置浏览器窗口；缺省回到 AI 上次浏览的页面。
+  // 打开内置浏览器右侧面板；缺省回到 AI 上次浏览的页面。
   openBrowser: url => ipcRenderer.invoke('chat-browser:open', String(url || '')),
+  // 在活动标签页打开地址；没有标签页时自动新建。
+  navigateBrowser: url => ipcRenderer.invoke('chat-browser:navigate', String(url || '')),
+  // 新建标签页；传入地址时立即加载，缺省展示新标签页起始页。
+  newBrowserTab: url => ipcRenderer.invoke('chat-browser:new-tab', String(url || '')),
+  // 激活指定标签页。
+  activateBrowserTab: tabId => ipcRenderer.invoke('chat-browser:activate-tab', Number(tabId)),
+  // 关闭指定标签页；不传编号时关闭当前标签页。
+  closeBrowserTab: tabId => ipcRenderer.invoke('chat-browser:close-tab', tabId === undefined || tabId === null ? null : Number(tabId)),
+  // 当前标签页后退一步。
+  goBackBrowser: () => ipcRenderer.invoke('chat-browser:back'),
+  // 当前标签页前进一步。
+  goForwardBrowser: () => ipcRenderer.invoke('chat-browser:forward'),
+  // 停止当前标签页加载。
+  stopBrowser: () => ipcRenderer.invoke('chat-browser:stop'),
+  // 在系统默认浏览器打开当前网页。
+  openExternalBrowser: url => ipcRenderer.invoke('chat-browser:external', String(url || '')),
+  // 读取内置浏览器完整状态，供右侧面板挂载时同步标签页与活动页面。
+  getBrowserState: () => ipcRenderer.invoke('chat-browser:state'),
+  // 重新加载内置浏览器当前页面并返回最新状态。
+  reloadBrowser: () => ipcRenderer.invoke('chat-browser:reload'),
+  // 上报右侧面板内页面占位区域的窗口坐标；传 null 表示面板收起或卸载。
+  setBrowserBounds: bounds => ipcRenderer.send('chat-browser:bounds', bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null),
+  // 订阅内置浏览器状态与关闭事件；返回的函数用于取消监听。
+  onBrowserEvent: callback => {
+    const listener = (_event, payload) => callback(payload)
+    ipcRenderer.on('chat-browser:event', listener)
+    return () => ipcRenderer.removeListener('chat-browser:event', listener)
+  },
   // 在系统文件管理器中显示工作区文件（工具卡路径点击）；返回空字符串表示成功，否则为错误提示。
   revealFile: filePath => ipcRenderer.invoke('chat-window:reveal-file', String(filePath || '')),
   // 写入系统剪贴板：复制深度链接时使用，避免页面剪贴板权限被拒绝。

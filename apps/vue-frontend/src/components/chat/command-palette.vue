@@ -24,6 +24,9 @@ const items = computed(() => {
     { id: "nav-memory", group: "页面", label: "打开长期记忆", run: () => chat.openMemoryManager() },
     { id: "nav-new", group: "会话", label: "新会话", run: () => { chat.newThread(); void router.push("/chat"); } },
     { id: "nav-inspector", group: "会话", label: "切换任务侧栏", run: () => { chat.toggleInspector(); void router.push("/chat"); } },
+    { id: "nav-browser", group: "会话", label: "切换内置浏览器", run: () => { void chat.toggleBrowserPanel(); void router.push("/chat"); } },
+    { id: "nav-terminal", group: "会话", label: "切换内置终端", run: () => { chat.toggleTerminal(); void router.push("/chat"); } },
+    { id: "nav-files", group: "会话", label: "打开工作区文件", run: () => { chat.openRightSidebarTool("files"); void router.push("/chat"); } },
     { id: "nav-export", group: "会话", label: "导出当前会话 Markdown", run: () => chat.exportThread("markdown") },
     { id: "nav-pin", group: "会话", label: chat.thread.pinned ? "取消置顶" : "置顶当前会话", run: () => chat.togglePin() },
   ];

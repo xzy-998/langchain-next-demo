@@ -24,6 +24,21 @@ import { contextPercentOf, estimateCompactedContextTokens, estimateThreadContext
 import { RESUME_CONTINUE_PROMPT, buildResumeContext, resumeSubtasksFromItems, type ResumeSubtaskSeed } from "../lib/resume-context";
 import { DEEP_LINK_MAX_LINK_LENGTH, buildDeepLinkUrl, buildWebDeepLinkUrl, decodeDeepLink, encodeThreadDeepLink, isDeepLinkText } from "../lib/deep-link";
 import { isOrdinaryConversation } from "../lib/data-cleanup";
+import { createEmptyBrowserPanelState, normalizeBrowserPanelState, type BrowserPanelState } from "../lib/browser-panel";
+import {
+  BROWSER_BOOKMARKS_KEY,
+  BROWSER_HISTORY_KEY,
+  normalizeBrowserBookmarks,
+  normalizeBrowserHistory,
+  normalizeHttpUrl,
+  recordBrowserHistory,
+  removeBrowserBookmark as removeBrowserBookmarkEntry,
+  toggleBrowserBookmark as toggleBrowserBookmarkEntry,
+  updateBrowserHistoryTitle,
+  type BrowserBookmark,
+  type BrowserHistoryEntry,
+} from "../lib/browser-data";
+import type { RightSidebarTool } from "../lib/right-sidebar";
 import { USAGE_STATS_KEY, normalizeUsageStats, pruneUsageStats, recordTurnUsage, type UsageStatsMap } from "../lib/usage-stats";
 import {
   DEFAULT_THEME_ID,
@@ -479,8 +494,10 @@ export const useChatStore = defineStore("chat", () => {
     applyThemeToDocument(activeColorTheme.value, resolvedScheme.value, colorMode.value);
   }
   watch([colorMode, resolvedScheme, activeColorTheme], applyActiveColorTheme, { immediate: true, flush: "sync" });
-  // 首次打开收起任务详情，后续沿用用户保存的展开状态。
-  const inspectorOpen = ref(prefs.inspectorOpen === true);
+  // 右侧栏当前工具页：首次沿用任务侧栏持久化偏好，浏览器、终端与文件为会话内状态。
+  const rightSidebarTool = ref<RightSidebarTool | null>(prefs.inspectorOpen === true ? "tasks" : null);
+  const rightSidebarOpen = computed(() => rightSidebarTool.value !== null);
+  const inspectorOpen = computed(() => rightSidebarTool.value === "tasks");
   const sendWithEnter = ref(prefs.sendWithEnter !== false);
   const density = ref<UiDensity>(prefs.density === "compact" ? "compact" : "comfortable");
   // 左侧会话栏宽度与折叠状态：默认收窄，边界可拖拽调宽，也支持整体折叠。
@@ -499,8 +516,22 @@ export const useChatStore = defineStore("chat", () => {
   // 功能页面开关：全部默认开启，关闭后从侧栏「更多」菜单隐藏对应入口。
   const featureToggles = ref<Record<string, boolean>>({ dashboard: true, plugins: true, skills: true, codeReview: true, workflows: true, model: true, ...(prefs.features || {}) });
   const paletteOpen = ref(false);
-  // 内置终端抽屉开关：会话内状态，不持久化；Ctrl+` 或菜单切换。
-  const terminalOpen = ref(false);
+  // 内置终端与内置浏览器统一作为右侧栏工具页展示，显隐由统一工具标识派生。
+  const terminalOpen = computed(() => rightSidebarTool.value === "terminal");
+  const browserPanelOpen = computed(() => rightSidebarTool.value === "browser");
+  const browserState = ref<BrowserPanelState>(createEmptyBrowserPanelState());
+  const activeBrowserTab = computed(() => {
+    const state = browserState.value;
+    return state.tabs.find((tab) => tab.id === state.activeTabId) || null;
+  });
+  // 地址栏聚焦信号：原生页面快捷键触发时递增，浏览器面板监听后聚焦输入框。
+  const browserFocusAddress = ref(0);
+  // 浏览器历史与书签沿用聊天缓存键值持久化，启动时统一清洗去重。
+  const browserHistory = ref<BrowserHistoryEntry[]>(normalizeBrowserHistory(readJson<unknown>(BROWSER_HISTORY_KEY, [])));
+  const browserBookmarks = ref<BrowserBookmark[]>(normalizeBrowserBookmarks(readJson<unknown>(BROWSER_BOOKMARKS_KEY, [])));
+  let browserEventCleanup: (() => void) | null = null;
+  let lastBrowserHistoryUrl = "";
+  let lastBrowserHistoryLoading = false;
   const paletteQuery = ref("");
   const dialog = ref<string | null>(null);
   const findQuery = ref("");
@@ -1719,8 +1750,8 @@ export const useChatStore = defineStore("chat", () => {
           // createItem 返回原始对象，局部持有原始引用的后续变更会绕过响应式代理；
           // 从会话条目数组读回代理对象，子任务状态与输出的变更才能触发界面更新。
           dispatchItem = target.items[bubbleAt >= 0 ? bubbleAt : target.items.length - 1];
-          // 分派启动即展开任务侧栏，让用户看到各子智能体的任务与进度。
-          if (!inspectorOpen.value) inspectorOpen.value = true;
+          // 分派启动且右侧栏未展开时自动打开任务工具，已展开浏览器或终端时不抢占。
+          if (!rightSidebarOpen.value) rightSidebarTool.value = "tasks";
         } else {
           // 续接回合复用原分派卡，保持已完成子任务产出与卡片位置，不叠加新旧两张卡。
           dispatchItem.subtasks = subtasks;
@@ -3205,9 +3236,22 @@ export const useChatStore = defineStore("chat", () => {
     setColorMode(resolvedScheme.value === "light" ? "dark" : "light");
   }
 
+  // 展开指定右侧栏工具页；仅任务工具展开状态写入偏好，其余工具保持会话内状态。
+  function openRightSidebarTool(tool: RightSidebarTool | null) {
+    if (rightSidebarTool.value === tool) return;
+    const wasTasks = rightSidebarTool.value === "tasks";
+    rightSidebarTool.value = tool;
+    if (wasTasks || tool === "tasks") persistPrefs();
+  }
+
+  // 收起右侧栏面板：只隐藏工具界面，保留终端会话与浏览器标签页。
+  function closeRightSidebar() {
+    openRightSidebarTool(null);
+  }
+
+  // 切换任务详情工具页：当前显示任务时收起，显示其他工具或收起时切到任务。
   function toggleInspector() {
-    inspectorOpen.value = !inspectorOpen.value;
-    persistPrefs();
+    openRightSidebarTool(inspectorOpen.value ? null : "tasks");
   }
 
   function togglePalette(open?: boolean) {
@@ -3215,8 +3259,287 @@ export const useChatStore = defineStore("chat", () => {
     if (!paletteOpen.value) paletteQuery.value = "";
   }
 
+  // 切换内置终端工具页：关闭只收起当前终端，不影响其他工具页。
   function toggleTerminal(open?: boolean) {
-    terminalOpen.value = open ?? !terminalOpen.value;
+    const next = open ?? !terminalOpen.value;
+    if (next) openRightSidebarTool("terminal");
+    else if (terminalOpen.value) openRightSidebarTool(null);
+  }
+
+  // 根据活动标签页状态记录浏览历史：进入新地址或加载完成时记录，标题变化时只更新标题。
+  function trackBrowserHistory(state: BrowserPanelState) {
+    const active = state.tabs.find((tab) => tab.id === state.activeTabId);
+    if (!active?.url) {
+      lastBrowserHistoryUrl = "";
+      lastBrowserHistoryLoading = false;
+      return;
+    }
+    const url = normalizeHttpUrl(active.url);
+    if (!url) return;
+    if (active.loading) {
+      lastBrowserHistoryLoading = true;
+      return;
+    }
+    if (active.error) {
+      lastBrowserHistoryLoading = false;
+      return;
+    }
+    const wasLoading = lastBrowserHistoryLoading;
+    lastBrowserHistoryLoading = false;
+    if (url !== lastBrowserHistoryUrl || wasLoading) {
+      browserHistory.value = recordBrowserHistory(browserHistory.value, { url, title: active.title });
+      writeJson(BROWSER_HISTORY_KEY, browserHistory.value);
+      lastBrowserHistoryUrl = url;
+      return;
+    }
+    const updated = updateBrowserHistoryTitle(browserHistory.value, url, active.title);
+    if (updated !== browserHistory.value) {
+      browserHistory.value = updated;
+      writeJson(BROWSER_HISTORY_KEY, updated);
+    }
+  }
+
+  // 合并主进程推送的浏览器完整状态，并同步标签页、地址与历史记录。
+  function applyBrowserState(next: Partial<BrowserPanelState>) {
+    browserState.value = normalizeBrowserPanelState(next);
+    trackBrowserHistory(browserState.value);
+  }
+
+  // 订阅主进程浏览器事件：工具操作自动切到浏览器工具，快捷键聚焦地址栏，页面关闭时同步收起。
+  function attachBrowserPanelEvents() {
+    if (typeof window === "undefined" || browserEventCleanup) return;
+    const bridge = window.chatDesktop;
+    if (!bridge?.onBrowserEvent) return;
+    browserEventCleanup = bridge.onBrowserEvent((event) => {
+      if (!event || typeof event !== "object") return;
+      if (event.type === "closed") {
+        if (browserPanelOpen.value) openRightSidebarTool(null);
+        browserState.value = createEmptyBrowserPanelState();
+        lastBrowserHistoryUrl = "";
+        lastBrowserHistoryLoading = false;
+        return;
+      }
+      if (event.type === "command") {
+        if (event.command === "focus-address") {
+          openRightSidebarTool("browser");
+          browserFocusAddress.value += 1;
+        } else if (event.command === "toggle-tasks") {
+          toggleInspector();
+        } else if (event.command === "toggle-terminal") {
+          toggleTerminal();
+        }
+        return;
+      }
+      if (event.type && event.type !== "state") return;
+      applyBrowserState(event);
+      if (event.open === true) openRightSidebarTool("browser");
+    });
+  }
+
+  // 打开内置浏览器工具页：桌面桥可用时同步当前标签页状态，失败则回退为收起状态。
+  async function openBrowserPanel(url?: string): Promise<boolean> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.openBrowser) return false;
+    openRightSidebarTool("browser");
+    try {
+      const state = await bridge.openBrowser(url);
+      if (state) applyBrowserState(state);
+      return true;
+    } catch (error) {
+      if (browserPanelOpen.value) openRightSidebarTool(null);
+      throw error;
+    }
+  }
+
+  // 收起内置浏览器工具页：只移除原生页面视图，保留标签页供后续工具调用继续使用。
+  function closeBrowserPanel() {
+    if (browserPanelOpen.value) openRightSidebarTool(null);
+  }
+
+  // 顶栏按钮切换内置浏览器工具页，网页端给出桌面版不可用提示。
+  async function toggleBrowserPanel() {
+    if (browserPanelOpen.value) {
+      closeBrowserPanel();
+      return;
+    }
+    try {
+      const opened = await openBrowserPanel();
+      if (!opened) notify("内置浏览器在桌面版可用");
+    } catch {
+      notify("内置浏览器打开失败");
+    }
+  }
+
+  // 顶栏入口切换右侧工具栏：任意工具页展开时收起，关闭状态下默认打开内置浏览器工具页。
+  async function toggleRightSidebar() {
+    if (rightSidebarOpen.value) {
+      closeRightSidebar();
+      return;
+    }
+    await toggleBrowserPanel();
+  }
+
+  // 在活动标签页打开地址栏解析出的网页，失败时给出错误提示并保持当前页面。
+  async function navigateBrowser(url: string): Promise<boolean> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.navigateBrowser) {
+      notify("内置浏览器在桌面版可用");
+      return false;
+    }
+    try {
+      const state = await bridge.navigateBrowser(url);
+      if (state) applyBrowserState(state);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "无法打开页面");
+      return false;
+    }
+  }
+
+  // 新建浏览器标签页并可立即加载指定地址；失败时保留已有标签页。
+  async function newBrowserTab(url?: string): Promise<boolean> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.newBrowserTab) {
+      notify("内置浏览器在桌面版可用");
+      return false;
+    }
+    openRightSidebarTool("browser");
+    try {
+      const state = await bridge.newBrowserTab(url);
+      if (state) applyBrowserState(state);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "新建标签页失败");
+      return false;
+    }
+  }
+
+  // 激活指定标签页并同步界面。
+  async function activateBrowserTab(tabId: number): Promise<boolean> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.activateBrowserTab) return false;
+    try {
+      const state = await bridge.activateBrowserTab(tabId);
+      if (state) applyBrowserState(state);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "切换标签页失败");
+      return false;
+    }
+  }
+
+  // 关闭指定标签页，缺省关闭当前活动标签页。
+  async function closeBrowserTab(tabId?: number): Promise<boolean> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.closeBrowserTab) return false;
+    try {
+      const state = await bridge.closeBrowserTab(tabId ?? null);
+      if (state) applyBrowserState(state);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "关闭标签页失败");
+      return false;
+    }
+  }
+
+  // 活动标签页后退一步并同步界面状态。
+  async function goBackBrowserPanel(): Promise<void> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.goBackBrowser) return;
+    try {
+      const state = await bridge.goBackBrowser();
+      if (state) applyBrowserState(state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "无法后退");
+    }
+  }
+
+  // 活动标签页前进一步并同步界面状态。
+  async function goForwardBrowserPanel(): Promise<void> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.goForwardBrowser) return;
+    try {
+      const state = await bridge.goForwardBrowser();
+      if (state) applyBrowserState(state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "无法前进");
+    }
+  }
+
+  // 停止活动标签页加载并同步最新状态。
+  async function stopBrowserPanel(): Promise<void> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.stopBrowser) return;
+    try {
+      const state = await bridge.stopBrowser();
+      if (state) applyBrowserState(state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "停止加载失败");
+    }
+  }
+
+  // 使用系统默认浏览器打开当前网页。
+  async function openExternalBrowser(url: string): Promise<void> {
+    const bridge = window.chatDesktop;
+    if (!bridge?.openExternalBrowser) {
+      notify("当前环境不支持外部打开");
+      return;
+    }
+    try {
+      await bridge.openExternalBrowser(url);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "外部打开失败");
+    }
+  }
+
+  // 刷新当前内置浏览器页面并同步最新加载状态。
+  async function reloadBrowserPanel() {
+    const bridge = window.chatDesktop;
+    if (!bridge?.reloadBrowser) return;
+    try {
+      const state = await bridge.reloadBrowser();
+      if (state) applyBrowserState(state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "刷新内置浏览器失败");
+    }
+  }
+
+  // 面板重新挂载时从主进程读取完整状态，避免界面标签页与原生页面不一致。
+  async function syncBrowserPanelState() {
+    const bridge = window.chatDesktop;
+    if (!bridge?.getBrowserState) return;
+    try {
+      const state = await bridge.getBrowserState();
+      if (state) applyBrowserState(state);
+    } catch {
+      // 主进程尚未创建页面或窗口正在关闭时保持当前状态即可。
+    }
+  }
+
+  // 收藏或取消收藏当前网页；未传地址时使用活动标签页地址。
+  function toggleBrowserBookmark(url?: string, title?: string): boolean {
+    const target = normalizeHttpUrl(url || activeBrowserTab.value?.url || "");
+    if (!target) return false;
+    browserBookmarks.value = toggleBrowserBookmarkEntry(browserBookmarks.value, {
+      url: target,
+      title: title || activeBrowserTab.value?.title || "",
+    });
+    writeJson(BROWSER_BOOKMARKS_KEY, browserBookmarks.value);
+    return true;
+  }
+
+  // 移除指定地址的书签并写回缓存。
+  function removeBrowserBookmark(url: string) {
+    browserBookmarks.value = removeBrowserBookmarkEntry(browserBookmarks.value, url);
+    writeJson(BROWSER_BOOKMARKS_KEY, browserBookmarks.value);
+  }
+
+  // 清空浏览历史并重置最近访问跟踪状态。
+  function clearBrowserHistory() {
+    browserHistory.value = [];
+    lastBrowserHistoryUrl = "";
+    lastBrowserHistoryLoading = false;
+    writeJson(BROWSER_HISTORY_KEY, []);
   }
 
   function setVim(value?: boolean) {
@@ -3730,6 +4053,8 @@ export const useChatStore = defineStore("chat", () => {
       else if (typeof systemThemeQuery.addListener === "function") systemThemeQuery.addListener(onSystemThemeChange);
     }
     persistPrefs();
+    // 监听 AI 浏览器工具活动，驱动右侧面板自动展开并同步页面状态。
+    attachBrowserPanelEvents();
     restoreDraft(activeId.value);
     // 刷新前因连接中断安排的续接在页面恢复后继续执行。
     restorePendingAutoResumes();
@@ -3786,6 +4111,10 @@ export const useChatStore = defineStore("chat", () => {
     activeColorTheme,
     resolvedScheme,
     inspectorOpen,
+    rightSidebarTool,
+    rightSidebarOpen,
+    openRightSidebarTool,
+    closeRightSidebar,
     sendWithEnter,
     density,
     sidebarWidth,
@@ -3932,6 +4261,29 @@ export const useChatStore = defineStore("chat", () => {
     togglePalette,
     toggleTerminal,
     terminalOpen,
+    browserPanelOpen,
+    browserState,
+    activeBrowserTab,
+    browserFocusAddress,
+    browserHistory,
+    browserBookmarks,
+    openBrowserPanel,
+    closeBrowserPanel,
+    toggleBrowserPanel,
+    toggleRightSidebar,
+    navigateBrowser,
+    newBrowserTab,
+    activateBrowserTab,
+    closeBrowserTab,
+    goBackBrowserPanel,
+    goForwardBrowserPanel,
+    stopBrowserPanel,
+    openExternalBrowser,
+    reloadBrowserPanel,
+    syncBrowserPanelState,
+    toggleBrowserBookmark,
+    removeBrowserBookmark,
+    clearBrowserHistory,
     setVim,
     openDialog,
     openModelSettings,

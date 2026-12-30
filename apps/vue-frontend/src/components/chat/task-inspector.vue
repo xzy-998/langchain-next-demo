@@ -9,6 +9,9 @@ import { formatPercent, formatUsageDuration, localDateKey, previousLocalDateKey,
 
 const chat = useChatStore();
 
+// 嵌入右侧栏时不重复显示自身的标题与收起按钮，由外层工具栏统一控制。
+const props = defineProps<{ embedded?: boolean }>();
+
 function formatCount(value: number) {
   return value.toLocaleString("zh-CN");
 }
@@ -74,8 +77,8 @@ function outputTail(text?: string) {
 </script>
 
 <template>
-  <aside class="task-inspector" aria-label="任务侧栏">
-    <header>
+  <aside class="task-inspector" :class="{ embedded: props.embedded }" aria-label="任务侧栏">
+    <header v-if="!props.embedded">
       <strong>任务</strong>
       <span v-if="pendingCount" class="ti-pending">{{ pendingCount }} 项待确认</span>
       <button type="button" class="ghost" @click="chat.toggleInspector()">收起</button>
@@ -216,6 +219,18 @@ function outputTail(text?: string) {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--ink) 18%, transparent) transparent;
   overscroll-behavior: contain;
+}
+/* 嵌入右侧工具栏后占满窗格：去掉自身固定宽度、左边框与背景，由外层工具栏提供外壳样式。 */
+.task-inspector.embedded {
+  display: flex;
+  width: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 12px 20px;
+  border-left: 0;
+  background: transparent;
 }
 .task-inspector::-webkit-scrollbar { width: 8px; }
 .task-inspector::-webkit-scrollbar-track { background: transparent; }

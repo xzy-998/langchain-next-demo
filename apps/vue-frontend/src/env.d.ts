@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { ChatCacheChanges, ChatCacheSnapshot } from "./lib/chat-cache";
+import type { BrowserPanelBounds, BrowserPanelEvent, BrowserPanelState } from "./lib/browser-panel";
 
 declare global {
   interface Window {
@@ -8,7 +9,21 @@ declare global {
     // 聊天桌面壳 preload 注入的能力桥（网页端不存在）；方法均可选，调用方逐个判空。
     chatDesktop?: {
       pickDirectory?: (title: string) => Promise<string>;
-      openBrowser?: (url?: string) => Promise<unknown>;
+      openBrowser?: (url?: string) => Promise<BrowserPanelState | null | undefined>;
+      // 内置浏览器完整操作：地址栏导航、标签页管理、历史导航、停止与外部打开。
+      navigateBrowser?: (url: string) => Promise<BrowserPanelState>;
+      newBrowserTab?: (url?: string) => Promise<BrowserPanelState>;
+      activateBrowserTab?: (tabId: number) => Promise<BrowserPanelState>;
+      closeBrowserTab?: (tabId?: number | null) => Promise<BrowserPanelState>;
+      goBackBrowser?: () => Promise<BrowserPanelState>;
+      goForwardBrowser?: () => Promise<BrowserPanelState>;
+      stopBrowser?: () => Promise<BrowserPanelState>;
+      openExternalBrowser?: (url: string) => Promise<boolean>;
+      // 内置浏览器右侧面板与主进程的页面状态和原生视图区域同步接口。
+      getBrowserState?: () => Promise<BrowserPanelState>;
+      reloadBrowser?: () => Promise<BrowserPanelState>;
+      setBrowserBounds?: (bounds: BrowserPanelBounds | null) => void;
+      onBrowserEvent?: (callback: (event: BrowserPanelEvent) => void) => () => void;
       revealFile?: (filePath: string) => Promise<string>;
       copyText?: (text: string) => Promise<boolean>;
     };

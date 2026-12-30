@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { ArrowLeft, Clock, EditPen, Expand, Fold, Promotion, Search } from "@element-plus/icons-vue";
+import { ArrowLeft, Clock, Compass, EditPen, Expand, Fold, Promotion, Search } from "@element-plus/icons-vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import InjectedTitleBar from "./injected-title-bar.vue";
 import ActivityRail from "./activity-rail.vue";
@@ -11,7 +11,7 @@ import { cacheReady, cacheError, retryChatCache } from "../lib/chat-cache";
 import { formatSessionDuration } from "../lib/tool-display";
 import { registerDeepLinkHandler } from "../router";
 
-const TaskInspector = defineAsyncComponent(() => import("../components/chat/task-inspector.vue"));
+const RightSidebar = defineAsyncComponent(() => import("../components/chat/right-sidebar.vue"));
 const CommandPalette = defineAsyncComponent(() => import("../components/chat/command-palette.vue"));
 const ChatDialogs = defineAsyncComponent(() => import("../components/chat/chat-dialogs.vue"));
 const MemoryManager = defineAsyncComponent(() => import("../components/chat/memory-manager.vue"));
@@ -223,6 +223,18 @@ onUnmounted(() => {
             <button type="button" class="workspace-icon" aria-label="重命名会话" title="重命名会话" @click="chat.renameThread()">
               <el-icon aria-hidden="true"><EditPen /></el-icon>
             </button>
+            <!-- 顶栏入口统一控制右侧工具栏展开与收起，打开时默认显示内置浏览器工具页。 -->
+            <button
+              type="button"
+              class="workspace-icon"
+              :class="{ on: chat.rightSidebarOpen }"
+              :aria-label="chat.rightSidebarOpen ? '收起右侧工具栏' : '打开右侧工具栏'"
+              :aria-pressed="chat.rightSidebarOpen"
+              :title="chat.rightSidebarOpen ? '收起右侧工具栏' : '打开右侧工具栏'"
+              @click="chat.toggleRightSidebar()"
+            >
+              <el-icon aria-hidden="true"><Compass /></el-icon>
+            </button>
           </template>
           <button
             v-if="route.name === 'chat'"
@@ -243,7 +255,8 @@ onUnmounted(() => {
               <component :is="Component" :key="route.fullPath" />
             </router-view>
           </main>
-          <TaskInspector v-if="route.name === 'chat' && chat.inspectorOpen" />
+          <!-- 右侧工具栏：任务、内置浏览器、内置终端与工作区文件统一在此切换。 -->
+          <RightSidebar v-if="cacheReady && route.name === 'chat'" />
         </div>
       </div>
     </div>

@@ -4,6 +4,71 @@ const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { encryptTree, decryptTree, forgetKey } = require('./secret-box')
 
+const ENCRYPTED_PREFIX = 'enc:v1:'
+// 正常模型 API Key 远小于该长度；超过上限或解密后仍带加密前缀的缓存密钥视为历史重复加密损坏。
+const MAX_CACHED_API_KEY_LENGTH = 8192
+
+// 判断缓存中的 API Key 是否异常：超长或解密后仍是密文时返回 true。
+function isInvalidCachedApiKey (value, decoded) {
+  return typeof value === 'string' && (value.length > MAX_CACHED_API_KEY_LENGTH || (decoded && value.startsWith(ENCRYPTED_PREFIX)))
+}
+
+// 清理工作流缓存里异常的供应商密钥与旧版 apiKeys 映射，保留供应商、模型索引、角色与模板配置。
+function sanitizeWorkflowValue (value, decoded) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { value, changed: false }
+  let changed = false
+  let next = value
+  if (Array.isArray(value.providers) && value.providers.some((provider) => provider && typeof provider === 'object' && isInvalidCachedApiKey(provider.apiKey, decoded))) {
+    next = { ...next, providers: value.providers.map((provider) => {
+      if (!provider || typeof provider !== 'object' || !isInvalidCachedApiKey(provider.apiKey, decoded)) return provider
+      changed = true
+      return { ...provider, apiKey: '' }
+    }) }
+  }
+  if (value.apiKeys && typeof value.apiKeys === 'object' && !Array.isArray(value.apiKeys)) {
+    let mapChanged = false
+    const apiKeys = { ...value.apiKeys }
+    for (const [key, entry] of Object.entries(apiKeys)) {
+      if (isInvalidCachedApiKey(entry, decoded)) {
+        apiKeys[key] = ''
+        mapChanged = true
+      }
+    }
+    if (mapChanged) {
+      changed = true
+      next = { ...next, apiKeys }
+    }
+  }
+  return { value: next, changed }
+}
+
+// 清理聊天连接偏好里的异常 API Key，防止超长损坏值继续参与加密写入。
+function sanitizePrefsValue (value, decoded) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { value, changed: false }
+  if (!isInvalidCachedApiKey(value.apiKey, decoded)) return { value, changed: false }
+  return { value: { ...value, apiKey: '' }, changed: true }
+}
+
+// 按当前是否已解密清理缓存偏好对象，返回清理后的对象与是否发生修复。
+function sanitizeCachedValues (values, decoded) {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return { values, changed: false }
+  let changed = false
+  let next = values
+  const apply = (key, result) => {
+    if (!result.changed) return
+    if (next === values) next = { ...values }
+    next[key] = result.value
+    changed = true
+  }
+  if (Object.prototype.hasOwnProperty.call(values, 'chat-workflows-v1')) {
+    apply('chat-workflows-v1', sanitizeWorkflowValue(values['chat-workflows-v1'], decoded))
+  }
+  if (Object.prototype.hasOwnProperty.call(values, 'chat-prefs-v2')) {
+    apply('chat-prefs-v2', sanitizePrefsValue(values['chat-prefs-v2'], decoded))
+  }
+  return { values: next, changed }
+}
+
 // 双模式数据目录（仅安装版生效）：安装目录可写时数据放程序旁 chat-data（绿色模式），
 // 只读安装位置（如 Program Files）退回系统用户数据目录；用户在设置里更换过目录时以记录为准。
 // 开发版默认使用项目内 .chat-data，保持 vue + electron + nestJS 开发链路不变。
@@ -71,13 +136,24 @@ function createChatCacheStore (directory) {
       throw error
     }
     if (state.version !== 1 || !Array.isArray(state.threadIds) || !state.values || typeof state.values !== 'object') throw new Error('会话缓存格式无效')
-    currentState = state
+    // 历史版本在每次写入时重复加密未修改字段，导致个别密钥体积指数膨胀；解密前先清理超长值，解密后清理残留密文。
+    const rawSanitized = sanitizeCachedValues(state.values, false)
+    const decryptedValues = decryptTree(rawSanitized.values, directory)
+    const decodedSanitized = sanitizeCachedValues(decryptedValues, true)
+    const nextState = { version: 1, threadIds: state.threadIds, values: decodedSanitized.values }
+    currentState = nextState
+    if (rawSanitized.changed || decodedSanitized.changed) {
+      // 修复结果立即原子写回磁盘，避免超大损坏缓存继续拖慢启动和后续保存。
+      const repair = writeJsonAtomic(stateFile, nextState, directory)
+      writes = repair.catch(() => {})
+      await writes
+    }
     const threads = await Promise.all(state.threadIds.map(async (id) => {
       const thread = JSON.parse(await fs.readFile(path.join(threadsDirectory, `${assertThreadId(id)}.json`), 'utf8'))
       if (thread.id !== id) throw new Error('会话缓存标识不匹配')
       return decryptTree(thread, directory)
     }))
-    return { threads, values: decryptTree(state.values, directory) }
+    return { threads, values: nextState.values }
   }
 
   // 合并偏好和会话索引，仅写本次改变的会话，索引落盘后再删除已移除的文件。
@@ -88,7 +164,11 @@ function createChatCacheStore (directory) {
       changes.deletedThreadIds.forEach(assertThreadId)
       let state = currentState || { version: 1, threadIds: [], values: {} }
       if (!currentState) {
-        try { state = decryptTree(JSON.parse(await fs.readFile(stateFile, 'utf8')), directory) } catch (error) { if (error.code !== 'ENOENT') throw error }
+        try {
+          state = decryptTree(JSON.parse(await fs.readFile(stateFile, 'utf8')), directory)
+          const fallbackSanitized = sanitizeCachedValues(state.values, true)
+          if (fallbackSanitized.changed) state = { ...state, values: fallbackSanitized.values }
+        } catch (error) { if (error.code !== 'ENOENT') throw error }
       }
       if (state.version !== 1 || !Array.isArray(state.threadIds)) throw new Error('会话缓存格式无效')
       await fs.mkdir(threadsDirectory, { recursive: true })
@@ -101,7 +181,9 @@ function createChatCacheStore (directory) {
       // 仅流式正文改变时保留现有索引和草稿文件，避免反复读写完整附件草稿。
       const indexChanged = ids.size !== state.threadIds.length || state.threadIds.some((id) => !ids.has(id))
       if (!currentState || indexChanged || Object.keys(changes.values).length) {
-        const nextState = { version: 1, threadIds: [...ids], values: { ...state.values, ...changes.values } }
+        // 内存状态统一保持明文，落盘时由 writeJsonAtomic 单次加密，避免未修改的敏感字段被重复加密。
+        const mergedValues = sanitizeCachedValues({ ...state.values, ...changes.values }, true)
+        const nextState = { version: 1, threadIds: [...ids], values: mergedValues.values }
         await writeJsonAtomic(stateFile, nextState, directory)
         currentState = nextState
       }

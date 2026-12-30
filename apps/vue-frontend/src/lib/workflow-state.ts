@@ -5,6 +5,22 @@ import { maskSensitiveDeep, maskSensitiveText } from "./sensitive-words.ts";
 // 工作流流式文本的未过滤原文：按条目累计增量后再整体过滤，避免敏感词被分片拆开后漏检。
 const workflowRawText = new WeakMap<ChatItem, string>();
 
+// 模型密钥正常远小于该上限；超长或仍带加密前缀的值视为历史损坏数据，读取时清空避免继续膨胀。
+export const MAX_MODEL_API_KEY_LENGTH = 8192;
+
+// 清理读取或迁移得到的模型密钥，保留合法原值，损坏值返回空串。
+export function sanitizeStoredApiKey(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const key = value.trim();
+  if (key.length > MAX_MODEL_API_KEY_LENGTH || key.startsWith("enc:v1:")) return "";
+  return value;
+}
+
+// 校验待保存的模型密钥长度，供供应商保存和运行前检查拦截异常长文本。
+export function isValidModelApiKey(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length <= MAX_MODEL_API_KEY_LENGTH;
+}
+
 // 复制并过滤任务卡片的模型生成文字，保持运行记录不引用事件对象。
 function maskWorkflowTask(task: WorkflowTask): WorkflowTask {
   const lastReport = task.lastReport

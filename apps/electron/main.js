@@ -246,10 +246,74 @@ function chatBrowserHelpers () {
   return require('./chat/browser-driver')
 }
 
-// 仅为 electron:chat 注册内置浏览器打开 IPC：点击侧栏入口时显示浏览器驱动中的可见窗口。
+// 仅为 electron:chat 注册内置浏览器面板 IPC 与宿主挂载能力，工具与界面共用同一页面视图。
 function registerDevChatBrowserOpenHandler () {
-  ipcMain.handle('chat-browser:open', createTrustedIpcHandler(getMainWindow, async (event, url) => chatBrowserHelpers().showBrowser(url)))
-  return () => ipcMain.removeHandler('chat-browser:open')
+  const browser = chatBrowserHelpers()
+  browser.configureBrowserHost({
+    getWindow: getMainWindow,
+    // 注入标题栏模式下挂在业务页面与标题栏之间，普通窗口直接叠加到内容视图。
+    addView: (view) => {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      if (urlHeaderController) urlHeaderController.attachOverlayView(view)
+      else window.contentView.addChildView(view)
+    },
+    removeView: (view) => {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      if (urlHeaderController) urlHeaderController.detachOverlayView(view)
+      else window.contentView.removeChildView(view)
+    },
+    getPageOrigin: () => urlHeaderController?.getPageOrigin?.() || { x: 0, y: 0 },
+    // 页面内快捷键触发聚焦地址栏时，把键盘焦点从原生页面视图归还给渲染层。
+    focusRenderer: () => {
+      const window = getMainWindow()
+      if (window && !window.isDestroyed()) window.webContents.focus()
+    },
+    notify: (payload) => {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      window.webContents.send('chat-browser:event', payload)
+    }
+  })
+  const onBounds = createTrustedIpcListener(getMainWindow, (_event, bounds) => browser.setPanelBounds(bounds))
+  // 内置浏览器完整操作：地址栏导航、标签页切换、前进后退与系统浏览器打开。
+  ipcMain.handle('chat-browser:open', createTrustedIpcHandler(getMainWindow, async (event, url) => browser.showBrowser(url)))
+  ipcMain.handle('chat-browser:navigate', createTrustedIpcHandler(getMainWindow, async (event, url) => browser.navigateBrowser(url)))
+  ipcMain.handle('chat-browser:new-tab', createTrustedIpcHandler(getMainWindow, async (event, url) => browser.newBrowserTab(url)))
+  ipcMain.handle('chat-browser:activate-tab', createTrustedIpcHandler(getMainWindow, async (event, tabId) => browser.activateBrowserTab(tabId)))
+  ipcMain.handle('chat-browser:close-tab', createTrustedIpcHandler(getMainWindow, async (event, tabId) => browser.closeBrowserTab(tabId)))
+  ipcMain.handle('chat-browser:back', createTrustedIpcHandler(getMainWindow, async () => browser.goBackBrowser()))
+  ipcMain.handle('chat-browser:forward', createTrustedIpcHandler(getMainWindow, async () => browser.goForwardBrowser()))
+  ipcMain.handle('chat-browser:stop', createTrustedIpcHandler(getMainWindow, async () => browser.stopBrowser()))
+  ipcMain.handle('chat-browser:external', createTrustedIpcHandler(getMainWindow, async (event, url) => {
+    const target = String(url || '').trim()
+    if (!/^https?:\/\//i.test(target)) throw new Error('只允许打开 http/https 页面')
+    await shell.openExternal(target)
+    return true
+  }))
+  ipcMain.handle('chat-browser:state', createTrustedIpcHandler(getMainWindow, () => browser.getBrowserState()))
+  ipcMain.handle('chat-browser:reload', createTrustedIpcHandler(getMainWindow, () => browser.reloadBrowser()))
+  ipcMain.on('chat-browser:bounds', onBounds)
+  // 解除 IPC 与原生视图挂载并释放全部标签页，应用退出时由 before-quit 调用。
+  return () => {
+    const channels = [
+      'chat-browser:open',
+      'chat-browser:navigate',
+      'chat-browser:new-tab',
+      'chat-browser:activate-tab',
+      'chat-browser:close-tab',
+      'chat-browser:back',
+      'chat-browser:forward',
+      'chat-browser:stop',
+      'chat-browser:external',
+      'chat-browser:state',
+      'chat-browser:reload'
+    ]
+    for (const channel of channels) ipcMain.removeHandler(channel)
+    ipcMain.removeListener('chat-browser:bounds', onBounds)
+    browser.disposeBrowser()
+  }
 }
 
 // 为 electron:chat 启动开发态内置浏览器桥接：独立 Nest 后端凭启动时下发的令牌经本机接口驱动隐藏页面。
@@ -457,6 +521,7 @@ const createWindow = () => {
   mainWindow.on('closed', () => {
     // 窗口关闭时结束其名下的内置终端会话，避免遗留后台 Shell 进程。
     if (chatTerminalCleanup) chatTerminalCleanup.releaseWindow(chatWindowContentsId)
+    if (chatProjectPickerEnabled) chatBrowserHelpers().handleWindowClosed()
     mainWindow = null
     windowPresentation = null
   })

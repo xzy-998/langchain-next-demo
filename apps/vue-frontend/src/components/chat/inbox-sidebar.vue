@@ -13,6 +13,7 @@ import {
   EditPen,
   Folder,
   FolderOpened,
+  List,
   Monitor,
   Moon,
   Plus,
@@ -206,29 +207,43 @@ function commitNewProject() {
   expandedProjects.value = next;
 }
 
-// 应用菜单命令统一入口，处理主题、终端、浏览器和临时聊天。
+// 应用菜单命令统一入口，处理主题、右侧栏工具、任务与临时聊天。
 function runBrandMenu(command: string) {
   if (command === "theme-light") chat.setTheme("light");
   else if (command === "theme-dark") chat.setTheme("dark");
   else if (command === "density") chat.setDensity();
   else if (command === "memory") chat.openMemoryManager();
+  else if (command === "tasks") openSidebarTool("tasks");
   else if (command === "browser") openBrowser();
-  else if (command === "terminal") chat.toggleTerminal();
+  else if (command === "terminal") openSidebarTool("terminal");
+  else if (command === "files") openSidebarTool("files");
   else if (command === "temp") {
     chat.newTemporaryThread();
     void router.push("/chat");
   }
 }
 
-// 用户主动打开内置浏览器：桌面版主进程弹出可见窗口，网页版提示不可用。
+// 在会话页打开指定右侧栏工具；其他页面先跳回会话页再展开，避免只切换状态看不到面板。
+async function openSidebarTool(tool: "tasks" | "terminal" | "files") {
+  if (router.currentRoute.value.name !== "chat") await router.push("/chat");
+  chat.openRightSidebarTool(tool);
+}
+
+// 用户主动打开内置浏览器：桌面版展开右侧面板，网页版提示不可用。
 async function openBrowser() {
   const desktop = window.chatDesktop;
   if (!desktop?.openBrowser) {
     ElMessage.warning("内置浏览器在桌面版可用");
     return;
   }
-  // 桌面桥拒绝（主进程窗口创建失败等）时提示，避免 Promise 落空只在控制台报错。
-  await desktop.openBrowser().catch(() => ElMessage.warning("内置浏览器打开失败"));
+  // 桌面桥拒绝或面板打开失败时提示，避免 Promise 落空只在控制台报错。
+  try {
+    if (router.currentRoute.value.name !== "chat") await router.push("/chat");
+    const opened = await chat.openBrowserPanel();
+    if (!opened) ElMessage.warning("内置浏览器在桌面版可用");
+  } catch {
+    ElMessage.warning("内置浏览器打开失败");
+  }
 }
 
 // 会话右键菜单命令，处理置顶、重命名、项目移动、归档删除以及分叉导出。
@@ -317,11 +332,17 @@ function restoreDeleted(id: string) {
             <el-dropdown-item command="memory">
               <el-icon aria-hidden="true"><Collection /></el-icon>长期记忆
             </el-dropdown-item>
+            <el-dropdown-item command="tasks">
+              <el-icon aria-hidden="true"><List /></el-icon>任务面板
+            </el-dropdown-item>
             <el-dropdown-item command="browser">
               <el-icon aria-hidden="true"><Compass /></el-icon>内置浏览器
             </el-dropdown-item>
             <el-dropdown-item command="terminal">
               <el-icon aria-hidden="true"><Monitor /></el-icon>内置终端
+            </el-dropdown-item>
+            <el-dropdown-item command="files">
+              <el-icon aria-hidden="true"><FolderOpened /></el-icon>工作区文件
             </el-dropdown-item>
             <el-dropdown-item divided command="temp">
               <el-icon aria-hidden="true"><Clock /></el-icon>新建临时聊天

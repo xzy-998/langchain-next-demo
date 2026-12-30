@@ -17,7 +17,8 @@ assert.match(click, /\.click\(\)/, '点击脚本必须触发点击')
 
 const type = scripts.buildTypeScript(2, '关键词 with "quotes" & <tags>', true)
 assert.match(type, /data-bx-idx="2"/, '输入脚本必须按快照 index 定位元素')
-assert.match(type, /JSON\.parse\("关键词 with \\"quotes\\" & <tags>"\)/, '文本必须经 JSON 序列化安全嵌入')
+assert.ok(type.includes(`const value = ${JSON.stringify('关键词 with "quotes" & <tags>')};`), '文本必须经 JSON 序列化安全嵌入为字符串字面量')
+assert.doesNotThrow(() => new Function(type), '输入脚本必须生成合法的 JavaScript')
 assert.match(type, /requestSubmit|dispatchEvent/, '提交必须走表单提交或回车事件')
 
 console.log('chat browser scripts passed')

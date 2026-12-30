@@ -3,6 +3,7 @@ const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const { createChatCacheStore, resolveChatCacheDirectory } = require('../injected-runtime/vue-userList/electron/chat-cache')
+const { encryptTree } = require('../injected-runtime/vue-userList/electron/secret-box')
 
 // 使用真实文件验证目录约定、完整附件、重启恢复和原子写入失败后的旧数据保留。
 async function main () {
@@ -37,6 +38,48 @@ async function main () {
     const changedCredentials = await createChatCacheStore(root).read()
     assert.equal(changedCredentials.values['chat-prefs-v2'].apiKey, '')
     assert.deepEqual(changedCredentials.values['chat-workflows-v1'].apiKeys, { second: 'updated-model-key' })
+    // 重启后先读取再只保存其他偏好时，未修改的供应商凭据不能被重复加密或损坏。
+    const sessionDir = path.join(root, 'session-fix')
+    await createChatCacheStore(sessionDir).write({ threads: [], deletedThreadIds: [], values: credentials })
+    const activeStore = createChatCacheStore(sessionDir)
+    await activeStore.read()
+    await activeStore.write({ threads: [], deletedThreadIds: [], values: { 'chat-prefs-v2': { ...credentials['chat-prefs-v2'], model: 'chat-model-2' } } })
+    const afterActiveWrite = await createChatCacheStore(sessionDir).read()
+    assert.deepEqual(afterActiveWrite.values['chat-workflows-v1'], credentials['chat-workflows-v1'])
+    assert.equal(afterActiveWrite.values['chat-prefs-v2'].model, 'chat-model-2')
+    // 历史重复加密的字段逐层解密恢复；解密前后发现超长密钥时清空损坏值并立即原子缩小缓存文件。
+    const nestedDir = path.join(root, 'nested-fix')
+    await fs.mkdir(path.join(nestedDir, 'threads'), { recursive: true })
+    const nestedValues = encryptTree(encryptTree({
+      'chat-workflows-v1': { providers: [{ id: 'p', apiKey: 'nested-key' }] },
+      'chat-prefs-v2': { apiKey: 'chat-key', model: 'm' }
+    }, nestedDir), nestedDir)
+    await fs.writeFile(path.join(nestedDir, 'state.json'), JSON.stringify({ version: 1, threadIds: [], values: nestedValues }), 'utf8')
+    const nestedRead = await createChatCacheStore(nestedDir).read()
+    assert.equal(nestedRead.values['chat-workflows-v1'].providers[0].apiKey, 'nested-key')
+    assert.equal(nestedRead.values['chat-prefs-v2'].apiKey, 'chat-key')
+    const hugeDir = path.join(root, 'huge-fix')
+    await fs.mkdir(path.join(hugeDir, 'threads'), { recursive: true })
+    await fs.writeFile(path.join(hugeDir, 'state.json'), JSON.stringify({
+      version: 1,
+      threadIds: [],
+      values: {
+        'chat-workflows-v1': { providers: [{ id: 'p1', name: '保留供应商', apiKey: 'enc:v1:' + 'A'.repeat(20000) }, { id: 'p2', name: '正常', apiKey: 'keep-key' }], roles: [{ id: 'r1' }] },
+        'chat-prefs-v2': { apiKey: 'plain-chat-key', model: 'm' }
+      }
+    }), 'utf8')
+    const hugeStore = createChatCacheStore(hugeDir)
+    const repaired = await hugeStore.read()
+    assert.deepEqual(repaired.values['chat-workflows-v1'], { providers: [{ id: 'p1', name: '保留供应商', apiKey: '' }, { id: 'p2', name: '正常', apiKey: 'keep-key' }], roles: [{ id: 'r1' }] })
+    assert.equal(repaired.values['chat-prefs-v2'].apiKey, 'plain-chat-key')
+    const repairedRaw = JSON.parse(await fs.readFile(path.join(hugeDir, 'state.json'), 'utf8'))
+    assert.equal(repairedRaw.values['chat-workflows-v1'].providers[0].apiKey, '')
+    assert.equal(repairedRaw.values['chat-workflows-v1'].providers[1].apiKey.startsWith('enc:v1:'), true)
+    assert.equal(repairedRaw.values['chat-prefs-v2'].apiKey.startsWith('enc:v1:'), true)
+    await hugeStore.write({ threads: [], deletedThreadIds: [], values: { 'chat-prefs-v2': { apiKey: 'plain-chat-key', model: 'm2' } } })
+    const rereadHuge = await createChatCacheStore(hugeDir).read()
+    assert.equal(rereadHuge.values['chat-workflows-v1'].providers[1].apiKey, 'keep-key')
+    assert.equal(rereadHuge.values['chat-prefs-v2'].apiKey, 'plain-chat-key')
     // 桌面文件缓存完整保存审阅快照、重命名原路径及状态，新实例读取不能丢失嵌套字段。
     const reviewNote = { id: 'review-one', path: 'src/new.ts', originalPath: 'src/old.ts', baseBranch: 'main', baseRevision: 'b'.repeat(40), headRevision: 'a'.repeat(40), mergeBase: 'c'.repeat(40), line: 7, side: 'old', excerpt: '旧逻辑', text: '请保留原校验', status: 'open', createdAt: 1 }
     const reviewThread = { id: 'two', items: [], workflow: { status: 'completed', reviewNotes: [reviewNote] } }
