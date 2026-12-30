@@ -63,6 +63,7 @@ async function makeInstaller (options) {
     for (const file of ['package.json', 'package-lock.json']) await fs.copyFile(path.join(root, file), path.join(backend, file))
     await fs.cp(path.join(root, 'dist'), path.join(backend, 'dist'), { recursive: true })
     await fs.cp(path.join(frontendRoot, 'dist'), path.join(stage, 'anime-frontend'), { recursive: true })
+    await fs.cp(path.join(root, 'scripts', 'local-diffusion'), path.join(stage, 'local-diffusion-scripts'), { recursive: true })
     run(process.env.npm_execpath, ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], backend)
     const ffmpeg = path.join(backend, 'node_modules', 'ffmpeg-static')
     const localFfmpeg = path.join(root, 'node_modules', 'ffmpeg-static')

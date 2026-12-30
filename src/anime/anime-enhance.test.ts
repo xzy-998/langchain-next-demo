@@ -94,6 +94,16 @@ test("生成原画时自动执行本地增强，手动增强保留历史版本",
     assert.ok(isPng(second));
     const historyDir = join(root, created.id, "frames", "history");
     await read(join(historyDir, "frame-0002-v0.png"));
+    const quality = await service.frameQuality(created.id, 2);
+    assert.equal(quality.current.revision, 1);
+    assert.ok(quality.current.metrics.score > 0);
+    assert.equal(quality.previous?.revision, 0);
+    const overridden = await service.updateFrameEnhance(created.id, 1, { strength: 35, preset: "anime" });
+    assert.equal(overridden.frameEnhance?.["1"]?.strength, 35);
+    assert.equal(overridden.frameEnhance?.["1"]?.preset, "anime");
+    const clearedOverride = await service.updateFrameEnhance(created.id, 1, {});
+    assert.equal(clearedOverride.frameEnhance, undefined);
+    await assert.rejects(() => service.updateFrameEnhance(created.id, 9, { strength: 35 }), /帧号无效/);
     await assert.rejects(() => service.updateEnhance(created.id, { enabled: true, preset: "bad" }), /图像增强预设/);
     await assert.rejects(() => service.updateEnhance(created.id, { enabled: true, teacherRounds: 99 }), /教师重绘轮数/);
     assert.ok(endpoints.some(item => item.endsWith("/images/generations")));
@@ -150,6 +160,23 @@ test("启用教师模型重绘时按目标分数迭代，并训练可复用的�
     assert.equal(profile.version, 1);
     assert.equal(profile.matrix.length, 3);
     assert.equal(profile.bias.length, 3);
+    const exported = await service.exportEnhanceProfile(result.profile.id);
+    assert.equal(exported.version, 1);
+    assert.ok(exported.cube.includes(`LUT_3D_SIZE ${profile.lutSize}`));
+    const imported = await service.importEnhanceProfile(exported);
+    assert.ok(imported.profile.id.startsWith("imported-"));
+    assert.ok(imported.profile.id !== result.profile.id);
+    assert.ok(imported.info.profiles.some(item => item.id === imported.profile.id && !item.builtin));
+    const renamed = await service.updateEnhanceProfile(imported.profile.id, { label: "导入增强配置", description: "跨设备复用" });
+    assert.ok(renamed.profiles.some(item => item.id === imported.profile.id && item.label === "导入增强配置" && item.description === "跨设备复用"));
+    const reExported = await service.exportEnhanceProfile(imported.profile.id);
+    const reExportedProfile = reExported.profile as { label?: string; id?: string };
+    assert.equal(reExportedProfile.label, "导入增强配置");
+    assert.equal(reExportedProfile.id, imported.profile.id);
+    await assert.rejects(() => service.importEnhanceProfile({ version: 1 }), /缺少 profile 或 cube/);
+    await assert.rejects(() => service.updateEnhanceProfile("missing-profile", { label: "不存在" }), /配置不存在/);
+    await service.removeEnhanceProfile(imported.profile.id);
+    assert.equal((await service.imageEnhanceInfo()).profiles.some(item => item.id === imported.profile.id), false);
 
     // 使用训练配置增强已有原画，验证 LUT 进入滤镜流程并保持画幅尺寸。
     await service.enhanceFrames(created.id, { indices: [1], enhance: { enabled: true, preset: "anime", strength: 60, profile: result.profile.id } });

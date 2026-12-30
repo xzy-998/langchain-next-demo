@@ -3,6 +3,9 @@
 export const imageEnhancePresets = ["anime", "realistic", "comic", "custom"] as const;
 export type ImageEnhancePreset = (typeof imageEnhancePresets)[number];
 
+// 局部增强区域使用相对画面宽高的 0–1 归一化坐标，避免不同画幅下换算不一致。
+export type ImageEnhanceRegion = { x: number; y: number; width: number; height: number };
+
 // 预设以强度 100 时的目标滤镜参数描述，实际应用时按 strength 0–100 等比缩放。
 export type ImageEnhancePresetSpec = {
   label: string;
@@ -35,6 +38,7 @@ export type ImageEnhanceSettings = {
   height?: number;
   profile?: string;
   teacherPrompt?: string;
+  region?: ImageEnhanceRegion;
 };
 
 export type TeacherRequest = {
@@ -98,6 +102,7 @@ export type ImageEnhanceResult = {
   strength: number;
   stages: ImageEnhanceStage[];
   filterGraph: string;
+  regionApplied?: boolean;
 };
 
 // 配对数据集条目：low 为原始画面，high 为教师模型输出。
@@ -149,6 +154,7 @@ export type BuiltinEnhanceProfileInfo = {
 export type EnhanceProfile = {
   version: 1;
   id: string;
+  label?: string;
   createdAt: string;
   source: { dataset: string; items: number };
   lutSize: number;
@@ -165,6 +171,7 @@ export type EnhanceProfile = {
 
 export type EnhanceProfileSummary = {
   id: string;
+  label?: string;
   createdAt: string;
   items: number;
   samples: number;
@@ -172,6 +179,15 @@ export type EnhanceProfileSummary = {
   profileFile: string;
   lutFile: string;
   description: string;
+  renderer?: "painterly";
+};
+
+// 可移植的增强配置交换格式：profile.json 与 .cube 合并为单个 JSON 文件。
+export type EnhanceProfileExport = {
+  version: 1;
+  exportedAt: string;
+  profile: EnhanceProfile;
+  cube: string;
 };
 
 export const defaultTeacherPrompt =

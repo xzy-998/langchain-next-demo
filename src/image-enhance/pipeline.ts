@@ -30,7 +30,8 @@ async function resolveLut(profile: string | undefined): Promise<ResolvedLut | un
 
 // 图像增强主入口：教师模型重绘 → 外部超分/学生模型 → 厚涂成片 → FFmpeg 本地滤镜与训练 LUT。
 export async function enhanceImage(input: Buffer | Uint8Array, options: ImageEnhanceOptions = {}): Promise<ImageEnhanceResult> {
-  let current = png(input);
+  const originalInput = png(input);
+  let current = originalInput;
   const source = pngDimensions(current);
   const values = resolveEnhanceValues(options);
   const ffmpegPath = resolveFfmpegPath(options.ffmpegPath);
@@ -119,13 +120,49 @@ export async function enhanceImage(input: Buffer | Uint8Array, options: ImageEnh
       stages.push("ffmpeg");
     }
     const dimensions = pngDimensions(current);
+    let regionApplied = false;
+    const region = normalizeRegion(options.region);
+    // 局部增强只替换指定矩形内的画面，矩形外保持原始输入，方便只精修面部、服装或背景。
+    if (region && stages.length) {
+      const left = Math.max(0, Math.min(dimensions.width - 1, Math.round(region.x * dimensions.width)));
+      const top = Math.max(0, Math.min(dimensions.height - 1, Math.round(region.y * dimensions.height)));
+      const regionWidth = Math.max(1, Math.min(dimensions.width - left, Math.round(region.width * dimensions.width)));
+      const regionHeight = Math.max(1, Math.min(dimensions.height - top, Math.round(region.height * dimensions.height)));
+      const regionFile = "region-output.png";
+      await writeFile(join(workDirectory, "region-base.png"), originalInput);
+      await writeFile(join(workDirectory, "region-enhanced.png"), current);
+      signal?.throwIfAborted();
+      await runTool(ffmpegPath, [
+        "-y", "-v", "error", "-i", "region-base.png", "-i", "region-enhanced.png",
+        "-filter_complex", `[0:v]scale=${dimensions.width}:${dimensions.height}:flags=lanczos[base];[1:v]crop=${regionWidth}:${regionHeight}:${left}:${top}[enh];[base][enh]overlay=${left}:${top}:format=auto[out]`,
+        "-map", "[out]", "-frames:v", "1", "-threads", "1", regionFile,
+      ], { cwd: workDirectory, signal, timeoutMs: 120000 });
+      const composite = await readFile(join(workDirectory, regionFile)).catch(() => { throw new Error("图像局部增强未生成输出文件"); });
+      assertPng(composite, "图像局部增强");
+      current = composite;
+      regionApplied = true;
+    }
     return {
       bytes: current, width: dimensions.width, height: dimensions.height, size: `${dimensions.width}x${dimensions.height}`,
-      preset: values.preset, strength: values.strength, stages, filterGraph,
+      preset: values.preset, strength: values.strength, stages, filterGraph, ...(regionApplied ? { regionApplied: true } : {}),
     };
   } finally {
     await rm(workDirectory, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+function normalizeRegion(region: ImageEnhanceOptions["region"]) {
+  if (!region) return undefined;
+  const values = [region.x, region.y, region.width, region.height];
+  if (!values.every(value => typeof value === "number" && Number.isFinite(value))
+    || region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0
+    || region.x + region.width > 1.000001 || region.y + region.height > 1.000001) {
+    throw new Error("图像增强区域须为画面内的归一化矩形");
+  }
+  return {
+    x: Math.min(1, Math.max(0, region.x)), y: Math.min(1, Math.max(0, region.y)),
+    width: Math.min(1 - region.x, region.width), height: Math.min(1 - region.y, region.height),
+  };
 }
 
 // 文件级别入口，适合命令行或其他后端直接调用。

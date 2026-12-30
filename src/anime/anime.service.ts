@@ -1,11 +1,18 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
-import { animeEnhancePresets, animeFrameRenderers, animeImageApis, animeReferenceKinds, animeSizes, animeVideoFormats, animeVideoPresets, validateAnimeManifest, validateStoryboard, type AnimeContext, type AnimeContextInput, type AnimeEnhanceConfig, type AnimeEnhancePreset, type AnimeFrame, type AnimeFrameRenderer, type AnimeManifest, type AnimeProject, type AnimeReference, type AnimeReferenceKind, type AnimeVideoFormat, type AnimeVideoPreset, type CreateAnimeInput, type ModelCredentials, type PlannerCredentials, type Storyboard } from "./anime.types";
-import { animeEnhanceProfilePattern, buildAnimeTeacherPrompt, imageEnhanceModuleAvailable, loadImageEnhance, normalizeAnimeEnhanceConfig, parseAnimeEnhanceConfig } from "./anime-enhance";
-import { readFrameArchive, writeFrameArchive } from "./anime.archive";
+import { runFfmpeg, runFfmpegBuffer, videoEncoderArgs } from "./anime-ffmpeg";
+import { animeEnhancePresets, animeFrameRenderers, animeImageApis, animeReferenceKinds, animeSizes, animeTaskPriorities, animeVideoFormats, animeVideoPresets, validateAnimeManifest, validateStoryboard, type AnimeContext, type AnimeContextInput, type AnimeEnhanceConfig, type AnimeEnhanceOverride, type AnimeEnhancePreset, type AnimeFrame, type AnimeFrameRenderer, type AnimeLocalDiffusionConfig, type AnimeManifest, type AnimeProject, type AnimeReference, type AnimeReferenceKind, type AnimeTaskCenterConfig, type AnimePromptTemplate, type AnimeTaskEvent, type AnimeTaskPriority, type AnimeVideoFormat, type AnimeVideoPreset, type CreateAnimeInput, type CreateLocalAnimeInput, type LocalRegenerateInput, type ModelCredentials, type PlannerCredentials, type Storyboard } from "./anime.types";
+import { AnimeSettingsService } from "./anime-settings.service";
+import { builtinPromptTemplates } from "./anime-templates";
+import { animeEnhanceProfilePattern, buildAnimeTeacherPrompt, imageEnhanceModuleAvailable, loadImageEnhance, normalizeAnimeEnhanceConfig, normalizeAnimeEnhanceOverride, parseAnimeEnhanceConfig, type ImageEnhanceModule } from "./anime-enhance";
+import { backupManifestFileName, readFrameArchive, verifyFrameArchiveManifest, writeFrameArchive } from "./anime.archive";
+import { analyzeFrameConsistency } from "./anime-consistency";
+import { evaluateLocalAcceptance, type LocalAcceptanceOptions } from "./anime-local-acceptance";
+import { AnimeLibraryService } from "./anime-library.service";
+import { LocalDiffusionService } from "./local-diffusion.service";
 import { prepareThreeFrameRuntime, startHtmlFrameRenderer, threeFrameRuntimeFile, type HtmlFrameRenderer } from "./anime-html-renderer";
 import type { AnimeClip } from "./anime-edit.types";
 import { isAnimePackaged, publishRename, resolveAnimeOutputRoot, resolveAnimeRuntimeRoot } from "./anime-storage";
@@ -40,12 +47,8 @@ const enhancePresetMeta: Record<AnimeEnhancePreset, { label: string; description
 // 模型请求日志摘要，供连接面板排查超时和失败原因。
 export type AnimeRequestLog = { time: string; endpoint: string; model: string; host: string; durationMs: number; ok: boolean; status?: number; error?: string };
 
-// 导出编码参数：MP4 用 H.264/AAC，WebM 用 VP9/Opus，crf 统一为 14–30。
-export function videoEncoderArgs(format: AnimeVideoFormat, crf: number, preset: AnimeVideoPreset) {
-  return format === "webm"
-    ? ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", String(Math.min(48, crf + 14)), "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p"]
-    : ["-c:v", "libx264", "-preset", preset, "-crf", String(crf), "-pix_fmt", "yuv420p"];
-}
+// 兼容既有导入路径：媒体和剪辑模块继续从本模块取得 FFmpeg 执行与编码参数。
+export { runFfmpeg, runFfmpegBuffer, videoEncoderArgs };
 
 // 等待指定毫秒，期间收到暂停信号立即结束等待。
 function waitForRetry(signal: AbortSignal, delay: number) {
@@ -81,28 +84,26 @@ function pngSize(bytes: Buffer) {
   return `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`;
 }
 
-// 用参数数组启动 FFmpeg，捕获有限诊断输出并支持中止；优先环境变量指定路径，其次项目内依赖，最后回退系统 PATH。
-export async function runFfmpeg(args: string[], signal?: AbortSignal, cwd?: string) {
-  return new Promise<{ stdout: string; stderr: string }>((resolveRun, reject) => {
-    const child = spawn(process.env.ANIME_FFMPEG_PATH || ffmpegPath || "ffmpeg", args, { windowsHide: true, signal, cwd });
-    let stdout = "";
-    let stderr = "";
-    let failure: Error | undefined;
-    // 仅保留近期诊断，避免长序列积累全部日志。
-    child.stdout.on("data", (chunk) => { stdout = (stdout + chunk).slice(-256000); });
-    child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-16000); });
-    // 中止或启动失败时等 close 确认进程退出后再返回，调用方才能安全清理临时文件。
-    child.once("error", (error: NodeJS.ErrnoException) => {
-      failure = error.code === "ENOENT" ? new Error("找不到 FFmpeg，请安装 FFmpeg 或设置 ANIME_FFMPEG_PATH") : error;
-      if (child.pid === undefined) reject(failure);
-    });
-    child.once("close", (code) => {
-      if (failure) reject(failure);
-      else if (code === 0) resolveRun({ stdout, stderr });
-      else reject(new Error(`FFmpeg 处理失败：${stderr.slice(-2000)}`));
-    });
-  });
+// SD UNet 要求潜空间尺寸可再被 8 整除，即原图宽高须为 64 的倍数；限制原始推理面积，避免低内存 DirectML 设备在解码阶段内存分配失败。
+const localRawDimensionPresets: Record<string, { width: number; height: number }> = {
+  "1536x864": { width: 448, height: 256 },
+  "864x1536": { width: 256, height: 448 },
+  "1024x1024": { width: 448, height: 448 },
+  "1536x1024": { width: 384, height: 256 },
+};
+export function localRawDimensions(size: string) {
+  const preset = localRawDimensionPresets[size];
+  if (preset) return { ...preset };
+  const [width, height] = size.split("x").map(Number);
+  const scale = Math.min(1, 448 / Math.max(width, height));
+  const snap = (value: number) => Math.max(64, Math.min(448, Math.round((value * scale) / 64) * 64));
+  return { width: snap(width), height: snap(height) };
 }
+
+// 任务中心默认配置：并发槽位、单帧估算单价与币种。
+const defaultTaskCenterConfig: AnimeTaskCenterConfig = { concurrency: 2, pricePerFrame: 0, currency: "CNY" };
+const taskPriorityWeight: Record<AnimeTaskPriority, number> = { low: 1, normal: 2, high: 3 };
+type QueuedTask = { id: string; priority: number; sequence: number; start: () => void; cancel: () => void };
 
 @Injectable()
 export class AnimeService {
@@ -114,29 +115,135 @@ export class AnimeService {
   private readonly contextLocks = new Set<string>();
   private readonly thumbnailTasks = new Map<string, Promise<string>>();
   private readonly requestLogEntries: AnimeRequestLog[] = [];
+  private readonly queue: QueuedTask[] = [];
+  private readonly queuedIds = new Set<string>();
+  private readonly taskEventsLog: AnimeTaskEvent[] = [];
+  private queueSequence = 0;
+  private activeCount = 0;
+  private taskEventSequence = 0;
+  private taskConfigState: AnimeTaskCenterConfig = { ...defaultTaskCenterConfig };
+  private fallbackLocal?: LocalDiffusionService;
   private loading?: Promise<void>;
 
   // 片段及原画使用统一输出根目录，测试可显式提供隔离目录。
-  constructor(@Optional() root?: string) { this.root = resolveAnimeOutputRoot(root); }
+  constructor(@Optional() root?: string, @Optional() private readonly library?: AnimeLibraryService, @Optional() private readonly localProvider?: LocalDiffusionService, @Optional() private readonly settings?: AnimeSettingsService) {
+    this.root = resolveAnimeOutputRoot(root);
+    this.loadTaskConfigSync();
+  }
+
+  // 启动时同步读取任务中心配置，非法文件回退默认值，避免后台任务抢占过多并发槽位。
+  private loadTaskConfigSync() {
+    try {
+      const raw = JSON.parse(readFileSync(this.taskConfigPath(), "utf8")) as Partial<AnimeTaskCenterConfig>;
+      this.taskConfigState = this.normalizeTaskCenterConfig(raw);
+    } catch { this.taskConfigState = { ...defaultTaskCenterConfig }; }
+  }
+
+  private taskConfigPath() { return join(this.root, "task-center.json"); }
+
+  // 收敛任务中心配置字段，保证并发数、单价和帧数上限始终处于可执行范围。
+  private normalizeTaskCenterConfig(input: Partial<AnimeTaskCenterConfig> | null | undefined): AnimeTaskCenterConfig {
+    const raw = input || {};
+    const concurrency = Number.isInteger(raw.concurrency) ? Math.min(8, Math.max(1, raw.concurrency!)) : defaultTaskCenterConfig.concurrency;
+    const pricePerFrame = typeof raw.pricePerFrame === "number" && Number.isFinite(raw.pricePerFrame) ? Math.min(10000, Math.max(0, raw.pricePerFrame)) : defaultTaskCenterConfig.pricePerFrame;
+    const currency = typeof raw.currency === "string" && raw.currency.trim() ? raw.currency.trim().slice(0, 8) : defaultTaskCenterConfig.currency;
+    const maxPendingFrames = Number.isInteger(raw.maxPendingFrames) ? Math.min(3600, Math.max(1, raw.maxPendingFrames!)) : undefined;
+    return { concurrency, pricePerFrame, currency, ...(maxPendingFrames !== undefined ? { maxPendingFrames } : {}) };
+  }
+
+  // 环境变量可临时覆盖并发配置，便于测试和运维调整。
+  private effectiveConcurrency() {
+    const env = process.env.ANIME_TASK_CONCURRENCY;
+    const parsed = env !== undefined && env !== "" ? Number(env) : NaN;
+    if (Number.isInteger(parsed) && parsed >= 1) return Math.min(8, parsed);
+    return this.taskConfigState.concurrency;
+  }
+
+  // 返回任务中心当前配置，页面用于展示并发槽位与费用估算口径。
+  taskCenterConfig() { return { ...this.taskConfigState }; }
+
+  // 更新任务中心配置并原子落盘，配置变化后立即尝试调度排队任务。
+  async updateTaskCenterConfig(input: Partial<AnimeTaskCenterConfig>) {
+    const next = this.normalizeTaskCenterConfig({ ...this.taskConfigState, ...input });
+    if (input && "maxPendingFrames" in input && input.maxPendingFrames === undefined) delete next.maxPendingFrames;
+    await mkdir(this.root, { recursive: true });
+    const temporary = `${this.taskConfigPath()}.tmp`;
+    await writeFile(temporary, JSON.stringify(next, null, 2));
+    await rename(temporary, this.taskConfigPath());
+    this.taskConfigState = next;
+    this.pumpQueue();
+    return this.taskCenterConfig();
+  }
+
+  // 未通过依赖注入创建时复用同目录配置，保证独立测试与直接实例化行为一致。
+  private localDiffusion() {
+    return this.localProvider ?? (this.fallbackLocal ??= new LocalDiffusionService(this.root));
+  }
 
   // 首次访问才读取历史任务，服务启动不等待磁盘扫描。
   private async load() {
     // 初始化失败时清空缓存，瞬时磁盘或权限问题恢复后下一次请求可重试。
     if (!this.loading) this.loading = (async () => {
       await mkdir(this.root, { recursive: true });
+      const restartLocalIds: string[] = [];
+      const restartCloudIds: string[] = [];
       for (const entry of await readdir(this.root, { withFileTypes: true })) {
         if (!entry.isDirectory() || !/^[0-9a-f-]{36}$/.test(entry.name)) continue;
         try {
           const project = JSON.parse(await readFile(join(this.root, entry.name, "project.json"), "utf8")) as AnimeProject;
           if (project.id !== entry.name) continue;
-          // 进程重启不自动恢复付费调用，交由使用者明确继续。
-          if (busyStatuses.includes(project.status)) { project.status = "paused"; project.error = "服务已重启，已保留完成的内容，可继续任务"; }
+          // 进程重启不自动恢复付费调用，交由使用者明确继续；本地扩散不产生调用费用，可在模型就绪后自动续跑，云端任务需显式开启自动续跑。
+          if (busyStatuses.includes(project.status)) {
+            project.status = "paused"; project.error = "服务已重启，已保留完成的内容，可继续任务";
+            if (project.localDiffusion) restartLocalIds.push(project.id);
+            else if (project.taskControl?.autoResume) restartCloudIds.push(project.id);
+          }
           delete project.regeneratingFrame;
           this.projects.set(project.id, project);
         } catch { /* 单个损坏文件不阻塞其他任务。 */ }
       }
+      if (restartLocalIds.length && process.env.ANIME_LOCAL_AUTO_RESUME !== "0") {
+        setImmediate(() => { void this.resumeLocalAfterRestart(restartLocalIds); });
+      }
+      if (restartCloudIds.length && process.env.ANIME_TASK_AUTO_RESUME !== "0") {
+        setImmediate(() => { void this.resumeCloudAfterRestart(restartCloudIds); });
+      }
     })().catch((cause: unknown) => { this.loading = undefined; throw cause; });
     await this.loading;
+  }
+
+  // 本地扩散在模型与脚本就绪后自动接续重启前暂停的任务，其余任务保持手动继续。
+  private async resumeLocalAfterRestart(ids: string[]) {
+    try {
+      const status = await this.localDiffusion().status();
+      if (!status.ready) return;
+      for (const id of ids) {
+        const project = this.projects.get(id);
+        if (!project || project.status !== "paused" || !project.error.startsWith("服务已重启") || this.runs.has(id) || this.archives.has(id)) continue;
+        if (project.completedFrames >= project.frameCount && project.videoReady) continue;
+        try { this.startLocalGeneration(project, true); }
+        catch { /* 任务被其他操作占用时保持暂停，等待用户手动继续。 */ }
+      }
+    } catch { /* 自动恢复失败不影响页面读取历史任务。 */ }
+  }
+
+  // 显式开启自动续跑的云端任务使用已保存的连接配置恢复，缺少匹配密钥时保持暂停。
+  private async resumeCloudAfterRestart(ids: string[]) {
+    if (!this.settings) return;
+    let saved: Awaited<ReturnType<AnimeSettingsService["load"]>>;
+    try { saved = await this.settings.load(); } catch { return; }
+    const candidates = [...saved.profiles.map((profile) => profile.planner), saved.planner, saved.image].filter((item) => item && item.apiKey && item.baseUrl && item.model);
+    for (const id of ids) {
+      const project = this.projects.get(id);
+      if (!project || project.status !== "paused" || !project.error.startsWith("服务已重启") || this.runs.has(id) || this.archives.has(id) || !project.taskControl?.autoResume) continue;
+      const baseUrl = project.imageBaseUrl ? project.imageBaseUrl.replace(/\/+$/, "") : "";
+      const candidate = candidates.find((item) => item.model === project.imageModel && item.baseUrl.replace(/\/+$/, "") === baseUrl);
+      if (!candidate) continue;
+      try {
+        const plannerApi = (candidate as PlannerCredentials).plannerApi;
+        await this.generate(id, { apiKey: candidate.apiKey, baseUrl: candidate.baseUrl, model: candidate.model, ...(candidate.imageApi ? { imageApi: candidate.imageApi } : {}), ...(plannerApi ? { plannerApi } : {}), ...(project.frameRenderer ? { frameRenderer: project.frameRenderer } : {}) });
+      } catch { /* 预算或连接校验失败时保留暂停状态与原因提示。 */ }
+    }
   }
 
   // 校验任务编号，所有文件访问始终限定在任务目录内。
@@ -172,9 +279,30 @@ export class AnimeService {
     return [...this.projects.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(({ frames, consistency, ...project }) => project);
   }
 
-  // 后台任务队列摘要：运行中、暂停和最近失败的任务，供页面统一暂停、继续或重试。
+  // 单个任务的剩余帧、模型调用次数、预计耗时与费用，供任务中心和预算保护使用。
+  private estimateProject(project: AnimeProject) {
+    const pendingFrames = Math.max(0, project.frameCount - project.completedFrames);
+    const local = Boolean(project.localDiffusion);
+    const teacherRounds = project.enhance?.teacher ? Math.max(1, project.enhance.teacherRounds ?? 2) : 1;
+    const imageCalls = local ? 0 : pendingFrames * teacherRounds;
+    const planningCalls = !project.directHtml && project.frames.length === 0 ? 1 : 0;
+    const perFrame = local ? (project.localDiffusion?.upscale === false ? 12 : 18) : 8;
+    const encodingSeconds = project.videoReady ? 0 : Math.max(1, Math.ceil(project.frameCount * 0.05));
+    const estimatedSeconds = pendingFrames * perFrame + planningCalls * 15 + encodingSeconds;
+    const budgetLimit = project.taskControl?.budgetLimit;
+    const price = this.taskConfigState.pricePerFrame;
+    return {
+      projectId: project.id, pendingFrames, imageCalls, planningCalls, estimatedSeconds,
+      estimatedCost: Number((imageCalls * price).toFixed(4)), currency: this.taskConfigState.currency, local,
+      ...(budgetLimit !== undefined ? { budgetLimit } : {}), budgetExceeded: budgetLimit !== undefined && pendingFrames > budgetLimit,
+    };
+  }
+
+  // 后台任务队列摘要：运行中、暂停和最近失败的任务，附优先级、排队位置与估算信息。
   async tasks() {
     await this.load();
+    const queueOrder = [...this.queue].sort((a, b) => b.priority - a.priority || a.sequence - b.sequence);
+    const positions = new Map(queueOrder.map((item, index) => [item.id, index + 1]));
     return [...this.projects.values()]
       .filter((item) => [...busyStatuses, "failed", "paused"].includes(item.status))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -182,7 +310,125 @@ export class AnimeService {
       .map((item) => ({ id: item.id, title: item.title, prompt: item.prompt, status: item.status, completedFrames: item.completedFrames, frameCount: item.frameCount,
         plannedFrames: item.plannedFrames, regeneratingFrame: item.regeneratingFrame, error: item.error, updatedAt: item.updatedAt, createdAt: item.createdAt,
         fps: item.fps, size: item.size, directHtml: item.directHtml === true, frameRenderer: item.frameRenderer,
-        framesReady: item.frames.length > 0 && item.frames.length === item.frameCount, videoReady: item.videoReady }));
+        framesReady: item.frames.length > 0 && item.frames.length === item.frameCount, videoReady: item.videoReady,
+        priority: item.taskControl?.priority ?? "normal", queued: this.queuedIds.has(item.id), ...(positions.has(item.id) ? { queuePosition: positions.get(item.id) } : {}),
+        autoResume: item.taskControl?.autoResume === true, ...(item.taskControl?.budgetLimit !== undefined ? { budgetLimit: item.taskControl.budgetLimit } : {}),
+        ...(item.localDiffusion ? { local: true } : {}), estimate: this.estimateProject(item) }));
+  }
+
+  // 任务中心全局状态：当前并发占用、排队数量与生效配置。
+  taskCenterStatus() {
+    return { concurrency: this.effectiveConcurrency(), active: this.activeCount, queued: this.queuedIds.size, config: { ...this.taskConfigState, concurrency: this.effectiveConcurrency() } };
+  }
+
+  // 返回序号大于 since 的最近任务事件，供页面和桌面通知感知完成、失败与暂停。
+  taskEvents(since = 0) {
+    return this.taskEventsLog.filter((event) => event.sequence > since).slice(-50);
+  }
+
+  // 计算单个任务当前估算值，不修改任务状态。
+  async estimate(id: string) {
+    const project = await this.get(id);
+    return this.estimateProject(project);
+  }
+
+  // 更新任务优先级、自动续跑与预算上限，并立即更新排队任务的调度权重。
+  async updateTaskControl(id: string, input: { priority?: AnimeTaskPriority | null; autoResume?: boolean; budgetLimit?: number | null }) {
+    await this.get(id);
+    const project = this.projects.get(id)!;
+    const next = { ...(project.taskControl || {}) };
+    if ("priority" in input) {
+      if (input.priority === null || input.priority === undefined) delete next.priority;
+      else if (animeTaskPriorities.includes(input.priority)) next.priority = input.priority;
+      else throw new BadRequestException("任务优先级无效");
+    }
+    if (input.autoResume !== undefined) next.autoResume = Boolean(input.autoResume);
+    if ("budgetLimit" in input) {
+      if (input.budgetLimit === null || input.budgetLimit === undefined) delete next.budgetLimit;
+      else if (Number.isInteger(input.budgetLimit) && input.budgetLimit >= 1 && input.budgetLimit <= 3600) next.budgetLimit = input.budgetLimit;
+      else throw new BadRequestException("任务预算上限须为 1–3600 的整数帧数");
+    }
+    if (Object.keys(next).length) project.taskControl = next; else delete project.taskControl;
+    const queued = this.queue.find((task) => task.id === id);
+    if (queued) queued.priority = taskPriorityWeight[next.priority ?? "normal"];
+    await this.save(project);
+    return this.get(id);
+  }
+
+  // 启动前检查任务帧数预算，超限时保留已完成内容并给出明确提示。
+  private assertTaskBudget(project: AnimeProject, frames: number) {
+    const limit = project.taskControl?.budgetLimit;
+    if (limit !== undefined && frames > limit) throw new BadRequestException(`本次预计需要生成 ${frames} 帧，超过任务预算上限 ${limit} 帧，请先调整预算上限`);
+  }
+
+  // 记录任务终态事件，最多保留最近 100 条，不记录任何请求密钥或提示词。
+  private recordTaskEvent(project: AnimeProject, aborted: boolean) {
+    if (!["complete", "failed", "paused"].includes(project.status)) return;
+    const message = aborted ? "任务已暂停" : project.error || (project.status === "complete" ? "任务已完成" : "任务执行失败");
+    this.taskEventsLog.push({ sequence: ++this.taskEventSequence, projectId: project.id, title: project.title, status: project.status, at: new Date().toISOString(), message });
+    if (this.taskEventsLog.length > 100) this.taskEventsLog.shift();
+  }
+
+  private promptTemplateFile() { return join(this.root, "prompt-templates.json"); }
+
+  // 读取用户保存的故事模板，损坏文件按无自定义模板处理，不影响内置模板。
+  private async customPromptTemplates(): Promise<AnimePromptTemplate[]> {
+    try {
+      const raw = JSON.parse(await readFile(this.promptTemplateFile(), "utf8"));
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.prompt === "string"
+        && typeof item.style === "string" && Number.isInteger(item.frameCount) && Number.isInteger(item.fps) && animeSizes.includes(item.size)).map((item) => ({
+          id: item.id, name: item.name, description: typeof item.description === "string" ? item.description : "", prompt: item.prompt, style: item.style,
+          frameCount: item.frameCount, fps: item.fps, size: item.size, ...(typeof item.script === "string" && item.script ? { script: item.script } : {}),
+          ...(typeof item.createdAt === "string" ? { createdAt: item.createdAt } : {}),
+        }));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      return [];
+    }
+  }
+
+  // 列出内置与自定义故事模板，供页面选择并填充画面、画风与时长参数。
+  async listPromptTemplates() {
+    return [...builtinPromptTemplates, ...(await this.customPromptTemplates())];
+  }
+
+  // 保存自定义故事模板，完整校验字段后原子写入输出目录。
+  async savePromptTemplate(input: { name?: unknown; description?: unknown; prompt?: unknown; style?: unknown; frameCount?: unknown; fps?: unknown; size?: unknown; script?: unknown }) {
+    const name = typeof input?.name === "string" ? input.name.trim() : "";
+    const description = typeof input?.description === "string" ? input.description.trim() : "";
+    const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
+    const style = typeof input?.style === "string" ? input.style.trim() : "";
+    const script = typeof input?.script === "string" ? input.script.trim() : "";
+    if (!name || name.length > 60) throw new BadRequestException("模板名称须为 1–60 个字符");
+    if (description.length > 500) throw new BadRequestException("模板说明不能超过 500 字");
+    if (!prompt || prompt.length > 16000) throw new BadRequestException("模板画面描述须为 1–16000 个字符");
+    if (style.length > 1000) throw new BadRequestException("模板画风不能超过 1000 字");
+    if (script.length > 20000) throw new BadRequestException("模板剧本不能超过 20000 字");
+    if (!Number.isInteger(input?.frameCount) || (input.frameCount as number) < 1 || (input.frameCount as number) > 3600
+      || !Number.isInteger(input?.fps) || (input.fps as number) < 1 || (input.fps as number) > 240 || !animeSizes.includes(input?.size as string)) throw new BadRequestException("模板帧数、帧率或画幅无效");
+    const template: AnimePromptTemplate = { id: randomUUID(), name, description, prompt, style, frameCount: input.frameCount as number, fps: input.fps as number, size: input.size as string,
+      ...(script ? { script } : {}), createdAt: new Date().toISOString() };
+    const custom = await this.customPromptTemplates();
+    custom.push(template);
+    await mkdir(this.root, { recursive: true });
+    const temporary = `${this.promptTemplateFile()}.tmp`;
+    await writeFile(temporary, JSON.stringify(custom, null, 2));
+    await rename(temporary, this.promptTemplateFile());
+    return template;
+  }
+
+  // 删除自定义故事模板，内置模板不允许删除。
+  async removePromptTemplate(id: string) {
+    if (id.startsWith("builtin-")) throw new BadRequestException("内置模板不能删除");
+    const custom = await this.customPromptTemplates();
+    const next = custom.filter((item) => item.id !== id);
+    if (next.length === custom.length) throw new NotFoundException("故事模板不存在");
+    await mkdir(this.root, { recursive: true });
+    const temporary = `${this.promptTemplateFile()}.tmp`;
+    await writeFile(temporary, JSON.stringify(next, null, 2));
+    await rename(temporary, this.promptTemplateFile());
+    return { removed: true };
   }
 
   // 返回最近的模型请求日志，新请求在前。
@@ -261,23 +507,72 @@ export class AnimeService {
     return { apiKey: input.apiKey.trim(), model: input.model.trim(), baseUrl: input.baseUrl.trim().replace(/\/+$/, ""), imageApi, plannerApi: input.plannerApi };
   }
 
-  // 启动单个后台操作，统一收敛取消、错误与最终落盘；同任务禁止并发修改。
+  // 按全局并发槽位与优先级调度后台操作，等待期间保持排队状态，取消后不会执行实际操作。
   private start(project: AnimeProject, operation: (signal: AbortSignal) => Promise<void>) {
     if (this.runs.has(project.id) || this.contextLocks.has(project.id)) throw new ConflictException("任务仍在处理中");
     const controller = new AbortController();
-    const promise = Promise.resolve().then(() => operation(controller.signal)).catch((error: unknown) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolveGate) => { release = resolveGate; });
+    let started = false;
+    const task: QueuedTask = {
+      id: project.id,
+      priority: taskPriorityWeight[project.taskControl?.priority ?? "normal"],
+      sequence: this.queueSequence++,
+      start: () => {
+        if (started) return;
+        started = true;
+        const index = this.queue.indexOf(task);
+        if (index >= 0) this.queue.splice(index, 1);
+        this.queuedIds.delete(project.id);
+        this.activeCount++;
+        release();
+      },
+      cancel: () => {
+        if (started) return;
+        const index = this.queue.indexOf(task);
+        if (index >= 0) this.queue.splice(index, 1);
+        this.queuedIds.delete(project.id);
+        release();
+      },
+    };
+    const promise = gate.then(() => {
+      if (controller.signal.aborted) {
+        const aborted = new Error("已暂停");
+        aborted.name = "AbortError";
+        throw aborted;
+      }
+      return operation(controller.signal);
+    }).catch((error: unknown) => {
       delete project.regeneratingFrame;
       project.status = controller.signal.aborted ? "paused" : "failed";
       project.error = controller.signal.aborted ? "已暂停，完成的图片已保留" : error instanceof Error ? error.message : "任务执行失败";
     }).finally(async () => {
       delete project.regeneratingFrame;
-      // 先释放任务锁再落盘：页面看到终态后可立即恢复或重绘，不会因收尾保存期间的残留锁被拒绝。
+      this.queuedIds.delete(project.id);
+      const index = this.queue.indexOf(task);
+      if (index >= 0) this.queue.splice(index, 1);
+      // 先释放任务锁和并发槽位再落盘：页面看到终态后可立即恢复或重绘，排队任务也能继续启动。
       this.runs.delete(project.id);
+      if (started) this.activeCount = Math.max(0, this.activeCount - 1);
+      this.recordTaskEvent(project, controller.signal.aborted);
+      this.pumpQueue();
       await this.save(project);
     });
     // 避免磁盘故障产生未处理的后台 Promise，调用端仍可读取最后的内存状态；新任务已接管时不改写其状态。
     void promise.catch(() => { if (!this.runs.has(project.id)) { project.status = "failed"; project.error = "任务状态写入失败，请检查输出目录权限和磁盘空间"; } });
     this.runs.set(project.id, { controller, promise });
+    this.queue.push(task);
+    this.queuedIds.add(project.id);
+    this.pumpQueue();
+  }
+
+  // 从队列中选择优先级最高且最早创建的任务填补空闲并发槽位。
+  private pumpQueue() {
+    const limit = this.effectiveConcurrency();
+    while (this.activeCount < limit && this.queue.length) {
+      this.queue.sort((a, b) => b.priority - a.priority || a.sequence - b.sequence);
+      this.queue[0].start();
+    }
   }
 
   // 模型请求区分本地暂停与上游超时，流式原画只在停止收到模型事件时中断。
@@ -542,6 +837,31 @@ export class AnimeService {
     return { prompt, images, html };
   }
 
+  // 规范化系列、集数、剧本与模板编号，空值不写入任务记录。
+  private storyFields(input: { series?: string; episode?: number; script?: string; templateId?: string }) {
+    const fields: Pick<AnimeProject, "series" | "episode" | "script" | "templateId"> = {};
+    if (input.series !== undefined) {
+      const series = typeof input.series === "string" ? input.series.trim() : "";
+      if (series.length > 100 || /[\u0000-\u001f\u007f]/.test(series)) throw new BadRequestException("系列名称不能超过 100 个字符且不能包含控制字符");
+      if (series) fields.series = series;
+    }
+    if (input.episode !== undefined && input.episode !== null) {
+      if (!Number.isInteger(input.episode) || input.episode < 1 || input.episode > 9999) throw new BadRequestException("集数须为 1–9999 的整数");
+      fields.episode = input.episode;
+    }
+    if (input.script !== undefined) {
+      const script = typeof input.script === "string" ? input.script.trim() : "";
+      if (script.length > 20000 || /[\u0000-\u001f\u007f]/.test(script.replace(/\r?\n/g, ""))) throw new BadRequestException("剧本与对白不能超过 20000 字且不能包含控制字符");
+      if (script) fields.script = script;
+    }
+    if (input.templateId !== undefined) {
+      const templateId = typeof input.templateId === "string" ? input.templateId.trim() : "";
+      if (templateId.length > 64) throw new BadRequestException("模板编号无效");
+      if (templateId) fields.templateId = templateId;
+    }
+    return fields;
+  }
+
   // 创建片段，直接生成时按剧情和帧序启动 HTML 原画任务。
   async create(input: CreateAnimeInput) {
     await this.load();
@@ -557,7 +877,7 @@ export class AnimeService {
     }
     const project: AnimeProject = { id: randomUUID(), title: "新的动漫片段", prompt, style: input.style.trim(), frameCount: input.frameCount, fps: input.fps, size: input.size,
       status: "planning", completedFrames: 0, createdAt: now, updatedAt: now, frames: [], consistency: "", error: "", videoReady: false,
-      ...(input.frameRenderer ? { frameRenderer: input.frameRenderer } : {}), ...(enhance ? { enhance } : {}) };
+      ...this.storyFields(input), ...(input.frameRenderer ? { frameRenderer: input.frameRenderer } : {}), ...(enhance ? { enhance } : {}) };
     if (input.directHtml) {
       // 帧序由用户设定的帧数决定，片段标题取自剧情首行。
       project.title = Array.from(prompt.split(/\r?\n/, 1)[0]).slice(0, 40).join("");
@@ -582,6 +902,248 @@ export class AnimeService {
     return this.get(project.id);
   }
 
+  // 本地扩散参数在服务端统一补齐默认值与范围校验，避免绕过前端直接提交异常值。
+  private normalizeLocalDiffusionConfig(input: AnimeLocalDiffusionConfig | undefined): AnimeLocalDiffusionConfig {
+    const value = input ?? {};
+    const steps = value.steps ?? 24;
+    if (!Number.isInteger(steps) || steps < 1 || steps > 80) throw new BadRequestException("本地扩散步数须为 1–80 的整数");
+    const cfg = value.cfg ?? 7;
+    if (!Number.isFinite(cfg) || cfg < 1 || cfg > 20) throw new BadRequestException("本地扩散引导系数须在 1–20 之间");
+    const seed = value.seed ?? Math.floor(Math.random() * 2147483646) + 1;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 2147483647) throw new BadRequestException("本地扩散种子须为 0–2147483647 的整数");
+    const strength = value.strength ?? 0.55;
+    if (!Number.isFinite(strength) || strength < 0.05 || strength > 1) throw new BadRequestException("本地扩散帧间重绘强度须在 0.05–1 之间");
+    const upscaleBlend = value.upscaleBlend ?? 0.75;
+    if (!Number.isFinite(upscaleBlend) || upscaleBlend < 0 || upscaleBlend > 1) throw new BadRequestException("超分融合比例须在 0–1 之间");
+    if (value.negativePrompt !== undefined && (typeof value.negativePrompt !== "string" || value.negativePrompt.length > 2000)) throw new BadRequestException("负面提示词不能超过 2000 字");
+    return { steps, cfg, seed, ...(value.negativePrompt?.trim() ? { negativePrompt: value.negativePrompt.trim() } : {}), upscale: value.upscale !== false, upscaleBlend,
+      continueFromPrevious: value.continueFromPrevious !== false, strength };
+  }
+
+  // 创建离线扩散片段：无需云端模型连接，逐帧出图完成后自动合成影片。
+  async createLocal(input: CreateLocalAnimeInput) {
+    await this.load();
+    if (!input.prompt?.trim() || input.prompt.length > 16000 || typeof input.style !== "string" || input.style.length > 1000
+      || !Number.isInteger(input.frameCount) || input.frameCount < 1 || input.frameCount > 3600
+      || !Number.isInteger(input.fps) || input.fps < 1 || input.fps > 240 || !animeSizes.includes(input.size)) {
+      throw new BadRequestException("请填写画面描述，帧数须为 1–3600，帧率须为 1–240，画幅须为支持的尺寸");
+    }
+    const localDiffusion = this.normalizeLocalDiffusionConfig(input.localDiffusion);
+    let enhance: AnimeEnhanceConfig | undefined;
+    if (input.enhance !== undefined) {
+      try { enhance = normalizeAnimeEnhanceConfig(input.enhance); }
+      catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "图像增强配置无效"); }
+      if (enhance.teacher) throw new BadRequestException("本地扩散暂不支持教师模型重绘增强，请关闭后重试");
+    }
+    const status = await this.localDiffusion().status();
+    if (!status.ready) throw new BadRequestException(`本地扩散尚未就绪：${status.issues[0] || "请先在本地模型设置中配置模型目录"}`);
+    const now = new Date().toISOString();
+    const prompt = input.prompt.trim();
+    const project: AnimeProject = {
+      id: randomUUID(), title: Array.from(prompt.split(/\r?\n/, 1)[0]).slice(0, 40).join(""), prompt, style: input.style.trim(), frameCount: input.frameCount, fps: input.fps,
+      size: input.size, status: "generating", completedFrames: 0, createdAt: now, updatedAt: now, consistency: "", error: "", videoReady: false,
+      frames: Array.from({ length: input.frameCount }, (_, index) => ({ index: index + 1, prompt: "" })),
+      directHtml: true, localDiffusion, imageModel: "local:dreamshaper8", ...(enhance ? { enhance } : {}), ...this.storyFields(input),
+    };
+    await mkdir(join(this.directory(project.id), "frames"), { recursive: true });
+    await this.save(project);
+    this.projects.set(project.id, project);
+    this.startLocalGeneration(project);
+    return this.get(project.id);
+  }
+
+  // 本地扩散单帧提示词固定画风、动作帧序与相邻帧连续性描述。
+  private localFramePrompt(project: AnimeProject, frame: AnimeFrame, overridePrompt?: string) {
+    const base = (overridePrompt ?? frame.prompt).trim() || project.prompt;
+    const style = project.style.trim();
+    const clip = base.length > 900 ? base.slice(0, 900) : base;
+    const scroll = project.frameCount > 1 ? `, animation frame ${frame.index} of ${project.frameCount}, subtle motion progression, consistent character and scene` : "";
+    return [style ? `2D anime illustration, ${style}` : "2D anime illustration", clip + scroll].filter(Boolean).join(", ");
+  }
+
+  // 本地帧默认沿用片段种子递增；重绘时由版本号推导新种子，避免重复得到同一张图。
+  private localSeedFor(project: AnimeProject, index: number, override?: number) {
+    if (override !== undefined) return override;
+    const saved = project.localSeeds?.[String(index)];
+    if (saved !== undefined) return saved;
+    return ((project.localDiffusion?.seed ?? 1234) + index - 1) % 2147483647;
+  }
+
+  // 调用本地扩散、可选 4 倍超分和 FFmpeg 画幅归一化，最后叠加片段图像增强。
+  private async produceLocalFrame(project: AnimeProject, frame: AnimeFrame, signal: AbortSignal, options: {
+    prompt?: string; seed?: number; steps?: number; cfg?: number; negativePrompt?: string; strength?: number; continueFromPrevious?: boolean;
+  } = {}) {
+    const config = project.localDiffusion;
+    if (!config) throw new BadRequestException("该任务未启用本地扩散");
+    const [width, height] = project.size.split("x").map(Number);
+    const raw = localRawDimensions(project.size);
+    const seed = this.localSeedFor(project, frame.index, options.seed);
+    const workDirectory = join(this.directory(project.id), "local-work");
+    await mkdir(workDirectory, { recursive: true });
+    const stem = `frame-${String(frame.index).padStart(4, "0")}-${randomUUID()}`;
+    const rawFile = join(workDirectory, `${stem}-raw.png`);
+    const upscaleFile = join(workDirectory, `${stem}-upscale.png`);
+    const normalizedFile = join(workDirectory, `${stem}-normalized.png`);
+    try {
+      let initImage: string | undefined;
+      if ((options.continueFromPrevious ?? config.continueFromPrevious ?? true) && frame.index > 1) {
+        const previous = this.framePath(project.id, frame.index - 1);
+        if (await stat(previous).then((item) => item.isFile(), () => false)) initImage = previous;
+      }
+      await this.localDiffusion().generate({
+        prompt: this.localFramePrompt(project, frame, options.prompt),
+        negativePrompt: options.negativePrompt ?? config.negativePrompt,
+        steps: options.steps ?? config.steps, cfg: options.cfg ?? config.cfg, seed, width: raw.width, height: raw.height,
+        initImage, strength: options.strength ?? config.strength ?? 0.55, outFile: rawFile, signal,
+      });
+      signal.throwIfAborted();
+      let sourceFile = rawFile;
+      if (config.upscale !== false) {
+        await this.localDiffusion().upscale({ inputFile: rawFile, outputFile: upscaleFile, blend: config.upscaleBlend ?? 0.75, signal });
+        signal.throwIfAborted();
+        sourceFile = upscaleFile;
+      }
+      await runFfmpeg(["-y", "-v", "error", "-i", sourceFile, "-vf", `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height}`, "-frames:v", "1", "-pix_fmt", "rgb24", normalizedFile], signal);
+      const bytes = await readFile(normalizedFile);
+      if (pngSize(bytes) !== project.size) throw new Error("本地扩散画面尺寸归一化失败");
+      const enhanced = await this.enhanceProducedFrame(project, { bytes }, undefined, signal, frame.index);
+      return { bytes: enhanced.bytes, seed };
+    } finally {
+      await rm(workDirectory, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // 本地片段补齐剩余帧并自动导出；已全部完成但未导出时仅重新执行编码。
+  private startLocalGeneration(project: AnimeProject, saveInitial = false) {
+    project.status = "generating"; project.error = "";
+    this.start(project, async (signal) => {
+      if (saveInitial) await this.save(project);
+      const remaining = project.frames.slice(project.completedFrames);
+      for (const frame of remaining) {
+        signal.throwIfAborted();
+        project.regeneratingFrame = frame.index;
+        const result = await this.produceLocalFrame(project, frame, signal);
+        signal.throwIfAborted();
+        const target = this.framePath(project.id, frame.index);
+        const temporary = `${target}.${randomUUID()}.tmp.png`;
+        try { await writeFile(temporary, result.bytes); signal.throwIfAborted(); await publishRename(temporary, target); }
+        finally { await rm(temporary, { force: true }).catch(() => undefined); }
+        project.completedFrames = frame.index;
+        project.localSeeds = { ...project.localSeeds, [String(frame.index)]: result.seed };
+        delete project.regeneratingFrame;
+        await this.save(project);
+      }
+      signal.throwIfAborted();
+      project.status = "exporting";
+      await this.save(project);
+      await this.encodeVideo(project, project.fps, signal);
+    });
+  }
+
+  // 继续暂停或失败的本地扩散任务；已完成全部帧且视频就绪时拒绝重复启动。
+  async generateLocal(id: string) {
+    await this.get(id);
+    const project = this.projects.get(id)!;
+    if (!project.localDiffusion) throw new BadRequestException("该任务不是本地扩散任务");
+    if (this.runs.has(id) || this.contextLocks.has(id)) throw new ConflictException("任务仍在处理中");
+    if (this.archives.has(id)) throw new ConflictException("原图正在归档，请下载完成后再生成");
+    if (project.completedFrames === project.frameCount && project.videoReady) throw new ConflictException("任务已全部完成，如需修改请重绘单帧");
+    this.assertTaskBudget(project, Math.max(0, project.frameCount - project.completedFrames));
+    this.startLocalGeneration(project, true);
+    return this.get(id);
+  }
+
+  // 本地重绘支持单帧与批量调整，保留历史版本并在成功后使影片和 GIF 失效。
+  async regenerateLocal(id: string, input: LocalRegenerateInput) {
+    await this.get(id);
+    const project = this.projects.get(id)!;
+    if (!project.localDiffusion) throw new BadRequestException("该任务不是本地扩散任务");
+    if (this.runs.has(id) || this.contextLocks.has(id)) throw new ConflictException("任务仍在处理中");
+    if (this.archives.has(id)) throw new ConflictException("原图正在归档，请下载完成后再重绘");
+    const indices = input.indices?.length ? input.indices : [project.completedFrames];
+    if (indices.length > 3600 || indices.some((index) => !Number.isInteger(index) || index < 1 || index > project.completedFrames)) throw new BadRequestException("请选择已经生成的原画重绘");
+    if (new Set(indices).size !== indices.length) throw new BadRequestException("重绘帧号不能重复");
+    if (input.prompt !== undefined && (typeof input.prompt !== "string" || !input.prompt.trim() || input.prompt.length > 16000)) throw new BadRequestException("请填写不超过 16000 字的当前帧提示词");
+    if (input.steps !== undefined && (!Number.isInteger(input.steps) || input.steps < 1 || input.steps > 80)) throw new BadRequestException("采样步数须为 1–80 的整数");
+    if (input.cfg !== undefined && (!Number.isFinite(input.cfg) || input.cfg < 1 || input.cfg > 20)) throw new BadRequestException("引导系数须在 1–20 之间");
+    if (input.seed !== undefined && (!Number.isInteger(input.seed) || input.seed < 0 || input.seed > 2147483647)) throw new BadRequestException("随机种子须为 0–2147483647 的整数");
+    if (input.strength !== undefined && (!Number.isFinite(input.strength) || input.strength < 0.05 || input.strength > 1)) throw new BadRequestException("重绘强度须在 0.05–1 之间");
+    if (input.negativePrompt !== undefined && (typeof input.negativePrompt !== "string" || input.negativePrompt.length > 2000)) throw new BadRequestException("负面提示词不能超过 2000 字");
+    const prompt = input.prompt?.trim();
+    const batch = indices.length > 1;
+    const edits = [...indices].sort((a, b) => a - b).map((index, position) => {
+      const frame = project.frames[index - 1];
+      const nextPrompt = prompt ? (batch && frame.prompt ? `${frame.prompt}\n本次调整：${prompt}` : prompt) : frame.prompt;
+      if (nextPrompt.length > 16000) throw new BadRequestException(`第 ${index} 帧的提示词与调整要求合计不能超过 16000 字`);
+      const seed = input.seed !== undefined ? (input.seed + position) % 2147483647
+        : (this.localSeedFor(project, index) + 7919 * ((frame.revision ?? 0) + 1)) % 2147483647;
+      return { index, prompt: nextPrompt, seed };
+    });
+    project.status = "generating"; project.error = ""; project.regeneratingFrame = edits[0].index;
+    this.start(project, async (signal) => {
+      await this.save(project);
+      for (const edit of edits) {
+        signal.throwIfAborted();
+        project.regeneratingFrame = edit.index;
+        try { await this.replaceLocalFrame(project, edit, input, signal); }
+        catch (cause) {
+          if (!batch || signal.aborted) throw cause;
+          throw new Error(`第 ${edit.index} 帧本地重绘失败：${cause instanceof Error ? cause.message : "原画处理失败"}`);
+        }
+        await this.save(project);
+      }
+      delete project.regeneratingFrame;
+      if (!signal.aborted) project.status = project.completedFrames === project.frameCount ? "complete" : "paused";
+    });
+    return this.get(id);
+  }
+
+  // 先生成新图再原子替换原画，生成失败或暂停时上一版本保持完整。
+  private async replaceLocalFrame(project: AnimeProject, edit: { index: number; prompt: string; seed: number }, input: LocalRegenerateInput, signal: AbortSignal) {
+    const frame = project.frames[edit.index - 1];
+    const result = await this.produceLocalFrame(project, { ...frame, prompt: edit.prompt }, signal, {
+      prompt: edit.prompt, seed: edit.seed, steps: input.steps, cfg: input.cfg, negativePrompt: input.negativePrompt,
+      strength: input.strength, continueFromPrevious: input.continueFromPrevious,
+    });
+    signal.throwIfAborted();
+    const file = this.framePath(project.id, edit.index);
+    const temporary = `${file}.${randomUUID()}.tmp.png`;
+    try {
+      const original = await readFile(file);
+      const previousRevision = frame.revision || 0;
+      await this.saveFrameHistory(project.id, edit.index, previousRevision, original);
+      await writeFile(temporary, result.bytes);
+      signal.throwIfAborted();
+      await publishRename(temporary, file);
+      frame.prompt = edit.prompt;
+      frame.revision = previousRevision + 1;
+      project.localSeeds = { ...project.localSeeds, [String(edit.index)]: result.seed };
+      project.videoReady = false; delete project.video;
+      project.gifReady = false; delete project.gif;
+      await this.clearThumbnails(project.id, edit.index).catch(() => undefined);
+    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+  }
+
+  // 返回本地扩散环境状态，包含 Python、DirectML、脚本与模型完整性。
+  localDiffusionStatus() { return this.localDiffusion().status(); }
+
+  // 深度校验会重新计算模型文件 SHA-256，耗时较长但能确认模型未被截断或替换。
+  verifyLocalDiffusion(deep = false) { return this.localDiffusion().status({ deep: Boolean(deep), force: true }); }
+
+  // 保存本地模型目录与执行后端配置。
+  configureLocalDiffusion(input: { directory?: unknown; python?: unknown; executionProvider?: unknown }) { return this.localDiffusion().saveConfig(input); }
+
+  // 按风格档位评估训练候选图是否达标，供自动训练脚本与页面统一调用。
+  evaluateLocalAcceptance(input: unknown) {
+    if (!input || typeof input !== "object") throw new BadRequestException("请提供验收指标");
+    const value = input as { target?: unknown; candidate?: unknown; profile?: unknown; overrides?: unknown };
+    if (value.profile !== undefined && (typeof value.profile !== "string")) throw new BadRequestException("验收档位格式无效");
+    if (value.overrides !== undefined && (!value.overrides || typeof value.overrides !== "object" || Array.isArray(value.overrides))) throw new BadRequestException("验收阈值覆盖值格式无效");
+    try {
+      return evaluateLocalAcceptance(value.target, value.candidate, { profile: value.profile as LocalAcceptanceOptions["profile"], overrides: value.overrides as LocalAcceptanceOptions["overrides"] });
+    } catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "训练验收评估失败"); }
+  }
+
   // 失败或暂停的空分镜可使用当前连接重试，沿用任务原有的画面描述、帧率与上文快照。
   async plan(id: string, input: PlannerCredentials) {
     await this.load(); this.directory(id);
@@ -599,7 +1161,7 @@ export class AnimeService {
     this.start(project, async (signal) => {
       if (saveInitial) await this.save(project);
       const instructions = "你是逐帧动漫分镜师。只返回 JSON，结构严格为 {title:string,consistency:string,frames:[{index:number,prompt:string}]}。consistency 详细固定角色外观、服装、背景、机位、光线和画风。每个 prompt 重复必要不变量，只推进该时间点动作；默认彩色和固定机位，除用户或改动要求明确指定外，不增加剧情、人物、音轨、循环或镜头。不用一张大图代替多帧。index 按要求的全局帧号连续编号，必须恰好返回本次要求的帧数。";
-      const scene = `画面：${project.prompt}\n画风：${project.style}${this.contextPrompt(project)}`;
+      const scene = `画面：${project.prompt}\n画风：${project.style}${project.script ? `\n剧本与对白：${project.script}` : ""}${this.contextPrompt(project)}`;
       const clip = `帧率 ${project.fps} fps，时长 ${project.frameCount / project.fps} 秒，尺寸 ${project.size}。`;
       const batched = project.frameCount > storyboardBatchSize;
       let storyboard: Storyboard | undefined;
@@ -661,7 +1223,10 @@ export class AnimeService {
       try { manifest = validateAnimeManifest(project); }
       catch (cause) { throw new BadRequestException(cause instanceof Error && cause.message ? `该片段尚无完整分镜，无法复制：${cause.message}` : "该片段尚无完整分镜，无法复制"); }
       const copy: AnimeProject = { ...manifest, id: randomUUID(), title: `${project.title} · 副本`, status: "ready", completedFrames: 0, createdAt: now, updatedAt: now, error: "", videoReady: false,
-        ...(project.enhance ? { enhance: { ...project.enhance } } : {}) };
+        ...(project.series ? { series: project.series } : {}), ...(project.episode !== undefined ? { episode: project.episode } : {}),
+        ...(project.script ? { script: project.script } : {}), ...(project.templateId ? { templateId: project.templateId } : {}),
+        ...(project.enhance ? { enhance: { ...project.enhance } } : {}),
+        ...(project.localDiffusion ? { localDiffusion: { ...project.localDiffusion }, imageModel: "local:dreamshaper8" } : {}) };
       await mkdir(join(this.directory(copy.id), "frames"), { recursive: true });
       if (project.context) {
         copy.context = structuredClone(project.context);
@@ -785,6 +1350,46 @@ export class AnimeService {
         return this.get(id);
       } finally { this.contextLocks.delete(id); }
     } finally { if (file?.path) await rm(file.path, { force: true }).catch(() => undefined); }
+  }
+
+  // 从全局素材库复制 PNG 为当前片段参考图；复制后即使素材库删除也不影响片段。
+  async addReferenceFromLibrary(id: string, input: { assetId?: unknown; kind?: unknown; name?: unknown }) {
+    await this.get(id);
+    const project = this.projects.get(id)!;
+    if (this.runs.has(id) || this.contextLocks.has(id) || this.archives.has(id)) throw new ConflictException("任务正在处理或归档，请完成或暂停后再添加参考图");
+    if ((project.references?.length || 0) >= maxReferences) throw new BadRequestException(`最多添加 ${maxReferences} 张参考图`);
+    if (typeof input?.assetId !== "string" || !/^[0-9a-f-]{36}$/.test(input.assetId)) throw new BadRequestException("请选择素材库中的素材");
+    const library = this.library ?? new AnimeLibraryService(this.root);
+    const asset = await library.get(input.assetId);
+    const kind = input.kind === "character" || input.kind === "style"
+      ? input.kind
+      : asset.kind === "character" || asset.kind === "outfit" ? "character" : "style";
+    const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : asset.name;
+    if (name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) throw new BadRequestException("参考图名称须为 1–40 个字符且不能包含控制字符");
+    const bytes = await library.imageBytes(asset.id);
+    if (!bytes.length || bytes.length > maxReferenceBytes) throw new BadRequestException("参考图须大于 0 且不超过 10 MB");
+    try { pngSize(bytes); } catch { throw new BadRequestException("素材库图片不是有效的 PNG"); }
+    const reference: AnimeReference = { id: randomUUID(), name, kind, libraryId: asset.id };
+    this.contextLocks.add(id);
+    try {
+      await mkdir(this.referencesDirectory(id), { recursive: true });
+      const target = this.referencePath(id, reference.id);
+      await writeFile(`${target}.tmp`, bytes);
+      await publishRename(`${target}.tmp`, target);
+      const updated: AnimeProject = { ...project, references: [...(project.references || []), reference] };
+      try { await this.save(updated); }
+      catch (error) { await rm(target, { force: true }).catch(() => undefined); throw error; }
+      project.references = updated.references; project.updatedAt = updated.updatedAt;
+      return this.get(id);
+    } finally { this.contextLocks.delete(id); }
+  }
+
+  // 扫描已完成原画，结合相邻帧相似度与亮度变化提示可能的闪烁或跳变帧。
+  async consistency(id: string) {
+    const project = await this.get(id);
+    if (!project.completedFrames) throw new BadRequestException("暂无已完成原画可检查一致性");
+    const report = await analyzeFrameConsistency(join(this.directory(id), "frames"), project.completedFrames);
+    return { ...report, projectId: project.id, updatedAt: project.updatedAt };
   }
 
   // 只返回任务记录中登记的参考图文件。
@@ -952,7 +1557,7 @@ export class AnimeService {
       : "";
     const timing = project.directHtml ? `\n片段时长：${project.frameCount / project.fps} 秒。按当前时间点连续推进原始剧情。` : "";
     const framePrompt = frame.prompt ? `\n本帧要求：${frame.prompt}` : "";
-    const prompt = `原始画面：${project.prompt}\n画风：${project.style}${consistency}${referenceArchive}${this.contextPrompt(project)}${downstream?.prompt ?? ""}\n当前帧：${frame.index}/${project.frameCount}，时间 ${(frame.index - 1) / project.fps} 秒，画幅 ${project.size}。${timing}${framePrompt}${inputs.length ? "\n参考：" + JSON.stringify(inputs) : ""}`;
+    const prompt = `原始画面：${project.prompt}\n画风：${project.style}${project.script ? `\n剧本与对白：${project.script}` : ""}${consistency}${referenceArchive}${this.contextPrompt(project)}${downstream?.prompt ?? ""}\n当前帧：${frame.index}/${project.frameCount}，时间 ${(frame.index - 1) / project.fps} 秒，画幅 ${project.size}。${timing}${framePrompt}${inputs.length ? "\n参考：" + JSON.stringify(inputs) : ""}`;
     const value = await this.requestTextJson(config, instructions, prompt, signal, frame.index) as { html?: unknown } | null;
     const html = typeof value?.html === "string" ? value.html.trim() : "";
     if (html.length > 80000 || !/<html(?:\s|>)/i.test(html) || !/<head(?:\s|>)/i.test(html) || !/<body(?:\s|>)/i.test(html) || !/<\/html>$/i.test(html)) {
@@ -969,7 +1574,7 @@ export class AnimeService {
     const produced = renderer
       ? await this.renderHtmlFrame(project, frame, config, signal, references, renderer, downstream)
       : { bytes: await this.renderFrame(project, frame, config, signal, references, downstream) };
-    return this.enhanceProducedFrame(project, produced, config, signal);
+    return this.enhanceProducedFrame(project, produced, config, signal, frame.index);
   }
 
   // 教师模型重绘沿用当前连接；支持 Responses 生图的模型自动改用该协议。
@@ -1006,11 +1611,13 @@ export class AnimeService {
   }
 
   // 调用独立图像增强模块；模块被移除时直接返回原始画面，不影响原有生成流程。
-  private async enhanceProducedFrame(project: AnimeProject, produced: { bytes: Buffer; html?: string }, config: PlannerCredentials | undefined, signal: AbortSignal) {
-    const enhance = project.enhance;
-    if (!enhance?.enabled) return produced;
+  private async enhanceProducedFrame(project: AnimeProject, produced: { bytes: Buffer; html?: string }, config: PlannerCredentials | undefined, signal: AbortSignal, frameIndex?: number) {
+    const base = project.enhance;
+    if (!base?.enabled) return produced;
     const module = loadImageEnhance();
     if (!module) return produced;
+    const override: AnimeEnhanceOverride | undefined = frameIndex !== undefined ? project.frameEnhance?.[String(frameIndex)] : undefined;
+    const enhance: AnimeEnhanceConfig = { ...base, ...(override?.preset ? { preset: override.preset } : {}), ...(override?.strength !== undefined ? { strength: override.strength } : {}), ...(override?.region ? { region: override.region } : {}) };
     const [width, height] = project.size.split("x").map(Number);
     let profileOption: string | undefined;
     if (enhance.profile) {
@@ -1033,6 +1640,7 @@ export class AnimeService {
       teacher, teacherPrompt: enhance.teacherPrompt ? buildAnimeTeacherPrompt(project.style, project.consistency, enhance.teacherPrompt) : undefined,
       profile: profileOption,
       width, height,
+      region: enhance.region,
       iterations: enhance.teacherRounds ?? 1, targetScore: enhance.targetScore ?? 80,
       ffmpegPath: process.env.ANIME_FFMPEG_PATH || ffmpegPath || undefined,
       signal,
@@ -1051,9 +1659,11 @@ export class AnimeService {
   async generate(id: string, input: PlannerCredentials & { frameRenderer?: AnimeFrameRenderer }) {
     await this.get(id);
     const project = this.projects.get(id)!;
+    if (project.localDiffusion) throw new BadRequestException("本地扩散任务请使用继续本地生成");
     if (this.runs.has(id) || this.contextLocks.has(id)) throw new ConflictException("任务仍在处理中");
     try { validateStoryboard(project, project.frameCount, 1, project.directHtml); }
     catch (cause) { throw new BadRequestException(cause instanceof Error ? `分镜尚未完成：${cause.message}` : "分镜尚未完成，请先补全分镜再生成原画"); }
+    this.assertTaskBudget(project, Math.max(0, project.frameCount - project.completedFrames));
     const config = this.credentials(input);
     if (project.completedFrames && !this.usesOriginalImageConnection(project, config)) throw new BadRequestException("继续补帧时请使用原生图模型、接口地址和生图方式");
     if (!project.completedFrames && input.frameRenderer) project.frameRenderer = input.frameRenderer;
@@ -1117,6 +1727,7 @@ export class AnimeService {
   private async redrawFrames(id: string, indices: number[], input: PlannerCredentials & { prompt: string }, batch: boolean) {
     await this.get(id);
     const project = this.projects.get(id)!;
+    if (project.localDiffusion) throw new BadRequestException("本地扩散任务请使用本地重绘接口");
     if (this.runs.has(id) || this.contextLocks.has(id)) throw new ConflictException("任务仍在处理中");
     // 原图包的清单和图片必须来自同一版本，归档过程中不允许替换源图。
     if (this.archives.has(id)) throw new ConflictException("原图正在归档，请下载完成后再重绘");
@@ -1210,11 +1821,11 @@ export class AnimeService {
     }
   }
 
-  // 暂停当前请求并等待状态保存，返回后不会再发下一帧请求。
+  // 暂停当前请求并等待状态保存，返回后不会再发下一帧请求；尚在排队的任务立即移出队列。
   async pause(id: string) {
     await this.get(id);
     const run = this.runs.get(id);
-    if (run) { run.controller.abort(); await run.promise; }
+    if (run) { run.controller.abort(); this.queue.find((task) => task.id === id)?.cancel(); await run.promise; }
     return this.get(id);
   }
 
@@ -1371,15 +1982,16 @@ export class AnimeService {
   }
 
   // 制作记录只修改标题和标签，生成流程进行中时拒绝写入。
-  async updateProject(id: string, input: { title?: string; tags?: string[] }) {
+  async updateProject(id: string, input: { title?: string; tags?: string[]; series?: string | null; episode?: number | null; script?: string | null; templateId?: string | null }) {
     await this.get(id);
     const project = this.projects.get(id)!;
     if (this.runs.has(id) || this.contextLocks.has(id) || this.archives.has(id)) throw new ConflictException("任务正在处理或归档，请稍后修改记录");
-    const changes: Partial<Pick<AnimeProject, "title" | "tags">> = {};
+    const changes: Partial<Pick<AnimeProject, "title" | "tags" | "series" | "episode" | "script" | "templateId">> = {};
+    let changed = false;
     if (input?.title !== undefined) {
       const title = typeof input.title === "string" ? input.title.trim() : "";
       if (!title || title.length > 100 || /[\u0000-\u001f\u007f]/.test(title)) throw new BadRequestException("片段标题须为 1–100 个字符且不能包含控制字符");
-      changes.title = title;
+      changes.title = title; changed = true;
     }
     if (input?.tags !== undefined) {
       if (!Array.isArray(input.tags) || input.tags.length > 12) throw new BadRequestException("标签最多 12 个");
@@ -1390,14 +2002,42 @@ export class AnimeService {
         if (!tag || tag.length > 20 || /[\u0000-\u001f\u007f]/.test(tag)) throw new BadRequestException("每个标签须为 1–20 个字符且不能包含控制字符");
         if (!tags.includes(tag)) tags.push(tag);
       }
-      changes.tags = tags;
+      changes.tags = tags; changed = true;
     }
-    if (!Object.keys(changes).length) return this.get(id);
+    if (input?.series !== undefined) {
+      const series = typeof input.series === "string" ? input.series.trim() : "";
+      if (series.length > 100 || /[\u0000-\u001f\u007f]/.test(series)) throw new BadRequestException("系列名称不能超过 100 个字符且不能包含控制字符");
+      changes.series = series || undefined; changed = true;
+    }
+    if (input?.episode !== undefined) {
+      if (input.episode === null) changes.episode = undefined;
+      else if (!Number.isInteger(input.episode) || input.episode < 1 || input.episode > 9999) throw new BadRequestException("集数须为 1–9999 的整数");
+      else changes.episode = input.episode;
+      changed = true;
+    }
+    if (input?.script !== undefined) {
+      const script = typeof input.script === "string" ? input.script.trim() : "";
+      if (script.length > 20000 || /[\u0000-\u001f\u007f]/.test(script.replace(/\r?\n/g, ""))) throw new BadRequestException("剧本与对白不能超过 20000 字且不能包含控制字符");
+      changes.script = script || undefined; changed = true;
+    }
+    if (input?.templateId !== undefined) {
+      const templateId = typeof input.templateId === "string" ? input.templateId.trim() : "";
+      if (templateId.length > 64) throw new BadRequestException("模板编号无效");
+      changes.templateId = templateId || undefined; changed = true;
+    }
+    if (!changed) return this.get(id);
     this.contextLocks.add(id);
     try {
       const updated: AnimeProject = { ...project, ...changes };
+      if (!updated.series) delete updated.series;
+      if (updated.episode === undefined) delete updated.episode;
+      if (!updated.script) delete updated.script;
+      if (!updated.templateId) delete updated.templateId;
       await this.save(updated);
-      Object.assign(project, changes, { updatedAt: updated.updatedAt });
+      for (const key of ["series", "episode", "script", "templateId"] as const) {
+        if (updated[key] === undefined) delete project[key]; else (project as Record<string, unknown>)[key] = updated[key];
+      }
+      Object.assign(project, changes.title !== undefined ? { title: updated.title } : {}, changes.tags !== undefined ? { tags: updated.tags } : {}, { updatedAt: updated.updatedAt });
       return this.get(id);
     } finally { this.contextLocks.delete(id); }
   }
@@ -1422,7 +2062,7 @@ export class AnimeService {
       const module = loadImageEnhance()!;
       const builtin = (module.listBuiltinEnhanceProfiles?.() || []).map(({ id, createdAt, items, samples, description, label }) => ({ id, createdAt, items, samples, description, builtin: true, ...(label ? { label } : {}) }));
       const listed = await module.listEnhanceProfiles(this.enhanceProfilesRoot()).catch(() => []);
-      const custom = listed.map(({ id, createdAt, items, samples, description }) => ({ id, createdAt, items, samples, description }));
+      const custom = listed.map(({ id, label, createdAt, items, samples, description }) => ({ id, createdAt, items, samples, description, ...(label ? { label } : {}) }));
       profiles = [...builtin, ...custom.filter(item => !builtin.some(entry => entry.id === item.id))];
     }
     return { available, dev: this.devEnhanceTrainingEnabled(), presets, profiles };
@@ -1437,6 +2077,24 @@ export class AnimeService {
     try { enhance = normalizeAnimeEnhanceConfig(input); }
     catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "图像增强配置无效"); }
     project.enhance = enhance;
+    await this.save(project);
+    return this.get(id);
+  }
+
+  // 保存或清除单帧增强覆盖，仅影响该帧之后的重绘、增强与生成。
+  async updateFrameEnhance(id: string, index: number, input: unknown) {
+    await this.get(id);
+    const project = this.projects.get(id)!;
+    if (this.runs.has(id) || this.contextLocks.has(id) || this.archives.has(id)) throw new ConflictException("任务正在处理或归档，请稍后修改单帧增强");
+    if (!Number.isInteger(index) || index < 1 || index > project.frameCount) throw new BadRequestException("帧号无效");
+    let override: AnimeEnhanceOverride | undefined;
+    try { override = normalizeAnimeEnhanceOverride(input ?? {}); }
+    catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "单帧增强覆盖无效"); }
+    const frameEnhance = { ...(project.frameEnhance || {}) };
+    if (override) frameEnhance[String(index)] = override;
+    else delete frameEnhance[String(index)];
+    if (Object.keys(frameEnhance).length) project.frameEnhance = frameEnhance;
+    else delete project.frameEnhance;
     await this.save(project);
     return this.get(id);
   }
@@ -1473,35 +2131,84 @@ export class AnimeService {
       credentials = this.credentials(input.planner);
     }
     project.enhance = enhance;
+    const failed: Array<{ index: number; message: string }> = [];
+    const startedAt = new Date().toISOString();
+    project.enhanceJob = { total: indices.length, completed: 0, failed, startedAt, currentIndex: indices[0] };
     project.status = "generating"; project.error = ""; project.regeneratingFrame = indices[0];
     this.start(project, async (signal) => {
       await this.save(project);
-      for (const [position, index] of indices.entries()) {
-        signal.throwIfAborted();
-        project.regeneratingFrame = index;
-        const file = this.framePath(id, index);
-        const original = await readFile(file);
-        const { bytes } = await this.withRetry(signal, () => this.enhanceProducedFrame(project, { bytes: original }, credentials, signal));
-        signal.throwIfAborted();
-        const htmlFile = project.frameRenderer ? this.framePath(id, index, "html") : undefined;
-        const originalHtml = htmlFile ? await readFile(htmlFile).catch(() => undefined) : undefined;
-        const revision = project.frames[index - 1].revision || 0;
-        const temporary = `${file}.tmp`;
-        try {
-          await writeFile(temporary, bytes);
-          await this.saveFrameHistory(id, index, revision, original, originalHtml);
-          await publishRename(temporary, file);
-          project.frames[index - 1].revision = revision + 1;
-          project.videoReady = false; delete project.video;
-          project.gifReady = false; delete project.gif;
-          await this.clearThumbnails(id, index).catch(() => undefined);
-        } finally { await rm(temporary, { force: true }).catch(() => undefined); }
-        if (position === indices.length - 1) delete project.regeneratingFrame;
-        await this.save(project);
+      try {
+        for (const [position, index] of indices.entries()) {
+          signal.throwIfAborted();
+          project.regeneratingFrame = index;
+          if (project.enhanceJob) project.enhanceJob.currentIndex = index;
+          const file = this.framePath(id, index);
+          try {
+            const original = await readFile(file);
+            const { bytes } = await this.withRetry(signal, () => this.enhanceProducedFrame(project, { bytes: original }, credentials, signal, index));
+            signal.throwIfAborted();
+            const htmlFile = project.frameRenderer ? this.framePath(id, index, "html") : undefined;
+            const originalHtml = htmlFile ? await readFile(htmlFile).catch(() => undefined) : undefined;
+            const revision = project.frames[index - 1].revision || 0;
+            const temporary = `${file}.tmp`;
+            try {
+              await writeFile(temporary, bytes);
+              await this.saveFrameHistory(id, index, revision, original, originalHtml);
+              await publishRename(temporary, file);
+              project.frames[index - 1].revision = revision + 1;
+              project.videoReady = false; delete project.video;
+              project.gifReady = false; delete project.gif;
+              await this.clearThumbnails(id, index).catch(() => undefined);
+            } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+          } catch (cause) {
+            if (signal.aborted) throw cause;
+            const message = cause instanceof Error ? cause.message : "图像增强失败";
+            failed.push({ index, message: message.slice(0, 240) });
+          }
+          if (project.enhanceJob) project.enhanceJob.completed = position + 1;
+          if (position === indices.length - 1) delete project.regeneratingFrame;
+          await this.save(project);
+        }
+        if (project.enhanceJob) { delete project.enhanceJob.currentIndex; project.enhanceJob.finishedAt = new Date().toISOString(); }
+        delete project.regeneratingFrame;
+        if (failed.length) {
+          const allFailed = failed.length === indices.length;
+          project.status = allFailed ? "failed" : "paused";
+          const summary = `${failed.length} 帧增强失败：第 ${failed.slice(0, 6).map(item => item.index).join("、")}${failed.length > 6 ? " 等" : ""} 帧`;
+          project.error = allFailed ? `${summary}：${failed[0].message}` : `${summary}，可点击重试失败帧（${failed[0].message.slice(0, 120)}）`;
+        } else {
+          project.status = project.completedFrames === project.frameCount ? "complete" : "paused";
+          project.error = "";
+        }
+      } finally {
+        // 中断或异常退出时清除当前帧标记，保留已完成的增强结果。
+        delete project.enhanceJob?.currentIndex;
+        delete project.regeneratingFrame;
       }
-      project.status = project.completedFrames === project.frameCount ? "complete" : "paused";
     });
     return this.get(id);
+  }
+
+  // 评估单帧当前版本和最近一次历史版本的画质，供增强对比直接显示分数差异。
+  async frameQuality(id: string, index: number) {
+    const project = await this.get(id);
+    if (!Number.isInteger(index) || index < 1 || index > project.completedFrames) throw new NotFoundException("该帧尚未生成");
+    const module = loadImageEnhance();
+    if (!module) throw new BadRequestException("图像增强模块未安装或不可用");
+    const options = { ffmpegPath: process.env.ANIME_FFMPEG_PATH || ffmpegPath || undefined };
+    const current = project.frames[index - 1]?.revision || 0;
+    const currentMetrics = await module.scoreImageBytes(await readFile(this.framePath(id, index)), options);
+    let previous: { revision: number; metrics: Awaited<ReturnType<ImageEnhanceModule["scoreImageBytes"]>> } | undefined;
+    const names = await readdir(this.historyDirectory(id)).catch(() => [] as string[]);
+    const prefix = `frame-${String(index).padStart(4, "0")}-v`;
+    const revisions = names.filter((name) => name.startsWith(prefix) && name.endsWith(".png") && !name.includes(".tmp"))
+      .map((name) => Number(name.slice(prefix.length, -4))).filter((value) => Number.isInteger(value) && value >= 0 && value !== current).sort((a, b) => b - a);
+    if (revisions.length) {
+      const revision = revisions[0];
+      const bytes = await readFile(this.historyFile(id, index, revision, "png")).catch(() => undefined);
+      if (bytes) previous = { revision, metrics: await module.scoreImageBytes(bytes, options) };
+    }
+    return { current: { revision: current, metrics: currentMetrics }, ...(previous ? { previous } : {}) };
   }
 
   // 调用教师模型生成高质量目标并训练增强配置；轮数未达到目标分数时继续把上一轮结果交给教师重绘。
@@ -1538,7 +2245,7 @@ export class AnimeService {
     const manifest = await module.writeEnhanceDataset({
       images, teacher, outputDir: datasetDirectory, prompt, teacherName: `${config.model}${config.imageApi ? ` (${config.imageApi})` : ""}`, signal,
     });
-    const summary = await module.trainEnhanceProfile(datasetDirectory, join(this.enhanceProfilesRoot(), profileId), { id: profileId, ffmpegPath: ffmpeg, signal });
+    const summary = await module.trainEnhanceProfile(datasetDirectory, join(this.enhanceProfilesRoot(), profileId), { id: profileId, ...(input.name?.trim() ? { label: input.name.trim() } : {}), ffmpegPath: ffmpeg, signal });
     return {
       profile: { id: profileId, createdAt: summary.createdAt, items: summary.items, samples: summary.samples, description: summary.description },
       dataset: datasetDirectory,
@@ -1555,6 +2262,58 @@ export class AnimeService {
     const directory = this.enhanceProfileDirectory(id);
     await module.removeEnhanceProfile(this.enhanceProfilesRoot(), directory);
     return this.imageEnhanceInfo();
+  }
+
+  // 修改自定义增强配置的名称和说明；内置配置随代码分发，不允许原地改写。
+  async updateEnhanceProfile(id: string, input: { label?: unknown; description?: unknown }) {
+    const module = loadImageEnhance();
+    if (!module) throw new BadRequestException("图像增强模块未安装或不可用");
+    if (module.findBuiltinEnhanceProfile?.(id)) throw new BadRequestException("内置训练配置不能改名，请先导出后导入为自定义配置");
+    if (typeof module.updateEnhanceProfile !== "function") throw new BadRequestException("当前图像增强模块不支持配置管理");
+    const directory = this.enhanceProfileDirectory(id);
+    if (!(await stat(join(directory, "profile.json")).catch(() => undefined))) throw new NotFoundException("图像增强配置不存在");
+    try { await module.updateEnhanceProfile(directory, input || {}); }
+    catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "图像增强配置修改失败"); }
+    return this.imageEnhanceInfo();
+  }
+
+  // 导出增强配置为单个 JSON 文件；内置配置也允许导出以便复制到其他设备。
+  async exportEnhanceProfile(id: string) {
+    const module = loadImageEnhance();
+    if (!module) throw new BadRequestException("图像增强模块未安装或不可用");
+    const builtin = module.findBuiltinEnhanceProfile?.(id) as undefined | {
+      id: string; label?: string; description: string; createdAt: string; items: number; samples: number;
+      lutSize: number; matrix: number[][]; bias: number[]; polynomial?: number[][]; sharpen: number; denoise: number;
+      renderer?: "painterly"; cube: string;
+    };
+    if (builtin) {
+      return {
+        version: 1, exportedAt: new Date().toISOString(),
+        profile: {
+          version: 1, id: builtin.id, ...(builtin.label ? { label: builtin.label } : {}), createdAt: builtin.createdAt,
+          source: { dataset: "builtin", items: builtin.items }, lutSize: builtin.lutSize, lutFile: "profile.cube",
+          matrix: builtin.matrix, bias: builtin.bias, ...(builtin.polynomial ? { polynomial: builtin.polynomial } : {}),
+          sharpen: builtin.sharpen, denoise: builtin.denoise, ...(builtin.renderer ? { renderer: builtin.renderer } : {}),
+          samples: builtin.samples, description: builtin.description,
+        },
+        cube: builtin.cube,
+      };
+    }
+    if (typeof module.exportEnhanceProfile !== "function") throw new BadRequestException("当前图像增强模块不支持配置导出");
+    const directory = this.enhanceProfileDirectory(id);
+    if (!(await stat(join(directory, "profile.json")).catch(() => undefined))) throw new NotFoundException("图像增强配置不存在");
+    return module.exportEnhanceProfile(directory);
+  }
+
+  // 导入外部增强配置 JSON，写入输出目录并生成新编号；不信任外部路径。
+  async importEnhanceProfile(input: unknown) {
+    const module = loadImageEnhance();
+    if (!module) throw new BadRequestException("图像增强模块未安装或不可用");
+    if (typeof module.importEnhanceProfile !== "function") throw new BadRequestException("当前图像增强模块不支持配置导入");
+    try {
+      const profile = await module.importEnhanceProfile(this.enhanceProfilesRoot(), input);
+      return { profile, info: await this.imageEnhanceInfo() };
+    } catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "图像增强配置导入失败"); }
   }
 
   // 开发环境自动训练：视觉模型生成高质量目标，训练后把增强配置写入模块源码并立即注册。
@@ -1760,7 +2519,7 @@ export class AnimeService {
           if (await stat(htmlPath).catch(() => undefined)) files.push({ name: stem + ".html", path: htmlPath });
         }
       }
-      try { await writeFrameArchive(temporary, files); }
+      try { await writeFrameArchive(temporary, files, { manifest: true }); }
       catch (cause) {
         await rm(temporary, { force: true }).catch(() => undefined);
         throw new BadRequestException(cause instanceof Error ? cause.message : "备份包生成失败");
@@ -1787,8 +2546,10 @@ export class AnimeService {
       try {
         entries = readFrameArchive(await readFile(file.path), {
           maxTotal: maxBackupBytes, maxEntries: 20000,
-          accept: (name) => name === "project.json" || name === "context.png" || name === threeFrameRuntimeFile || name === `frames/${threeFrameRuntimeFile}` || /^frames\/frame-\d{4}\.(png|html)$/.test(name) || /^context-[0-9a-f-]{36}\.html$/.test(name) || /^references\/[0-9a-f-]{36}\.png$/.test(name),
+          accept: (name) => name === "project.json" || name === backupManifestFileName || name === "context.png" || name === threeFrameRuntimeFile || name === `frames/${threeFrameRuntimeFile}` || /^frames\/frame-\d{4}\.(png|html)$/.test(name) || /^context-[0-9a-f-]{36}\.html$/.test(name) || /^references\/[0-9a-f-]{36}\.png$/.test(name),
         });
+        // 新备份带 SHA-256 清单并覆盖全部文件；旧备份没有清单时继续按 CRC 校验兼容导入。
+        verifyFrameArchiveManifest(entries);
       } catch (cause) { throw new BadRequestException(cause instanceof Error ? cause.message : "备份文件无法读取"); }
       const rawBuffer = entries.get("project.json");
       if (!rawBuffer) throw new BadRequestException("备份中缺少 project.json");

@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { ArrowLeft, ArrowRight, Check, Download, Film, MagicStick, Plus, Refresh, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useFramePlayer } from "./use-frame-player";
-import { statusLabels, type ConnectionProfile, type ContextInput, type EnhanceConfig, type EnhancePreset, type FrameHistory, type ImageApi, type ImageEnhanceInfo, type Project, type ProjectSummary, type ReferenceKind, type RequestLog, type Status, type TaskItem, type VideoFormat } from "./anime-types";
+import { statusLabels, type AnimePromptTemplate, type AnimeReference, type ConnectionProfile, type ConsistencyReport, type ContextInput, type EnhanceConfig, type EnhanceOverride, type EnhancePreset, type EnhanceRegion, type FrameHistory, type FrameQuality, type ImageApi, type ImageEnhanceInfo, type LibraryAsset, type LibraryKind, type LocalDiffusionStatus, type Project, type ProjectSummary, type ReferenceKind, type RequestLog, type Status, type TaskCenterConfig, type TaskEvent, type TaskItem, type TaskPriority, type VideoFormat } from "./anime-types";
 import ModelConnectionDialog from "./components/model-connection-dialog.vue";
 
 // X6 及画布仅在用户进入上下文视图后加载。
@@ -12,7 +12,7 @@ const StoryContextGraph = defineAsyncComponent(() => import("./components/story-
 const VideoEditor = defineAsyncComponent(() => import("./components/video-editor.vue"));
 // 生产默认走同源地址（页面由后端或打包壳直接提供）；独立部署时用 VITE_API_BASE_URL 覆盖。
 const apiBase = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_BASE_URL || "");
-const form = ref({ prompt: "", style: "日系二维动画，清晰线稿，赛璐璐上色", frameCount: 12, fps: 8, size: "1536x864", useThreeJs: false, enhanceEnabled: true, enhancePreset: "anime" as EnhancePreset, enhanceStrength: 70, enhanceTeacher: false, enhanceRounds: 2, enhanceTarget: 80, enhanceProfile: "" });
+const form = ref({ prompt: "", style: "日系二维动画，清晰线稿，赛璐璐上色", frameCount: 12, fps: 8, size: "1536x864", useThreeJs: false, enhanceEnabled: true, enhancePreset: "anime" as EnhancePreset, enhanceStrength: 70, enhanceTeacher: false, enhanceRounds: 2, enhanceTarget: 80, enhanceProfile: "", series: "", episode: "" as number | "", script: "" });
 // 图像增强模块状态与可用预设、已训练配置。
 const enhanceInfo = ref<ImageEnhanceInfo | null>(null);
 const enhanceFeedback = ref("");
@@ -28,6 +28,55 @@ const enhanceProfiles = computed(() => enhanceInfo.value?.profiles || []);
 const enhanceAvailable = computed(() => enhanceInfo.value?.available !== false);
 // 当前片段正在编辑的增强配置，保存后影响之后的生成、重绘与手动增强。
 const projectEnhance = ref<EnhanceConfig>({ enabled: true, preset: "anime", strength: 70, teacher: false, teacherRounds: 2, targetScore: 80 });
+const projectRegion = ref<EnhanceRegion>({ x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+// 单帧增强覆盖草稿：可单独指定预设、强度或局部区域。
+const frameOverride = ref<{ enabled: boolean; preset: "" | EnhancePreset; strength: number | null; regionEnabled: boolean; region: EnhanceRegion }>({
+  enabled: false, preset: "", strength: null, regionEnabled: false, region: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+});
+const frameOverrideSaving = ref(false);
+// 当前帧与上一历史版本的画质指标，用于增强前后 A/B 对比。
+const frameQuality = ref<FrameQuality | null>(null);
+const frameQualityLoading = ref(false);
+// 训练配置导入、改名与说明编辑状态。
+const profileEditingId = ref("");
+const profileLabelInput = ref("");
+const profileDescriptionInput = ref("");
+const profileBusy = ref(false);
+const profileImportInput = ref<HTMLInputElement | null>(null);
+// 本地扩散设置与模型状态。
+const useLocalDiffusion = ref(false);
+const localStatus = ref<LocalDiffusionStatus | null>(null);
+const localStatusLoading = ref(false);
+const localStatusError = ref("");
+const localSettingsOpen = ref(false);
+const localDirectoryInput = ref("");
+const localPythonInput = ref("");
+const localProviderInput = ref("DmlExecutionProvider");
+const localSteps = ref(24);
+const localCfg = ref(7);
+const localSeed = ref(1234);
+const localNegative = ref("");
+const localUpscale = ref(true);
+const localUpscaleBlend = ref(0.75);
+const localContinue = ref(true);
+const localStrength = ref(0.55);
+// 跨项目素材库与帧间一致性检查。
+const libraryAssets = ref<LibraryAsset[]>([]);
+const libraryOpen = ref(false);
+const libraryLoading = ref(false);
+const libraryUploading = ref(false);
+const libraryError = ref("");
+const libraryKindFilter = ref<"" | LibraryKind>("");
+const libraryUploadKind = ref<LibraryKind>("character");
+const libraryName = ref("");
+const libraryDescription = ref("");
+const libraryTags = ref("");
+const libraryInput = ref<HTMLInputElement | null>(null);
+const libraryKindLabels: Record<LibraryKind, string> = { character: "角色", outfit: "服装", scene: "场景", style: "画风" };
+const consistencyOpen = ref(false);
+const consistencyReport = ref<ConsistencyReport | null>(null);
+const consistencyLoading = ref(false);
+const consistencyError = ref("");
 // 开发环境自动训练入口：临时填写模型地址、Key 与模型，训练结果写入模块内置配置。
 const devTrainOpen = ref(false);
 const devTrainBaseUrl = ref("https://meapi.space/v1");
@@ -54,7 +103,8 @@ type ModelConnection = { baseUrl: string; apiKey: string; model: string; imageAp
 type PlannerApi = "chat" | "responses";
 type PlannerConnection = ModelConnection & { plannerApi?: PlannerApi; imageVerified?: boolean; textVerified?: boolean };
 const planner = ref<PlannerConnection>({ baseUrl: "", apiKey: "", model: "", imageApi: "images" });
-type SavedModelSettings = { planner: PlannerConnection; image: ModelConnection; profiles?: ConnectionProfile[]; activeProfileId?: string; storage?: { root: string; scope: string } };
+type SavedModelSettings = { planner: PlannerConnection; image: ModelConnection; profiles?: ConnectionProfile[]; activeProfileId?: string; storage?: { root: string; scope: string; keyProtection?: string } };
+const keyProtection = ref("");
 // 已保存的多套文字模型连接，便于在多个服务商之间切换。
 const savedProfiles = ref<ConnectionProfile[]>([]);
 const activeProfileId = ref("");
@@ -106,7 +156,42 @@ const coverFailures = ref(new Set<string>());
 const taskQueue = ref<TaskItem[]>([]);
 const queueOpen = ref(false);
 const queueLoading = ref(false);
+const queueCenter = ref({ concurrency: 2, active: 0, queued: 0 });
+const taskConfig = ref<TaskCenterConfig>({ concurrency: 2, pricePerFrame: 0, currency: "CNY" });
+const taskConfigOpen = ref(false);
+const taskConfigSaving = ref(false);
+const taskConfigDraft = ref<{ concurrency: number; pricePerFrame: number; currency: string; maxPendingFrames: number | "" }>({ concurrency: 2, pricePerFrame: 0, currency: "CNY", maxPendingFrames: "" });
+const taskEvents = ref<TaskEvent[]>([]);
+const notificationPermission = ref<NotificationPermission>(typeof Notification !== "undefined" ? Notification.permission : "denied");
+let lastTaskEventSequence = 0;
 let queueTimer: ReturnType<typeof setInterval> | undefined;
+// 运行诊断与版本更新状态。
+type DiagnosticsSummary = {
+  generatedAt: string; version: string;
+  runtime: { node: string; platform: string; arch: string; packaged: boolean; uptimeSeconds: number; memoryMB: number };
+  paths: { runtimeRoot: string; outputRoot: string };
+  capabilities: { ffmpeg: boolean };
+  checks: Array<{ id: string; label: string; ok: boolean; hint: string }>;
+  projects: { total: number; byStatus: Record<string, number>; active: number; queued: number };
+  edits: { total: number; exporting: number; failed: number };
+  media: { total: number; video: number; audio: number };
+  localDiffusion: { ready: boolean; directory: string; executionProvider: string; python: string; modelsReady: number; modelsTotal: number; issues: string[] };
+  settingsStorage?: { root: string; scope: string; keyProtection?: string };
+  taskCenter?: { concurrency: number; active: number; queued: number };
+  recentRequestFailures: Array<{ time: string; endpoint: string; error?: string; status?: number }>;
+};
+type UpdateInfo = { currentVersion: string; latestVersion?: string; updateAvailable: boolean; checked: boolean; message?: string; error?: string; notes?: string; url?: string };
+const diagnosticsOpen = ref(false);
+const diagnosticsLoading = ref(false);
+const diagnosticsData = ref<DiagnosticsSummary | null>(null);
+const diagnosticsError = ref("");
+const updateInfo = ref<UpdateInfo | null>(null);
+const updateChecking = ref(false);
+// 故事模板库与系列分组设置。
+const promptTemplates = ref<AnimePromptTemplate[]>([]);
+const selectedTemplateId = ref("");
+const templateBusy = ref(false);
+const selectedTemplate = computed(() => promptTemplates.value.find((item) => item.id === selectedTemplateId.value));
 // 当前帧的历史重绘版本与对比状态。
 const frameHistory = ref<FrameHistory | null>(null);
 const frameHistoryLoading = ref(false);
@@ -217,8 +302,9 @@ watch([projectId, () => project.value?.enhance], () => {
   const value = project.value?.enhance;
   if (!project.value) return;
   projectEnhance.value = value
-    ? { enabled: value.enabled === true, preset: value.preset ?? "anime", strength: value.strength ?? 70, teacher: value.teacher === true, teacherRounds: value.teacherRounds ?? 1, targetScore: value.targetScore ?? 80, ...(value.profile ? { profile: value.profile } : {}), ...(value.teacherPrompt ? { teacherPrompt: value.teacherPrompt } : {}) }
+    ? { enabled: value.enabled === true, preset: value.preset ?? "anime", strength: value.strength ?? 70, teacher: value.teacher === true, teacherRounds: value.teacherRounds ?? 1, targetScore: value.targetScore ?? 80, ...(value.profile ? { profile: value.profile } : {}), ...(value.teacherPrompt ? { teacherPrompt: value.teacherPrompt } : {}), ...(value.region ? { region: { ...value.region } } : {}) }
     : { enabled: true, preset: "anime", strength: 70, teacher: false, teacherRounds: 2, targetScore: 80 };
+  if (value?.region) projectRegion.value = { ...value.region };
 }, { immediate: true });
 // 比较可编辑的分镜与上下文要求，直接生成片段只比较上下文。
 const projectDirty = computed(() => {
@@ -236,13 +322,25 @@ const visibleHistory = computed(() => {
   return projects.value.filter((item) => {
     if (historyStatus.value && item.status !== historyStatus.value) return false;
     if (!keyword) return true;
-    return [item.title, item.prompt, item.imageModel || "", ...(item.tags || [])].some(text => text.toLowerCase().includes(keyword));
+    return [item.title, item.prompt, item.imageModel || "", item.series || "", ...(item.tags || [])].some(text => text.toLowerCase().includes(keyword));
   });
 });
 // 当前筛选结果是否已全部选中，用于全选按钮文案。
 const historyAllSelected = computed(() => visibleHistory.value.length > 0 && visibleHistory.value.every(item => selectedHistoryIds.value.includes(item.id)));
 // 任务队列中处于运行状态的数量，显示在队列入口上。
 const activeTaskCount = computed(() => taskQueue.value.filter(item => ["planning", "generating", "exporting"].includes(item.status)).length);
+// 本地扩散模式状态与就绪提示。
+const localReady = computed(() => localStatus.value?.ready === true);
+const localStatusSummary = computed(() => {
+  if (localStatusLoading.value && !localStatus.value) return "正在检测本地模型…";
+  const value = localStatus.value;
+  if (!value) return localStatusError.value || "尚未检测本地扩散环境";
+  if (value.ready) return `已就绪 · ${value.executionProvider === "DmlExecutionProvider" ? "DirectML" : "CPU"} · ${value.python.version || "Python"}`;
+  return value.issues[0] || "本地扩散未就绪";
+});
+const projectIsLocal = computed(() => Boolean(project.value?.localDiffusion));
+const visibleLibraryAssets = computed(() => libraryAssets.value.filter((asset) => !libraryKindFilter.value || asset.kind === libraryKindFilter.value));
+const consistencyOutliers = computed(() => consistencyReport.value?.outliers || []);
 
 // 本次会话中按任务暂存分镜、渲染方式与独立改动，供切换或刷新任务时恢复。
 function rememberProjectDraft() {
@@ -257,7 +355,22 @@ watch([projectId, currentFrame, () => selectedFrame.value?.prompt], () => { fram
 // 手动逐帧或播放跨页时，将当前原画带到可见的时间轴分组。
 watch(currentFrame, (index) => { timelinePage.value = Math.floor((index - 1) / 24); });
 // 切换片段时清空批量草稿，避免将一段的选帧和调整要求用到另一段。
-watch(projectId, () => { resetBatch(); }, { flush: "sync" });
+watch(projectId, () => { resetBatch(); consistencyReport.value = null; consistencyError.value = ""; frameQuality.value = null; }, { flush: "sync" });
+// 同步当前帧的增强覆盖草稿与已保存覆盖；切换帧或服务端更新时重新读取。
+watch([projectId, currentFrame, () => JSON.stringify(project.value?.frameEnhance || {})], () => {
+  const override = project.value?.frameEnhance?.[String(currentFrame.value)];
+  frameOverride.value = {
+    enabled: Boolean(override), preset: override?.preset ?? "", strength: override?.strength ?? null,
+    regionEnabled: Boolean(override?.region), region: override?.region ? { ...override.region } : { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+  };
+}, { immediate: true });
+// 展开详情时加载当前帧与上一历史版本的画质指标，供 A/B 对比使用。
+watch([projectId, currentFrame, () => selectedFrame.value?.revision, inspectorOpen], () => {
+  frameQuality.value = null;
+  if (inspectorOpen.value && project.value && currentFrame.value <= project.value.completedFrames) void loadFrameQuality();
+});
+// 本地模式下关闭教师重绘，避免不支持的增强组合提交到本地扩散任务。
+watch(useLocalDiffusion, (value) => { if (value) form.value.enhanceTeacher = false; });
 // 切换片段或服务端要求改变时同步输入，轮询不覆盖未保存的改动。
 watch([projectId, () => project.value?.context?.instruction], () => { contextInstruction.value = projectDrafts.value[projectId.value]?.instruction ?? project.value?.context?.instruction ?? ""; });
 // 进入画布时停止原画播放，避免隐藏预览仍在解码和绘制。
@@ -599,18 +712,51 @@ async function batchDeleteProjects() {
   if (successMessage && !disposed) feedback.value = successMessage;
 }
 
-// 队列面板打开期间每 3 秒刷新任务摘要，页面不可见时暂停请求。
+// 队列面板打开或仍有后台任务时每 3 秒刷新摘要，页面不可见时暂停请求。
 function startQueueTimer() {
   clearInterval(queueTimer);
-  if (!queueOpen.value) return;
-  queueTimer = setInterval(() => { if (!disposed && !document.hidden) void loadTasks(); }, 3000);
+  if (disposed || (!queueOpen.value && !activeTaskCount.value)) return;
+  queueTimer = setInterval(() => { if (!disposed && !document.hidden && (queueOpen.value || activeTaskCount.value)) void loadTasks(); }, 3000);
 }
-// 读取后台任务队列，包含运行中、暂停与最近失败的片段。
+// 把任务中心配置同步到估算口径与编辑草稿。
+function syncTaskConfig(config: TaskCenterConfig) {
+  if (!config) return;
+  taskConfig.value = config;
+  if (!taskConfigOpen.value) {
+    taskConfigDraft.value = { concurrency: config.concurrency, pricePerFrame: config.pricePerFrame, currency: config.currency || "CNY", maxPendingFrames: config.maxPendingFrames ?? "" };
+  }
+}
+// 触发桌面通知与页面消息，失败不打断任务队列刷新。
+function notifyTaskEvent(event: TaskEvent) {
+  const label = event.status === "complete" ? "任务已完成" : event.status === "failed" ? "任务失败" : "任务已暂停";
+  const body = `${label}：${event.title}${event.message ? ` · ${event.message}` : ""}`;
+  if (notificationPermission.value === "granted" && typeof Notification !== "undefined") {
+    try { new Notification("逐帧动漫工坊", { body }); } catch { /* 系统通知不可用时仍显示页面消息。 */ }
+  }
+  if (event.status === "complete" || event.status === "failed") ElMessage({ message: body, type: event.status === "complete" ? "success" : "warning", duration: 5000 });
+}
+// 请求浏览器桌面通知权限，只在用户主动点击后调用。
+async function enableNotifications() {
+  if (typeof Notification === "undefined") { error.value = "当前浏览器不支持桌面通知"; return; }
+  try { notificationPermission.value = await Notification.requestPermission(); if (notificationPermission.value !== "granted") error.value = "桌面通知未获授权，可在浏览器站点设置中开启"; }
+  catch { error.value = "请求桌面通知权限失败"; }
+}
+// 读取后台任务队列、并发占用、调度配置与最近任务事件，并触发完成/失败通知。
 async function loadTasks(showSpinner = false) {
   if (showSpinner) queueLoading.value = true;
   try {
-    const value = await request<{ tasks: TaskItem[] }>("tasks");
-    if (!disposed) taskQueue.value = Array.isArray(value?.tasks) ? value.tasks : [];
+    const value = await request<{ tasks: TaskItem[]; concurrency: number; active: number; queued: number; config?: TaskCenterConfig; events?: TaskEvent[] }>("tasks");
+    if (disposed) return;
+    taskQueue.value = Array.isArray(value?.tasks) ? value.tasks : [];
+    queueCenter.value = { concurrency: value.concurrency || taskConfig.value.concurrency || 2, active: value.active || 0, queued: value.queued || 0 };
+    if (value.config) syncTaskConfig(value.config);
+    const events = Array.isArray(value.events) ? value.events : [];
+    if (lastTaskEventSequence === 0) lastTaskEventSequence = events.reduce((max, item) => Math.max(max, item.sequence), 0);
+    else {
+      const fresh = events.filter((item) => item.sequence > lastTaskEventSequence).sort((a, b) => a.sequence - b.sequence);
+      if (fresh.length) { taskEvents.value = [...fresh, ...taskEvents.value].slice(0, 20); for (const event of fresh) notifyTaskEvent(event); lastTaskEventSequence = fresh[fresh.length - 1].sequence; }
+    }
+    startQueueTimer();
   } catch { /* 后台刷新失败保留上次结果，不打断当前制作。 */ }
   finally { if (showSpinner) queueLoading.value = false; }
 }
@@ -619,6 +765,38 @@ function toggleQueue() {
   queueOpen.value = !queueOpen.value;
   if (queueOpen.value) void loadTasks(true);
   startQueueTimer();
+}
+// 展开或收起任务中心配置并同步当前草稿。
+function toggleTaskConfig() {
+  taskConfigOpen.value = !taskConfigOpen.value;
+  if (taskConfigOpen.value) taskConfigDraft.value = { concurrency: taskConfig.value.concurrency, pricePerFrame: taskConfig.value.pricePerFrame, currency: taskConfig.value.currency || "CNY", maxPendingFrames: taskConfig.value.maxPendingFrames ?? "" };
+}
+// 保存任务中心并发与估算配置，随后刷新队列占用情况。
+async function saveTaskConfig() {
+  if (taskConfigSaving.value) return;
+  const concurrency = Number(taskConfigDraft.value.concurrency);
+  const pricePerFrame = Number(taskConfigDraft.value.pricePerFrame);
+  const currency = taskConfigDraft.value.currency.trim();
+  const maxPendingFrames = taskConfigDraft.value.maxPendingFrames === "" ? null : Number(taskConfigDraft.value.maxPendingFrames);
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) { error.value = "并发任务数须为 1–8 的整数"; return; }
+  if (!Number.isFinite(pricePerFrame) || pricePerFrame < 0 || pricePerFrame > 10000) { error.value = "单帧估算单价须在 0–10000 之间"; return; }
+  if (!currency || currency.length > 8) { error.value = "币种不能为空且不超过 8 个字符"; return; }
+  if (maxPendingFrames !== null && (!Number.isInteger(maxPendingFrames) || maxPendingFrames < 1 || maxPendingFrames > 3600)) { error.value = "任务帧数保护上限须为 1–3600 的整数"; return; }
+  taskConfigSaving.value = true; error.value = "";
+  try {
+    const saved = await request<TaskCenterConfig>("tasks/config", "PUT", { concurrency, pricePerFrame, currency, maxPendingFrames });
+    if (disposed) return;
+    taskConfig.value = saved; taskConfigOpen.value = false; feedback.value = "任务中心调度配置已保存";
+    await loadTasks();
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "保存任务中心配置失败"; }
+  finally { if (!disposed) taskConfigSaving.value = false; }
+}
+// 更新单个任务的优先级、自动续跑与预算上限，并刷新队列摘要。
+async function updateTask(task: TaskItem, patch: { priority?: TaskPriority; autoResume?: boolean; budgetLimit?: number | null }) {
+  try {
+    await request<Project>(`tasks/${task.id}`, "PATCH", patch);
+    if (!disposed) await loadTasks();
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "更新任务设置失败"; }
 }
 // 队列中暂停指定任务，当前正在查看该片段时一并同步进度。
 async function pauseTask(task: TaskItem) {
@@ -651,16 +829,122 @@ async function openQueueProject(id: string) {
   if (project.value?.id === id && !busy.value && (graphOpen.value || editorOpen.value)) switchView("project");
 }
 
-// 检查文字模型连接，按选中的方式生成各帧 HTML 并合成 MP4。
+// 读取内置与自定义故事模板，加载失败时保留空白选择不影响手动填写。
+async function loadPromptTemplates() {
+  try { const list = await request<AnimePromptTemplate[]>("templates"); if (!disposed && Array.isArray(list)) promptTemplates.value = list; }
+  catch { /* 旧后端无模板接口时仍可手动填写片段信息。 */ }
+}
+// 套用故事模板到当前新片段表单，同时记录模板编号。
+function applyPromptTemplate(id: string) {
+  selectedTemplateId.value = id;
+  const template = promptTemplates.value.find((item) => item.id === id);
+  if (!template) return;
+  form.value = { ...form.value, prompt: template.prompt, style: template.style, frameCount: template.frameCount, fps: template.fps, size: template.size, script: template.script || "" };
+  feedback.value = `已套用模板「${template.name}」`;
+}
+// 把当前表单设定保存为新的自定义模板，便于后续剧集复用。
+async function saveCurrentTemplate() {
+  if (templateBusy.value || !form.value.prompt.trim()) return;
+  let name = "";
+  try {
+    const answer = await ElMessageBox.prompt("输入模板名称，之后可在模板列表中直接套用当前画面与画风设定。", "保存故事模板", { inputValue: "自定义模板", confirmButtonText: "保存", cancelButtonText: "取消", inputValidator: (value) => Boolean(value && value.trim().length <= 60) || "模板名称须为 1–60 个字符", autofocus: false });
+    name = String(answer.value || "").trim();
+  } catch { return; }
+  if (!name) return;
+  templateBusy.value = true; error.value = "";
+  try {
+    const created = await request<AnimePromptTemplate>("templates", "POST", { name, description: form.value.style.slice(0, 500), prompt: form.value.prompt.trim(), style: form.value.style, frameCount: Number(form.value.frameCount), fps: Number(form.value.fps), size: form.value.size, ...(form.value.script.trim() ? { script: form.value.script.trim() } : {}) });
+    if (disposed) return;
+    promptTemplates.value = [...promptTemplates.value.filter((item) => item.id !== created.id), created];
+    selectedTemplateId.value = created.id;
+    feedback.value = `已保存故事模板「${created.name}」`;
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "保存模板失败"; }
+  finally { if (!disposed) templateBusy.value = false; }
+}
+// 删除当前选中的自定义模板，内置模板保留只读。
+async function removeSelectedTemplate() {
+  const template = promptTemplates.value.find((item) => item.id === selectedTemplateId.value);
+  if (!template || template.builtin || templateBusy.value) return;
+  try { await ElMessageBox.confirm(`删除自定义模板「${template.name}」？`, "删除故事模板", { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }); }
+  catch { return; }
+  templateBusy.value = true; error.value = "";
+  try {
+    await request<{ removed: boolean }>(`templates/${template.id}`, "DELETE");
+    if (disposed) return;
+    promptTemplates.value = promptTemplates.value.filter((item) => item.id !== template.id);
+    selectedTemplateId.value = "";
+    feedback.value = `已删除模板「${template.name}」`;
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "删除模板失败"; }
+  finally { if (!disposed) templateBusy.value = false; }
+}
+// 把系列、集数、剧本与模板编号组装为创建任务字段，空值不发送。
+function formStoryFields() {
+  const series = form.value.series.trim();
+  const episode = Number(form.value.episode);
+  return {
+    ...(series ? { series, ...(Number.isInteger(episode) && episode >= 1 && episode <= 9999 ? { episode } : {}) } : {}),
+    ...(form.value.script.trim() ? { script: form.value.script.trim() } : {}),
+    ...(selectedTemplateId.value ? { templateId: selectedTemplateId.value } : {}),
+  };
+}
+
+// 展开或收起运行诊断面板，首次展开时读取最新诊断摘要。
+function toggleDiagnostics() {
+  diagnosticsOpen.value = !diagnosticsOpen.value;
+  if (diagnosticsOpen.value && !diagnosticsData.value) void loadDiagnostics();
+}
+async function loadDiagnostics() {
+  if (diagnosticsLoading.value) return;
+  diagnosticsLoading.value = true; diagnosticsError.value = "";
+  try { const value = await request<DiagnosticsSummary>("diagnostics"); if (!disposed) diagnosticsData.value = value; }
+  catch (cause) { if (!disposed) diagnosticsError.value = cause instanceof Error ? cause.message : "读取诊断信息失败"; }
+  finally { if (!disposed) diagnosticsLoading.value = false; }
+}
+// 检查版本更新，未配置更新清单时返回本地版本说明。
+async function checkUpdate() {
+  if (updateChecking.value) return;
+  updateChecking.value = true; diagnosticsError.value = "";
+  try { const value = await request<UpdateInfo>("update/check"); if (!disposed) updateInfo.value = value; }
+  catch (cause) { if (!disposed) diagnosticsError.value = cause instanceof Error ? cause.message : "检查更新失败"; }
+  finally { if (!disposed) updateChecking.value = false; }
+}
+// 复制诊断 JSON 便于反馈问题，内容不含密钥和提示词。
+async function copyDiagnostics() {
+  if (!diagnosticsData.value) return;
+  try { await navigator.clipboard.writeText(JSON.stringify(diagnosticsData.value, null, 2)); feedback.value = "诊断摘要已复制到剪贴板"; }
+  catch { error.value = "剪贴板不可用，请手动复制诊断内容"; }
+}
+
+// 检查文字模型连接，按选中的方式生成各帧 HTML 并合成 MP4；本地模式改为离线扩散出图。
 async function createProject() {
   if (!form.value.prompt.trim()) { error.value = "请先描述你想制作的动漫画面"; return; }
-  if (!modelConnectionReady.value) { openModelConnectionDialog(); error.value = "请先在模型连接中完成文字接口检测"; return; }
+  const local = useLocalDiffusion.value;
+  if (local) {
+    if (!localReady.value) { localSettingsOpen.value = true; error.value = `本地扩散尚未就绪：${localStatusSummary.value}`; return; }
+  } else if (!modelConnectionReady.value) {
+    openModelConnectionDialog(); error.value = "请先在模型连接中完成文字接口检测"; return;
+  }
   rememberProjectDraft(); const version = ++selectedVersion;
   busy.value = true; error.value = "";
   try {
-    const context = continuation.value ? { projectId: continuation.value.source.id, instruction: continuation.value.instruction } : undefined;
-    const { useThreeJs, enhanceEnabled, enhancePreset, enhanceStrength, enhanceTeacher, enhanceRounds, enhanceTarget, enhanceProfile, ...draft } = form.value;
-    const value = await request<Project>("projects", "POST", { ...draft, directHtml: true, frameRenderer: useThreeJs ? "three" : "html", enhance: formEnhanceConfig(), planner: planner.value, ...(context ? { context } : {}) });
+    let value: Project;
+    if (local) {
+      value = await request<Project>("projects/local", "POST", {
+        prompt: form.value.prompt, style: form.value.style, frameCount: form.value.frameCount, fps: form.value.fps, size: form.value.size,
+        localDiffusion: {
+          steps: Math.max(1, Math.min(80, Math.round(Number(localSteps.value) || 24))), cfg: Math.max(1, Math.min(20, Number(localCfg.value) || 7)),
+          seed: Math.max(0, Math.min(2147483647, Math.round(Number(localSeed.value) || 1234))), ...(localNegative.value.trim() ? { negativePrompt: localNegative.value.trim() } : {}),
+          upscale: localUpscale.value, upscaleBlend: Math.max(0, Math.min(1, Number(localUpscaleBlend.value) || 0)), continueFromPrevious: localContinue.value,
+          strength: Math.max(0.05, Math.min(1, Number(localStrength.value) || 0.55)),
+        },
+        enhance: { ...formEnhanceConfig(), teacher: false },
+        ...formStoryFields(),
+      });
+    } else {
+      const context = continuation.value ? { projectId: continuation.value.source.id, instruction: continuation.value.instruction } : undefined;
+      const { useThreeJs, enhanceEnabled, enhancePreset, enhanceStrength, enhanceTeacher, enhanceRounds, enhanceTarget, enhanceProfile, series, episode, script, ...draft } = form.value;
+      value = await request<Project>("projects", "POST", { ...draft, ...formStoryFields(), directHtml: true, frameRenderer: useThreeJs ? "three" : "html", enhance: formEnhanceConfig(), planner: planner.value, ...(context ? { context } : {}) });
+    }
     if (!disposed && version === selectedVersion) applyProject(value);
   }
   catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "创建失败"; }
@@ -725,31 +1009,136 @@ async function loadEnhanceInfo() {
   catch { /* 旧后端或模块被移除时保留默认预设并显示不可用提示。 */ }
 }
 
+// 当前片段增强配置的有效载荷，本地片段禁用教师重绘并按需附带局部区域。
+function currentEnhancePayload(): EnhanceConfig {
+  return {
+    ...projectEnhance.value,
+    ...(projectIsLocal.value ? { teacher: false } : {}),
+    ...(projectEnhance.value.region ? { region: { ...projectEnhance.value.region } } : { region: undefined }),
+  };
+}
+
+// 开启或关闭当前片段的局部增强区域。
+function setProjectRegionEnabled(enabled: boolean) {
+  projectEnhance.value = { ...projectEnhance.value, ...(enabled ? { region: { ...projectRegion.value } } : { region: undefined }) };
+}
+// 更新局部增强矩形并同步到配置对象。
+function updateProjectRegion(key: keyof EnhanceRegion, raw: number) {
+  const value = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
+  projectRegion.value = { ...projectRegion.value, [key]: value };
+  if (projectEnhance.value.region) projectEnhance.value = { ...projectEnhance.value, region: { ...projectRegion.value } };
+}
+
 // 保存当前片段的图像增强配置。
 async function saveEnhanceConfig() {
   if (!project.value || busy.value || running.value) return;
   busy.value = true; error.value = "";
   try {
-    const value = await request<Project>(`projects/${project.value.id}/enhance`, "PATCH", projectEnhance.value);
+    const value = await request<Project>(`projects/${project.value.id}/enhance`, "PATCH", currentEnhancePayload());
     if (!disposed) { applyProject(value); feedback.value = "图像增强配置已保存"; }
   } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "图像增强配置保存失败"; }
   finally { busy.value = false; }
 }
 
-// 对已有原画执行图像增强，可指定帧号；模型重绘时附带当前连接。
+// 对已有原画执行图像增强，可指定帧号；模型重绘时附带当前连接，本地扩散片段只使用本地预设。
 async function enhanceExistingFrames(indices?: number[]) {
   const current = project.value;
   if (!current || redrawLocked.value || !completedCount.value) return;
   if (!enhanceAvailable.value) { error.value = "图像增强模块未安装或不可用"; return; }
-  if (projectEnhance.value.teacher && !modelReady(planner.value)) { openModelConnectionDialog(); error.value = "模型重绘增强需要先配置模型连接"; return; }
+  const teacher = projectEnhance.value.teacher && !current.localDiffusion;
+  if (teacher && !modelReady(planner.value)) { openModelConnectionDialog(); error.value = "模型重绘增强需要先配置模型连接"; return; }
   const id = current.id; const version = ++selectedVersion;
   stop(); clearTimeout(pollTimer); busy.value = true; error.value = ""; enhanceFeedback.value = "";
   try {
-    const payload = { ...(indices?.length ? { indices } : {}), enhance: { ...projectEnhance.value, enabled: true }, ...(projectEnhance.value.teacher ? { planner: planner.value } : {}) };
+    const enhance = { ...currentEnhancePayload(), enabled: true };
+    const payload = { ...(indices?.length ? { indices } : {}), enhance, ...(teacher ? { planner: planner.value } : {}) };
     const value = await request<Project>(`projects/${id}/enhance`, "POST", payload);
     if (!disposed && version === selectedVersion) { applyProject(value); enhanceFeedback.value = indices?.length ? `正在增强第 ${indices.join("、")} 帧` : "正在增强已有原画"; }
   } catch (cause) { if (!disposed && version === selectedVersion) { error.value = cause instanceof Error ? cause.message : "图像增强失败"; schedulePoll(); } }
   finally { if (version === selectedVersion) busy.value = false; }
+}
+
+// 同步当前帧增强覆盖草稿，并在服务端保存或清除。
+function resetFrameOverrideDraft() {
+  frameOverride.value = { enabled: false, preset: "", strength: null, regionEnabled: false, region: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 } };
+}
+async function saveFrameOverride() {
+  const current = project.value;
+  if (!current || frameOverrideSaving.value) return;
+  const draft = frameOverride.value;
+  const override: EnhanceOverride = {};
+  if (draft.enabled) {
+    if (draft.preset) override.preset = draft.preset;
+    if (draft.strength !== null && draft.strength !== undefined) override.strength = Math.max(0, Math.min(100, Math.round(Number(draft.strength) || 0)));
+    if (draft.regionEnabled) override.region = {
+      x: Math.max(0, Math.min(1, Number(draft.region.x) || 0)), y: Math.max(0, Math.min(1, Number(draft.region.y) || 0)),
+      width: Math.max(0.0001, Math.min(1, Number(draft.region.width) || 0.5)), height: Math.max(0.0001, Math.min(1, Number(draft.region.height) || 0.5)),
+    };
+  }
+  frameOverrideSaving.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${current.id}/frames/${currentFrame.value}/enhance`, "PATCH", override);
+    if (!disposed) { applyProject(value); feedback.value = Object.keys(override).length ? `第 ${currentFrame.value} 帧增强覆盖已保存` : `第 ${currentFrame.value} 帧已恢复使用片段默认增强`; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "单帧增强覆盖保存失败"; }
+  finally { frameOverrideSaving.value = false; }
+}
+
+// 读取当前帧与最近历史版本的画质指标用于对比展示。
+async function loadFrameQuality() {
+  const current = project.value;
+  const index = currentFrame.value;
+  if (!current || index < 1 || index > current.completedFrames) { frameQuality.value = null; return; }
+  if (frameQualityLoading.value) return;
+  frameQualityLoading.value = true;
+  try {
+    const value = await request<FrameQuality>(`projects/${current.id}/frames/${index}/quality`);
+    if (!disposed && project.value?.id === current.id && currentFrame.value === index) frameQuality.value = value;
+  } catch { /* 画质指标读取失败不打断预览与编辑。 */ }
+  finally { frameQualityLoading.value = false; }
+}
+
+// 开启编辑自定义增强配置的名称与说明。
+function startEditEnhanceProfile(profile: ImageEnhanceInfo["profiles"][number]) {
+  profileEditingId.value = profile.id; profileLabelInput.value = profile.label || ""; profileDescriptionInput.value = profile.description || "";
+}
+// 保存自定义增强配置名称与说明。
+async function saveEnhanceProfileMeta() {
+  const id = profileEditingId.value;
+  if (!id || profileBusy.value) return;
+  profileBusy.value = true; error.value = "";
+  try {
+    const info = await request<ImageEnhanceInfo>(`image-enhance/profiles/${id}`, "PATCH", { label: profileLabelInput.value.trim(), description: profileDescriptionInput.value.trim() });
+    if (!disposed) { enhanceInfo.value = info; profileEditingId.value = ""; enhanceFeedback.value = "增强配置名称与说明已更新"; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "增强配置更新失败"; }
+  finally { profileBusy.value = false; }
+}
+// 导出增强配置为 JSON 文件，包含 LUT 与参数。
+async function exportEnhanceProfile(id: string) {
+  if (profileBusy.value) return;
+  profileBusy.value = true; error.value = "";
+  try {
+    const data = await request<unknown>(`image-enhance/profiles/${encodeURIComponent(id)}/export`);
+    const blobUrl = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = blobUrl; anchor.download = `anime-enhance-${id}.json`; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+    enhanceFeedback.value = "增强配置已导出";
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "增强配置导出失败"; }
+  finally { profileBusy.value = false; }
+}
+// 导入外部增强配置 JSON 并刷新列表。
+async function importEnhanceProfileFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0]; input.value = "";
+  if (!file || profileBusy.value) return;
+  profileBusy.value = true; error.value = "";
+  try {
+    if (file.size > 8 * 1024 * 1024) throw new Error("增强配置 JSON 不能超过 8 MB");
+    let parsed: unknown;
+    try { parsed = JSON.parse(await file.text()); } catch { throw new Error("增强配置文件不是有效的 JSON"); }
+    const result = await request<{ profile: { id: string; label?: string }; info: ImageEnhanceInfo }>("image-enhance/profiles/import", "POST", parsed);
+    if (!disposed) { enhanceInfo.value = result.info; projectEnhance.value = { ...projectEnhance.value, enabled: true, profile: result.profile.id }; enhanceFeedback.value = `已导入增强配置：${result.profile.label || result.profile.id}`; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "增强配置导入失败"; }
+  finally { profileBusy.value = false; }
 }
 
 // 调用当前模型训练增强配置，完成后自动保存到当前片段并选中。
@@ -927,7 +1316,8 @@ function prepareContinuation(id: string) {
   if (!source || busy.value || source.completedFrames !== source.frameCount || ["planning", "generating", "exporting"].includes(source.status)) return;
   newProject();
   continuation.value = { source, instruction: "" };
-  form.value = { prompt: "", style: source.style, frameCount: source.frameCount, fps: source.fps, size: source.size, useThreeJs: source.frameRenderer === "three", enhanceEnabled: source.enhance?.enabled ?? true, enhancePreset: source.enhance?.preset ?? "anime", enhanceStrength: source.enhance?.strength ?? 70, enhanceTeacher: source.enhance?.teacher ?? false, enhanceRounds: source.enhance?.teacherRounds ?? 2, enhanceTarget: source.enhance?.targetScore ?? 80, enhanceProfile: source.enhance?.profile ?? "" };
+  form.value = { prompt: "", style: source.style, frameCount: source.frameCount, fps: source.fps, size: source.size, useThreeJs: source.frameRenderer === "three", enhanceEnabled: source.enhance?.enabled ?? true, enhancePreset: source.enhance?.preset ?? "anime", enhanceStrength: source.enhance?.strength ?? 70, enhanceTeacher: source.enhance?.teacher ?? false, enhanceRounds: source.enhance?.teacherRounds ?? 2, enhanceTarget: source.enhance?.targetScore ?? 80, enhanceProfile: source.enhance?.profile ?? "", series: source.series || "", episode: source.episode ? source.episode + 1 : "", script: "" };
+  selectedTemplateId.value = source.templateId || "";
 }
 
 // 画布打开片段时回到现有制作界面，所有任务数据仍由页面统一读取。
@@ -974,24 +1364,34 @@ function toggleBatchGroup() {
     : [...new Set([...batchIndices.value, ...selectableGroup.value])];
 }
 
-// 单帧与批量重绘共用连接、上下文保存和轮询，批量任务额外跟踪每帧版本。
+// 单帧与批量重绘共用连接、上下文保存和轮询，批量任务额外跟踪每帧版本；本地片段改走本地重绘。
 async function regenerateFrames(batch: boolean) {
   const current = project.value;
   const prompt = batch ? batchPrompt.value : framePrompt.value;
   const indices = batch ? [...batchIndices.value] : [];
-  if (!current || redrawLocked.value || !completedCount.value || !prompt.trim() || (batch && !indices.length)) return;
-  const config = planner.value;
-  if (!modelReady(config)) { openModelConnectionDialog(); error.value = "请先填写原生图连接的接口地址、模型名和 API Key"; return; }
+  const local = Boolean(current?.localDiffusion);
+  if (!current || redrawLocked.value || !completedCount.value || (!local && !prompt.trim()) || (batch && !indices.length)) return;
+  if (!local) {
+    const config = planner.value;
+    if (!modelReady(config)) { openModelConnectionDialog(); error.value = "请先填写原生图连接的接口地址、模型名和 API Key"; return; }
+  }
   const { id } = current;
-  const path = batch ? "regenerate-batch" : `${currentFrame.value}/regenerate`;
-  const payload = batch ? { ...config, prompt, indices } : { ...config, prompt };
   const revisions = batch ? new Map(indices.map(index => [index, current.frames[index - 1].revision || 0])) : null;
   const version = ++selectedVersion;
   stop(); clearTimeout(pollTimer); busy.value = true; error.value = "";
   try {
     await savePendingContext(id);
     if (disposed || version !== selectedVersion || project.value?.id !== id) return;
-    const value = await request<Project>(`projects/${id}/frames/${path}`, "POST", payload);
+    let value: Project;
+    if (local) {
+      const payload = { ...(prompt.trim() ? { prompt } : {}), ...(batch ? { indices } : {}) };
+      value = await request<Project>(`projects/${id}/local/regenerate`, "POST", payload);
+    } else {
+      const config = planner.value;
+      const path = batch ? "regenerate-batch" : `${currentFrame.value}/regenerate`;
+      const payload = batch ? { ...config, prompt, indices } : { ...config, prompt };
+      value = await request<Project>(`projects/${id}/frames/${path}`, "POST", payload);
+    }
     if (!disposed && version === selectedVersion) {
       if (batch) { batchRevisions.value = revisions; batchFeedback.value = ""; }
       applyProject(value);
@@ -1013,23 +1413,24 @@ function handlePreviewKey(event: KeyboardEvent) {
 // 画质档位映射为编码器的 CRF 值，数值越低画质越高。
 function qualityCrf(quality: "high" | "standard" | "small") { return quality === "high" ? 16 : quality === "small" ? 24 : 18; }
 
-// 串行执行任务操作，首次生成时提交所选渲染方式及已编辑的分镜。
+// 串行执行任务操作，首次生成时提交所选渲染方式及已编辑的分镜；本地任务跳过云端连接校验。
 async function runAction(action: "plan" | "generate" | "pause" | "export") {
   if (!project.value || busy.value) return;
+  const local = Boolean(project.value.localDiffusion);
   const config = planner.value;
-  if (action === "generate" && !project.value.completedFrames && !modelConnectionReady.value) {
+  if (!local && action === "generate" && !project.value.completedFrames && !modelConnectionReady.value) {
     openModelConnectionDialog();
     error.value = "请先在模型连接中完成文字接口检测";
     return;
   }
-  if ((action === "plan" || action === "generate") && !modelReady(config)) {
+  if (!local && (action === "plan" || action === "generate") && !modelReady(config)) {
     openModelConnectionDialog();
     error.value = action === "plan" ? "请先填写分镜模型的接口地址、模型名和 API Key" : "请先填写生图连接的接口地址、模型名和 API Key";
     return;
   }
   const id = project.value.id;
   // 请求前捕获当前节点的分镜与配置，避免异步保存后串用其他节点或 Vue 代理对象。
-  const storyboard = action === "generate" && !project.value.directHtml && !project.value.completedFrames ? { title: project.value.title, consistency: project.value.consistency, frames: project.value.frames.map((frame) => ({ index: frame.index, prompt: frame.prompt })) } : undefined;
+  const storyboard = action === "generate" && !local && !project.value.directHtml && !project.value.completedFrames ? { title: project.value.title, consistency: project.value.consistency, frames: project.value.frames.map((frame) => ({ index: frame.index, prompt: frame.prompt })) } : undefined;
   // 旧图片任务已生成首帧时继续使用原图片接口，未指定方式的草稿默认使用静态 HTML。
   const frameRenderer = project.value.frameRenderer ?? (project.value.completedFrames ? undefined : "html");
   const body = action === "plan" ? { ...config } : action === "generate" ? { ...config, frameRenderer } : action === "export" ? { fps: previewFps.value, format: exportFormat.value, crf: qualityCrf(exportQuality.value), preset: exportPreset.value } : undefined;
@@ -1042,7 +1443,9 @@ async function runAction(action: "plan" | "generate" | "pause" | "export") {
     // 首次生图前保存屏幕上的分镜，避免编辑内容未点击保存时使用旧提示词。
     if (storyboard) await request<Project>(`projects/${id}/storyboard`, "PATCH", storyboard);
     if (disposed || version !== selectedVersion || project.value?.id !== id) return;
-    const value = await request<Project>(`projects/${id}/${action}`, "POST", body);
+    const value = local && action === "generate"
+      ? await request<Project>(`projects/${id}/local-generate`, "POST")
+      : await request<Project>(`projects/${id}/${action}`, "POST", body);
     if (!disposed && version === selectedVersion) applyProject(value);
   } catch (cause) { if (!disposed) { error.value = cause instanceof Error ? cause.message : "操作失败"; schedulePoll(); } }
   finally { if (version === selectedVersion) busy.value = false; }
@@ -1113,6 +1516,7 @@ function applySettings(value: SavedModelSettings) {
   activeProfileId.value = value.activeProfileId || "";
   providerId.value = providerForAddress(planner.value.baseUrl);
   savedSettingsPath.value = value.storage?.root || "";
+  keyProtection.value = value.storage?.keyProtection || "";
 }
 
 // 加密保存串行提交最新输入，完成连接时等待当前队列写完。
@@ -1297,6 +1701,131 @@ async function download(kind: "film.gif" | "originals.zip" | "storyboard.json" |
   await downloadFrom(url, filename);
 }
 
+// 读取本地扩散脚本、Python、执行后端与模型文件状态；深度校验会重新计算模型哈希。
+async function loadLocalStatus(deep = false) {
+  localStatusLoading.value = true; localStatusError.value = "";
+  try {
+    const value = deep
+      ? await request<LocalDiffusionStatus>("local-diffusion/verify", "POST", { deep: true })
+      : await request<LocalDiffusionStatus>("local-diffusion/status");
+    if (disposed) return;
+    localStatus.value = value;
+    if (!localDirectoryInput.value) localDirectoryInput.value = value.directory;
+    if (!localPythonInput.value && value.python?.path) localPythonInput.value = value.python.path;
+    localProviderInput.value = value.executionProvider === "CPUExecutionProvider" ? "CPUExecutionProvider" : "DmlExecutionProvider";
+  } catch (cause) {
+    if (!disposed) localStatusError.value = cause instanceof Error ? cause.message : "本地扩散状态读取失败";
+  } finally { localStatusLoading.value = false; }
+}
+// 展开本地模型设置并填入当前检测到的目录与解释器。
+function openLocalSettings() {
+  localSettingsOpen.value = true;
+  if (localStatus.value) {
+    localDirectoryInput.value = localStatus.value.directory;
+    localPythonInput.value = localStatus.value.python?.path || "";
+    localProviderInput.value = localStatus.value.executionProvider || "DmlExecutionProvider";
+  }
+}
+// 保存本地模型目录、Python 路径与执行后端，并立即刷新状态。
+async function saveLocalConfig() {
+  if (localStatusLoading.value) return;
+  if (!localDirectoryInput.value.trim()) { error.value = "请填写本地模型目录"; return; }
+  localStatusLoading.value = true; localStatusError.value = "";
+  try {
+    const value = await request<LocalDiffusionStatus>("local-diffusion/config", "PUT", {
+      directory: localDirectoryInput.value.trim(), ...(localPythonInput.value.trim() ? { python: localPythonInput.value.trim() } : {}), executionProvider: localProviderInput.value,
+    });
+    if (!disposed) { localStatus.value = value; localSettingsOpen.value = false; feedback.value = value.ready ? "本地扩散环境已就绪" : "配置已保存，但仍缺少必要组件"; }
+  } catch (cause) { if (!disposed) localStatusError.value = cause instanceof Error ? cause.message : "本地扩散配置保存失败"; }
+  finally { localStatusLoading.value = false; }
+}
+
+// 读取跨项目素材库列表。
+async function loadLibrary() {
+  libraryLoading.value = true; libraryError.value = "";
+  try { const value = await request<LibraryAsset[]>("library"); if (!disposed) libraryAssets.value = Array.isArray(value) ? value : []; }
+  catch (cause) { if (!disposed) libraryError.value = cause instanceof Error ? cause.message : "素材库读取失败"; }
+  finally { libraryLoading.value = false; }
+}
+// 上传 PNG 到全局素材库，名称留空时使用文件名。
+async function uploadLibraryAsset(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0]; input.value = "";
+  if (!file || libraryUploading.value) return;
+  if (file.type && file.type !== "image/png") { libraryError.value = "素材库图片须为 PNG"; return; }
+  if (file.size > 10 * 1024 * 1024) { libraryError.value = "素材图片不能超过 10 MB"; return; }
+  const name = (libraryName.value.trim() || file.name.replace(/\.png$/i, "")).trim().slice(0, 60);
+  if (!name) { libraryError.value = "请填写素材名称"; return; }
+  libraryUploading.value = true; libraryError.value = "";
+  try {
+    const payload = new FormData(); payload.append("file", file, file.name || "asset.png");
+    const params = new URLSearchParams({ name, description: libraryDescription.value.trim(), tags: libraryTags.value.trim() });
+    const response = await fetch(`${apiBase}/api/anime/library/${encodeURIComponent(libraryUploadKind.value)}?${params.toString()}`, { method: "POST", body: payload, signal: requests.signal });
+    const data = await response.json().catch(() => null) as (LibraryAsset & { error?: string; message?: string }) | null;
+    if (!response.ok || !data) throw new Error(data?.error || data?.message || `上传失败：${response.status}`);
+    if (!disposed) { libraryAssets.value = [data, ...libraryAssets.value.filter((item) => item.id !== data.id)]; libraryName.value = ""; libraryDescription.value = ""; libraryTags.value = ""; feedback.value = `素材「${data.name}」已加入素材库`; }
+  } catch (cause) { if (!disposed) libraryError.value = cause instanceof Error ? cause.message : "素材上传失败"; }
+  finally { libraryUploading.value = false; }
+}
+// 从素材库复制图片为当前片段的参考图。
+async function addLibraryReference(asset: LibraryAsset) {
+  const current = project.value;
+  if (!current || busy.value) return;
+  busy.value = true; error.value = "";
+  try {
+    const value = await request<Project>(`projects/${current.id}/references/from-library`, "POST", { assetId: asset.id });
+    if (!disposed && project.value?.id === current.id) { applyContextProject(value); feedback.value = `素材「${asset.name}」已加入参考图`; }
+  } catch (cause) { if (!disposed) error.value = cause instanceof Error ? cause.message : "添加参考图失败"; }
+  finally { busy.value = false; }
+}
+// 删除素材库素材，已复制到片段的参考图不受影响。
+async function removeLibraryAsset(asset: LibraryAsset) {
+  if (libraryUploading.value) return;
+  try { await ElMessageBox.confirm(`删除素材「${asset.name}」后无法恢复，已复制到片段的参考图不受影响。`, "删除素材", { confirmButtonText: "删除", cancelButtonText: "取消", confirmButtonType: "danger", autofocus: false }); }
+  catch { return; }
+  try {
+    await request<{ deleted: true }>(`library/${asset.id}`, "DELETE");
+    if (!disposed) { libraryAssets.value = libraryAssets.value.filter((item) => item.id !== asset.id); feedback.value = `素材「${asset.name}」已删除`; }
+  } catch (cause) { if (!disposed) libraryError.value = cause instanceof Error ? cause.message : "素材删除失败"; }
+}
+
+// 计算已完成原画的相邻帧相似度与闪烁/跳变异常帧。
+async function loadConsistency() {
+  const current = project.value;
+  if (!current || consistencyLoading.value) return;
+  consistencyLoading.value = true; consistencyError.value = "";
+  try {
+    const report = await request<ConsistencyReport>(`projects/${current.id}/consistency`);
+    if (!disposed && project.value?.id === current.id) consistencyReport.value = report;
+  } catch (cause) { if (!disposed) consistencyError.value = cause instanceof Error ? cause.message : "一致性检查失败"; }
+  finally { consistencyLoading.value = false; }
+}
+function toggleConsistency() {
+  consistencyOpen.value = !consistencyOpen.value;
+  if (consistencyOpen.value) void loadConsistency();
+}
+function selectOutliers() {
+  const report = consistencyReport.value;
+  if (!report?.outliers.length || redrawLocked.value) return;
+  batchOpen.value = true; batchIndices.value = [...report.outliers]; stop(); seek(report.outliers[0]);
+  feedback.value = `已选中 ${report.outliers.length} 个异常帧，可填写共同调整要求后重绘`;
+}
+function locateConsistencyFrame(index: number) { seek(index); }
+
+// 清除本机保存的模型连接加密配置与密钥文件。
+async function clearSavedKeys() {
+  if (imageChecking.value) return;
+  try { await ElMessageBox.confirm("将删除本机保存的模型连接配置与加密密钥文件，当前输入保留在页面，确定继续吗？", "清除已保存密钥", { confirmButtonText: "清除", cancelButtonText: "取消", confirmButtonType: "danger", autofocus: false }); }
+  catch { return; }
+  try {
+    const cleared = await request<SavedModelSettings>("settings", "DELETE");
+    if (disposed) return;
+    savedImageSettings = undefined;
+    applySettings(cleared);
+    settingsFeedback.value = "已清除本机保存的模型连接与密钥文件";
+  } catch (cause) { if (!disposed) settingsFeedback.value = cause instanceof Error ? cause.message : "清除保存密钥失败"; }
+}
+
 // 下载任意制作记录的备份 ZIP，包含任务记录、原画、源码与参考图。
 async function downloadBackup(item: ProjectSummary) {
   await downloadFrom(`${apiBase}/api/anime/projects/${item.id}/backup.zip`, "anime-backup.zip");
@@ -1327,16 +1856,26 @@ async function exportGif() {
   finally { busy.value = false; gifExporting.value = false; }
 }
 
+// 后台任务状态变化时自动启动或停止轮询，页面关闭队列面板也能收到任务完成通知。
+watch(activeTaskCount, () => startQueueTimer());
 // 初次进入读取历史、编码能力和模型连接；刷新后恢复上次选中的任务。
 onMounted(async () => {
   historyLoading.value = true;
   void loadTasks();
-  const results = await Promise.allSettled([request<ProjectSummary[]>("projects"), request<{ ffmpeg: boolean; error?: string; enhance?: boolean }>("capabilities"), request<SavedModelSettings>("settings"), request<ImageEnhanceInfo>("image-enhance")]);
+  const results = await Promise.allSettled([request<ProjectSummary[]>("projects"), request<{ ffmpeg: boolean; error?: string; enhance?: boolean }>("capabilities"), request<SavedModelSettings>("settings"), request<ImageEnhanceInfo>("image-enhance"), request<LocalDiffusionStatus>("local-diffusion/status"), request<LibraryAsset[]>("library"), request<AnimePromptTemplate[]>("templates")]);
   if (disposed) return;
   if (results[1].status === "fulfilled") capabilities.value = results[1].value;
   if (results[2].status === "fulfilled") applySettings(results[2].value);
   else settingsFeedback.value = "已保存的模型连接读取失败，可重新填写并保存";
   if (results[3].status === "fulfilled") enhanceInfo.value = results[3].value;
+  if (results[4].status === "fulfilled") {
+    localStatus.value = results[4].value;
+    localDirectoryInput.value = results[4].value.directory || "";
+    localPythonInput.value = results[4].value.python?.path || "";
+    localProviderInput.value = results[4].value.executionProvider === "CPUExecutionProvider" ? "CPUExecutionProvider" : "DmlExecutionProvider";
+  } else localStatusError.value = "本地扩散状态读取失败";
+  if (results[5].status === "fulfilled" && Array.isArray(results[5].value)) libraryAssets.value = results[5].value;
+  if (results[6].status === "fulfilled" && Array.isArray(results[6].value)) promptTemplates.value = results[6].value;
   if (results[0].status === "fulfilled") {
     projects.value = results[0].value;
     let saved = "";
@@ -1356,7 +1895,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
     <!-- 工坊标题与本次制作阶段 -->
     <header class="studio-header">
       <div class="studio-brand"><span class="studio-symbol"><el-icon><Film /></el-icon></span><div><p class="eyebrow">FRAME BY FRAME</p><h1>逐帧动漫工坊<span>让想象，一帧帧动起来。</span></h1></div></div>
-      <div class="header-actions"><button type="button" class="quiet-button" aria-haspopup="dialog" @click="openModelConnectionDialog">模型连接<span class="connection-state" :class="modelConnectionReady ? 'ready' : 'unconfigured'">{{ modelConnectionReady ? '已配置' : '未配置' }}</span><span class="connection-dot" :class="{ connected: modelConnectionReady }" /></button><button type="button" class="quiet-button" :disabled="busy || editorBusy" @click="importInput?.click()">导入清单</button><input ref="importInput" class="import-input" type="file" accept=".json,application/json" aria-label="导入 storyboard.json" @change="importStoryboard" /><button type="button" class="quiet-button" :disabled="busy || editorBusy || backupImporting" @click="backupInput?.click()">{{ backupImporting ? '导入中…' : '导入备份' }}</button><input ref="backupInput" class="import-input" type="file" accept=".zip,application/zip" aria-label="导入备份 ZIP" @change="importBackup" /><button type="button" class="soft-button" :disabled="busy || editorBusy" @click="newProject"><el-icon><Plus /></el-icon>新片段</button></div>
+      <div class="header-actions"><button type="button" class="quiet-button" :class="{ active: diagnosticsOpen }" @click="toggleDiagnostics">运行诊断</button><button type="button" class="quiet-button" @click="libraryOpen = !libraryOpen">素材库<span class="connection-state">{{ libraryAssets.length ? `${libraryAssets.length} 个` : '' }}</span></button><button type="button" class="quiet-button" aria-haspopup="dialog" @click="openModelConnectionDialog">模型连接<span class="connection-state" :class="modelConnectionReady ? 'ready' : 'unconfigured'">{{ modelConnectionReady ? '已配置' : '未配置' }}</span><span class="connection-dot" :class="{ connected: modelConnectionReady }" /></button><button type="button" class="quiet-button" :disabled="busy || editorBusy" @click="importInput?.click()">导入清单</button><input ref="importInput" class="import-input" type="file" accept=".json,application/json" aria-label="导入 storyboard.json" @change="importStoryboard" /><button type="button" class="quiet-button" :disabled="busy || editorBusy || backupImporting" @click="backupInput?.click()">{{ backupImporting ? '导入中…' : '导入备份' }}</button><input ref="backupInput" class="import-input" type="file" accept=".zip,application/zip" aria-label="导入备份 ZIP" @change="importBackup" /><button type="button" class="soft-button" :disabled="busy || editorBusy" @click="newProject"><el-icon><Plus /></el-icon>新片段</button></div>
     </header>
     <!-- 独立制作、上下文画布与按需加载的视频剪辑入口 -->
     <nav class="studio-tabs" aria-label="动漫制作视图"><button type="button" :class="{ active: !graphOpen && !editorOpen }" :aria-pressed="!graphOpen && !editorOpen" :disabled="busy || editorBusy" @click="switchView('project')">片段制作</button><button type="button" :class="{ active: graphOpen }" :aria-pressed="graphOpen" :disabled="busy || editorBusy" @click="switchView('graph')">上下文画布<span>{{ projects.filter(item => item.context).length }} 条关联</span></button><button type="button" :class="{ active: editorOpen }" :aria-pressed="editorOpen" :disabled="busy || editorBusy" @click="openVideoEditor()">视频剪辑</button><button type="button" class="queue-toggle" :class="{ active: queueOpen }" :aria-expanded="queueOpen" @click="toggleQueue">任务队列<span>{{ activeTaskCount ? `${activeTaskCount} 进行中` : taskQueue.length }}</span></button></nav>
@@ -1365,13 +1904,26 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
     <p v-if="feedback" class="studio-feedback" role="status">{{ feedback }}</p>
     <!-- 后台任务队列：统一查看、暂停、继续或重试运行中与待处理的片段 -->
     <section v-if="queueOpen" class="task-queue-panel" aria-label="后台任务队列">
-      <div class="queue-heading"><h3>后台任务队列<span>{{ taskQueue.length }}</span></h3><button type="button" class="text-button" :disabled="queueLoading" @click="loadTasks(true)">{{ queueLoading ? '刷新中…' : '刷新' }}</button></div>
-      <p v-if="!taskQueue.length && !queueLoading" class="muted-copy">当前没有运行中、已暂停或待处理的片段。</p>
+      <div class="queue-heading"><h3>后台任务队列<span>{{ taskQueue.length }}</span></h3><div class="queue-heading-actions"><small class="queue-concurrency">{{ queueCenter.active }} / {{ queueCenter.concurrency }} 并发 · {{ queueCenter.queued }} 排队</small><button type="button" class="text-button" :disabled="queueLoading" @click="loadTasks(true)">{{ queueLoading ? '刷新中…' : '刷新' }}</button><button type="button" class="text-button" :disabled="notificationPermission === 'granted'" @click="enableNotifications">{{ notificationPermission === 'granted' ? '桌面通知已开启' : notificationPermission === 'denied' ? '桌面通知已禁用' : '开启桌面通知' }}</button><button type="button" class="text-button" @click="toggleTaskConfig">{{ taskConfigOpen ? '收起调度配置' : '调度配置' }}</button></div></div>
+      <div v-if="taskConfigOpen" class="queue-config">
+        <label>最大并发<input v-model.number="taskConfigDraft.concurrency" type="number" min="1" max="8" aria-label="最大并发任务数" /></label>
+        <label>估算单价 / 帧<input v-model.number="taskConfigDraft.pricePerFrame" type="number" min="0" max="10000" step="0.01" aria-label="单帧估算单价" /></label>
+        <label>币种<input v-model="taskConfigDraft.currency" maxlength="8" aria-label="估算币种" /></label>
+        <label>单任务帧数上限<input v-model.number="taskConfigDraft.maxPendingFrames" type="number" min="1" max="3600" placeholder="不限" aria-label="单任务帧数保护上限" /></label>
+        <button type="button" class="soft-button" :disabled="taskConfigSaving" @click="saveTaskConfig">{{ taskConfigSaving ? '保存中…' : '保存调度配置' }}</button>
+      </div>
+      <p v-if="!taskQueue.length && !queueLoading" class="muted-copy">当前没有运行中、排队、已暂停或待处理的片段。</p>
       <div v-for="task in taskQueue" :key="task.id" class="queue-row">
         <div class="queue-info">
-          <strong>{{ task.title }}</strong>
+          <strong>{{ task.title }}<span v-if="task.queued && task.queuePosition" class="queue-tag">排队第 {{ task.queuePosition }} 位</span><span v-else-if="task.priority === 'high'" class="queue-tag">高优先级</span><span v-if="task.budgetLimit !== undefined" class="queue-tag">预算 {{ task.budgetLimit }} 帧</span></strong>
           <small><span class="queue-status" :data-status="task.status">{{ statusLabels[task.status] }}</span> · {{ task.status === 'planning' ? `${task.plannedFrames || 0}/${task.frameCount} 分镜` : `${task.completedFrames}/${task.frameCount} 帧` }} · {{ task.fps }} fps</small>
+          <p v-if="task.estimate" class="queue-estimate">预计剩余 {{ task.estimate.pendingFrames }} 帧 · {{ task.estimate.local ? '本地扩散出图' : `${task.estimate.imageCalls} 次模型调用${task.estimate.planningCalls ? ` + ${task.estimate.planningCalls} 次分镜` : ''}` }} · 约 {{ Math.max(1, Math.ceil(task.estimate.estimatedSeconds / 60)) }} 分钟<template v-if="task.estimate.estimatedCost > 0"> · 估算 {{ task.estimate.estimatedCost.toFixed(2) }} {{ task.estimate.currency }}</template><span v-if="task.estimate.budgetExceeded" class="queue-warning"> · 超过预算上限</span></p>
           <p v-if="task.error" class="queue-error">{{ task.error }}</p>
+          <div class="queue-controls">
+            <label>优先级<select aria-label="任务优先级" :value="task.priority" @change="updateTask(task, { priority: ($event.target as HTMLSelectElement).value as TaskPriority })"><option value="low">低</option><option value="normal">普通</option><option value="high">高</option></select></label>
+            <label class="inline-check"><input type="checkbox" :checked="task.autoResume" aria-label="重启后自动续跑" @change="updateTask(task, { autoResume: ($event.target as HTMLInputElement).checked })" />重启后自动续跑</label>
+            <label>预算上限 / 帧<input type="number" min="1" max="3600" placeholder="不限" aria-label="任务预算上限" :value="task.budgetLimit ?? ''" @change="updateTask(task, { budgetLimit: ($event.target as HTMLInputElement).value === '' ? null : Number(($event.target as HTMLInputElement).value) })" /></label>
+          </div>
         </div>
         <div class="queue-actions">
           <button type="button" class="text-button" :disabled="busy || editorBusy" @click="openQueueProject(task.id)">查看</button>
@@ -1379,6 +1931,22 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <button v-else type="button" class="soft-button" :disabled="busy || editorBusy" @click="resumeTask(task)">{{ task.status === 'paused' ? '继续' : '重试' }}</button>
         </div>
       </div>
+    </section>
+    <!-- 运行诊断与版本更新：汇总环境检查、任务占用和本地扩散状态 -->
+    <section v-if="diagnosticsOpen" class="diagnostics-panel" aria-label="运行诊断">
+      <div class="queue-heading"><h3>运行诊断<span v-if="diagnosticsData">v{{ diagnosticsData.version }}</span></h3><div class="queue-heading-actions"><button type="button" class="text-button" :disabled="diagnosticsLoading" @click="loadDiagnostics">{{ diagnosticsLoading ? '读取中…' : '刷新' }}</button><button type="button" class="text-button" :disabled="updateChecking" @click="checkUpdate">{{ updateChecking ? '检查中…' : '检查更新' }}</button><button type="button" class="text-button" :disabled="!diagnosticsData" @click="copyDiagnostics">复制 JSON</button></div></div>
+      <p v-if="diagnosticsError" class="queue-error">{{ diagnosticsError }}</p>
+      <template v-if="diagnosticsData">
+        <div class="diag-grid">
+          <span>运行环境<strong>{{ diagnosticsData.runtime.platform }} · {{ diagnosticsData.runtime.arch }} · Node {{ diagnosticsData.runtime.node }}</strong><small>{{ diagnosticsData.runtime.packaged ? '安装版' : '开发版' }} · 内存 {{ diagnosticsData.runtime.memoryMB }} MB · 已运行 {{ Math.floor(diagnosticsData.runtime.uptimeSeconds / 60) }} 分钟</small></span>
+          <span>输出目录<strong>{{ diagnosticsData.paths.outputRoot }}</strong><small>{{ diagnosticsData.projects.total }} 个片段 · {{ diagnosticsData.edits.total }} 个剪辑 · {{ diagnosticsData.media.total }} 个媒体</small></span>
+          <span>任务中心<strong>{{ diagnosticsData.projects.active }} 运行 / {{ diagnosticsData.taskCenter?.concurrency || '-' }} 并发 · {{ diagnosticsData.projects.queued }} 排队</strong><small>片段状态：{{ Object.entries(diagnosticsData.projects.byStatus).map(([key, value]) => `${key} ${value}`).join(' / ') || '暂无' }}</small></span>
+          <span>本地扩散<strong>{{ diagnosticsData.localDiffusion.ready ? '就绪' : '未就绪' }} · {{ diagnosticsData.localDiffusion.modelsReady }}/{{ diagnosticsData.localDiffusion.modelsTotal }} 模型</strong><small>{{ diagnosticsData.localDiffusion.executionProvider || '' }} {{ diagnosticsData.localDiffusion.python }}</small></span>
+        </div>
+        <div class="diag-checks"><span v-for="check in diagnosticsData.checks" :key="check.id" class="diag-check" :class="{ ok: check.ok }">{{ check.ok ? '✓' : '!' }} {{ check.label }}：{{ check.hint }}</span></div>
+        <p v-if="diagnosticsData.recentRequestFailures.length" class="queue-estimate">最近请求失败：<span v-for="(entry, index) in diagnosticsData.recentRequestFailures" :key="index">{{ index ? '；' : '' }}{{ entry.endpoint }} {{ entry.status || '' }} {{ entry.error || '' }}</span></p>
+      </template>
+      <p v-if="updateInfo" class="queue-estimate">{{ updateInfo.updateAvailable ? `发现新版本 ${updateInfo.latestVersion}（当前 ${updateInfo.currentVersion}）${updateInfo.notes ? `：${updateInfo.notes}` : ''}` : updateInfo.error || updateInfo.message || `当前已是最新版本 ${updateInfo.currentVersion}` }}<a v-if="updateInfo.updateAvailable && updateInfo.url" :href="updateInfo.url" target="_blank" rel="noopener"> 前往下载</a></p>
     </section>
     <!-- 模型连接按需弹出；原配置状态在页面内保持，切换视图不会丢失。 -->
     <ModelConnectionDialog ref="modelConnectionDialog">
@@ -1440,10 +2008,10 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
       <!-- 文字验连和保存反馈 -->
       <p v-if="imageCheckError" class="connection-status" role="alert">{{ imageCheckError }}</p>
       <p v-if="settingsFeedback" class="connection-status" role="alert">{{ settingsFeedback }}</p>
-      <p class="connection-meta">Key 保存在本机 AES-256-GCM 加密文件；独立密钥文件不会进入 Git。<span v-if="savedSettingsPath"> 位置：{{ savedSettingsPath }}</span></p>
+      <p class="connection-meta">Key 保存在本机 AES-256-GCM 加密文件，密钥{{ keyProtection === 'dpapi' ? '由 Windows DPAPI 当前用户保护' : '独立保存且不会进入 Git' }}。<span v-if="savedSettingsPath"> 位置：{{ savedSettingsPath }}</span></p>
     </section>
     <template #footer>
-      <div class="connection-footer"><span class="connection-footer-note" role="status">{{ imageChecking ? '正在检测文字接口…' : '点击完成会验证模型能否返回文字。' }}</span><button type="button" class="soft-button" :disabled="imageChecking" @click="completeModelConnection">{{ imageChecking ? '检测中…' : '完成' }}</button></div>
+      <div class="connection-footer"><span class="connection-footer-note" role="status">{{ imageChecking ? '正在检测文字接口…' : '点击完成会验证模型能否返回文字。' }}</span><button type="button" class="text-button danger-text" :disabled="imageChecking" @click="clearSavedKeys">清除已保存密钥</button><button type="button" class="soft-button" :disabled="imageChecking" @click="completeModelConnection">{{ imageChecking ? '检测中…' : '完成' }}</button></div>
     </template>
     </ModelConnectionDialog>
 
@@ -1452,6 +2020,28 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
 
     <!-- 剪辑器首次进入才加载，切换视图保留当前草稿并暂停后台预览 -->
     <Suspense v-if="editorLoaded"><VideoEditor v-show="editorOpen" :active="editorOpen" :projects="projects" :api-base="apiBase" :initial-source-id="editorSourceId" :source-sequence="editorSourceSequence" :can-encode="Boolean(capabilities?.ffmpeg)" @busy="editorBusy = $event" @open-source="openEditorSource" /><template #fallback><p class="graph-loading">正在加载剪辑工作台…</p></template></Suspense>
+    <!-- 跨片段复用的角色、服装、场景与画风素材库，可上传、筛选并复制为当前片段参考图 -->
+    <section v-if="libraryOpen && !graphOpen && !editorOpen" class="library-panel" aria-label="全局素材库">
+      <div class="library-heading"><h3>全局素材库<span>{{ libraryAssets.length }} 个素材</span></h3><div><button type="button" class="text-button" :disabled="libraryLoading" @click="loadLibrary">{{ libraryLoading ? '读取中…' : '刷新' }}</button><button type="button" class="text-button" @click="libraryOpen = false">收起</button></div></div>
+      <div class="library-toolbar">
+        <label>筛选<select v-model="libraryKindFilter" aria-label="筛选素材类型"><option value="">全部类型</option><option v-for="(label, kind) in libraryKindLabels" :key="kind" :value="kind">{{ label }}</option></select></label>
+        <label>上传类型<select v-model="libraryUploadKind" aria-label="上传素材类型"><option v-for="(label, kind) in libraryKindLabels" :key="kind" :value="kind">{{ label }}</option></select></label>
+        <label>素材名称<input v-model="libraryName" maxlength="60" placeholder="如：女主小雨" /></label>
+        <label>标签<input v-model="libraryTags" maxlength="200" placeholder="逗号分隔，最多 12 个" /></label>
+        <label class="library-description">素材说明<input v-model="libraryDescription" maxlength="300" placeholder="角色特征、服装细节或场景氛围" /></label>
+        <button type="button" class="soft-button" :disabled="libraryUploading" @click="libraryInput?.click()">{{ libraryUploading ? '上传中…' : '上传 PNG 素材' }}</button>
+        <input ref="libraryInput" class="import-input" type="file" accept="image/png,.png" aria-label="选择 PNG 素材" @change="uploadLibraryAsset" />
+      </div>
+      <p v-if="libraryError" class="inline-error" role="alert">{{ libraryError }}</p>
+      <p v-if="!visibleLibraryAssets.length && !libraryLoading" class="frame-hint">还没有符合条件的素材，上传一张 PNG 即可在后续片段中复用。</p>
+      <div class="library-grid">
+        <article v-for="asset in visibleLibraryAssets" :key="asset.id" class="library-card">
+          <img :src="`${apiBase}/api/anime/library/${asset.id}/image`" :alt="asset.name" loading="lazy" />
+          <div><strong>{{ asset.name }}</strong><small>{{ libraryKindLabels[asset.kind] }} · {{ asset.width }}×{{ asset.height }}</small><p v-if="asset.description">{{ asset.description }}</p><span v-if="asset.tags?.length" class="library-tags"><i v-for="tag in asset.tags" :key="tag">{{ tag }}</i></span></div>
+          <div class="library-actions"><button v-if="project" type="button" class="soft-button" :disabled="busy || redrawLocked || (project.references?.length || 0) >= 8" @click="addLibraryReference(asset)">加入当前片段参考</button><button type="button" class="text-button danger-text" :disabled="libraryUploading" @click="removeLibraryAsset(asset)">删除</button></div>
+        </article>
+      </div>
+    </section>
     <!-- 续接任务的参考图与每片段改动要求，保存不会自动重做旧画面 -->
     <section v-if="!graphOpen && !editorOpen && (continuation || project?.context)" class="context-panel" aria-label="当前片段的上下文与改动"><template v-if="continuation"><img :src="`${apiBase}/api/anime/projects/${continuation.source.id}/frames/${continuation.source.frameCount}?v=${encodeURIComponent(continuation.source.updatedAt)}`" alt="上文末帧参考" /><div><h2>承接：{{ continuation.source.title }}</h2><p>新片段将使用上文末帧与角色设定。请在下方填写新剧情，并为这一段指定改动。</p><label>这个后续片段的改动要求<textarea v-model="continuation.instruction" rows="2" maxlength="16000" placeholder="例如：人物和服装保持一致，把背景改为黄昏，镜头拉近。" /></label><button type="button" class="text-button" @click="continuation = null">改为独立片段</button></div></template><template v-else-if="project?.context"><img :src="`${apiBase}/api/anime/projects/${project.id}/context.png?v=${encodeURIComponent(project.updatedAt)}`" alt="当前片段使用的上文末帧快照" /><div><h2>承接：{{ project.context.title }} · 第 {{ project.context.frameIndex }} 帧</h2><p>改动仅影响本段之后的生成与重绘，已有原画保留。整段修改可复制新版本。</p><label>本段改动要求<textarea v-model="contextInstruction" rows="2" maxlength="16000" :readonly="running || busy" /></label><button type="button" class="soft-button" :disabled="running || busy" @click="saveContext(project.id, { projectId: project.context.projectId, instruction: contextInstruction })">保存本段要求</button><button type="button" class="text-button" :disabled="busy" @click="selectProject(project.context.projectId)">查看上文片段</button></div></template></section>
 
@@ -1483,6 +2073,13 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <p v-else-if="storySuggestionState === 'error'" class="story-suggestion-status">暂时无法获取 AI 联想</p>
         </div>
         <p class="field-help">可在描述中指定角色、场景、机位和动作节奏。</p>
+        <div class="template-panel">
+          <div class="style-field-heading"><span class="field-label">故事模板</span><span class="template-actions"><button type="button" class="text-button" :disabled="templateBusy || !form.prompt.trim()" @click="saveCurrentTemplate">{{ templateBusy ? '处理中…' : '存为模板' }}</button><button v-if="selectedTemplate && !selectedTemplate.builtin" type="button" class="text-button" :disabled="templateBusy" @click="removeSelectedTemplate">删除模板</button></span></div>
+          <select :value="selectedTemplateId" aria-label="故事模板" :disabled="templateBusy" @change="applyPromptTemplate(($event.target as HTMLSelectElement).value)"><option value="">不使用模板</option><option v-for="template in promptTemplates" :key="template.id" :value="template.id">{{ template.builtin ? '内置' : '自定义' }} · {{ template.name }}</option></select>
+          <p v-if="selectedTemplate?.description" class="field-help">{{ selectedTemplate.description }}</p>
+        </div>
+        <div class="story-meta-row"><label>系列名称<input v-model="form.series" maxlength="100" placeholder="例如：夏日物语" /></label><label>集数<input v-model.number="form.episode" type="number" min="1" max="9999" placeholder="可选" /></label></div>
+        <label class="field-label" for="anime-script">剧本与对白（可选）<textarea id="anime-script" v-model="form.script" rows="2" maxlength="20000" placeholder="按场次写对白与旁白，分镜时会随画面设定一起交给文字模型" /></label>
         <!-- 通过文本库选择画面风格，选中后显示完整描述 -->
         <div class="style-field-heading">
           <span class="field-label">画面风格</span>
@@ -1508,8 +2105,36 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
         <div class="parameter-row"><label class="field-label" for="anime-count">独立图片数量<input id="anime-count" v-model.number="form.frameCount" type="number" min="1" max="3600" step="1" /></label><label class="field-label" for="anime-fps">目标帧率 / fps<input id="anime-fps" v-model.number="form.fps" type="number" min="1" max="240" step="1" /></label></div>
         <div class="fps-presets"><button v-for="fps in [24, 30, 60, 120, 240]" :key="fps" type="button" :class="{ selected: form.fps === fps }" @click="form.fps = fps">{{ fps }}<span>fps</span></button></div>
         <div class="duration-card"><div><span>预计片段时长</span><strong>{{ Number.isFinite(Number(draftDuration)) ? draftDuration : '—' }}<small>秒</small></strong></div><p>{{ form.frameCount }} 张图片 ÷ {{ form.fps }} fps<br />更高帧率需要更多连续原画。</p></div>
-        <!-- 新片段的逐帧 HTML 渲染方式 -->
-        <label class="three-render-option"><input v-model="form.useThreeJs" type="checkbox" :disabled="busy || running" />使用 Three.js 生成 HTML</label>
+        <!-- 出图方式：云端模型逐帧 HTML 或本地扩散离线出图 -->
+        <div class="generation-mode" aria-label="出图方式">
+          <span class="field-label">出图方式</span>
+          <label class="three-render-option"><input v-model="useLocalDiffusion" type="radio" :value="false" :disabled="busy || running" />云端模型 · 逐帧生成 HTML</label>
+          <label class="three-render-option"><input v-model="useLocalDiffusion" type="radio" :value="true" :disabled="busy || running" />本地扩散 · 离线生成 PNG</label>
+          <p class="frame-hint">本地状态：<span :class="{ 'inline-error': localStatus && !localStatus.ready }">{{ localStatusSummary }}</span><button type="button" class="text-button" @click="openLocalSettings">{{ localSettingsOpen ? '收起设置' : '本地模型设置' }}</button><button type="button" class="text-button" :disabled="localStatusLoading" @click="loadLocalStatus(true)">{{ localStatusLoading ? '检测中…' : '校验模型' }}</button></p>
+          <div v-if="localSettingsOpen" class="local-settings-card">
+            <label>本地模型目录<input v-model="localDirectoryInput" placeholder="包含 model 与 venv 的目录" :disabled="localStatusLoading" /></label>
+            <label>Python 路径（可选）<input v-model="localPythonInput" placeholder="留空自动检测虚拟环境或系统 Python" :disabled="localStatusLoading" /></label>
+            <label>执行后端<select v-model="localProviderInput" :disabled="localStatusLoading"><option value="DmlExecutionProvider">DirectML（GPU）</option><option value="CPUExecutionProvider">CPU</option></select></label>
+            <div class="enhance-actions"><button type="button" class="soft-button" :disabled="localStatusLoading" @click="saveLocalConfig">保存并检测</button><button type="button" class="text-button" :disabled="localStatusLoading" @click="loadLocalStatus(false)">刷新状态</button></div>
+            <p v-if="localStatusError" class="inline-error">{{ localStatusError }}</p>
+            <ul v-if="localStatus?.issues.length" class="local-issues"><li v-for="issue in localStatus.issues" :key="issue">{{ issue }}</li></ul>
+          </div>
+          <template v-if="useLocalDiffusion">
+            <div class="enhance-grid">
+              <label>采样步数<input v-model.number="localSteps" type="number" min="1" max="80" step="1" :disabled="busy || running" /></label>
+              <label>引导系数<input v-model.number="localCfg" type="number" min="1" max="20" step="0.5" :disabled="busy || running" /></label>
+              <label>随机种子<input v-model.number="localSeed" type="number" min="0" max="2147483647" step="1" :disabled="busy || running" /></label>
+              <label>帧间重绘强度 <strong>{{ localStrength }}</strong><input v-model.number="localStrength" type="range" min="0.05" max="1" step="0.05" :disabled="busy || running" /></label>
+            </div>
+            <label class="three-render-option"><input v-model="localContinue" type="checkbox" :disabled="busy || running" />相邻帧图生图保持连续</label>
+            <label class="three-render-option"><input v-model="localUpscale" type="checkbox" :disabled="busy || running" />Real-ESRGAN 4 倍超分</label>
+            <label v-if="localUpscale">超分融合比例 <strong>{{ localUpscaleBlend }}</strong><input v-model.number="localUpscaleBlend" type="range" min="0" max="1" step="0.05" :disabled="busy || running" /></label>
+            <label class="enhance-profile-field">负面提示词<input v-model="localNegative" maxlength="2000" placeholder="lowres, blurry, watermark…" :disabled="busy || running" /></label>
+            <p class="frame-hint">DreamShaper 的 CLIP 文本编码器对英文提示词效果更好；本地生成不消耗云端接口额度，单帧耗时取决于显卡与步数。</p>
+          </template>
+        </div>
+        <!-- 新片段的逐帧 HTML 渲染方式（本地扩散模式不适用） -->
+        <label v-if="!useLocalDiffusion" class="three-render-option"><input v-model="form.useThreeJs" type="checkbox" :disabled="busy || running" />使用 Three.js 生成 HTML</label>
         <!-- 新片段出图时的图像增强配置，生成前可随时调整预设与强度 -->
         <div class="enhance-options" aria-label="图像增强设置">
           <label class="three-render-option"><input v-model="form.enhanceEnabled" type="checkbox" :disabled="busy || running || !enhanceAvailable" />图像增强 · 提升成片清晰度与质感</label>
@@ -1531,15 +2156,15 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
                 <option v-for="item in enhanceProfiles" :key="item.id" :value="item.id">{{ item.builtin ? '内置' : '训练' }} · {{ item.label || item.id }}{{ item.items ? ' · ' + item.items + ' 张配对图' : '' }}</option>
               </select>
             </label>
-            <label class="three-render-option"><input v-model="form.enhanceTeacher" type="checkbox" :disabled="busy || running" />模型重绘增强 · 使用当前模型逐轮提升画面</label>
-            <div v-if="form.enhanceTeacher" class="enhance-grid">
+            <label v-if="!useLocalDiffusion" class="three-render-option"><input v-model="form.enhanceTeacher" type="checkbox" :disabled="busy || running" />模型重绘增强 · 使用当前模型逐轮提升画面</label>
+            <div v-if="form.enhanceTeacher && !useLocalDiffusion" class="enhance-grid">
               <label>迭代轮数<input v-model.number="form.enhanceRounds" type="number" min="1" max="8" step="1" aria-label="新片段模型重绘轮数" :disabled="busy || running" /></label>
               <label>目标分数<input v-model.number="form.enhanceTarget" type="number" min="0" max="100" step="1" aria-label="新片段目标画质分数" :disabled="busy || running" /></label>
             </div>
           </template>
         </div>
-        <button type="button" class="primary-button create-button" :disabled="busy || running || !form.prompt.trim() || !Number.isInteger(form.frameCount) || form.frameCount < 1 || form.frameCount > 3600 || !Number.isInteger(form.fps) || form.fps < 1 || form.fps > 240" @click="createProject"><el-icon><MagicStick /></el-icon>{{ project?.directHtml && running ? '正在生成视频…' : '生成视频' }}<el-icon><ArrowRight /></el-icon></button>
-        <p class="production-note">逐帧生成 HTML，渲染完成后自动合成 MP4。</p>
+        <button type="button" class="primary-button create-button" :disabled="busy || running || !form.prompt.trim() || !Number.isInteger(form.frameCount) || form.frameCount < 1 || form.frameCount > 3600 || !Number.isInteger(form.fps) || form.fps < 1 || form.fps > 240" @click="createProject"><el-icon><MagicStick /></el-icon>{{ useLocalDiffusion ? (busy && running ? '正在本地出图…' : '本地生成视频') : project?.directHtml && running ? '正在生成视频…' : '生成视频' }}<el-icon><ArrowRight /></el-icon></button>
+        <p class="production-note">{{ useLocalDiffusion ? '使用本地扩散逐帧出图，可叠加 Real-ESRGAN 超分并自动合成 MP4。' : '逐帧生成 HTML，渲染完成后自动合成 MP4。' }}</p>
       </aside>
 
       <!-- 中央原画预览与独立帧时间轴 -->
@@ -1559,7 +2184,44 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
         <section v-if="completedCount && selectedFrame" class="frame-inspector" aria-label="当前原画详情">
           <div class="inspector-heading"><h3>第 {{ currentFrame }} 帧 <span>V{{ (selectedFrame.revision || 0) + 1 }}</span></h3><div><button type="button" class="text-button" :disabled="exportingOriginals" @click="download('frame')">下载此帧</button><button type="button" class="text-button" :aria-expanded="inspectorOpen" @click="inspectorOpen = !inspectorOpen">{{ inspectorOpen ? '收起详情' : '调整 / 重绘' }}</button></div></div>
           <p v-if="!inspectorOpen && selectedFrame.prompt" class="frame-caption">{{ selectedFrame.prompt }}</p>
-          <template v-if="inspectorOpen"><label class="field-label" for="anime-frame-prompt">当前帧画面与动作<textarea id="anime-frame-prompt" v-model="framePrompt" rows="3" maxlength="16000" placeholder="描述要调整的画面细节" :readonly="running || busy" /></label><p class="frame-hint">生成模型 {{ project?.imageModel }}。重绘参考首帧、相邻帧与当前帧。重绘成功后需重新合成 MP4。</p><button type="button" class="soft-button" :disabled="redrawLocked || !framePrompt.trim()" @click="regenerateFrames(false)"><el-icon><Refresh /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在重绘当前帧…' : `重绘第 ${currentFrame} 帧` }}</button><button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !enhanceAvailable" @click="enhanceExistingFrames([currentFrame])"><el-icon><MagicStick /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在增强当前帧…' : `增强第 ${currentFrame} 帧` }}</button>
+          <template v-if="inspectorOpen">
+            <label class="field-label" for="anime-frame-prompt">当前帧画面与动作<textarea id="anime-frame-prompt" v-model="framePrompt" rows="3" maxlength="16000" placeholder="描述要调整的画面细节（本地扩散模式可留空沿用当前提示词）" :readonly="running || busy" /></label>
+            <p class="frame-hint">生成模型 {{ project?.imageModel }}。重绘参考首帧、相邻帧与当前帧。重绘成功后需重新合成 MP4。</p>
+            <button type="button" class="soft-button" :disabled="redrawLocked || (!project?.localDiffusion && !framePrompt.trim())" @click="regenerateFrames(false)"><el-icon><Refresh /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在重绘当前帧…' : `重绘第 ${currentFrame} 帧` }}</button>
+            <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !enhanceAvailable" @click="enhanceExistingFrames([currentFrame])"><el-icon><MagicStick /></el-icon>{{ project?.regeneratingFrame === currentFrame ? '正在增强当前帧…' : `增强第 ${currentFrame} 帧` }}</button>
+            <!-- 画质指标对比：展示当前版本与上一历史版本的锐度、对比度、色彩与裁切差异 -->
+            <div v-if="frameQuality || frameQualityLoading" class="quality-card">
+              <div class="history-toolbar"><strong>画质对比</strong><button type="button" class="text-button" :disabled="frameQualityLoading" @click="loadFrameQuality">{{ frameQualityLoading ? '分析中…' : '刷新' }}</button></div>
+              <template v-if="frameQuality">
+                <div class="quality-grid">
+                  <span>综合评分<strong>{{ frameQuality.current.metrics.score }}<small v-if="frameQuality.previous"> · 上一版 {{ frameQuality.previous.metrics.score }}（{{ frameQuality.current.metrics.score >= frameQuality.previous.metrics.score ? '+' : '' }}{{ (frameQuality.current.metrics.score - frameQuality.previous.metrics.score).toFixed(1) }}）</small></strong></span>
+                  <span>锐度<strong>{{ frameQuality.current.metrics.sharpness }}<small v-if="frameQuality.previous"> · {{ frameQuality.previous.metrics.sharpness }}</small></strong></span>
+                  <span>对比度<strong>{{ frameQuality.current.metrics.contrast }}<small v-if="frameQuality.previous"> · {{ frameQuality.previous.metrics.contrast }}</small></strong></span>
+                  <span>色彩<strong>{{ frameQuality.current.metrics.colorfulness }}<small v-if="frameQuality.previous"> · {{ frameQuality.previous.metrics.colorfulness }}</small></strong></span>
+                  <span>平均亮度<strong>{{ frameQuality.current.metrics.meanLuma }}<small v-if="frameQuality.previous"> · {{ frameQuality.previous.metrics.meanLuma }}</small></strong></span>
+                  <span>裁切比例<strong>{{ frameQuality.current.metrics.clipping }}<small v-if="frameQuality.previous"> · {{ frameQuality.previous.metrics.clipping }}</small></strong></span>
+                </div>
+                <p v-if="!frameQuality.previous" class="frame-hint">还没有历史版本，增强或重绘后可对比前后指标。</p>
+              </template>
+            </div>
+            <!-- 单帧增强覆盖：只影响当前帧，可覆盖预设、强度与局部区域 -->
+            <div class="frame-override">
+              <div class="history-toolbar"><strong>本帧增强覆盖</strong><label class="inline-check"><input v-model="frameOverride.enabled" type="checkbox" :disabled="running || busy" />启用</label></div>
+              <template v-if="frameOverride.enabled">
+                <div class="enhance-grid">
+                  <label>预设<select v-model="frameOverride.preset" aria-label="本帧增强预设"><option value="">沿用片段</option><option v-for="item in enhancePresets" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
+                  <label>强度<input v-model.number="frameOverride.strength" type="number" min="0" max="100" step="1" placeholder="沿用片段" aria-label="本帧增强强度" /></label>
+                </div>
+                <label class="inline-check"><input v-model="frameOverride.regionEnabled" type="checkbox" :disabled="running || busy" />只增强局部区域</label>
+                <div v-if="frameOverride.regionEnabled" class="enhance-grid">
+                  <label>X<input v-model.number="frameOverride.region.x" type="number" min="0" max="1" step="0.05" /></label>
+                  <label>Y<input v-model.number="frameOverride.region.y" type="number" min="0" max="1" step="0.05" /></label>
+                  <label>宽度<input v-model.number="frameOverride.region.width" type="number" min="0.001" max="1" step="0.05" /></label>
+                  <label>高度<input v-model.number="frameOverride.region.height" type="number" min="0.001" max="1" step="0.05" /></label>
+                </div>
+              </template>
+              <div class="enhance-actions"><button type="button" class="soft-button" :disabled="frameOverrideSaving || running || busy" @click="saveFrameOverride">{{ frameOverrideSaving ? '保存中…' : frameOverride.enabled ? '保存本帧覆盖' : '清除本帧覆盖' }}</button><button v-if="frameOverride.enabled" type="button" class="text-button" :disabled="frameOverrideSaving" @click="resetFrameOverrideDraft">重置草稿</button></div>
+            </div>
             <!-- 历史重绘版本：可逐版对比与恢复，恢复后当前版本自动保留为历史 -->
             <div class="frame-history">
               <div class="history-toolbar"><strong>历史版本</strong><button type="button" class="text-button" :disabled="frameHistoryLoading" @click="loadFrameHistory">{{ frameHistoryLoading ? '读取中…' : '刷新' }}</button></div>
@@ -1588,6 +2250,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <h3>原画时间轴<span>{{ project?.frameCount || 0 }} FRAMES</span></h3>
           <div>
             <button v-if="completedCount" type="button" class="text-button" :disabled="redrawLocked" :aria-expanded="batchOpen" @click="toggleBatch">{{ batchOpen ? '退出批量调整' : '批量调整' }}</button>
+            <button v-if="completedCount > 1" type="button" class="text-button" :aria-expanded="consistencyOpen" @click="toggleConsistency">{{ consistencyOpen ? '收起一致性' : '一致性检查' }}</button>
             <button type="button" class="text-button" :disabled="timelinePage === 0" aria-label="上一组原画" @click="timelinePage--">上一组</button>
             <button type="button" class="text-button" :disabled="!project || (timelinePage + 1) * 24 >= project.frames.length" aria-label="下一组原画" @click="timelinePage++">下一组</button>
           </div>
@@ -1603,7 +2266,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <p class="frame-hint">将要求应用到选中的帧。重绘成功后需重新合成 MP4。</p>
           <div class="batch-tools">
             <button v-if="batchRevisions" type="button" class="soft-button" :disabled="busy" @click="runAction('pause')"><el-icon aria-hidden="true"><VideoPause /></el-icon>暂停任务</button>
-            <button v-else type="button" class="soft-button" :disabled="redrawLocked || !batchIndices.length || !batchPrompt.trim()" @click="regenerateFrames(true)"><el-icon aria-hidden="true"><Refresh /></el-icon>重绘所选帧</button>
+            <button v-else type="button" class="soft-button" :disabled="redrawLocked || !batchIndices.length || (!project?.localDiffusion && !batchPrompt.trim())" @click="regenerateFrames(true)"><el-icon aria-hidden="true"><Refresh /></el-icon>重绘所选帧</button>
             <span v-if="batchRevisions" role="status">已重绘 {{ batchRevisions.size - pendingBatchIndices.length }} / {{ batchRevisions.size }} 帧<span v-if="project?.regeneratingFrame"> · 正在重绘第 {{ project.regeneratingFrame }} 帧</span></span>
             <span v-else-if="batchFeedback" role="status">{{ batchFeedback }}</span>
           </div>
@@ -1626,7 +2289,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <div>
             <span class="status-badge" :data-status="project.status">{{ project.regeneratingFrame ? `正在重绘第 ${project.regeneratingFrame} 帧` : project.status === 'complete' && project.videoReady ? '影片已就绪' : statusLabels[project.status] }}</span>
             <span v-if="project.status === 'planning'">{{ project.plannedFrames || 0 }} / {{ project.frameCount }} 分镜</span>
-            <span v-else>{{ completedCount }} / {{ project.frameCount }} 原画 · {{ progress }}%<template v-if="project.frameRenderer === 'three'"> · Three.js</template></span>
+            <span v-else>{{ completedCount }} / {{ project.frameCount }} 原画 · {{ progress }}%<template v-if="project.frameRenderer === 'three'"> · Three.js</template><template v-if="project.localDiffusion"> · 本地扩散</template></span>
           </div>
           <progress v-if="project.status === 'planning'" :value="project.plannedFrames || 0" :max="project.frameCount" aria-label="分镜生成进度" />
           <progress v-else :value="completedCount" :max="project.frameCount" aria-label="原画生成进度" />
@@ -1638,15 +2301,41 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <div class="render-actions">
             <button v-if="running && !batchRevisions" type="button" class="soft-button" :disabled="busy" @click="runAction('pause')"><el-icon><VideoPause /></el-icon>暂停任务</button>
             <button v-if="canPlan" type="button" class="primary-button" :disabled="busy" @click="runAction('plan')"><el-icon><MagicStick /></el-icon>重新生成分镜</button>
-            <button v-if="canGenerate" type="button" class="primary-button" :disabled="busy" @click="runAction('generate')"><el-icon><MagicStick /></el-icon>{{ completedCount ? '继续生成缺失帧' : project.directHtml ? '开始生成视频' : '开始逐帧生图' }}</button>
+            <button v-if="canGenerate" type="button" class="primary-button" :disabled="busy" @click="runAction('generate')"><el-icon><MagicStick /></el-icon>{{ completedCount ? (project.localDiffusion ? '继续本地生成' : '继续生成缺失帧') : project.localDiffusion ? '开始本地扩散' : project.directHtml ? '开始生成视频' : '开始逐帧生图' }}</button>
             <button v-if="!project.directHtml && project.frames.length" type="button" class="quiet-button" @click="storyboardOpen = !storyboardOpen">{{ storyboardOpen ? '收起分镜' : '检查 / 编辑分镜' }}</button>
             <button v-if="project.frames.length === project.frameCount" type="button" class="quiet-button" :disabled="busy || running" @click="duplicateProject">{{ project.directHtml ? '复制为新版本' : '复制为新分镜' }}</button>
             <button type="button" class="quiet-button" :disabled="busy" @click="selectProject(project.id)"><el-icon><Refresh /></el-icon>刷新</button>
           </div>
         </section>
+        <!-- 帧间一致性检查：提示可能的闪烁或跳变帧，并可定位或选中异常帧批量重绘 -->
+        <section v-if="consistencyOpen && project" class="consistency-panel" aria-label="帧间一致性检查">
+          <div class="enhance-heading"><h3>帧间一致性检查<span v-if="consistencyReport">评分 {{ consistencyReport.consistencyScore }} · 平均相似度 {{ consistencyReport.averageSimilarity }}</span></h3><div><button type="button" class="text-button" :disabled="consistencyLoading" @click="loadConsistency">{{ consistencyLoading ? '分析中…' : '刷新' }}</button><button type="button" class="text-button" @click="consistencyOpen = false">收起</button></div></div>
+          <p v-if="consistencyLoading" class="frame-hint">正在分析相邻帧的直方图、颜色与亮度差异…</p>
+          <p v-else-if="consistencyError" class="inline-error" role="alert">{{ consistencyError }}</p>
+          <template v-else-if="consistencyReport">
+            <p v-if="consistencyOutliers.length" class="frame-hint">发现 {{ consistencyOutliers.length }} 个可能的闪烁或跳变帧（低于阈值 {{ consistencyReport.threshold }} 分）：</p>
+            <p v-else class="frame-hint">未发现明显的闪烁或跳变帧，平均相似度 {{ consistencyReport.averageSimilarity }}。</p>
+            <div v-if="consistencyOutliers.length" class="outlier-list">
+              <span v-for="index in consistencyOutliers" :key="index" class="outlier-chip" :title="consistencyReport.frames.find((frame) => frame.index === index)?.reasons.join('、')">
+                <button type="button" class="text-button" @click="locateConsistencyFrame(index)">第 {{ index }} 帧</button>
+                <small>相邻相似度 {{ consistencyReport.frames.find((frame) => frame.index === index)?.neighborSimilarity ?? '—' }} 分</small>
+              </span>
+              <button type="button" class="soft-button" :disabled="redrawLocked" @click="selectOutliers">选中异常帧批量重绘</button>
+            </div>
+            <p class="frame-hint">检查只提示异常帧，不会自动改动原画；可定位异常帧后单帧重绘或批量调整。</p>
+          </template>
+        </section>
         <!-- 当前片段的图像增强配置：可保存、增强已有原画，并用教师模型训练专属增强配置 -->
         <section v-if="project" class="enhance-panel" aria-label="当前片段图像增强">
-          <div class="enhance-heading"><h3>图像增强<span>{{ enhanceAvailable ? '画质提升模块' : '模块未安装' }}</span></h3><span v-if="enhanceFeedback" role="status">{{ enhanceFeedback }}</span></div>
+          <div class="enhance-heading"><h3>图像增强<span>{{ enhanceAvailable ? (projectIsLocal ? '本地滤镜与局部增强' : '画质提升模块') : '模块未安装' }}</span></h3><span v-if="enhanceFeedback" role="status">{{ enhanceFeedback }}</span></div>
+          <div v-if="project.enhanceJob" class="enhance-job" role="status">
+            <progress :value="project.enhanceJob.completed" :max="project.enhanceJob.total" aria-label="批量增强进度" />
+            <span>增强进度 {{ project.enhanceJob.completed }} / {{ project.enhanceJob.total }}<template v-if="project.enhanceJob.currentIndex"> · 当前第 {{ project.enhanceJob.currentIndex }} 帧</template></span>
+            <template v-if="project.enhanceJob.failed.length">
+              <span class="inline-error">{{ project.enhanceJob.failed.length }} 帧失败</span>
+              <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy" @click="enhanceExistingFrames(project.enhanceJob.failed.map(item => item.index))">重试失败帧</button>
+            </template>
+          </div>
           <template v-if="enhanceAvailable">
             <div class="enhance-grid">
               <label class="enhance-toggle"><input v-model="projectEnhance.enabled" type="checkbox" :disabled="running || busy || enhanceBusy" />出图时自动增强</label>
@@ -1665,21 +2354,45 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
                 </select>
               </label>
             </div>
-            <label class="enhance-toggle"><input v-model="projectEnhance.teacher" type="checkbox" :disabled="running || busy || enhanceBusy" />模型重绘增强 · 使用当前模型逐轮提升画面</label>
-            <div v-if="projectEnhance.teacher" class="enhance-grid">
-              <label>迭代轮数<input v-model.number="projectEnhance.teacherRounds" type="number" min="1" max="8" step="1" aria-label="当前片段模型重绘轮数" :disabled="running || busy || enhanceBusy" /></label>
-              <label>目标分数<input v-model.number="projectEnhance.targetScore" type="number" min="0" max="100" step="1" aria-label="当前片段目标画质分数" :disabled="running || busy || enhanceBusy" /></label>
+            <!-- 局部增强区域使用 0–1 归一化坐标，只替换指定矩形内的增强结果 -->
+            <label class="enhance-toggle"><input type="checkbox" :checked="Boolean(projectEnhance.region)" :disabled="running || busy || enhanceBusy" @change="setProjectRegionEnabled(($event.target as HTMLInputElement).checked)" />仅增强局部区域</label>
+            <div v-if="projectEnhance.region" class="enhance-grid">
+              <label>X <strong>{{ projectRegion.x.toFixed(2) }}</strong><input type="range" min="0" max="0.95" step="0.01" :value="projectRegion.x" aria-label="局部增强 X" :disabled="running || busy || enhanceBusy" @input="updateProjectRegion('x', Number(($event.target as HTMLInputElement).value))" /></label>
+              <label>Y <strong>{{ projectRegion.y.toFixed(2) }}</strong><input type="range" min="0" max="0.95" step="0.01" :value="projectRegion.y" aria-label="局部增强 Y" :disabled="running || busy || enhanceBusy" @input="updateProjectRegion('y', Number(($event.target as HTMLInputElement).value))" /></label>
+              <label>宽度 <strong>{{ projectRegion.width.toFixed(2) }}</strong><input type="range" min="0.05" max="1" step="0.01" :value="projectRegion.width" aria-label="局部增强宽度" :disabled="running || busy || enhanceBusy" @input="updateProjectRegion('width', Number(($event.target as HTMLInputElement).value))" /></label>
+              <label>高度 <strong>{{ projectRegion.height.toFixed(2) }}</strong><input type="range" min="0.05" max="1" step="0.01" :value="projectRegion.height" aria-label="局部增强高度" :disabled="running || busy || enhanceBusy" @input="updateProjectRegion('height', Number(($event.target as HTMLInputElement).value))" /></label>
             </div>
+            <template v-if="!projectIsLocal">
+              <label class="enhance-toggle"><input v-model="projectEnhance.teacher" type="checkbox" :disabled="running || busy || enhanceBusy" />模型重绘增强 · 使用当前模型逐轮提升画面</label>
+              <div v-if="projectEnhance.teacher" class="enhance-grid">
+                <label>迭代轮数<input v-model.number="projectEnhance.teacherRounds" type="number" min="1" max="8" step="1" aria-label="当前片段模型重绘轮数" :disabled="running || busy || enhanceBusy" /></label>
+                <label>目标分数<input v-model.number="projectEnhance.targetScore" type="number" min="0" max="100" step="1" aria-label="当前片段目标画质分数" :disabled="running || busy || enhanceBusy" /></label>
+              </div>
+            </template>
+            <p v-else class="frame-hint">本地扩散片段仅使用本地滤镜、训练配置与局部增强，不支持云端教师重绘。</p>
             <div class="enhance-actions">
               <button type="button" class="soft-button" :disabled="running || busy || enhanceBusy" @click="saveEnhanceConfig">保存增强配置</button>
               <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !completedCount" @click="enhanceExistingFrames()">{{ running && project?.status === 'generating' ? '任务处理中…' : '增强已有原画' }}</button>
-              <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !completedCount" @click="trainEnhanceProfileForProject">{{ enhanceBusy ? '训练中…' : '训练专属增强配置' }}</button>
+              <button type="button" class="soft-button" :disabled="redrawLocked || enhanceBusy || !completedCount || projectIsLocal" @click="trainEnhanceProfileForProject">{{ enhanceBusy ? '训练中…' : '训练专属增强配置' }}</button>
             </div>
             <div v-if="enhanceProfiles.length" class="enhance-profile-list">
               <span v-for="item in enhanceProfiles" :key="item.id" class="enhance-profile-chip">
                 <button type="button" class="text-button" :class="{ active: projectEnhance.profile === item.id }" :title="item.description" @click="projectEnhance.profile = item.id">{{ item.builtin ? '内置' : '' }}{{ item.label || item.id }}</button>
-                <button v-if="!item.builtin" type="button" class="text-button danger-text" :aria-label="`删除训练配置 ${item.id}`" :disabled="enhanceBusy" @click="removeEnhanceProfile(item.id)">删除</button>
+                <button type="button" class="text-button" :disabled="profileBusy" :aria-label="`导出增强配置 ${item.id}`" @click="exportEnhanceProfile(item.id)">导出</button>
+                <button v-if="!item.builtin" type="button" class="text-button" :disabled="profileBusy" @click="startEditEnhanceProfile(item)">编辑</button>
+                <button v-if="!item.builtin" type="button" class="text-button danger-text" :aria-label="`删除训练配置 ${item.id}`" :disabled="enhanceBusy || profileBusy" @click="removeEnhanceProfile(item.id)">删除</button>
               </span>
+            </div>
+            <div class="enhance-actions">
+              <button type="button" class="text-button" :disabled="profileBusy" @click="profileImportInput?.click()">导入增强配置 JSON</button>
+              <input ref="profileImportInput" class="import-input" type="file" accept=".json,application/json" aria-label="导入增强配置 JSON" @change="importEnhanceProfileFile" />
+            </div>
+            <div v-if="profileEditingId" class="profile-edit">
+              <div class="enhance-grid">
+                <label>配置名称<input v-model="profileLabelInput" maxlength="60" placeholder="自定义配置名称" :disabled="profileBusy" /></label>
+                <label>配置说明<textarea v-model="profileDescriptionInput" rows="2" maxlength="300" placeholder="描述适用画风或训练样本" :disabled="profileBusy" /></label>
+              </div>
+              <div class="enhance-actions"><button type="button" class="soft-button" :disabled="profileBusy" @click="saveEnhanceProfileMeta">{{ profileBusy ? '保存中…' : '保存名称与说明' }}</button><button type="button" class="text-button" :disabled="profileBusy" @click="profileEditingId = ''">取消</button></div>
             </div>
             <p class="frame-hint">增强会保留上一版原画为历史版本，增强后需重新合成影片与 GIF。训练专属增强配置会调用当前模型从已有原画生成高质量目标画面，并按设置逐轮提升。</p>
             <!-- 仅开发环境可见的自动训练入口：输入模型地址、Key 与模型即可训练并固化内置配置 -->
@@ -1713,7 +2426,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
           <div v-if="project.references?.length" class="reference-list">
             <div v-for="ref in project.references" :key="ref.id" class="reference-item">
               <img :src="`${apiBase}/api/anime/projects/${project.id}/references/${ref.id}/image`" :alt="`${ref.kind === 'character' ? '角色' : '风格'}参考 ${ref.name}`" loading="lazy" />
-              <span>{{ ref.kind === 'character' ? '角色' : '风格' }} · {{ ref.name }}</span>
+              <span>{{ ref.kind === 'character' ? '角色' : '风格' }} · {{ ref.name }}{{ ref.libraryId ? ' · 素材库' : '' }}</span>
               <button type="button" class="text-button" :disabled="busy || redrawLocked || referenceUploading" :aria-label="`移除参考图 ${ref.name}`" @click="deleteReference(ref.id)">移除</button>
             </div>
           </div>
@@ -1722,6 +2435,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
             <input v-model="referenceName" aria-label="参考图名称" placeholder="名称，如：女主 / 水彩画风" maxlength="40" :disabled="referenceUploading || busy || redrawLocked" />
             <button type="button" class="soft-button" :disabled="referenceUploading || busy || redrawLocked || (project.references?.length || 0) >= 8" @click="referenceInput?.click()">{{ referenceUploading ? '上传中…' : '上传 PNG 参考图' }}</button>
             <input ref="referenceInput" class="import-input" type="file" accept="image/png,.png" aria-label="选择 PNG 参考图" @change="addReference" />
+            <button type="button" class="text-button" :disabled="redrawLocked" @click="libraryOpen = !libraryOpen">{{ libraryOpen ? '收起素材库' : '从素材库选择' }}</button>
           </div>
         </section>
         <div v-if="project && completedCount === project.frameCount" class="continuation-action"><button type="button" class="soft-button" :disabled="busy || running" @click="prepareContinuation(project.id)">从这个片段续接下一段</button><button type="button" class="soft-button" :disabled="busy || running || editorBusy" @click="openVideoEditor(project.id)">加入视频剪辑</button><span>继承末帧，自定义下段改动</span></div>
@@ -1747,7 +2461,7 @@ onUnmounted(() => { disposed = true; selectedVersion++; clearTimeout(pollTimer);
                 <img v-if="item.completedFrames > 0 && !coverFailures.has(item.id)" :src="projectThumbUrl(item)" :alt="`「${item.title}」首帧封面`" loading="lazy" @error="handleCoverError($event, item)" />
                 <el-icon v-else><Film /></el-icon>
               </span>
-              <span class="history-details"><strong>{{ item.title }}</strong><small>{{ item.completedFrames }}/{{ item.frameCount }} 帧 · {{ item.fps }} fps</small><span v-if="item.tags?.length" class="history-tags"><i v-for="tag in item.tags" :key="tag">{{ tag }}</i></span></span>
+              <span class="history-details"><strong>{{ item.title }}</strong><small>{{ item.series ? `${item.series}${item.episode ? ` · 第 ${item.episode} 集` : ""} · ` : "" }}{{ item.completedFrames }}/{{ item.frameCount }} 帧 · {{ item.fps }} fps</small><span v-if="item.tags?.length" class="history-tags"><i v-for="tag in item.tags" :key="tag">{{ tag }}</i></span></span>
               <i :data-status="item.status" :title="statusLabels[item.status]" />
             </button>
             <div class="history-actions">
@@ -2008,4 +2722,36 @@ progress { display: block; appearance: none; width: 100%; height: 4px; margin-to
 @media (max-width: 380px) {
   .model-fetch { min-width: 60px; margin-left: 6px; padding: 0 8px; }
 }
+.library-panel, .consistency-panel { margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.library-heading, .enhance-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.library-heading h3, .enhance-heading h3 { margin: 0; font-size: 14px; font-weight: 600; }.library-heading h3 span, .enhance-heading h3 span { margin-left: 10px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.library-toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: end; margin-top: 12px; }.library-toolbar label { color: var(--muted); font-size: 12px; }.library-toolbar input, .library-toolbar select { margin-top: 4px; }
+.library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 14px; }
+.library-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }.library-card img { width: 100%; height: 120px; object-fit: contain; border-radius: 5px; background: #111319; }.library-card strong { display: block; font-size: 13px; }.library-card small { color: var(--muted); font-size: 11px; }.library-card p { margin: 4px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }.library-tags { display: flex; flex-wrap: wrap; gap: 4px; }.library-tags i { padding: 1px 6px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; font-style: normal; }.library-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: auto; }
+.generation-mode { margin-top: 14px; padding-top: 4px; border-top: 1px dashed var(--line); }.generation-mode .field-label { margin-bottom: 4px; }.generation-mode .frame-hint .text-button { margin-left: 6px; padding: 2px 4px; }
+.local-settings-card { margin: 8px 0; padding: 10px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 8px; background: var(--bg-2); }.local-settings-card label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 12px; }.local-issues { margin: 8px 0 0; padding-left: 18px; color: var(--danger); font-size: 12px; line-height: 1.7; }
+.quality-card, .frame-override { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }.quality-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 8px; }.quality-grid > span { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }.quality-grid strong { color: var(--ink); font-size: 14px; }.quality-grid small { color: var(--muted); font-weight: 400; font-size: 11px; }
+.inline-check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }.inline-check input { margin: 0; }
+.enhance-job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-2); font-size: 12px; }.enhance-job progress { width: 120px; accent-color: var(--accent); }
+.profile-edit { margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
+.outlier-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }.outlier-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 999px; background: var(--bg-2); }.outlier-chip small { color: var(--muted); font-size: 11px; }
+@media (max-width: 760px) { .library-toolbar { grid-template-columns: 1fr; } .library-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+.queue-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.queue-concurrency { color: var(--muted); font-size: 12px; }
+.queue-config { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; gap: 10px; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.queue-config label { color: var(--muted); font-size: 12px; }.queue-config input { margin-top: 4px; }
+.queue-tag { margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; font-weight: 400; }
+.queue-estimate { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.queue-warning { color: var(--danger); }
+.queue-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 8px; }
+.queue-controls label { color: var(--muted); font-size: 12px; }.queue-controls select, .queue-controls input[type=number] { width: 96px; padding: 4px 6px; }.queue-controls .inline-check { display: flex; align-items: center; gap: 4px; }.queue-controls .inline-check input { width: auto; margin: 0; }
+.queue-row { align-items: flex-start; gap: 12px; }.queue-actions { padding-top: 8px; }
+
+.template-panel { margin: 4px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.template-actions { display: flex; align-items: center; gap: 6px; }.template-panel select { margin-top: 4px; }
+.story-meta-row { display: flex; gap: 10px; margin: 10px 0; }.story-meta-row label { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; }.story-meta-row label:last-child { flex: 0 0 120px; }.story-meta-row input { margin-top: 4px; }
+
+.diagnostics-panel { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }
+.diag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 8px 0; }.diag-grid > span { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--muted); font-size: 12px; }.diag-grid strong { color: var(--ink); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }.diag-grid small { color: var(--muted); font-size: 11px; }
+.diag-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }.diag-check { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }.diag-check.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ok); }
 </style>

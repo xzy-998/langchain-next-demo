@@ -929,3 +929,68 @@ test("批量删除片段逐项报告剪辑引用并删除可用项目", async ()
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// 导出组合 D：调色、关键帧、补帧、模糊背景、多字幕轨、配音闪避与多画幅版本真实导出。
+test("剪辑导出：调色关键帧、模糊背景、多字幕轨、配音闪避与多画幅版本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "anime-editor-edge-advanced-"));
+  try {
+    const seeder = new AnimeService(root);
+    const project = await seedProject(root, seeder, ["", ""], { fps: 2, pattern: true });
+    const media = new AnimeMediaService(root);
+    const audio = await importTestAudio(media, root, 1);
+    const anime = new AnimeService(root);
+    const edits = new AnimeEditService(anime, media, root);
+    const baseClip = { id: "adv-clip", projectId: project.id, sourceFps: 2, startFrame: 1, endFrame: 2, speed: 1 };
+    await expectHttp(() => edits.create({ title: "非法关键帧", fps: 2, size: "1024x1024", clips: [{ ...baseClip, keyframes: [{ time: 0, scale: 1, x: 0.5, y: 0.5 }] }] }), 400, /关键帧/);
+    await expectHttp(() => edits.create({ title: "非法调色", fps: 2, size: "1024x1024", clips: [{ ...baseClip, color: { brightness: 0.9 } }] }), 400, /亮度/);
+    await expectHttp(() => edits.create({
+      title: "同轨字幕重叠", fps: 2, size: "1024x1024", clips: [baseClip],
+      subtitles: [
+        { id: "s1", startTime: 0, endTime: 0.8, text: "第一条", fontSize: 4, color: "#ffffff", position: "bottom", background: true, track: 1 },
+        { id: "s2", startTime: 0.5, endTime: 1, text: "第二条", fontSize: 4, color: "#ffffff", position: "bottom", background: true, track: 1 },
+      ],
+    }), 400, /字幕轨|重叠/);
+
+    const musicDuration = Math.min(1, audio.duration);
+    const voiceDuration = Math.min(0.5, audio.duration);
+    const edit = await edits.create({
+      title: "综合新功能", fps: 2, size: "1024x1024", format: "mp4", crf: 30, preset: "veryfast",
+      background: "blur", variants: ["864x1536"],
+      clips: [{ ...baseClip, color: { brightness: 0.1, contrast: 1.1, saturation: 1.2 },
+        keyframes: [{ time: 0, scale: 1, x: 0.5, y: 0.5 }, { time: 1, scale: 1.2, x: 0.3, y: 0.3 }],
+        audioFadeIn: 0.1, audioFadeOut: 0.1, noiseReduction: true, interpolate: "blend" }],
+      audio: [
+        { id: "music", mediaId: audio.id, startTime: 0, sourceStart: 0, sourceEnd: audio.duration, duration: musicDuration, volume: 0.5, loop: false, fadeIn: 0.1, fadeOut: 0.1, role: "music" },
+        { id: "voice", mediaId: audio.id, startTime: 0, sourceStart: 0, sourceEnd: audio.duration, duration: voiceDuration, volume: 1, loop: false, fadeIn: 0, fadeOut: 0, role: "voice" },
+      ],
+      subtitles: [
+        { id: "sub-a", startTime: 0, endTime: 1, text: "标题字幕", fontSize: 4, color: "#ffffff", position: "top", background: true, track: 0, template: "title" },
+        { id: "sub-b", startTime: 0, endTime: 1, text: "左下条幅", fontSize: 4, color: "#ffeeaa", position: "bottom", background: false, track: 2, template: "lower-third" },
+      ],
+      ducking: true,
+    });
+    assert.equal(edit.background, "blur");
+    assert.deepEqual(edit.variants, ["864x1536"]);
+    assert.equal(edit.audio?.find((item) => item.id === "music")?.role, "music");
+    assert.equal(edit.audio?.find((item) => item.id === "voice")?.role, "voice");
+    assert.equal(edit.subtitles?.find((item) => item.id === "sub-a")?.template, "title");
+    assert.equal(edit.subtitles?.find((item) => item.id === "sub-b")?.track, 2);
+
+    await edits.exportVideo(edit.id, edit.revision);
+    await edits.waitForIdle(edit.id);
+    const done = await edits.get(edit.id);
+    assert.equal(done.status, "complete", done.error);
+    assert.equal(done.video?.frameCount, 2);
+    assert.deepEqual(done.exportedVariants, ["864x1536"]);
+    const mainFile = await edits.videoFile(edit.id);
+    const variantFile = await edits.videoVariantFile(edit.id, "864x1536");
+    assert.ok(mainFile.endsWith("edited.mp4"));
+    assert.ok(variantFile.endsWith("edited-864x1536.mp4"));
+    assert.equal((await decodeFrames(mainFile, 1, 1)).length, 2 * 3);
+    assert.equal(await countDecodedFrames(variantFile), 2);
+    assert.match(await probeStreams(variantFile), /864x1536/);
+    assert.match(await probeStreams(mainFile), /Audio: aac/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

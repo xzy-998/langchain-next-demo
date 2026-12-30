@@ -1,8 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { BadGatewayException, BadRequestException, GatewayTimeoutException, Injectable, InternalServerErrorException } from "@nestjs/common";
-import { readFileSync } from "node:fs";
 import { animeImageApis, animePlannerApis, type ModelCredentials, type PlannerCredentials } from "./anime.types";
 import { isAnimePackaged, resolveAnimeRuntimeRoot } from "./anime-storage";
 
@@ -12,17 +12,51 @@ type PlannerSettings = PlannerCredentials & { imageVerified?: boolean; textVerif
 export type AnimeConnectionProfile = { id: string; name: string; planner: PlannerSettings };
 export type AnimeSettings = { planner: PlannerSettings; image: ModelCredentials; profiles: AnimeConnectionProfile[]; activeProfileId?: string };
 // 返回不含密钥内容的保存位置，便于页面确认配置确实落在本机。
-export type AnimeSettingsStorage = { scope: "project" | "installed" | "custom"; root: string; settingsFile: string; keyFile: string };
+export type AnimeSettingsStorage = { scope: "project" | "installed" | "custom"; root: string; settingsFile: string; keyFile: string; keyProtection: "dpapi" | "file" };
 export type AnimeSettingsPayload = AnimeSettings & { storage: AnimeSettingsStorage };
 // 加密文件结构固定，读写端都校验版本与认证标签。
 type EncryptedSettingsFile = { version: 1; algorithm: "aes-256-gcm"; iv: string; authTag: string; ciphertext: string };
+
+// Windows 上使用当前用户 DPAPI 保护 AES 密钥文件；非 Windows 或显式禁用时退回仅本机文件保存。
+function useDpapi() { return process.platform === "win32" && process.env.ANIME_DISABLE_DPAPI !== "1"; }
+
+function runPowerShell(script: string, input: string): Promise<string> {
+  return new Promise((resolveRun, reject) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, ANIME_KEY_INPUT: input }, windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      if (error) {
+        const message = String(stderr || error.message || "DPAPI 调用失败").replace(/\s+/g, " ").trim().slice(0, 200);
+        reject(new Error(message));
+        return;
+      }
+      resolveRun(String(stdout).trim());
+    });
+  });
+}
+
+async function protectKey(key: Buffer) {
+  const script = "Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String($env:ANIME_KEY_INPUT); $p=[System.Security.Cryptography.ProtectedData]::Protect($b,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($p)";
+  const result = await runPowerShell(script, key.toString("base64"));
+  if (!result) throw new Error("DPAPI 未返回密文");
+  return `dpapi:${result}`;
+}
+
+async function unprotectKey(stored: string) {
+  const payload = stored.slice("dpapi:".length);
+  const script = "Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String($env:ANIME_KEY_INPUT); $p=[System.Security.Cryptography.ProtectedData]::Unprotect($b,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($p)";
+  const result = await runPowerShell(script, payload);
+  const key = Buffer.from(result, "base64");
+  if (key.length !== 32) throw new Error("DPAPI 解密后的密钥长度无效");
+  return key;
+}
 
 // 本地启动写入项目 config；安装运行写入安装位置 config；环境变量可显式覆盖。
 function resolveSettingsStorage(): AnimeSettingsStorage {
   const override = process.env.ANIME_SETTINGS_DIR?.trim();
   const root = join(resolve(resolveAnimeRuntimeRoot(), override || "."), "config");
   const scope = override ? "custom" : isAnimePackaged() ? "installed" : "project";
-  return { scope, root, settingsFile: join(root, "anime-model-settings.json.enc"), keyFile: join(root, "anime-model-settings.key") };
+  return { scope, root, settingsFile: join(root, "anime-model-settings.json.enc"), keyFile: join(root, "anime-model-settings.key"), keyProtection: useDpapi() ? "dpapi" : "file" };
 }
 
 // 仅保存约定的连接字段，旧配置未选择生图方式时保留原有结构。
@@ -76,6 +110,12 @@ export class AnimeSettingsService {
   private readonly root = this.storage.root;
   private readonly settingsFile = this.storage.settingsFile;
   private readonly keyFile = this.storage.keyFile;
+  private keyProtection: "dpapi" | "file" = useDpapi() ? "dpapi" : "file";
+  private cachedKey?: Buffer;
+  private cachedKeyRaw = "";
+
+  // 对外只暴露保护方式，不返回任何密钥内容。
+  private storageInfo(): AnimeSettingsStorage { return { ...this.storage, keyProtection: this.keyProtection }; }
 
   // 首次使用返回空配置；文件损坏时明确要求重新保存，不静默用半份数据。
   async load(): Promise<AnimeSettingsPayload> {
@@ -83,11 +123,21 @@ export class AnimeSettingsService {
     let raw: string;
     try { raw = await readFile(this.settingsFile, "utf8"); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...empty, storage: this.storage };
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...empty, storage: this.storageInfo() };
       throw new InternalServerErrorException("读取模型连接配置失败，请检查配置目录权限");
     }
-    try { return { ...this.decrypt(raw), storage: this.storage }; }
+    try { return { ...(await this.decrypt(raw)), storage: this.storageInfo() }; }
     catch { throw new BadRequestException("模型连接配置已损坏或密钥不匹配，请重新填写并保存"); }
+  }
+
+  // 删除本机保存的模型连接与密钥文件，页面仍保留当前输入直到用户主动刷新。
+  async clear(): Promise<AnimeSettingsPayload> {
+    await rm(this.settingsFile, { force: true }).catch(() => undefined);
+    await rm(this.keyFile, { force: true }).catch(() => undefined);
+    this.cachedKey = undefined;
+    this.cachedKeyRaw = "";
+    this.keyProtection = useDpapi() ? "dpapi" : "file";
+    return { planner: normalizeCredentials(undefined), image: normalizeCredentials(undefined), profiles: [], storage: this.storageInfo() };
   }
 
   // 代理模型目录请求，按明确协议读取服务商公布的路径和字段。
@@ -166,43 +216,68 @@ export class AnimeSettingsService {
     const temporary = `${this.settingsFile}.tmp`;
     await writeFile(temporary, JSON.stringify(file), { encoding: "utf8" });
     await rename(temporary, this.settingsFile);
-    return { ...settings, storage: this.storage };
+    return { ...settings, storage: this.storageInfo() };
   }
 
-  // 加密密钥只保存在被 Git 忽略的本机文件，不随仓库或安装包分发。
+  // 读取密钥文件：兼容旧版纯十六进制密钥，Windows 上迁移为 DPAPI 密文再删除明文密钥。
   private async loadOrCreateKey(): Promise<Buffer> {
-    try {
-      const saved = (await readFile(this.keyFile, "utf8")).trim();
-      const key = Buffer.from(saved, "hex");
-      if (key.length === 32) return key;
-    } catch (error) {
+    let saved = "";
+    try { saved = (await readFile(this.keyFile, "utf8")).trim(); }
+    catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new InternalServerErrorException("读取模型连接密钥失败，请检查配置目录权限");
     }
+    // 内存缓存同时核对密钥文件内容，外部替换或恢复密钥文件后立即按磁盘状态重新解析。
+    if (this.cachedKey && saved === this.cachedKeyRaw) return this.cachedKey;
+    if (saved.startsWith("dpapi:")) {
+      if (!useDpapi()) throw new InternalServerErrorException("模型连接密钥由 Windows DPAPI 保护，当前系统无法解密");
+      try { this.cachedKey = await unprotectKey(saved); this.cachedKeyRaw = saved; this.keyProtection = "dpapi"; return this.cachedKey; }
+      catch { throw new InternalServerErrorException("Windows DPAPI 密钥解密失败，请清除保存的密钥后重新保存连接"); }
+    }
+    if (/^[0-9a-f]{64}$/i.test(saved)) {
+      const legacy = Buffer.from(saved, "hex");
+      let stored = saved;
+      if (useDpapi()) {
+        try {
+          stored = await protectKey(legacy);
+          await this.writeKeyFile(stored);
+          this.keyProtection = "dpapi";
+        } catch { this.keyProtection = "file"; stored = saved; }
+      } else this.keyProtection = "file";
+      this.cachedKey = legacy;
+      this.cachedKeyRaw = stored;
+      return legacy;
+    }
+    if (saved) throw new InternalServerErrorException("模型连接密钥文件已损坏，请删除密钥文件后重新保存连接");
+    const key = randomBytes(32);
+    let stored = key.toString("hex");
+    if (useDpapi()) {
+      try { stored = await protectKey(key); this.keyProtection = "dpapi"; }
+      catch { this.keyProtection = "file"; }
+    } else this.keyProtection = "file";
+    await this.writeKeyFile(stored);
+    this.cachedKey = key;
+    this.cachedKeyRaw = stored;
+    return key;
+  }
+
+  private async writeKeyFile(stored: string) {
     const temporary = `${this.keyFile}.tmp`;
-    await writeFile(temporary, randomBytes(32).toString("hex"), { encoding: "utf8" });
+    await writeFile(temporary, stored, { encoding: "utf8" });
     await rename(temporary, this.keyFile);
-    return Buffer.from(await readFile(this.keyFile, "utf8"), "hex");
   }
 
   // AES-256-GCM 同时提供机密性与完整性，认证标签不匹配时拒绝返回明文。
-  private decrypt(raw: string): AnimeSettings {
+  private async decrypt(raw: string): Promise<AnimeSettings> {
     const file = JSON.parse(raw) as Partial<EncryptedSettingsFile>;
     if (file.version !== 1 || file.algorithm !== "aes-256-gcm" || typeof file.iv !== "string" || typeof file.authTag !== "string" || typeof file.ciphertext !== "string") {
       throw new BadRequestException("配置文件格式无效，请重新填写并保存连接");
     }
-    const decipher = createDecipheriv("aes-256-gcm", this.keySync(), Buffer.from(file.iv, "hex"));
+    const decipher = createDecipheriv("aes-256-gcm", await this.loadOrCreateKey(), Buffer.from(file.iv, "hex"));
     decipher.setAuthTag(Buffer.from(file.authTag, "hex"));
     const plaintext = Buffer.concat([decipher.update(Buffer.from(file.ciphertext, "hex")), decipher.final()]).toString("utf8");
     const value = JSON.parse(plaintext) as Partial<AnimeSettings>;
     const profiles = normalizeProfiles(value.profiles);
     const activeProfileId = normalizeActiveProfile(value.activeProfileId, profiles);
     return { planner: normalizePlanner(value.planner), image: normalizeCredentials(value.image), profiles, ...(activeProfileId ? { activeProfileId } : {}) };
-  }
-
-  // 解密是同步短操作，直接读取已校验长度的本地密钥。
-  private keySync() {
-    const key = Buffer.from(readFileSync(this.keyFile, "utf8").trim(), "hex");
-    if (key.length !== 32) throw new InternalServerErrorException("模型连接密钥无效，请删除密钥文件后重新保存连接");
-    return key;
   }
 }

@@ -575,8 +575,8 @@ test("剪辑草稿 HTTP 创建、版本控制与非法字段校验", async () =>
       { name: "配乐淡入超过时长", body: withAudio({ loop: true, fadeIn: 0.6 }), error: /配乐时间、循环、音量或淡入淡出无效/ },
       { name: "配乐淡出为负", body: withAudio({ fadeOut: -0.1 }), error: /配乐时间、循环、音量或淡入淡出无效/ },
       { name: "非循环长度超过源区间", body: withAudio({ sourceStart: 0, sourceEnd: 0.3, duration: 0.5, loop: false }), error: /配乐时间、循环、音量或淡入淡出无效/ },
-      { name: "配乐引用视频", body: withAudio({ mediaId: videoAsset.id }), error: /配乐裁剪超出源音频范围/ },
-      { name: "配乐裁剪超出源音频", body: withAudio({ sourceEnd: 1.2 }), error: /配乐裁剪超出源音频范围/ },
+      { name: "配乐引用视频", body: withAudio({ mediaId: videoAsset.id }), error: /配乐裁剪或配音裁剪超出源音频范围/ },
+      { name: "配乐裁剪超出源音频", body: withAudio({ sourceEnd: 1.2 }), error: /配乐裁剪或配音裁剪超出源音频范围/ },
       { name: "字幕非数组", body: { ...baseDraft, subtitles: {} }, error: /最多添加 16 段配乐和 200 条字幕/ },
       { name: "字幕超过 200 条", body: { ...baseDraft, subtitles: manySubtitles(201) }, error: /最多添加 16 段配乐和 200 条字幕/ },
       { name: "字幕编号非法", body: withSubtitle({ id: "bad id" }), error: /字幕文字、时间或样式无效/ },
@@ -955,7 +955,7 @@ test("模型设置 HTTP 加密保存、多配置规范与损坏恢复", async ()
       assert.equal(encryptedText.includes(secret), false, `加密文件不得包含明文密钥 ${secret}`);
     }
     const keyText = (await readFile(keyFile, "utf8")).trim();
-    assert.match(keyText, /^[0-9a-f]{64}$/);
+    assert.match(keyText, /^(?:[0-9a-f]{64}|dpapi:[A-Za-z0-9+/=]+)$/);
     assert.equal(encryptedText.includes(keyText), false);
 
     const restored = await jsonRequest(baseUrl, "/api/anime/settings");

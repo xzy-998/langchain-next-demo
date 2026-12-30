@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "dreamshaper8",
+      "name": "DreamShaper 8 fp16 ONNX",
+      "kind": "diffusion",
+      "directory": "model/Dreamshaper8-fp16_onnx",
+      "files": [
+        { "path": "unet/model.onnx", "bytes": 585406, "sha256": "af315cddd1ead2dfbbb8659f47b554059994243fec8b0ff248c87c3359e4e939" },
+        { "path": "unet/weights.pb", "bytes": 1718976000, "sha256": "796061230b9762edd780e33a47f0a20acfbf98b6bf75d5ab1e7ef419daf2e568" },
+        { "path": "text_encoder/model.onnx", "bytes": 246537609, "sha256": "7016215d00b27c0d9e5d1fe2d85dfd76b9b4f40b4d1624799f1d76fafe737176" },
+        { "path": "vae_decoder/model.onnx", "bytes": 157332, "sha256": "85e60f42409dfff7a2601b66c6dc2884bf93b5a265b5895c53bde4da9fa8cf54" },
+        { "path": "vae_decoder/weights.pb", "bytes": 98965248, "sha256": "18ed1f1f0fe4b885a7585b2ab0ce80780e4d41ae68c9201b04838ae4ce3518bb" },
+        { "path": "vae_encoder/model.onnx", "bytes": 136760235, "sha256": "49201f0e2a3c16fc6f39ea20e0eb5ff37091a1f807d64788d1841c1f87fb42cb" },
+        { "path": "tokenizer/vocab.json", "bytes": 1059962, "sha256": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349" },
+        { "path": "tokenizer/merges.txt", "bytes": 524619, "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a" }
+      ]
+    },
+    {
+      "id": "realesrgan-x4plus",
+      "name": "Real-ESRGAN x4plus fp16 ONNX",
+      "kind": "upscaler",
+      "directory": "model/realesrgan",
+      "files": [
+        { "path": "x4plus-fp16.onnx", "bytes": 33748905, "sha256": "50eedabe29b4ce798e663359e86678dac07fe75323829eaf9bcb19c3e435e7be" }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from "class-validator";
-import { animeEnhancePresets, animeFrameRenderers, animeImageApis, animePlannerApis, animeSizes, animeVideoFormats, animeVideoPresets, type AnimeEnhancePreset, type AnimeFrameRenderer, type AnimeImageApi, type AnimePlannerApi, type AnimeVideoFormat, type AnimeVideoPreset } from "./anime.types";
+import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateNested } from "class-validator";
+import { animeEnhancePresets, animeFrameRenderers, animeImageApis, animePlannerApis, animeSizes, animeTaskPriorities, animeVideoFormats, animeVideoPresets, type AnimeEnhancePreset, type AnimeFrameRenderer, type AnimeImageApi, type AnimePlannerApi, type AnimeTaskPriority, type AnimeVideoFormat, type AnimeVideoPreset } from "./anime.types";
 
 export class AnimeCredentialsDto {
   @IsString() @IsNotEmpty() @MaxLength(4096)
@@ -38,6 +38,18 @@ export class GenerateAnimeDto extends AnimePlannerDto {
   frameRenderer?: AnimeFrameRenderer;
 }
 
+// 局部增强区域使用 0–1 归一化坐标，服务层还会校验矩形不越界。
+export class AnimeEnhanceRegionDto {
+  @IsNumber() @Min(0) @Max(1)
+  x: number;
+  @IsNumber() @Min(0) @Max(1)
+  y: number;
+  @IsNumber() @Min(0.0001) @Max(1)
+  width: number;
+  @IsNumber() @Min(0.0001) @Max(1)
+  height: number;
+}
+
 // 图像增强配置：本地预设始终可用，teacher 开启时才调用图片模型重绘。
 export class AnimeEnhanceDto {
   @IsOptional() @IsBoolean()
@@ -56,6 +68,8 @@ export class AnimeEnhanceDto {
   profile?: string;
   @IsOptional() @IsString() @MaxLength(2000)
   teacherPrompt?: string;
+  @IsOptional() @ValidateNested() @Type(() => AnimeEnhanceRegionDto)
+  region?: AnimeEnhanceRegionDto;
 }
 
 // 手动增强已有原画：可选帧号与增强配置；使用教师模型时附带当前模型连接。
@@ -179,6 +193,14 @@ export class CreateAnimeDto {
   enhance?: AnimeEnhanceDto;
   @IsOptional() @ValidateNested() @Type(() => AnimeContextDto)
   context?: AnimeContextDto;
+  @IsOptional() @IsString() @MaxLength(100)
+  series?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(9999)
+  episode?: number;
+  @IsOptional() @IsString() @MaxLength(20000)
+  script?: string;
+  @IsOptional() @IsString() @MaxLength(64)
+  templateId?: string;
 }
 
 // 导出默认 H.264/AAC 的 MP4，也支持 VP9/Opus 的 WebM 与可调画质。
@@ -199,6 +221,56 @@ export class UpdateAnimeProjectDto {
   title?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(20, { each: true })
   tags?: string[];
+  @IsOptional() @IsString() @MaxLength(100)
+  series?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(9999)
+  episode?: number;
+  @IsOptional() @IsString() @MaxLength(20000)
+  script?: string;
+  @IsOptional() @IsString() @MaxLength(64)
+  templateId?: string;
+}
+
+// 故事模板保存画面描述、画风与默认画幅参数，便于重复制作系列内容。
+export class SaveAnimeTemplateDto {
+  @IsString() @IsNotEmpty() @MaxLength(60)
+  name: string;
+  @IsOptional() @IsString() @MaxLength(500)
+  description?: string;
+  @IsString() @IsNotEmpty() @MaxLength(16000)
+  prompt: string;
+  @IsString() @MaxLength(1000)
+  style: string;
+  @IsInt() @Min(1) @Max(3600)
+  frameCount: number;
+  @IsInt() @Min(1) @Max(240)
+  fps: number;
+  @IsIn(animeSizes)
+  size: string;
+  @IsOptional() @IsString() @MaxLength(20000)
+  script?: string;
+}
+
+// 任务中心全局配置：并发槽位、单帧估算单价与跨任务帧数上限。
+export class TaskCenterConfigDto {
+  @IsOptional() @IsInt() @Min(1) @Max(8)
+  concurrency?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(10000)
+  pricePerFrame?: number;
+  @IsOptional() @IsString() @Length(1, 8)
+  currency?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(3600)
+  maxPendingFrames?: number;
+}
+
+// 单个任务调度设置：空值表示恢复默认优先级或清除预算限制。
+export class UpdateAnimeTaskDto {
+  @IsOptional() @IsIn(animeTaskPriorities)
+  priority?: AnimeTaskPriority | null;
+  @IsOptional() @IsBoolean()
+  autoResume?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(3600)
+  budgetLimit?: number | null;
 }
 
 // 批量删除接收明确的片段编号列表，逐个校验引用关系。
@@ -224,6 +296,84 @@ export class ExportGifDto {
 export class RegenerateAnimeFrameDto extends AnimePlannerDto {
   @IsString() @IsNotEmpty() @MaxLength(16000)
   prompt: string;
+}
+
+// 本地扩散采样参数：服务端会进一步校验尺寸、步数与种子范围。
+export class AnimeLocalDiffusionDto {
+  @IsOptional() @IsInt() @Min(1) @Max(80)
+  steps?: number;
+  @IsOptional() @IsNumber() @Min(1) @Max(20)
+  cfg?: number;
+  @IsOptional() @IsString() @MaxLength(2000)
+  negativePrompt?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647)
+  seed?: number;
+  @IsOptional() @IsBoolean()
+  upscale?: boolean;
+  @IsOptional() @IsNumber() @Min(0) @Max(1)
+  upscaleBlend?: number;
+  @IsOptional() @IsBoolean()
+  continueFromPrevious?: boolean;
+  @IsOptional() @IsNumber() @Min(0.05) @Max(1)
+  strength?: number;
+}
+
+// 本地扩散片段不接收云端模型连接，仅需要画面描述、画幅与采样配置。
+export class CreateLocalAnimeDto {
+  @IsString() @IsNotEmpty() @MaxLength(16000)
+  prompt: string;
+  @IsString() @MaxLength(1000)
+  style: string;
+  @IsInt() @Min(1) @Max(3600)
+  frameCount: number;
+  @IsInt() @Min(1) @Max(240)
+  fps: number;
+  @IsIn(animeSizes)
+  size: string;
+  @IsOptional() @ValidateNested() @Type(() => AnimeLocalDiffusionDto)
+  localDiffusion?: AnimeLocalDiffusionDto;
+  @IsOptional() @ValidateNested() @Type(() => AnimeEnhanceDto)
+  enhance?: AnimeEnhanceDto;
+  @IsOptional() @IsString() @MaxLength(100)
+  series?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(9999)
+  episode?: number;
+  @IsOptional() @IsString() @MaxLength(20000)
+  script?: string;
+  @IsOptional() @IsString() @MaxLength(64)
+  templateId?: string;
+}
+
+// 本地重绘可调整提示词、采样参数与帧间重绘强度，不接收模型密钥。
+export class LocalRegenerateAnimeDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(3600) @ArrayUnique() @IsInt({ each: true }) @Min(1, { each: true })
+  indices?: number[];
+  @IsOptional() @IsString() @MaxLength(16000)
+  prompt?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647)
+  seed?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(80)
+  steps?: number;
+  @IsOptional() @IsNumber() @Min(1) @Max(20)
+  cfg?: number;
+  @IsOptional() @IsString() @MaxLength(2000)
+  negativePrompt?: string;
+  @IsOptional() @IsNumber() @Min(0.05) @Max(1)
+  strength?: number;
+  @IsOptional() @IsBoolean()
+  continueFromPrevious?: boolean;
+}
+
+// 本机语音合成接收纯文本、可选音色、语速与素材名称。
+export class SynthesizeSpeechDto {
+  @IsString() @IsNotEmpty() @MaxLength(1000)
+  text: string;
+  @IsOptional() @IsString() @MaxLength(100)
+  name?: string;
+  @IsOptional() @IsString() @MaxLength(100)
+  voice?: string;
+  @IsOptional() @IsInt() @Min(-10) @Max(10)
+  rate?: number;
 }
 
 // 批量重绘接收已选帧号和一条共同调整要求。

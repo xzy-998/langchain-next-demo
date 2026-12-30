@@ -908,7 +908,7 @@ test("分镜清单、原图 ZIP、备份 ZIP 与备份导入", async () => {
   const backupBytes = Buffer.from(await backupResponse.arrayBuffer());
   assert.equal(backupBytes.readUInt32LE(0), 0x04034b50);
   const backup = readFrameArchive(backupBytes);
-  assert.deepEqual([...backup.keys()].sort(), ["frames/frame-0001.png", "frames/frame-0002.png", "project.json"]);
+  assert.deepEqual([...backup.keys()].sort(), ["backup-manifest.json", "frames/frame-0001.png", "frames/frame-0002.png", "project.json"]);
   const backupJsonText = backup.get("project.json")!.toString("utf8");
   const backupJson = JSON.parse(backupJsonText) as any;
   assert.equal(backupJson.backupVersion, 1);

@@ -171,7 +171,11 @@ test("备份 ZIP 脱敏条目、导入恢复原画/上下文/参考图/标签并
     sourceStored.regeneratingFrame = 0;
     const sourceBackupPath = await service.backup(source.id);
     const sourceEntries = parseStoredZip(await readFile(sourceBackupPath));
-    assert.deepEqual([...sourceEntries.keys()].sort(), ["frames/frame-0001.html", "frames/frame-0001.png", "frames/frame-0002.html", "frames/frame-0002.png", "project.json"].sort());
+    assert.deepEqual([...sourceEntries.keys()].sort(), ["backup-manifest.json", "frames/frame-0001.html", "frames/frame-0001.png", "frames/frame-0002.html", "frames/frame-0002.png", "project.json"].sort());
+    const sourceManifest = JSON.parse(sourceEntries.get("backup-manifest.json")!.toString("utf8")) as { version: number; entries: Array<{ name: string; sha256: string }> };
+    assert.equal(sourceManifest.version, 1);
+    assert.equal(sourceManifest.entries.length, 5);
+    assert.ok(sourceManifest.entries.every((entry) => /^[0-9a-f]{64}$/.test(entry.sha256)));
     const sourceJson = zipProjectJson(sourceEntries);
     assert.equal(sourceJson.backupVersion, 1);
     assert.equal(sourceJson.status, "complete");
@@ -188,7 +192,7 @@ test("备份 ZIP 脱敏条目、导入恢复原画/上下文/参考图/标签并
     Object.assign(storedProjects(service).get(draft.id)!, { plannedFrames: 2, regeneratingFrame: 0, videoReady: true, video: { frameCount: 2, fps: 4, duration: 0.5 }, gifReady: true, gif: { frameCount: 2, fps: 4, duration: 0.5 }, error: "草稿旧错误" });
     const draftBackupPath = await service.backup(draft.id);
     const draftEntries = parseStoredZip(await readFile(draftBackupPath));
-    assert.deepEqual([...draftEntries.keys()].sort(), ["context.png", `context-${source.id}.html`, "project.json", `references/${reference.id}.png`].sort());
+    assert.deepEqual([...draftEntries.keys()].sort(), ["backup-manifest.json", "context.png", `context-${source.id}.html`, "project.json", `references/${reference.id}.png`].sort());
     const draftJson = zipProjectJson(draftEntries);
     assert.equal(draftJson.backupVersion, 1);
     assert.equal(draftJson.status, "ready");
@@ -250,7 +254,7 @@ test("备份 ZIP 脱敏条目、导入恢复原画/上下文/参考图/标签并
     assert.equal(await exists(join(root, partial.id, "frames", "frame-0003.png")), true);
     const partialBackup = await fresh.backup(partial.id);
     const partialEntries = parseStoredZip(await readFile(partialBackup));
-    assert.deepEqual([...partialEntries.keys()].sort(), ["frames/frame-0001.png", "frames/frame-0002.png", "project.json"]);
+    assert.deepEqual([...partialEntries.keys()].sort(), ["backup-manifest.json", "frames/frame-0001.png", "frames/frame-0002.png", "project.json"]);
     const partialJson = zipProjectJson(partialEntries);
     assert.equal(partialJson.status, "paused");
     assert.equal(partialJson.error, "");

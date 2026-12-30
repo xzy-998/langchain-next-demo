@@ -6,6 +6,9 @@ import { AnimeService } from "./anime.service";
 import { AnimeEditService } from "./anime-edit.service";
 import { AnimeSettingsService } from "./anime-settings.service";
 import { AnimeMediaService } from "./anime-media.service";
+import { AnimeLibraryService } from "./anime-library.service";
+import { LocalDiffusionService } from "./local-diffusion.service";
+import { AnimeDiagnosticsService } from "./anime-diagnostics.service";
 import { resolveAnimeOutputRoot } from "./anime-storage";
 import { createAnimeUploadStorage } from "./anime-upload.storage";
 
@@ -18,6 +21,6 @@ import { createAnimeUploadStorage } from "./anime-upload.storage";
     }),
   })],
   controllers: [AnimeController],
-  providers: [AnimeService, AnimeMediaService, AnimeEditService, AnimeSettingsService],
+  providers: [AnimeService, AnimeMediaService, AnimeEditService, AnimeSettingsService, AnimeLibraryService, LocalDiffusionService, AnimeDiagnosticsService],
 })
 export class AnimeModule {}

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -70,6 +71,54 @@ export class AnimeMediaService {
       try { await rm(temporary, { recursive: true, force: true }); } catch { /* 残留目录可由运维检查。 */ }
       if (file?.path) { try { await rm(file.path, { force: true }); } catch { /* 残留上传暂存可由运维检查。 */ } }
     }
+  }
+
+  // 列出 Windows 系统语音合成可用音色，供配音面板选择。
+  async speechVoices() {
+    if (process.platform !== "win32") return { voices: [] as string[], engine: "none" };
+    const script = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }; $s.Dispose()";
+    const output = await this.runPowerShell(script, {}, 20000).catch(() => "");
+    return { voices: output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 50), engine: "sapi" };
+  }
+
+  // 调用 Windows SAPI 把文字合成为 WAV，再复用音频归一化流程写入素材库。
+  async synthesizeSpeech(input: { text?: unknown; name?: unknown; voice?: unknown; rate?: unknown }) {
+    await this.load();
+    if (process.platform !== "win32") throw new BadRequestException("本机语音合成目前仅支持 Windows 系统语音");
+    if (typeof input?.text !== "string" || !input.text.trim() || input.text.length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(input.text)) {
+      throw new BadRequestException("配音文字须为 1–1000 字且不包含控制字符");
+    }
+    if (input.voice !== undefined && (typeof input.voice !== "string" || input.voice.length > 100 || /[\u0000-\u001f\u007f]/.test(input.voice))) throw new BadRequestException("语音音色名称无效");
+    if (input.name !== undefined && (typeof input.name !== "string" || input.name.length > 200)) throw new BadRequestException("配音名称不能超过 200 字");
+    const rate = input.rate ?? 0;
+    if (typeof rate !== "number" || !Number.isInteger(rate) || rate < -10 || rate > 10) throw new BadRequestException("语音语速须为 -10 到 10 的整数");
+    const temporary = join(this.root, `tts-${randomUUID()}`);
+    const wav = join(temporary, "speech.wav");
+    await mkdir(temporary, { recursive: true });
+    try {
+      const script = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; if ($env:ANIME_TTS_VOICE) { try { $s.SelectVoice($env:ANIME_TTS_VOICE) } catch {} }; $s.Rate = [int]$env:ANIME_TTS_RATE; $s.SetOutputToWaveFile($env:ANIME_TTS_OUTPUT); $s.Speak($env:ANIME_TTS_TEXT); $s.Dispose()";
+      await this.runPowerShell(script, { ANIME_TTS_TEXT: input.text.trim(), ANIME_TTS_VOICE: typeof input.voice === "string" ? input.voice.trim() : "", ANIME_TTS_RATE: String(rate), ANIME_TTS_OUTPUT: wav }, 90000);
+      const info = await stat(wav).catch(() => undefined);
+      if (!info?.isFile() || info.size <= 44) throw new BadRequestException("本机语音合成未生成有效音频");
+      return await this.importFile("audio", { path: wav }, typeof input.name === "string" && input.name.trim() ? input.name.trim() : `配音 ${input.text.trim().slice(0, 20)}`);
+    } catch (cause) {
+      if (cause instanceof BadRequestException) throw cause;
+      throw new BadRequestException(`本机语音合成失败：${cause instanceof Error ? cause.message : "请检查系统语音组件"}`);
+    } finally {
+      await rm(temporary, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // 执行 PowerShell 脚本并把错误摘要限制在有限长度内，避免命令输出进入日志。
+  private runPowerShell(script: string, env: Record<string, string>, timeout: number): Promise<string> {
+    return new Promise((resolveRun, rejectRun) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        env: { ...process.env, ...env }, windowsHide: true, timeout, maxBuffer: 512 * 1024,
+      }, (error, stdout, stderr) => {
+        if (error) { rejectRun(new Error(String(stderr || error.message || "PowerShell 调用失败").replace(/\s+/g, " ").trim().slice(0, 200))); return; }
+        resolveRun(String(stdout));
+      });
+    });
   }
 
   // 固定 MP4/M4A 文件由 Express 支持 Range 预览，不接收客户端任意文件路径。

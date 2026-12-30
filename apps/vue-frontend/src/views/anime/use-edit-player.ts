@@ -1,15 +1,16 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
-import type { AudioClip, EditClip, MediaAsset } from "./video-edit-types";
+import type { AudioClip, ClipColor, ClipKeyframe, EditClip, MediaAsset } from "./video-edit-types";
 
 export type ClipSegment = { clip: EditClip; offset: number; length: number; transitionFrames: number };
 
 // 剪辑专用播放器统一管理原画、视频原声与配乐，所有时间均从同一播放时钟推导。
-export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<number>, fps: Ref<number>, segments: Ref<ClipSegment[]>, assets: Ref<MediaAsset[]>, audio: Ref<AudioClip[]>, frameUrl: (id: string, index: number) => string, mediaUrl: (id: string) => string, revision: Ref<number>) {
+export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<number>, fps: Ref<number>, segments: Ref<ClipSegment[]>, assets: Ref<MediaAsset[]>, audio: Ref<AudioClip[]>, frameUrl: (id: string, index: number) => string, mediaUrl: (id: string) => string, revision: Ref<number>, background: Ref<"black" | "blur">, outputSize: Ref<{ width: number; height: number }>) {
   const currentFrame = ref(1); const playing = ref(false); const loading = ref(false); const previewError = ref(""); const loop = ref(false);
   const images = new Map<string, Promise<HTMLImageElement>>(); const videos = new Map<string, HTMLVideoElement>(); const sounds = new Map<string, HTMLAudioElement>();
   const pendingPlay = new Set<HTMLMediaElement>(); const lifetime = new AbortController();
   const mediaWaits = new Map<HTMLMediaElement, AbortController>();
   let animation = 0; let renderVersion = 0; let playVersion = 0; let disposed = false; let drawing = false; let anchorTime = 0; let anchorFrame = 1; let lastDrawn = -1;
+  let baseCanvas: HTMLCanvasElement | undefined;
 
   // 等待真实媒体事件，销毁时中止监听，不用固定延时猜测加载完成。
   function waitFor(element: HTMLMediaElement, event: string) {
@@ -98,19 +99,76 @@ export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<
     return { element: image as HTMLImageElement | HTMLVideoElement, segment };
   }
 
-  // 镜头运动在预览中通过源矩形裁切模拟，进度与导出的 zoompan 参数一致。
-  function drawWithMotion(context: CanvasRenderingContext2D, element: HTMLImageElement | HTMLVideoElement, segment: ClipSegment, index: number, width: number, height: number) {
+  // 片段调色映射为画布滤镜，数值与后端 eq 参数对应。
+  function colorFilter(color?: ClipColor) {
+    if (!color) return "none";
+    const parts: string[] = [];
+    if (color.brightness !== undefined) parts.push(`brightness(${Math.max(0, 1 + color.brightness)})`);
+    if (color.contrast !== undefined) parts.push(`contrast(${color.contrast})`);
+    if (color.saturation !== undefined) parts.push(`saturate(${color.saturation})`);
+    return parts.length ? parts.join(" ") : "none";
+  }
+
+  // 按输出帧索引对关键帧做线性插值，越界时沿用首尾关键帧。
+  function keyframeValue(keyframes: ClipKeyframe[], key: "scale" | "x" | "y", localFrame: number, lastFrame: number) {
+    const points = new Map<number, number>();
+    for (const item of keyframes) points.set(Math.min(lastFrame, Math.max(0, Math.round(item.time * fps.value))), item[key]);
+    const list = [...points.entries()].sort((a, b) => a[0] - b[0]).map(([frame, value]) => ({ frame, value }));
+    if (!list.length) return key === "scale" ? 1 : 0.5;
+    if (list[0].frame > 0) list.unshift({ frame: 0, value: list[0].value });
+    if (list[list.length - 1].frame < lastFrame) list.push({ frame: lastFrame, value: list[list.length - 1].value });
+    if (lastFrame === 0 || localFrame <= list[0].frame) return list[0].value;
+    for (let index = 1; index < list.length; index++) {
+      if (localFrame <= list[index].frame) {
+        const start = list[index - 1]; const end = list[index];
+        return end.frame === start.frame ? end.value : start.value + (end.value - start.value) * (localFrame - start.frame) / (end.frame - start.frame);
+      }
+    }
+    return list[list.length - 1].value;
+  }
+
+  // 先把原始帧按画幅合成黑底或模糊背景，再统一应用镜头运动，坐标关系与导出滤镜一致。
+  function composeLayer(element: HTMLImageElement | HTMLVideoElement, clip: EditClip, width: number, height: number) {
     const sourceWidth = element instanceof HTMLVideoElement ? element.videoWidth : element.naturalWidth;
     const sourceHeight = element instanceof HTMLVideoElement ? element.videoHeight : element.naturalHeight;
+    if (!baseCanvas) baseCanvas = document.createElement("canvas");
+    baseCanvas.width = width; baseCanvas.height = height;
+    const context = baseCanvas.getContext("2d"); if (!context || !sourceWidth || !sourceHeight) return undefined;
+    context.save(); context.globalAlpha = 1; context.filter = "none"; context.fillStyle = "#000"; context.fillRect(0, 0, width, height);
+    if (background.value === "blur") {
+      const cover = Math.max(width / sourceWidth, height / sourceHeight);
+      const blurWidth = sourceWidth * cover; const blurHeight = sourceHeight * cover;
+      context.filter = "blur(20px)";
+      context.drawImage(element, (width - blurWidth) / 2, (height - blurHeight) / 2, blurWidth, blurHeight);
+    }
+    const contain = Math.min(width / sourceWidth, height / sourceHeight);
+    const drawWidth = sourceWidth * contain; const drawHeight = sourceHeight * contain;
+    context.filter = colorFilter(clip.color);
+    context.drawImage(element, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
+    context.restore();
+    return baseCanvas;
+  }
+
+  // 镜头关键帧优先于预设运动，源矩形裁切与导出的 zoompan 参数保持一致。
+  function drawWithMotion(context: CanvasRenderingContext2D, element: CanvasImageSource, segment: ClipSegment, index: number, width: number, height: number, sourceWidth: number, sourceHeight: number) {
     if (!sourceWidth || !sourceHeight) return;
-    const motion = segment.clip.motion;
-    if (!motion) { context.drawImage(element, 0, 0, sourceWidth, sourceHeight, 0, 0, width, height); return; }
-    const progress = segment.length > 1 ? Math.min(1, Math.max(0, (index - 1 - segment.offset) / (segment.length - 1))) : 0;
-    const scale = motion === "zoomIn" ? 1 + 0.15 * progress : motion === "zoomOut" ? 1.15 - 0.15 * progress : 1.12;
-    const cropWidth = sourceWidth / scale; const cropHeight = sourceHeight / scale;
-    let sx = (sourceWidth - cropWidth) / 2; const sy = (sourceHeight - cropHeight) / 2;
-    if (motion === "panRight") sx = (sourceWidth - cropWidth) * progress;
-    else if (motion === "panLeft") sx = (sourceWidth - cropWidth) * (1 - progress);
+    const clip = segment.clip;
+    const lastFrame = Math.max(0, segment.length - 1);
+    const localFrame = Math.min(lastFrame, Math.max(0, index - 1 - segment.offset));
+    const progress = segment.length > 1 ? localFrame / lastFrame : 0;
+    let scale = 1; let x = 0.5; let y = 0.5;
+    if (clip.keyframes?.length) {
+      scale = keyframeValue(clip.keyframes, "scale", localFrame, lastFrame);
+      x = keyframeValue(clip.keyframes, "x", localFrame, lastFrame);
+      y = keyframeValue(clip.keyframes, "y", localFrame, lastFrame);
+    } else if (clip.motion) {
+      scale = clip.motion === "zoomIn" ? 1 + 0.15 * progress : clip.motion === "zoomOut" ? 1.15 - 0.15 * progress : 1.12;
+      if (clip.motion === "panRight") x = progress;
+      else if (clip.motion === "panLeft") x = 1 - progress;
+    }
+    if (scale === 1 && x === 0.5 && y === 0.5 && !clip.keyframes?.length && !clip.motion) { context.drawImage(element, 0, 0, sourceWidth, sourceHeight, 0, 0, width, height); return; }
+    const cropWidth = sourceWidth / Math.max(1, scale); const cropHeight = sourceHeight / Math.max(1, scale);
+    const sx = (sourceWidth - cropWidth) * Math.min(1, Math.max(0, x)); const sy = (sourceHeight - cropHeight) * Math.min(1, Math.max(0, y));
     context.drawImage(element, sx, sy, cropWidth, cropHeight, 0, 0, width, height);
   }
 
@@ -126,16 +184,19 @@ export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<
       if (!primaryFrame || disposed || version !== renderVersion || !canvas.value) return;
       const secondary = covering.length > 1 ? await frameAt(covering[covering.length - 2], index, false, version) : undefined;
       if (disposed || version !== renderVersion || !canvas.value) return;
-      const width = primaryFrame.element instanceof HTMLVideoElement ? primaryFrame.element.videoWidth : primaryFrame.element.naturalWidth;
-      const height = primaryFrame.element instanceof HTMLVideoElement ? primaryFrame.element.videoHeight : primaryFrame.element.naturalHeight;
+      const width = outputSize.value.width; const height = outputSize.value.height;
       if (canvas.value.width !== width) canvas.value.width = width; if (canvas.value.height !== height) canvas.value.height = height;
       const context = canvas.value.getContext("2d"); if (!context) return;
-      context.globalAlpha = 1;
-      if (secondary) drawWithMotion(context, secondary.element, secondary.segment, index, width, height);
+      context.globalAlpha = 1; context.filter = "none";
+      if (secondary) {
+        const layer = composeLayer(secondary.element, secondary.segment.clip, width, height);
+        if (layer) drawWithMotion(context, layer, secondary.segment, index, width, height, layer.width, layer.height);
+      }
       // 后一段在叠化区间的透明度从 0 递增，与 xfade 的线性混合一致。
       context.globalAlpha = secondary ? Math.min(1, Math.max(0, (index - 1 - primary.offset) / Math.max(1, primary.transitionFrames))) : 1;
-      drawWithMotion(context, primaryFrame.element, primary, index, width, height);
-      context.globalAlpha = 1;
+      const layer = composeLayer(primaryFrame.element, primary.clip, width, height);
+      if (layer) drawWithMotion(context, layer, primary, index, width, height, layer.width, layer.height);
+      context.globalAlpha = 1; context.filter = "none";
       lastDrawn = index;
       const clip = primary.clip;
       if (!clip.mediaId) { const sourceIndex = sourceIndexFor(primary, index); for (let next = sourceIndex + 1; next <= Math.min(clip.endFrame, sourceIndex + 3); next++) void imageAt(frameUrl(clip.projectId!, next)).catch(() => {}); }
@@ -183,7 +244,7 @@ export function useEditPlayer(canvas: Ref<HTMLCanvasElement | null>, count: Ref<
   function seek(index: number) { stop(); currentFrame.value = Math.max(1, Math.min(count.value, index)); if (count.value) void draw(currentFrame.value); }
 
   // 编辑来源、轨道或画幅后释放旧媒体，迟到的解码结果不能覆盖新时间线。
-  watch([count, revision, canvas, assets], () => { stop(); renderVersion++; drawing = false; lastDrawn = -1; images.clear(); for (const video of videos.values()) releaseMedia(video); videos.clear(); for (const sound of sounds.values()) releaseMedia(sound); sounds.clear(); currentFrame.value = Math.max(1, Math.min(currentFrame.value, count.value)); if (count.value && canvas.value) void draw(currentFrame.value); }, { flush: "post" });
+  watch([count, revision, canvas, assets, background, outputSize], () => { stop(); renderVersion++; drawing = false; lastDrawn = -1; images.clear(); for (const video of videos.values()) releaseMedia(video); videos.clear(); for (const sound of sounds.values()) releaseMedia(sound); sounds.clear(); currentFrame.value = Math.max(1, Math.min(currentFrame.value, count.value)); if (count.value && canvas.value) void draw(currentFrame.value); }, { flush: "post" });
   // 组件销毁时中止等待事件并关闭所有解码器。
   onUnmounted(() => { disposed = true; stop(); lifetime.abort(); renderVersion++; images.clear(); for (const element of [...videos.values(), ...sounds.values()]) releaseMedia(element); videos.clear(); sounds.clear(); });
   return { currentFrame, playing, loading, previewError, loop, toggle, seek, stop };

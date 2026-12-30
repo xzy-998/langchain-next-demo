@@ -17,10 +17,20 @@ export type AnimeVideoPreset = (typeof animeVideoPresets)[number];
 // 角色参考图约束人物外观，风格参考图约束画风；仅保存 PNG。
 export const animeReferenceKinds = ["character", "style"] as const;
 export type AnimeReferenceKind = (typeof animeReferenceKinds)[number];
-export type AnimeReference = { id: string; name: string; kind: AnimeReferenceKind };
+export type AnimeReference = { id: string; name: string; kind: AnimeReferenceKind; libraryId?: string };
+// 全局素材库类型：角色、服装、场景与画风可跨片段复用，加入片段时仍复制为本任务参考图。
+export const animeLibraryKinds = ["character", "outfit", "scene", "style"] as const;
+export type AnimeLibraryKind = (typeof animeLibraryKinds)[number];
+export type AnimeLibraryAsset = { id: string; name: string; kind: AnimeLibraryKind; description?: string; tags?: string[]; createdAt: string; width: number; height: number };
 // 图像增强由独立模块执行；预设与强度保存在任务记录中，未启用时保持原有出图流程。
 export const animeEnhancePresets = ["anime", "realistic", "comic", "custom"] as const;
 export type AnimeEnhancePreset = (typeof animeEnhancePresets)[number];
+// 局部增强区域使用相对画面宽高的 0–1 归一化矩形。
+export type AnimeEnhanceRegion = { x: number; y: number; width: number; height: number };
+// 单帧覆盖只修改该帧的增强参数，未填写的字段继续沿用片段配置。
+export type AnimeEnhanceOverride = { preset?: AnimeEnhancePreset; strength?: number; region?: AnimeEnhanceRegion };
+// 手动批量增强逐帧记录进度与失败原因，便于从失败帧继续。
+export type AnimeEnhanceJob = { total: number; completed: number; failed: Array<{ index: number; message: string }>; currentIndex?: number; startedAt: string; finishedAt?: string };
 export type AnimeEnhanceConfig = {
   enabled?: boolean;
   preset?: AnimeEnhancePreset;
@@ -31,9 +41,83 @@ export type AnimeEnhanceConfig = {
   targetScore?: number;
   profile?: string;
   teacherPrompt?: string;
+  region?: AnimeEnhanceRegion;
 };
 export type AnimeFrame = { index: number; prompt: string; revision?: number };
 export type Storyboard = { title: string; consistency: string; frames: AnimeFrame[] };
+// 本地扩散参数保存在片段上：未填写的采样与超分参数由服务端使用默认值。
+export type AnimeLocalDiffusionConfig = {
+  steps?: number;
+  cfg?: number;
+  negativePrompt?: string;
+  seed?: number;
+  upscale?: boolean;
+  upscaleBlend?: number;
+  continueFromPrevious?: boolean;
+  strength?: number;
+};
+// 任务中心优先级：高优先级先占用并发槽位，同优先级保持创建顺序。
+export const animeTaskPriorities = ["low", "normal", "high"] as const;
+export type AnimeTaskPriority = (typeof animeTaskPriorities)[number];
+// 每个任务可设置调度优先级、重启后自动续跑和本次帧数预算上限。
+export type AnimeTaskControl = {
+  priority?: AnimeTaskPriority;
+  autoResume?: boolean;
+  budgetLimit?: number;
+};
+export type AnimeTaskCenterConfig = {
+  concurrency: number;
+  pricePerFrame: number;
+  currency: string;
+  maxPendingFrames?: number;
+};
+export type AnimeTaskEvent = {
+  sequence: number;
+  projectId: string;
+  title: string;
+  status: AnimeStatus;
+  at: string;
+  message: string;
+};
+export type AnimeTaskEstimate = {
+  pendingFrames: number;
+  imageCalls: number;
+  planningCalls: number;
+  estimatedSeconds: number;
+  estimatedCost: number;
+  currency: string;
+  local: boolean;
+  budgetLimit?: number;
+  budgetExceeded: boolean;
+};
+export type CreateLocalAnimeInput = {
+  prompt: string;
+  style: string;
+  frameCount: number;
+  fps: number;
+  size: string;
+  localDiffusion?: AnimeLocalDiffusionConfig;
+  enhance?: AnimeEnhanceConfig;
+  series?: string;
+  episode?: number;
+  script?: string;
+  templateId?: string;
+};
+// 故事制作模板：预设画面提示词、画风、时长参数与示例剧本，可另存自定义模板。
+export type AnimePromptTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  style: string;
+  frameCount: number;
+  fps: number;
+  size: string;
+  script?: string;
+  builtin?: boolean;
+  createdAt?: string;
+};
+export type LocalRegenerateInput = { indices?: number[]; prompt?: string; seed?: number; steps?: number; cfg?: number; negativePrompt?: string; strength?: number; continueFromPrevious?: boolean };
 // 每段仅有一个上文，instruction 属于当前片段，endingPrompt 是上文末帧提示词的快照。
 export type AnimeContextInput = { projectId: string; instruction: string };
 export type AnimeContext = AnimeContextInput & { title: string; prompt: string; consistency: string; frameIndex: number; endingPrompt?: string; htmlReference?: true; threeHtmlReference?: true };
@@ -48,12 +132,27 @@ export type AnimeProject = Storyboard & {
   frameRenderer?: AnimeFrameRenderer;
   // 图像增强记录在任务上，之后补帧、重绘与手动增强都沿用同一配置。
   enhance?: AnimeEnhanceConfig;
+  // 单帧增强覆盖按帧号字符串保存，不改变片段默认配置。
+  frameEnhance?: Record<string, AnimeEnhanceOverride>;
+  // 本地扩散片段无需云端生图连接，采样与超分参数保存在这里。
+  localDiffusion?: AnimeLocalDiffusionConfig;
+  // 每帧实际使用的随机种子按帧号保存，重绘其他帧时保持画面风格稳定。
+  localSeeds?: Record<string, number>;
+  // 最近一次手动批量增强的逐帧进度与失败记录。
+  enhanceJob?: AnimeEnhanceJob;
+  // 全局任务中心的调度优先级、自动续跑与预算保护设置。
+  taskControl?: AnimeTaskControl;
   // 直接用剧情生成各帧 HTML，原画齐全后自动合成影片。
   directHtml?: true;
   regeneratingFrame?: number;
   context?: AnimeContext;
   // 制作记录标签由用户维护，仅用于列表筛选。
   tags?: string[];
+  // 系列与集数用于把同一条故事线的多个片段分组；剧本与对白随分镜请求提供给文字模型。
+  series?: string;
+  episode?: number;
+  script?: string;
+  templateId?: string;
   // 参考图在生图与重绘时随请求提供给模型，名称与类型保存在任务记录。
   references?: AnimeReference[];
   video?: { frameCount: number; fps: number; duration: number; format?: AnimeVideoFormat; crf?: number };
@@ -66,6 +165,10 @@ export type CreateAnimeInput = {
   frameRenderer?: AnimeFrameRenderer;
   enhance?: AnimeEnhanceConfig;
   context?: AnimeContextInput;
+  series?: string;
+  episode?: number;
+  script?: string;
+  templateId?: string;
 };
 export const animeSizes = ["1536x864", "864x1536", "1024x1024", "1536x1024"];
 export type AnimeManifest = Storyboard & Pick<AnimeProject, "prompt" | "style" | "frameCount" | "fps" | "size" | "directHtml" | "frameRenderer">;

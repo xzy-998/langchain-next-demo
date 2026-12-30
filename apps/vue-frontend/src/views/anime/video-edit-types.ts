@@ -1,19 +1,27 @@
 // 源帧裁剪为闭区间；sourceFps 保留素材加入时的播放速度；fadeIn/fadeOut 为片段出入场淡变秒数。
 // transition 为与上一片段的叠化秒数；motion 为镜头运动，缺省保持固定机位。
 export type Motion = "zoomIn" | "zoomOut" | "panLeft" | "panRight";
-export type EditClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number; fadeIn?: number; fadeOut?: number; transition?: number; motion?: Motion };
-export type AudioClip = { id: string; mediaId: string; startTime: number; sourceStart: number; sourceEnd: number; duration: number; volume: number; loop: boolean; fadeIn: number; fadeOut: number };
+export type ClipColor = { brightness?: number; contrast?: number; saturation?: number };
+export type ClipKeyframe = { time: number; scale: number; x: number; y: number };
+export type InterpolationMode = "blend" | "motion";
+export type EditClip = { id: string; projectId?: string; mediaId?: string; sourceFps: number; startFrame: number; endFrame: number; speed: number; volume?: number; fadeIn?: number; fadeOut?: number; transition?: number; motion?: Motion;
+  color?: ClipColor; keyframes?: ClipKeyframe[]; audioFadeIn?: number; audioFadeOut?: number; noiseReduction?: boolean; interpolate?: InterpolationMode };
+export type AudioRole = "music" | "voice";
+export type AudioClip = { id: string; mediaId: string; startTime: number; sourceStart: number; sourceEnd: number; duration: number; volume: number; loop: boolean; fadeIn: number; fadeOut: number; role?: AudioRole };
 export type SubtitleFont = "hei" | "song" | "kai";
-export type Subtitle = { id: string; startTime: number; endTime: number; text: string; fontSize: number; color: string; position: "top" | "center" | "bottom"; background: boolean; font?: SubtitleFont; fontWeight?: "normal" | "bold"; outline?: boolean };
+export type TitleTemplate = "title" | "lower-third" | "quote";
+export type Subtitle = { id: string; startTime: number; endTime: number; text: string; fontSize: number; color: string; position: "top" | "center" | "bottom"; background: boolean; font?: SubtitleFont; fontWeight?: "normal" | "bold"; outline?: boolean; track?: number; template?: TitleTemplate };
 export type MediaAsset = { id: string; kind: "video" | "audio"; name: string; createdAt: string; duration: number; hasAudio: boolean; fps?: number; frameCount?: number; width?: number; height?: number };
 export type EditFormat = "mp4" | "webm";
 export type EditPreset = "veryfast" | "fast" | "medium" | "slow";
-export type EditDraft = { title: string; fps: number; size: string; clips: EditClip[]; audio: AudioClip[]; subtitles: Subtitle[]; crf?: number; preset?: EditPreset; format?: EditFormat; normalizeAudio?: boolean; ducking?: boolean };
+export type EditBackground = "black" | "blur";
+export type EditDraft = { title: string; fps: number; size: string; clips: EditClip[]; audio: AudioClip[]; subtitles: Subtitle[]; crf?: number; preset?: EditPreset; format?: EditFormat; normalizeAudio?: boolean; ducking?: boolean; background?: EditBackground; variants?: string[] };
 export type VideoEdit = EditDraft & {
   id: string; revision: number; createdAt: string; updatedAt: string;
   // 草稿、导出中、当前版本已导出及本次导出失败。
   status: "draft" | "exporting" | "complete" | "failed";
   error: string; completedClips: number; exportedRevision?: number;
+  exportedVariants?: string[];
   video?: { fps: number; frameCount: number; duration: number; format?: EditFormat; crf?: number };
 };
 export type EditSummary = Omit<VideoEdit, "clips" | "audio" | "subtitles"> & { clipCount: number };

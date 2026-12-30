@@ -15,5 +15,5 @@ export {
 } from "./builtin";
 export {
   writeEnhanceDataset, trainEnhanceProfile, buildCubeLut, loadEnhanceProfile,
-  listEnhanceProfiles, removeEnhanceProfile,
+  listEnhanceProfiles, removeEnhanceProfile, updateEnhanceProfile, exportEnhanceProfile, importEnhanceProfile,
 } from "./train-profile";
