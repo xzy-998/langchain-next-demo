@@ -111,7 +111,9 @@ export interface HudState {
   /** 本局生效的余烬印记等级（0 表示未启用），用于在 HUD 底部种子行展示印记标记。 */
   emberMarkLevel?: number;
   /** 塔防建造模式的专属指挥面板数据（核心生命、已建塔数与建塔点总数）；非塔防模式缺省。 */
-  towerHud?: { coreHp: number; coreMaxHp: number; towers: number; spots: number; waiting?: boolean; gold?: number; orderHint?: string };
+  towerHud?: { coreHp: number; coreMaxHp: number; towers: number; spots: number; waiting?: boolean; gold?: number; orderHint?: string; equipText?: string };
+  /** 背包中可提升的未锁定部位数量，用于背包按钮的待升级角标。 */
+  pendingUpgrades?: number;
   /** 玩法专属状态条（疾风连杀层数 / 搜刮撤离携行量 / 灵火生命 / 连战祝福层数）；其余玩法缺省。 */
   modeMeter?: { label: string; value: string; ratio: number; color: number; extraLabel?: string; extraValue?: string; extraRatio?: number; extraColor?: number };
 }
@@ -387,6 +389,18 @@ export interface InventoryView {
   filterSlot: SlotId | 'all';
   /** 当前生效的自动穿戴开关：跟随作品配置或玩家在背包顶部的切换。 */
   autoEquipEnabled: boolean;
+  /** 作品配置中的自动穿戴默认开关，用于展示“跟随默认”状态。 */
+  autoEquipDefault: boolean;
+  /** 玩家为当前作品设置的自动穿戴覆盖值：null 表示跟随作品默认。 */
+  autoEquipOverride: boolean | null;
+  /** 套装保护开关：开启时自动换装不会拆散已激活套装档位。 */
+  autoEquipGuardSet: boolean;
+  /** 自动穿戴最低稀有度档位：-1 表示不限制。 */
+  autoEquipMinRarity: number;
+  /** 自动穿戴最低稀有度的显示名称（不限或稀有度名）。 */
+  autoEquipMinRarityLabel: string;
+  /** 已锁定的装备部位列表：锁定部位不会被自动穿戴替换。 */
+  lockedSlots: SlotId[];
   /** 铁匠重铸费用：按当前波次计算，仅掉落强化开启时有效。 */
   reforgeCost: number;
   /** 本局剩余可重铸次数。 */
@@ -415,6 +429,8 @@ export interface PauseView {
   assistText?: string;
   /** 本局生效的余烬印记说明；未启用时为空。 */
   markText?: string;
+  /** 塔防建造模式的只读装备摘要（件数、战力与塔/核心加成）；非塔防模式缺省。 */
+  towerEquipText?: string;
 }
 
 export interface EndView extends RunResult {
@@ -545,6 +561,14 @@ export interface UIActions {
   onEquipBest(): void;
   /** 背包顶部切换自动穿戴开关：关闭后拾取装备先收入背包。 */
   onToggleAutoEquip(): void;
+  /** 取消当前作品的自动穿戴覆盖值，恢复跟随作品默认。 */
+  onResetAutoEquip(): void;
+  /** 切换套装保护：开启后自动换装不会拆散已激活套装档位。 */
+  onToggleAutoEquipGuard(): void;
+  /** 循环切换自动穿戴最低稀有度阈值。 */
+  onCycleAutoEquipMinRarity(): void;
+  /** 切换指定装备部位的锁定状态。 */
+  onToggleSlotLock(slot: SlotId): void;
   onCycleAutoSalvage(): void;
   onCycleFilterRarity(): void;
   onCycleFilterSlot(): void;
@@ -640,6 +664,13 @@ interface FeedEntry {
   text: Text;
   life: number;
   maxLife: number;
+}
+
+/** 边缘掉落提示条目：非阻塞展示被保护策略拦下或史诗以上的入包掉落。 */
+interface LootNoticeEntry {
+  title: string;
+  sub: string;
+  color: number;
 }
 
 // 管理全部 PixiJS 界面：标题页、HUD、升级三选一、背包、暂停与结算。
@@ -742,6 +773,7 @@ export class GameUI {
   private tdCoreFill?: Graphics;
   private tdCoreText?: Text;
   private tdTowerText?: Text;
+  private tdEquipText?: Text;
   private tdHintText?: Text;
   // 塔防布防阶段的「开始第 1 波」按钮：仅在首波等待开始时显示。
   private towerStartBtn!: UiButton;
@@ -765,6 +797,15 @@ export class GameUI {
   private lowHpFill = 0;
   private feedLayer = new Container();
   private feed: FeedEntry[] = [];
+  // 边缘掉落提示：独立于中央播报横幅，排队逐条展示，不覆盖首领与中心公告。
+  private lootNoticeRoot = new Container();
+  private lootNoticeBg?: Graphics;
+  private lootNoticeTitle?: Text;
+  private lootNoticeSub?: Text;
+  private lootNoticeQueue: LootNoticeEntry[] = [];
+  private lootNoticeTime = 0;
+  private lootNoticeDuration = 2.8;
+  private lootNoticeActive = false;
   private announceRoot = new Container();
   private announceTitle!: ReturnType<typeof makeText>;
   private announceSub!: ReturnType<typeof makeText>;
@@ -808,6 +849,11 @@ export class GameUI {
   private coachText!: ReturnType<typeof makeText>;
   private skillKeyTexts: Array<ReturnType<typeof makeText>> = [];
   private hudBagBtn!: MiniButton;
+  // 背包待升级角标：展示可提升的未锁定部位数量，数量增加时轻微脉冲。
+  private pendingBadge?: Container;
+  private pendingBadgeText?: Text;
+  private pendingBadgeCount = 0;
+  private pendingBadgePulse = 0;
   private inventoryCloseBtn!: MiniButton;
   private inventorySubtitle!: ReturnType<typeof makeText>;
   private titleHintsRoot = new Container();
@@ -1155,7 +1201,7 @@ export class GameUI {
     panel.position.set(24, 16);
     panel.visible = false;
     const bg = new Graphics();
-    drawChamferPanel(bg, 388, 100, {
+    drawChamferPanel(bg, 388, 114, {
       cut: 14,
       fill: 0x08161a,
       fillAlpha: 0.94,
@@ -1186,11 +1232,14 @@ export class GameUI {
     this.tdCoreText = makeText('核心 0 / 0', { size: 11.5, weight: 'bold', color: COLORS.white, anchor: 0.5, stroke: 0x061012, strokeWidth: 3 });
     this.tdCoreText.position.set(232, 41);
     this.tdTowerText = makeText('防御塔 0 / 0', { size: 12, color: COLORS.bone });
-    this.tdTowerText.position.set(92, 53);
+    this.tdTowerText.position.set(92, 52);
+    // 只读装备摘要行：展示当前装备件数、战力以及换算后的塔伤与核心生命加成。
+    this.tdEquipText = makeText('', { size: 10.5, color: COLORS.gold });
+    this.tdEquipText.position.set(32, 70);
     this.tdHintText = makeText('先占住第一个弯道，再逐步升级主力塔；N 可提前开波拿奖励', { size: 10.5, color: COLORS.muted });
-    this.tdHintText.position.set(32, 76);
+    this.tdHintText.position.set(32, 90);
     setText(this.tdHintText, '先占住第一个弯道，再逐步升级主力塔；N 可提前开波拿奖励', 358);
-    panel.addChild(this.tdCoreText, this.tdTowerText, this.tdHintText);
+    panel.addChild(this.tdCoreText, this.tdTowerText, this.tdEquipText, this.tdHintText);
     hud.addChild(panel);
   }
 
@@ -1448,6 +1497,19 @@ export class GameUI {
 
     this.hudBagBtn = makeMiniButton('背包 B', 86, 32, () => this.actions.onOpenInventory(), { fontSize: 12 });
     this.hudBagBtn.view.position.set(226, 27);
+    // 背包按钮右上角的待升级角标：有可提升装备时亮起，不阻挡按钮点击。
+    const badge = new Container();
+    badge.eventMode = 'none';
+    badge.visible = false;
+    const badgeBg = new Graphics();
+    badgeBg.circle(0, 0, 9.5).fill({ color: 0xc0392b, alpha: 0.98 });
+    badgeBg.circle(0, 0, 9.5).stroke({ width: 1.6, color: COLORS.goldBright, alpha: 0.95 });
+    const badgeText = makeText('1', { size: 11, font: 'num', weight: 'bold', color: COLORS.white, anchor: 0.5 });
+    badge.addChild(badgeBg, badgeText);
+    badge.position.set(38, -12);
+    this.hudBagBtn.view.addChild(badge);
+    this.pendingBadge = badge;
+    this.pendingBadgeText = badgeText;
     this.soundBtn = makeMiniButton('音效 开', 70, 32, () => this.actions.onToggleMute(), { fontSize: 12 });
     this.soundBtn.view.position.set(306, 27);
     const pauseBtn = makeMiniButton('暂停', 62, 32, () => this.actions.onPause(), { fontSize: 12 });
@@ -1534,6 +1596,17 @@ export class GameUI {
 
     this.feedLayer.position.set(0, 96);
     hud.addChild(this.feedLayer);
+
+    // 右下角边缘掉落提示：位于播报层之下，抬高到底部操控按钮上方，不使用中央公告位置。
+    this.lootNoticeRoot.position.set(1040, 620);
+    this.lootNoticeRoot.visible = false;
+    this.lootNoticeBg = new Graphics();
+    this.lootNoticeTitle = makeText('', { size: 13.5, weight: 'bold', color: COLORS.goldBright, stroke: 0x05070f, strokeWidth: 3 });
+    this.lootNoticeTitle.position.set(24, 9);
+    this.lootNoticeSub = makeText('', { size: 11, color: COLORS.muted });
+    this.lootNoticeSub.position.set(24, 31);
+    this.lootNoticeRoot.addChild(this.lootNoticeBg, this.lootNoticeTitle, this.lootNoticeSub);
+    hud.addChild(this.lootNoticeRoot);
 
     // 中央播报横幅
     this.announceRoot.position.set(720, 196);
@@ -4175,9 +4248,15 @@ export class GameUI {
     // 重绘前先撤销未完成的拖拽，避免幽灵引用被销毁后仍被指针事件访问。
     this.cancelInventoryDrag();
     this.inventorySlotRects = [];
-    this.inventorySubtitle.text = view.autoEquipEnabled
-      ? '自动穿戴已开启：拾取更高战力装备会自动换上；也可拖拽穿戴、对比或手动更换。'
-      : '自动穿戴已关闭：拾取装备先收入背包；可拖拽或按 Enter 手动穿戴，或按 F 一键最优。';
+    // 副标题同时说明自动穿戴开关来源、套装保护与最低稀有度阈值，方便确认当前策略。
+    const overrideText = view.autoEquipOverride === null
+      ? `跟随默认(${view.autoEquipDefault ? '开' : '关'})`
+      : `玩家覆盖(${view.autoEquipOverride ? '开' : '关'})`;
+    setText(
+      this.inventorySubtitle,
+      `${view.autoEquipEnabled ? '自动穿戴开启' : '自动穿戴关闭'} · ${overrideText} · 套装保护${view.autoEquipGuardSet ? '开' : '关'} · 最低稀有度 ${view.autoEquipMinRarityLabel} · 拖拽/Enter 手动穿戴`,
+      560,
+    );
     const body = this.inventoryBody;
     body.removeChildren().forEach((child) => child.destroy({ children: true }));
 
@@ -4194,13 +4273,14 @@ export class GameUI {
     statsMeta.position.set(statsX + 284, statsY + 16);
     body.addChild(statsTitle, statsMeta);
     const lineG = new Graphics();
+    // 紧凑 34px 行距为底部三行策略按钮留出空间，避免按钮越出属性列边界。
     STAT_ORDER.forEach((key, index) => {
-      const y = statsY + 46 + index * 38;
+      const y = statsY + 44 + index * 34;
       const label = makeText(STAT_META[key].label, { size: 13.5, color: COLORS.muted });
       label.position.set(statsX + 18, y);
       const value = makeText(formatPlayerStat(key, view.stats), { size: 14.5, color: COLORS.bone, weight: 'bold', anchor: [1, 0] });
       value.position.set(statsX + 282, y - 1);
-      lineG.moveTo(statsX + 18, y + 28).lineTo(statsX + 282, y + 28).stroke({ width: 1, color: COLORS.line, alpha: 0.5 });
+      lineG.moveTo(statsX + 18, y + 22).lineTo(statsX + 282, y + 22).stroke({ width: 1, color: COLORS.line, alpha: 0.5 });
       body.addChild(label, value);
     });
     body.addChild(lineG);
@@ -4208,24 +4288,33 @@ export class GameUI {
     const autoLabel = view.autoSalvageBelow < 0 ? '关闭' : `≤${rarityLabel(view.autoSalvageBelow, this.config)}`;
     const filterRarityText = view.filterRarity < 0 ? '全部' : `≥${rarityLabel(view.filterRarity, this.config)}`;
     const filterSlotText = view.filterSlot === 'all' ? '全部' : this.slotInfo(view.filterSlot).label;
-    const autoBtn = makeMiniButton(`分解:${autoLabel}`, 94, 24, () => this.actions.onCycleAutoSalvage(), { fontSize: 10 });
-    autoBtn.view.position.set(statsX + 54, statsY + 506);
+    // 第一行：自动穿戴开关、恢复跟随作品默认、套装保护；三个按钮均收在属性列 300px 宽度内。
+    const autoEquipBtn = makeMiniButton(`自动穿戴:${view.autoEquipEnabled ? '开' : '关'}`, 96, 24, () => this.actions.onToggleAutoEquip(), { fontSize: 10 });
+    autoEquipBtn.view.position.set(statsX + 56, statsY + 424);
+    const followDefault = view.autoEquipOverride === null;
+    const resetBtn = makeMiniButton(followDefault ? '已跟随默认' : '跟随默认', 72, 24, () => this.actions.onResetAutoEquip(), { fontSize: 10, disabled: followDefault, active: followDefault });
+    resetBtn.view.position.set(statsX + 144, statsY + 424);
+    const guardBtn = makeMiniButton(`套装保护:${view.autoEquipGuardSet ? '开' : '关'}`, 112, 24, () => this.actions.onToggleAutoEquipGuard(), { fontSize: 10, active: view.autoEquipGuardSet });
+    guardBtn.view.position.set(statsX + 240, statsY + 424);
+    // 第二行：自动分解、稀有度筛选与部位筛选。
+    const autoBtn = makeMiniButton(`分解:${autoLabel}`, 92, 24, () => this.actions.onCycleAutoSalvage(), { fontSize: 10 });
+    autoBtn.view.position.set(statsX + 54, statsY + 458);
     const rarityFilterBtn = makeMiniButton(`稀有:${filterRarityText}`, 92, 24, () => this.actions.onCycleFilterRarity(), { fontSize: 10 });
-    rarityFilterBtn.view.position.set(statsX + 153, statsY + 506);
+    rarityFilterBtn.view.position.set(statsX + 150, statsY + 458);
     const slotFilterBtn = makeMiniButton(`部位:${filterSlotText}`, 92, 24, () => this.actions.onCycleFilterSlot(), { fontSize: 10 });
-    slotFilterBtn.view.position.set(statsX + 249, statsY + 506);
-    body.addChild(autoBtn.view, rarityFilterBtn.view, slotFilterBtn.view);
-    // 自动穿戴开关与定向套装并列放在属性列底部；未启用定向套装时居中显示。
-    const autoEquipBtn = makeMiniButton(`自动穿戴:${view.autoEquipEnabled ? '开' : '关'}`, view.targetFarmEnabled ? 100 : 130, 24, () => this.actions.onToggleAutoEquip(), { fontSize: 10 });
+    slotFilterBtn.view.position.set(statsX + 246, statsY + 458);
+    // 第三行：自动穿戴最低稀有度阈值；启用定向套装时与定向套装切换并列。
+    const minRarityBtn = makeMiniButton(`自动穿≥${view.autoEquipMinRarityLabel}`, view.targetFarmEnabled ? 108 : 132, 24, () => this.actions.onCycleAutoEquipMinRarity(), { fontSize: 10, active: view.autoEquipMinRarity >= 0 });
     if (view.targetFarmEnabled) {
-      const targetBtn = makeMiniButton(`定向套装:${view.targetSetLabel}  T`, 164, 24, () => this.actions.onCycleTargetSet(), { fontSize: 10 });
-      targetBtn.view.position.set(statsX + 96, statsY + 476);
-      autoEquipBtn.view.position.set(statsX + 234, statsY + 476);
-      body.addChild(targetBtn.view, autoEquipBtn.view);
+      const targetBtn = makeMiniButton(`定向套装:${view.targetSetLabel}  T`, 172, 24, () => this.actions.onCycleTargetSet(), { fontSize: 10 });
+      targetBtn.view.position.set(statsX + 94, statsY + 492);
+      minRarityBtn.view.position.set(statsX + 238, statsY + 492);
+      body.addChild(targetBtn.view, minRarityBtn.view);
     } else {
-      autoEquipBtn.view.position.set(statsX + 150, statsY + 476);
-      body.addChild(autoEquipBtn.view);
+      minRarityBtn.view.position.set(statsX + 150, statsY + 492);
+      body.addChild(minRarityBtn.view);
     }
+    body.addChild(autoEquipBtn.view, resetBtn.view, guardBtn.view, autoBtn.view, rarityFilterBtn.view, slotFilterBtn.view);
 
     // 中列：当前装备
     const eqX = 344;
@@ -4270,13 +4359,23 @@ export class GameUI {
       const slotText = makeText(`${slotMeta.label}${item ? ` · Lv.${item.level}` : ''}`, { size: 10, color: COLORS.muted });
       slotText.position.set(58, 6);
       card.addChild(slotText);
+      // 部位锁定按钮：位于卡片右上角，锁定后自动穿戴不会替换该部位。
+      const locked = view.lockedSlots.includes(slot);
+      const lockBtn = makeMiniButton(locked ? '已锁' : '锁定', 42, 22, () => this.actions.onToggleSlotLock(slot), {
+        fontSize: 10,
+        active: locked,
+        color: locked ? COLORS.goldBright : COLORS.muted,
+      });
+      lockBtn.view.position.set(310, 19);
+      card.addChild(lockBtn.view);
       const scoreText = item ? makeText(`战力 ${item.score}`, { size: 11, color: COLORS.gold, anchor: [1, 0] }) : null;
       const nameText = makeText('', { size: 15, font: 'display', color: item ? rarityColor : COLORS.dim, weight: 'bold' });
-      setText(nameText, item ? item.name : '未装备', scoreText ? 322 - 58 - scoreText.width - 8 : 264);
+      // 名称右侧为战力与锁定按钮留出空间，超长装备名自动截断。
+      setText(nameText, item ? item.name : '未装备', scoreText ? 284 - 58 - scoreText.width - 8 : 226);
       nameText.position.set(58, 20);
       card.addChild(nameText);
       if (item && scoreText) {
-        scoreText.position.set(322, 10);
+        scoreText.position.set(284, 10);
         const summary = makeText('', { size: 11, color: COLORS.bone });
         setText(summary, itemSummary(item, 2), 252);
         summary.alpha = 0.85;
@@ -4816,7 +4915,8 @@ export class GameUI {
       );
       setText(this.pauseStats[0], `第 ${view.wave} / ${this.config.waves.length} 波`);
     }
-    // 词缀与评级说明行仅挑战模式显示，其余玩法在切换至此状态时隐藏；余烬援助生效时与挑战说明并列展示。
+    // 词缀与评级说明行仅挑战模式显示，其余玩法在切换至此状态时隐藏；塔防装备摘要与挑战提示一样放在前面，避免长文本尾部被截断。
+    if (view.towerEquipText) pauseInfoParts.push(view.towerEquipText);
     if (view.assistText) pauseInfoParts.push(view.assistText);
     if (view.markText) pauseInfoParts.push(view.markText);
     setText(this.pauseModifiersText, pauseInfoParts.join('  ·  '), 500);
@@ -5125,9 +5225,78 @@ export class GameUI {
     }
   }
 
+  // 在右下角边缘显示一条非阻塞掉落提示；多条依次排队展示，不占用中央播报横幅。
+  showLootNotice(title: string, sub: string, color: number): void {
+    this.lootNoticeQueue.push({ title, sub, color });
+    // 队列最多保留 3 条，连续掉落时丢弃最早的提示，避免提示长期滞留。
+    if (this.lootNoticeQueue.length > 3) this.lootNoticeQueue.splice(0, this.lootNoticeQueue.length - 3);
+    if (!this.lootNoticeActive) this.advanceLootNotice();
+  }
+
+  // 从队列取出下一条掉落提示并刷新文字与主题色；队列为空时隐藏提示层。
+  private advanceLootNotice(): void {
+    const next = this.lootNoticeQueue.shift();
+    if (!next) {
+      this.lootNoticeActive = false;
+      this.lootNoticeRoot.visible = false;
+      return;
+    }
+    this.lootNoticeActive = true;
+    this.lootNoticeTime = 0;
+    this.lootNoticeRoot.visible = true;
+    this.lootNoticeRoot.alpha = this.reducedMotion ? 1 : 0;
+    this.redrawLootNoticeBg(next.color);
+    if (this.lootNoticeTitle) {
+      this.lootNoticeTitle.style.fill = hex(next.color);
+      setText(this.lootNoticeTitle, next.title, 336);
+    }
+    if (this.lootNoticeSub) setText(this.lootNoticeSub, next.sub, 336);
+  }
+
+  // 按掉落稀有度色重绘边缘提示底板：切角面板、左侧色条与右上角菱形标记。
+  private redrawLootNoticeBg(color: number): void {
+    const g = this.lootNoticeBg;
+    if (!g) return;
+    g.clear();
+    drawChamferPanel(g, 376, 58, {
+      cut: 10,
+      fill: 0x0b1222,
+      fillAlpha: 0.94,
+      line: color,
+      lineAlpha: 0.75,
+      accent: color,
+      accentAlpha: 0.95,
+      innerLine: true,
+    });
+    g.roundRect(10, 12, 4, 34, 2).fill({ color, alpha: 0.95 });
+    g.poly([354, 10, 359, 15, 354, 20, 349, 15]).fill({ color, alpha: 0.9 });
+  }
+
+  // 刷新背包待升级角标：数量大于 0 时显示并限制为 9+，数量增加时触发一次脉冲。
+  private updatePendingBadge(count: number): void {
+    const badge = this.pendingBadge;
+    const text = this.pendingBadgeText;
+    if (!badge || !text) return;
+    const visible = count > 0;
+    if (visible) setText(text, count > 9 ? '9+' : String(count));
+    if (visible && count > this.pendingBadgeCount) this.pendingBadgePulse = 1;
+    this.pendingBadgeCount = count;
+    badge.visible = visible;
+  }
+
   // 清空播报、掉落消息与临时界面状态，准备开始新一局。
   clearTransient(): void {
     this.announceRoot.visible = false;
+    // 边缘掉落提示与待升级角标随新局一并复位。
+    this.lootNoticeQueue = [];
+    this.lootNoticeActive = false;
+    this.lootNoticeRoot.visible = false;
+    if (this.pendingBadge) {
+      this.pendingBadge.visible = false;
+      this.pendingBadge.scale.set(1);
+    }
+    this.pendingBadgeCount = 0;
+    this.pendingBadgePulse = 0;
     for (const entry of this.feed) entry.text.destroy();
     this.feed = [];
     this.feedLayer.removeChildren();
@@ -5177,6 +5346,7 @@ export class GameUI {
     if (this.playerPanel) this.playerPanel.visible = !towerMode;
     if (this.skillBar) this.skillBar.visible = !towerMode;
     if (this.hudBagBtn) this.hudBagBtn.view.visible = !towerMode;
+    this.updatePendingBadge(towerMode ? 0 : Math.max(0, state.pendingUpgrades ?? 0));
     this.towerPanel.visible = towerMode;
     // 玩法状态条按需显示：有状态数据且非塔防模式时展示，并把恩赐条下移避免重叠。
     const meter = state.modeMeter;
@@ -5219,7 +5389,7 @@ export class GameUI {
         }
       }
     }
-    if (this.buffStrip) this.buffStrip.position.set(36, showMeter ? (hasExtra ? 190 : 166) : 126);
+    if (this.buffStrip) this.buffStrip.position.set(36, towerMode ? 138 : showMeter ? (hasExtra ? 190 : 166) : 126);
     if (towerMode) {
       const info = state.towerHud;
       if (info) {
@@ -5233,6 +5403,7 @@ export class GameUI {
             : `防御塔 ${info.towers} / ${info.spots} · 金币 ${Math.round(info.gold ?? state.gold)} · 第 ${state.wave} / ${state.totalWaves} 波 · 残余 ${state.remaining}`;
           setText(this.tdTowerText, towerLine);
         }
+        if (this.tdEquipText) setText(this.tdEquipText, info.equipText ?? '', 358);
         if (this.tdHintText) {
           const hintLine = waiting
             ? '布防阶段 · 点「开始第 1 波」或按 Enter · Q/E 号令'
@@ -5241,6 +5412,7 @@ export class GameUI {
         }
         this.towerStartBtn.view.visible = waiting;
       } else {
+        if (this.tdEquipText) setText(this.tdEquipText, '');
         this.towerStartBtn.view.visible = false;
       }
     } else {
@@ -5421,6 +5593,32 @@ export class GameUI {
         this.announceRoot.y = 196 - 10 * clamp(t / 0.34, 0, 1);
       }
       if (t >= this.announceDuration) this.announceRoot.visible = false;
+    }
+
+    // 边缘掉落提示：滑入淡出并在停留结束后自动展示队列中的下一条。
+    if (this.lootNoticeActive) {
+      this.lootNoticeTime += dt;
+      const t = this.lootNoticeTime;
+      const fadeOut = clamp((this.lootNoticeDuration - t) / 0.35, 0, 1);
+      if (this.reducedMotion) {
+        this.lootNoticeRoot.alpha = Math.min(1, fadeOut);
+        this.lootNoticeRoot.x = 1040;
+      } else {
+        const fadeIn = clamp(t / 0.22, 0, 1);
+        const ease = 1 - (1 - fadeIn) * (1 - fadeIn);
+        this.lootNoticeRoot.alpha = Math.min(1, fadeOut) * fadeIn;
+        this.lootNoticeRoot.x = 1040 + 26 * (1 - ease);
+      }
+      if (t >= this.lootNoticeDuration) this.advanceLootNotice();
+    }
+    // 待升级角标：数量增加后的脉冲放大逐渐回落，减少动效开启时保持静止。
+    if (this.pendingBadge && this.pendingBadge.visible) {
+      if (this.pendingBadgePulse > 0 && !this.reducedMotion) {
+        this.pendingBadgePulse = Math.max(0, this.pendingBadgePulse - dt * 2.6);
+        this.pendingBadge.scale.set(1 + 0.38 * this.pendingBadgePulse);
+      } else {
+        this.pendingBadge.scale.set(1);
+      }
     }
 
     for (let index = this.feed.length - 1; index >= 0; index -= 1) {

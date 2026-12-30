@@ -1,4 +1,4 @@
-import { Container, Graphics, Text, TextStyle } from 'pixi.js';
+import { Container, FillGradient, Graphics, Text, TextStyle } from 'pixi.js';
 import type { GameConfig } from './types.ts';
 import { COLORS, FONT, H, W, mixColor } from './config.ts';
 import { resolveAudioTemplateId } from './audio.ts';
@@ -69,6 +69,49 @@ const TAU = Math.PI * 2;
 // 将数字色值转为 TextStyle 使用的 CSS 十六进制字符串。
 function hexColor(color: number): string {
   return `#${(color >>> 0).toString(16).padStart(6, '0')}`;
+}
+
+// 将数字色值与透明度转为带 alpha 的 CSS 十六进制串，供渐变停靠点使用。
+function hexColorAlpha(color: number, alpha: number): string {
+  const a = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+  return `#${(color >>> 0).toString(16).padStart(6, '0')}${a.toString(16).padStart(2, '0')}`;
+}
+
+// 创建径向渐变填充：按 [偏移, 颜色, 透明度] 停靠点由中心向外衰减，outerRadius 控制渐变覆盖范围。
+function makeRadialFill(stops: Array<[number, number, number]>, outerRadius = 0.5, textureSize = 128): FillGradient {
+  return new FillGradient({
+    type: 'radial',
+    center: { x: 0.5, y: 0.5 },
+    innerRadius: 0,
+    outerRadius,
+    textureSpace: 'local',
+    textureSize,
+    colorStops: stops.map(([offset, color, alpha]) => ({ offset, color: hexColorAlpha(color, alpha) })),
+  });
+}
+
+// 创建纵向线性渐变填充：按 [偏移, 颜色, 透明度] 停靠点自上而下过渡。
+function makeVerticalFill(stops: Array<[number, number, number]>, textureSize = 128): FillGradient {
+  return new FillGradient({
+    type: 'linear',
+    start: { x: 0, y: 0 },
+    end: { x: 0, y: 1 },
+    textureSpace: 'local',
+    textureSize,
+    colorStops: stops.map(([offset, color, alpha]) => ({ offset, color: hexColorAlpha(color, alpha) })),
+  });
+}
+
+// 创建横向线性渐变填充：按 [偏移, 颜色, 透明度] 停靠点自左向右过渡。
+function makeHorizontalFill(stops: Array<[number, number, number]>, textureSize = 128): FillGradient {
+  return new FillGradient({
+    type: 'linear',
+    start: { x: 0, y: 0 },
+    end: { x: 1, y: 0 },
+    textureSpace: 'local',
+    textureSize,
+    colorStops: stops.map(([offset, color, alpha]) => ({ offset, color: hexColorAlpha(color, alpha) })),
+  });
 }
 
 // 生成可复现的伪随机数，供星点、云纹与粒子分布使用。
@@ -175,25 +218,52 @@ function hexPoints(cx: number, cy: number, radius: number, rotation = Math.PI / 
   return pts;
 }
 
-// 用多层半透明同心椭圆模拟柔光，不依赖纹理或滤镜。
+// 用径向渐变与多层光核模拟柔光：外层扩散衰减、中层暖核与外缘柔环叠加，不依赖纹理或滤镜。
 function makeGlow(rx: number, ry: number, color: number, strength = 0.35, layers = 5): Graphics {
   const g = new Graphics();
-  for (let i = 0; i < layers; i += 1) {
-    const t = i / Math.max(1, layers - 1);
-    const k = 1 - t * 0.68;
-    g.ellipse(0, 0, rx * k, ry * k).fill({ color, alpha: strength * (0.14 + t * 0.18) });
+  const hot = mixColor(color, 0xffffff, 0.34);
+  const rim = mixColor(color, 0xffffff, 0.55);
+  const count = Math.max(2, Math.round(layers));
+  // 外层扩散光：从中心按幂次平滑衰减到透明，layers 控制衰减曲线分段数
+  const outerStops: Array<[number, number, number]> = [];
+  for (let i = 0; i < count; i += 1) {
+    const t = i / (count - 1);
+    outerStops.push([t, color, strength * 0.66 * (1 - t) ** 2.1]);
   }
+  g.ellipse(0, 0, rx, ry).fill(makeRadialFill(outerStops, 0.5, 96));
+  // 中层暖核：范围约六成、色调更亮，让光晕有中心到边缘的层次
+  g.ellipse(0, 0, rx * 0.6, ry * 0.6).fill(makeRadialFill([
+    [0, hot, strength * 0.42],
+    [0.5, color, strength * 0.18],
+    [1, color, 0],
+  ], 0.5, 64));
+  // 外缘柔环：极淡的一圈高光收边，避免光晕边界发散
+  g.ellipse(0, 0, rx * 0.98, ry * 0.98).stroke({ width: Math.max(1.2, Math.min(rx, ry) * 0.018), color: rim, alpha: strength * 0.16 });
   return g;
 }
 
-// 创建单个发光微粒（圆形或菱形），位置由调用方或动画驱动。
+// 创建单个发光微粒（圆形或菱形），带外圈柔光、内描边高光与反光点，位置由调用方或动画驱动。
 function makeMote(color: number, radius: number, alpha = 1, diamond = false): Graphics {
   const g = new Graphics();
+  const r = radius;
+  const hot = mixColor(color, 0xffffff, 0.55);
+  // 外圈柔光：小尺寸径向渐变，给微粒一层扩散光晕
+  g.circle(0, 0, r * 2.3).fill(makeRadialFill([
+    [0, color, alpha * 0.34],
+    [0.5, color, alpha * 0.12],
+    [1, color, 0],
+  ], 0.5, 32));
   if (diamond) {
-    g.poly([0, -radius * 1.7, radius, 0, 0, radius * 1.7, -radius, 0]).fill({ color, alpha });
+    const body: Pt[] = [[0, -r * 1.8], [r * 1.05, 0], [0, r * 1.8], [-r * 1.05, 0]];
+    g.poly(flatten(body)).fill({ color, alpha: alpha * 0.95 });
+    g.poly(flatten(body)).stroke({ width: Math.max(0.9, r * 0.2), color: hot, alpha: alpha * 0.72, join: 'round' });
+    g.poly([0, -r * 0.86, r * 0.46, 0, 0, r * 0.86, -r * 0.46, 0]).fill({ color: 0xffffff, alpha: alpha * 0.58 });
+    g.circle(0, 0, r * 0.22).fill({ color: 0xffffff, alpha: alpha * 0.9 });
   } else {
-    g.circle(0, 0, radius).fill({ color, alpha: alpha * 0.95 });
-    g.circle(0, -radius * 0.3, radius * 0.45).fill({ color: 0xffffff, alpha: alpha * 0.45 });
+    g.circle(0, 0, r).fill({ color, alpha: alpha * 0.95 });
+    g.circle(0, 0, r * 0.94).stroke({ width: Math.max(0.8, r * 0.26), color: hot, alpha: alpha * 0.62 });
+    g.circle(-r * 0.28, -r * 0.32, r * 0.44).fill({ color: 0xffffff, alpha: alpha * 0.58 });
+    g.circle(r * 0.36, r * 0.38, r * 0.2).fill({ color: 0xffffff, alpha: alpha * 0.3 });
   }
   return g;
 }
@@ -234,7 +304,7 @@ function sceneText(
   return text;
 }
 
-// 在全屏范围撒入星点/尘埃，alpha 始终压在 0.16 以下以免干扰标题文字。
+// 在全屏范围撒入星点/尘埃，alpha 始终压在 0.16 以下以免干扰标题文字；间隔星点附带十字星芒。
 function addStarDust(
   g: Graphics,
   count: number,
@@ -251,28 +321,91 @@ function addStarDust(
   for (let i = 0; i < count; i += 1) {
     const x = x0 + rnd() * (x1 - x0);
     const y = y0 + rnd() * (y1 - y0);
-    g.circle(x, y, 0.6 + rnd() * maxRadius).fill({ color, alpha: alpha * (0.35 + rnd() * 0.65) });
+    const r = 0.6 + rnd() * maxRadius;
+    const a = alpha * (0.35 + rnd() * 0.65);
+    g.circle(x, y, r).fill({ color, alpha: a });
+    // 少数较亮的星点补一枚十字星芒与外环，让星尘出现大小与虚实层次
+    if (i % 9 === 0) {
+      const glint = r * 3.4;
+      g.moveTo(x - glint, y).lineTo(x + glint, y).stroke({ width: 0.9, color: 0xffffff, alpha: a * 0.6, cap: 'round' });
+      g.moveTo(x, y - glint).lineTo(x, y + glint).stroke({ width: 0.9, color: 0xffffff, alpha: a * 0.6, cap: 'round' });
+      g.circle(x, y, r * 2.2).stroke({ width: 0.8, color, alpha: a * 0.45 });
+    }
   }
 }
 
-// 建立全屏暗色基底，按各模板场景色轻微染色。
+// 建立全屏暗色基底：纵向渐变天幕、上下柔光、细微纹理与四周暗角，按各模板场景色轻微染色。
 function createBackdropBase(tint: number, depth = 0.14): Graphics {
   const g = new Graphics();
-  g.rect(0, 0, W, H).fill(mixColor(COLORS.void, tint, depth));
+  const base = mixColor(COLORS.void, tint, depth);
+  const lifted = mixColor(base, mixColor(tint, 0xffffff, 0.16), 0.14);
+  const mid = mixColor(base, tint, 0.06);
+  const deep = mixColor(base, 0x000000, 0.6);
+  // 纵向渐变天幕：顶部受光略亮，中段回到主色，底部沉入深曜石
+  g.rect(0, 0, W, H).fill(makeVerticalFill([
+    [0, lifted, 1],
+    [0.34, mid, 1],
+    [0.7, base, 1],
+    [1, deep, 1],
+  ], 256));
+  // 顶部大气辉光：宽幅椭圆径向渐变，给天幕一层模板色温
+  g.ellipse(W / 2, 26, W * 0.62, 300).fill(makeRadialFill([
+    [0, mixColor(tint, 0xffffff, 0.12), 0.2],
+    [0.5, tint, 0.08],
+    [1, tint, 0],
+  ], 0.5, 128));
+  // 地平线余晖：底部中央的柔和反光，托起前景剪影与地面
+  g.ellipse(W / 2, H + 48, W * 0.58, 230).fill(makeRadialFill([
+    [0, mixColor(tint, 0xffffff, 0.12), 0.14],
+    [0.55, tint, 0.06],
+    [1, tint, 0],
+  ], 0.5, 128));
+  // 细微纹理：极淡的斜向刻线与细颗粒，避免大面积纯色发闷
+  const rnd = seeded(9041);
+  const hatch = mixColor(tint, 0xffffff, 0.3);
+  for (let i = 0; i < 30; i += 1) {
+    const x = -520 + i * 70;
+    g.moveTo(x, H).lineTo(x + 520, 0).stroke({ width: 1, color: hatch, alpha: 0.016 + rnd() * 0.012 });
+  }
+  for (let i = 0; i < 140; i += 1) {
+    g.circle(rnd() * W, rnd() * H, 0.5 + rnd() * 0.9).fill({ color: hatch, alpha: 0.02 + rnd() * 0.03 });
+  }
+  // 四周暗角：径向渐变从画面中心透明过渡到四角深黑
+  g.rect(0, 0, W, H).fill(makeRadialFill([
+    [0, 0x000000, 0],
+    [0.45, 0x000000, 0.08],
+    [0.8, 0x000000, 0.32],
+    [1, 0x000000, 0.56],
+  ], 0.74, 128));
   return g;
 }
 
-// 在文字块背后叠加羽化暗斑，保证场景纹理退到文字之后仍清晰可读。
+// 在文字块背后叠加羽化暗斑，使用径向渐变分层过渡，保证场景纹理退到文字之后仍清晰可读。
 function addTextShade(parent: Container, align: TitleLayout['align']): void {
   const cx = align === 'left' ? 320 : align === 'center' ? 720 : 1060;
   const rx = align === 'left' ? 500 : align === 'center' ? 430 : 440;
   const g = new Graphics();
-  const color = mixColor(COLORS.void, 0x000000, 0.55);
-  for (let i = 0; i < 6; i += 1) {
-    const t = i / 5;
-    const k = 1 - t * 0.56;
-    g.ellipse(cx, 425, rx * k, 450 * k).fill({ color, alpha: 0.055 + t * 0.035 });
-  }
+  const ink = mixColor(COLORS.void, 0x000000, 0.6);
+  const cool = mixColor(COLORS.ink, 0x000000, 0.25);
+  // 外层宽幅暗幕：略偏藏青，向外平滑渐隐
+  g.ellipse(cx, 420, rx * 1.12, 468).fill(makeRadialFill([
+    [0, cool, 0.26],
+    [0.42, cool, 0.19],
+    [0.74, cool, 0.085],
+    [1, cool, 0],
+  ], 0.5, 128));
+  // 内层核心暗斑：更紧更黑，压住标题背后的亮纹理
+  g.ellipse(cx, 402, rx * 0.74, 372).fill(makeRadialFill([
+    [0, ink, 0.19],
+    [0.5, ink, 0.11],
+    [1, ink, 0],
+  ], 0.5, 96));
+  // 底部延伸暗带：托住特征列表与按钮区
+  g.ellipse(cx, 600, rx * 0.9, 190).fill(makeRadialFill([
+    [0, ink, 0.12],
+    [0.6, ink, 0.06],
+    [1, ink, 0],
+  ], 0.5, 96));
   parent.addChild(g);
 }
 
@@ -328,21 +461,53 @@ function spreadPhase(index: number, count: number, offset = 0.08, span = 0.84): 
   return offset + ((index + 0.5) / count) * span;
 }
 
-// 绘制一顶五尖王冠（cx 为中心，baseY 为底边）。
+// 绘制一顶五尖王冠（cx 为中心，baseY 为底边），加入柔光、内嵌暗面、高光描边与宝石反光。
 function drawCrown(g: Graphics, cx: number, baseY: number, width: number, height: number, color: number, gem: number): void {
   const hw = width / 2;
-  g.poly([
-    cx - hw, baseY - height * 0.34, cx - hw, baseY - height * 0.9, cx - hw * 0.55, baseY - height * 0.48,
-    cx, baseY - height, cx + hw * 0.55, baseY - height * 0.48, cx + hw, baseY - height * 0.9, cx + hw, baseY - height * 0.34,
-  ]).fill(color);
+  const bright = mixColor(color, 0xffffff, 0.55);
+  const dark = mixColor(color, 0x000000, 0.4);
+  const crownPts: Pt[] = [
+    [cx - hw, baseY - height * 0.34], [cx - hw, baseY - height * 0.9], [cx - hw * 0.55, baseY - height * 0.48],
+    [cx, baseY - height], [cx + hw * 0.55, baseY - height * 0.48], [cx + hw, baseY - height * 0.9], [cx + hw, baseY - height * 0.34],
+  ];
+  // 冠后柔光：给王冠一层淡淡的光晕
+  g.circle(cx, baseY - height * 0.5, width * 0.66).fill(makeRadialFill([
+    [0, color, 0.2],
+    [0.6, color, 0.07],
+    [1, color, 0],
+  ], 0.5, 48));
+  // 冠身主形、内嵌暗面与高光描边
+  g.poly(flatten(crownPts)).fill(color);
+  const innerPts = crownPts.map(([x, y]) => [cx + (x - cx) * 0.82, baseY - height * 0.34 - (baseY - height * 0.34 - y) * 0.82] as Pt);
+  g.poly(flatten(innerPts)).fill({ color: dark, alpha: 0.38 });
+  tracePolyline(g, crownPts.slice(1, 6));
+  g.stroke({ width: Math.max(1.4, height * 0.035), color: bright, alpha: 0.75, cap: 'round', join: 'round' });
+  // 底环：主带、上沿受光与下沿暗边
   g.roundRect(cx - hw * 1.05, baseY - height * 0.4, width * 1.1, height * 0.2, 2).fill({ color, alpha: 0.95 });
-  g.circle(cx - hw * 0.58, baseY - height * 0.18, Math.max(2, height * 0.09)).fill(gem);
-  g.circle(cx, baseY - height * 0.18, Math.max(2.4, height * 0.11)).fill(gem);
-  g.circle(cx + hw * 0.58, baseY - height * 0.18, Math.max(2, height * 0.09)).fill(gem);
-  for (const tipX of [cx - hw, cx, cx + hw]) g.circle(tipX, baseY - height * (tipX === cx ? 0.96 : 0.86), Math.max(2, height * 0.07)).fill(gem);
+  g.roundRect(cx - hw * 1.05, baseY - height * 0.4, width * 1.1, height * 0.07, 2).fill({ color: bright, alpha: 0.55 });
+  g.roundRect(cx - hw * 1.05, baseY - height * 0.27, width * 1.1, height * 0.07, 2).fill({ color: dark, alpha: 0.45 });
+  // 宝石：外晕、主石、暗边与高光点
+  for (const [gx, gy, gr] of [
+    [cx - hw * 0.58, baseY - height * 0.18, Math.max(2, height * 0.09)],
+    [cx, baseY - height * 0.18, Math.max(2.4, height * 0.11)],
+    [cx + hw * 0.58, baseY - height * 0.18, Math.max(2, height * 0.09)],
+  ] as Array<[number, number, number]>) {
+    g.circle(gx, gy, gr * 2).fill({ color: gem, alpha: 0.22 });
+    g.circle(gx, gy, gr).fill(gem);
+    g.circle(gx, gy, gr).stroke({ width: Math.max(0.8, gr * 0.28), color: mixColor(gem, 0x000000, 0.35), alpha: 0.7 });
+    g.circle(gx - gr * 0.3, gy - gr * 0.3, gr * 0.32).fill({ color: 0xffffff, alpha: 0.6 });
+  }
+  // 冠尖宝珠：外晕、宝珠本体与高光点
+  for (const tipX of [cx - hw, cx, cx + hw]) {
+    const tipY = baseY - height * (tipX === cx ? 0.96 : 0.86);
+    const tr = Math.max(2, height * 0.07);
+    g.circle(tipX, tipY, tr * 1.6).fill({ color: gem, alpha: 0.2 });
+    g.circle(tipX, tipY, tr).fill(gem);
+    g.circle(tipX - tr * 0.3, tipY - tr * 0.3, tr * 0.36).fill({ color: 0xffffff, alpha: 0.65 });
+  }
 }
 
-// 沿两点之间绘制交替朝向的锁链环。
+// 沿两点之间绘制交替朝向的锁链环，每节带暗色外扩边、金属主体与高光内描边。
 function drawChain(g: Graphics, x1: number, y1: number, x2: number, y2: number, linkLen: number, color: number, alpha = 0.8, width = 2.4): void {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -350,6 +515,8 @@ function drawChain(g: Graphics, x1: number, y1: number, x2: number, y2: number, 
   if (length < 1) return;
   const angle = Math.atan2(dy, dx);
   const count = Math.max(1, Math.round(length / linkLen));
+  const bright = mixColor(color, 0xffffff, 0.5);
+  const dark = mixColor(color, 0x000000, 0.45);
   for (let i = 0; i < count; i += 1) {
     const t = (i + 0.5) / count;
     const cx = x1 + dx * t;
@@ -363,16 +530,42 @@ function drawChain(g: Graphics, x1: number, y1: number, x2: number, y2: number, 
     const pts: Pt[] = [
       [-halfL, -halfW], [halfL, -halfW], [halfL, halfW], [-halfL, halfW],
     ].map(([u, v]) => [cx + u * cos - v * sin, cy + u * sin + v * cos] as Pt);
+    // 暗色外扩边做体积，主体描边后叠一条高光内描边
+    g.poly(flatten(pts)).stroke({ width: width + 1.6, color: dark, alpha: alpha * 0.5, join: 'round' });
     g.poly(flatten(pts)).stroke({ width, color, alpha, join: 'round' });
+    g.poly(flatten(pts)).stroke({ width: Math.max(0.8, width * 0.34), color: bright, alpha: alpha * 0.5, join: 'round' });
+    // 上侧短高光线，模拟链环受光面的反光
+    const hu = halfL * 0.56;
+    const hv = -halfW * 0.6;
+    g.moveTo(cx + -hu * cos - hv * sin, cy + -hu * sin + hv * cos)
+      .lineTo(cx + hu * cos - hv * sin, cy + hu * sin + hv * cos)
+      .stroke({ width: Math.max(0.8, width * 0.34), color: bright, alpha: alpha * 0.6, cap: 'round' });
   }
 }
 
-// 准星徽记（用于悬赏令周围），返回以中心为原点的容器。
+// 准星徽记（用于悬赏令周围），加入外圈柔光、虚线外环与四向箭头刻度，返回以中心为原点的容器。
 function makeCrosshair(radius: number, color: number): Container {
   const c = new Container();
+  const bright = mixColor(color, 0xffffff, 0.55);
+  // 外圈柔光：径向渐变光晕，让准星从背景中浮起来
+  const halo = new Graphics();
+  halo.circle(0, 0, radius * 1.6).fill(makeRadialFill([
+    [0, color, 0.18],
+    [0.55, color, 0.06],
+    [1, color, 0],
+  ], 0.5, 64));
+  c.addChild(halo);
   const g = new Graphics();
   g.circle(0, 0, radius).stroke({ width: 2, color, alpha: 0.72 });
-  g.circle(0, 0, radius * 0.62).stroke({ width: 1.2, color, alpha: 0.42 });
+  g.circle(0, 0, radius * 0.62).stroke({ width: 1.2, color, alpha: 0.46 });
+  g.circle(0, 0, radius * 0.62).stroke({ width: 0.8, color: bright, alpha: 0.2 });
+  // 外扩虚线环：四段弧线补足精密瞄准镜式的层次
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * TAU + Math.PI / 4;
+    g.moveTo(Math.cos(a) * radius * 1.14, Math.sin(a) * radius * 1.14)
+      .arc(0, 0, radius * 1.14, a, a + 0.62)
+      .stroke({ width: 1.4, color: bright, alpha: 0.36, cap: 'round' });
+  }
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * TAU;
     const cos = Math.cos(a);
@@ -382,8 +575,14 @@ function makeCrosshair(radius: number, color: number): Container {
     g.moveTo(Math.cos(a0) * radius * 0.9, Math.sin(a0) * radius * 0.9)
       .arc(0, 0, radius * 0.9, a0, a0 + 0.55)
       .stroke({ width: 3, color, alpha: 0.35, cap: 'round' });
+    // 刻度末端的亮珠，强化四向瞄准点
+    g.circle(cos * (radius + 17), sin * (radius + 17), 2.2).fill({ color: bright, alpha: 0.85 });
   }
-  g.circle(0, 0, 3).fill(color);
+  // 中心：柔光底、菱星与高光点
+  g.circle(0, 0, radius * 0.2).fill({ color, alpha: 0.24 });
+  g.poly([0, -radius * 0.17, radius * 0.11, 0, 0, radius * 0.17, -radius * 0.11, 0]).fill({ color: bright, alpha: 0.95 });
+  g.circle(0, 0, 3.4).fill(color);
+  g.circle(-1.1, -1.1, 1.3).fill({ color: 0xffffff, alpha: 0.8 });
   c.addChild(g);
   return c;
 }
@@ -404,21 +603,51 @@ function makeWantedPoster(
     [-w / 2 + 7, -h / 2], [w / 2 - 11, -h / 2 + 3], [w / 2, -h / 2 + 18], [w / 2 - 3, h / 2 - 9],
     [w / 2 - 17, h / 2], [-w / 2 + 9, h / 2 - 4], [-w / 2, h / 2 - 22], [-w / 2 + 10, -h / 2 + 5],
   ];
+  const paperLight = mixColor(paper, 0xffffff, 0.18);
+  const paperShade = mixColor(paper, ink, 0.2);
+  // 纸后暖光：让悬赏令从暗墙上浮起
+  g.ellipse(0, 4, w * 0.74, h * 0.68).fill(makeRadialFill([
+    [0, gold, 0.16],
+    [0.6, gold, 0.06],
+    [1, gold, 0],
+  ], 0.5, 48));
   // 纸面投影
   g.poly(flatten(paperPts.map(([x, y]) => [x + 5, y + 6] as Pt))).fill({ color: 0x000000, alpha: 0.35 });
-  g.poly(flatten(paperPts)).fill(paper);
+  // 纸面：自上而下的羊皮纸渐变与描边
+  g.poly(flatten(paperPts)).fill(makeVerticalFill([
+    [0, paperLight, 1],
+    [0.55, paper, 1],
+    [1, paperShade, 1],
+  ], 64));
   g.poly(flatten(paperPts)).stroke({ width: 1.6, color: ink, alpha: 0.55 });
-  // 纸张折痕与污渍
+  // 内描边：沿纸边内缩的双线细框与四角小菱形
+  g.poly(flatten(paperPts.map(([x, y]) => [x * 0.94, y * 0.94] as Pt))).stroke({ width: 1, color: ink, alpha: 0.3 });
+  g.poly(flatten(paperPts.map(([x, y]) => [x * 0.9, y * 0.9] as Pt))).stroke({ width: 0.8, color: ink, alpha: 0.16 });
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as Pt[]) {
+    const dx = sx * w * 0.38;
+    const dy = sy * h * 0.4;
+    g.poly([dx, dy - 3.6, dx + 2.6, dy, dx, dy + 3.6, dx - 2.6, dy]).fill({ color: ink, alpha: 0.34 });
+  }
+  // 纸张折痕、纤维与污渍
   g.moveTo(-w * 0.38, -h * 0.16).lineTo(w * 0.34, -h * 0.22).stroke({ width: 1, color: ink, alpha: 0.13 });
   g.moveTo(-w * 0.32, h * 0.24).lineTo(w * 0.28, h * 0.19).stroke({ width: 1, color: ink, alpha: 0.1 });
   g.ellipse(w * 0.22, -h * 0.34, w * 0.12, h * 0.05).fill({ color: ink, alpha: 0.08 });
+  for (let i = 0; i < 5; i += 1) {
+    const fy = -h * 0.3 + i * h * 0.13;
+    g.moveTo(-w * 0.34 + (i % 2) * 6, fy).lineTo(-w * 0.12 + (i % 2) * 10, fy + 1.5).stroke({ width: 0.8, color: ink, alpha: 0.06 });
+  }
 
   // 画像窗
   const pw = w * 0.58;
   const ph = h * 0.38;
   const py = -h * 0.02;
-  g.roundRect(-pw / 2, py - ph / 2, pw, ph, 3).fill(mixColor(paper, ink, 0.78));
+  g.roundRect(-pw / 2, py - ph / 2, pw, ph, 3).fill(makeVerticalFill([
+    [0, mixColor(paper, ink, 0.62), 1],
+    [1, mixColor(paper, ink, 0.84), 1],
+  ], 32));
   g.roundRect(-pw / 2, py - ph / 2, pw, ph, 3).stroke({ width: 1.4, color: ink, alpha: 0.6 });
+  g.roundRect(-pw / 2 + 3, py - ph / 2 + 3, pw - 6, ph - 6, 2).stroke({ width: 0.8, color: gold, alpha: 0.34 });
+  g.moveTo(-pw / 2 + 6, py - ph / 2 + 6).lineTo(-pw * 0.1, py - ph / 2 + 6).stroke({ width: 1, color: 0xffffff, alpha: 0.12 });
   // 肩部与头部剪影
   const sy = py + ph * 0.14;
   g.poly([
@@ -450,20 +679,36 @@ function makeWantedPoster(
   c.addChild(sceneText('WANTED', 0, -h / 2 + 32, 8, ink, { font: 'num', letterSpacing: 2, alpha: 0.72 }));
   // 底部赏金线与金币
   const rewardY = h / 2 - 20;
+  g.ellipse(0, rewardY + 10, w * 0.34, 18).fill(makeRadialFill([
+    [0, gold, 0.24],
+    [0.6, gold, 0.08],
+    [1, gold, 0],
+  ], 0.5, 32));
   g.moveTo(-w * 0.28, rewardY).lineTo(w * 0.28, rewardY).stroke({ width: 1.4, color: ink, alpha: 0.4 });
   for (let i = -1; i <= 1; i += 1) {
     g.circle(i * w * 0.12, rewardY + 10, 5.2).fill(gold);
     g.circle(i * w * 0.12, rewardY + 10, 5.2).stroke({ width: 1, color: ink, alpha: 0.55 });
+    g.circle(i * w * 0.12, rewardY + 10, 3).stroke({ width: 0.8, color: ink, alpha: 0.35 });
     g.circle(i * w * 0.12 - 1.2, rewardY + 8.5, 1.2).fill({ color: 0xffffff, alpha: 0.45 });
   }
   // 红色印章
   const stampX = w * 0.27;
   const stampY = h * 0.27;
   const stampR = Math.min(w, h) * 0.115;
+  g.circle(stampX, stampY, stampR * 1.9).fill(makeRadialFill([
+    [0, stamp, 0.22],
+    [0.6, stamp, 0.07],
+    [1, stamp, 0],
+  ], 0.5, 32));
   g.circle(stampX, stampY, stampR).fill({ color: stamp, alpha: 0.14 });
   g.circle(stampX, stampY, stampR).stroke({ width: 2.6, color: stamp, alpha: 0.85 });
   g.circle(stampX, stampY, stampR * 0.72).stroke({ width: 1.2, color: stamp, alpha: 0.6 });
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * TAU;
+    g.circle(stampX + Math.cos(a) * stampR * 0.86, stampY + Math.sin(a) * stampR * 0.86, 1.1).fill({ color: stamp, alpha: 0.6 });
+  }
   g.poly(flatten(starPoints(stampX, stampY, stampR * 0.6, stampR * 0.25, 5))).fill({ color: stamp, alpha: 0.82 });
+  g.circle(stampX - stampR * 0.2, stampY - stampR * 0.22, stampR * 0.14).fill({ color: stamp, alpha: 0.9 });
   // 图钉
   g.circle(0, -h / 2 + 7, 4.6).fill(gold);
   g.circle(0, -h / 2 + 7, 4.6).stroke({ width: 1.4, color: ink, alpha: 0.6 });
@@ -472,14 +717,31 @@ function makeWantedPoster(
   return c;
 }
 
-// 骰子：象牙色骰面 + 点数，返回居中的容器。
+// 骰子：象牙色渐变骰面、雕花内描边与带反光的点数，返回居中的容器。
 function makeDie(size: number, pips: number, faceColor: number, pipColor: number, edgeColor: number): Container {
   const c = new Container();
   const g = new Graphics();
   const r = size / 2;
-  g.roundRect(-r, -r, size, size, size * 0.16).fill(faceColor);
-  g.roundRect(-r, -r, size, size, size * 0.16).stroke({ width: Math.max(2, size * 0.045), color: edgeColor, alpha: 0.9 });
-  g.roundRect(-r + size * 0.1, -r + size * 0.1, size * 0.8, size * 0.8, size * 0.1).stroke({ width: 1.2, color: edgeColor, alpha: 0.35 });
+  const faceLight = mixColor(faceColor, 0xffffff, 0.35);
+  const faceDark = mixColor(faceColor, edgeColor, 0.42);
+  const bright = mixColor(edgeColor, 0xffffff, 0.45);
+  // 骰底投影：让骰子离开背景悬浮
+  g.ellipse(0, r * 1.04, r * 0.96, r * 0.26).fill({ color: 0x000000, alpha: 0.4 });
+  g.ellipse(0, r * 1.04, r * 0.64, r * 0.16).fill({ color: 0x000000, alpha: 0.35 });
+  // 骰面：斜向受光的渐变与厚边描边
+  g.roundRect(-r, -r, size, size, size * 0.16).fill(makeVerticalFill([
+    [0, faceLight, 1],
+    [0.52, faceColor, 1],
+    [1, faceDark, 1],
+  ], 64));
+  g.roundRect(-r, -r, size, size, size * 0.16).stroke({ width: Math.max(2, size * 0.045), color: edgeColor, alpha: 0.92 });
+  // 内描边：受光高光沿与内层细框
+  g.roundRect(-r + size * 0.055, -r + size * 0.055, size * 0.89, size * 0.89, size * 0.12).stroke({ width: Math.max(1, size * 0.02), color: bright, alpha: 0.5 });
+  g.roundRect(-r + size * 0.1, -r + size * 0.1, size * 0.8, size * 0.8, size * 0.1).stroke({ width: 1.2, color: edgeColor, alpha: 0.32 });
+  // 四角小刻点，模拟雕花骰面
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as Pt[]) {
+    g.circle(sx * r * 0.68, sy * r * 0.68, size * 0.018).fill({ color: edgeColor, alpha: 0.5 });
+  }
   const d = size * 0.25;
   const spots: Pt[] = pips === 1 ? [[0, 0]]
     : pips === 2 ? [[-d, -d], [d, d]]
@@ -488,27 +750,41 @@ function makeDie(size: number, pips: number, faceColor: number, pipColor: number
           : pips === 5 ? [[-d, -d], [d, -d], [0, 0], [-d, d], [d, d]]
             : [[-d, -d], [0, -d], [d, -d], [-d, d], [0, d], [d, d]];
   for (const [x, y] of spots) {
+    g.circle(x, y, size * 0.088).fill({ color: pipColor, alpha: 0.32 });
     g.circle(x, y, size * 0.075).fill(pipColor);
-    g.circle(x - size * 0.02, y - size * 0.02, size * 0.025).fill({ color: 0xffffff, alpha: 0.3 });
+    g.circle(x, y, size * 0.075).stroke({ width: Math.max(0.8, size * 0.012), color: mixColor(pipColor, 0x000000, 0.4), alpha: 0.6 });
+    g.circle(x - size * 0.02, y - size * 0.02, size * 0.025).fill({ color: 0xffffff, alpha: 0.45 });
+  }
+  // 1 点骰面加一圈雕花金环
+  if (pips === 1) {
+    g.circle(0, 0, size * 0.21).stroke({ width: Math.max(1.2, size * 0.022), color: edgeColor, alpha: 0.55 });
   }
   c.addChild(g);
   return c;
 }
 
-// 扑克牌：正面显示点数与花色，背面显示菱形格纹与中心徽记。
+// 扑克牌：正面显示点数与花色，背面显示菱形格纹与中心徽记；加入投影、渐变卡面与内描边装饰。
 function makeSuitCard(rank: string, suit: string, faceUp: boolean): Container {
   const card = new Container();
   const w = 76;
   const h = 108;
   const g = new Graphics();
   const gold = COLORS.gold;
+  const goldBright = COLORS.goldBright;
   const goldDim = COLORS.goldDim;
   const bone = mixColor(COLORS.bone, 0xffffff, 0.25);
   const deep = mixColor(COLORS.violetDeep, COLORS.void, 0.32);
+  // 卡牌投影：让牌面从桌面浮起
+  g.roundRect(-w / 2 + 3, -h / 2 + 5, w, h, 7).fill({ color: 0x000000, alpha: 0.36 });
   if (!faceUp) {
-    g.roundRect(-w / 2, -h / 2, w, h, 7).fill(deep);
+    g.roundRect(-w / 2, -h / 2, w, h, 7).fill(makeVerticalFill([
+      [0, mixColor(deep, COLORS.violet, 0.22), 1],
+      [0.55, deep, 1],
+      [1, mixColor(deep, 0x000000, 0.35), 1],
+    ], 32));
     g.roundRect(-w / 2, -h / 2, w, h, 7).stroke({ width: 2.4, color: gold, alpha: 0.9 });
-    g.roundRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 4).stroke({ width: 1.2, color: COLORS.goldBright, alpha: 0.45 });
+    g.roundRect(-w / 2 + 1.2, -h / 2 + 1.2, w - 2.4, h - 2.4, 6).stroke({ width: 0.9, color: goldBright, alpha: 0.4 });
+    g.roundRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 4).stroke({ width: 1.2, color: goldBright, alpha: 0.45 });
     for (let row = -2; row <= 2; row += 1) {
       for (let col = -1; col <= 1; col += 1) {
         const px = col * 20 + (row % 2 === 0 ? 0 : 10);
@@ -517,16 +793,47 @@ function makeSuitCard(rank: string, suit: string, faceUp: boolean): Container {
         g.poly([px, py - 5, px + 4, py, px, py + 5, px - 4, py]).fill({ color: goldDim, alpha: 0.65 });
       }
     }
-    g.poly(flatten(starPoints(0, 0, 26, 10, 4))).fill({ color: gold, alpha: 0.9 });
-    g.circle(0, 0, 6).fill({ color: COLORS.crimson, alpha: 0.9 });
+    // 四角菱形刻饰与中心徽记外晕
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as Pt[]) {
+      const dx = sx * (w / 2 - 10);
+      const dy = sy * (h / 2 - 10);
+      g.poly([dx, dy - 3.4, dx + 2.4, dy, dx, dy + 3.4, dx - 2.4, dy]).fill({ color: goldBright, alpha: 0.62 });
+    }
+    g.circle(0, 0, 32).fill(makeRadialFill([
+      [0, gold, 0.3],
+      [0.6, gold, 0.1],
+      [1, gold, 0],
+    ], 0.5, 32));
+    g.circle(0, 0, 28).stroke({ width: 1.2, color: gold, alpha: 0.55 });
+    g.poly(flatten(starPoints(0, 0, 26, 10, 4))).fill({ color: gold, alpha: 0.92 });
+    g.poly(flatten(starPoints(0, 0, 26, 10, 4))).stroke({ width: 0.8, color: goldBright, alpha: 0.7, join: 'round' });
+    g.poly(flatten(starPoints(0, 0, 13, 5, 4, Math.PI / 4))).fill({ color: goldBright, alpha: 0.65 });
+    g.circle(0, 0, 6).fill({ color: COLORS.crimson, alpha: 0.92 });
+    g.circle(-1.6, -1.8, 1.8).fill({ color: 0xffffff, alpha: 0.55 });
     card.addChild(g);
     return card;
   }
   const red = suit === '♥' || suit === '♦';
   const suitColor = red ? mixColor(COLORS.crimson, COLORS.ember, 0.25) : mixColor(COLORS.void, COLORS.violetDeep, 0.4);
-  g.roundRect(-w / 2, -h / 2, w, h, 7).fill(bone);
+  // 正面：羊皮纸渐变卡面、双层描边、四角刻饰与中心花色柔光
+  g.roundRect(-w / 2, -h / 2, w, h, 7).fill(makeVerticalFill([
+    [0, mixColor(bone, 0xffffff, 0.35), 1],
+    [0.5, bone, 1],
+    [1, mixColor(bone, gold, 0.16), 1],
+  ], 32));
   g.roundRect(-w / 2, -h / 2, w, h, 7).stroke({ width: 2.2, color: gold, alpha: 0.92 });
+  g.roundRect(-w / 2 + 1.1, -h / 2 + 1.1, w - 2.2, h - 2.2, 6).stroke({ width: 0.8, color: goldBright, alpha: 0.55 });
   g.roundRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 4).stroke({ width: 1, color: goldDim, alpha: 0.6 });
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as Pt[]) {
+    const dx = sx * (w / 2 - 8.5);
+    const dy = sy * (h / 2 - 8.5);
+    g.poly([dx, dy - 3, dx + 2, dy, dx, dy + 3, dx - 2, dy]).fill({ color: gold, alpha: 0.55 });
+  }
+  g.circle(0, 4, 36).fill(makeRadialFill([
+    [0, suitColor, 0.2],
+    [0.6, suitColor, 0.07],
+    [1, suitColor, 0],
+  ], 0.5, 32));
   card.addChild(g);
   card.addChild(sceneText(rank, -w / 2 + 15, -h / 2 + 17, 18, suitColor, { font: 'num', weight: 'bold' }));
   const cornerSuit = sceneText(suit, w / 2 - 15, h / 2 - 18, 15, suitColor, { font: 'serif', weight: 'bold', alpha: 0.85 });
@@ -826,7 +1133,14 @@ function buildStandardScene(ctx: SceneBuildArgs): BuiltScene {
   rg.circle(0, 0, 146).fill({ color: mixColor(COLORS.void, 0x000000, 0.25), alpha: 0.96 });
   rg.circle(0, 0, 128).fill({ color: mixColor(COLORS.ink, COLORS.violetDeep, 0.32), alpha: 0.97 });
   rg.circle(0, 0, 106).fill({ color: mixColor(COLORS.panel, ember, 0.12), alpha: 0.92 });
+  // 裂隙核心的余烬渐光：中心偏亮、向裂缝边缘衰减，让裂口像有岩浆在发光
+  rg.circle(0, 0, 106).fill(makeRadialFill([
+    [0, emberHot, 0.32],
+    [0.45, ember, 0.15],
+    [1, ember, 0],
+  ], 0.5, 64));
   rg.circle(0, 0, 146).stroke({ width: 2, color: gold, alpha: 0.46 });
+  rg.circle(0, 0, 140).stroke({ width: 1, color: emberHot, alpha: 0.28 });
   rg.circle(0, 0, 120).stroke({ width: 1.2, color: teal, alpha: 0.26 });
   for (let i = 0; i < 7; i += 1) {
     const a = (i / 7) * TAU + 0.3;
@@ -843,7 +1157,13 @@ function buildStandardScene(ctx: SceneBuildArgs): BuiltScene {
     rg.stroke({ width: 1.7, color: i % 2 === 0 ? ember : violet, alpha: 0.5, cap: 'round', join: 'round' });
   }
   rg.circle(0, 0, 40).fill({ color: mixColor(COLORS.void, 0x000000, 0.3), alpha: 0.86 });
+  rg.circle(0, 0, 40).fill(makeRadialFill([
+    [0, emberHot, 0.42],
+    [0.55, ember, 0.18],
+    [1, ember, 0],
+  ], 0.5, 48));
   rg.circle(0, 0, 26).stroke({ width: 1.4, color: emberHot, alpha: 0.55 });
+  rg.circle(0, 0, 26).stroke({ width: 0.8, color: 0xffffff, alpha: 0.24 });
   rift.addChild(rg);
   emblem.addChild(rift);
 
@@ -971,6 +1291,37 @@ function buildEndlessScene(ctx: SceneBuildArgs): BuiltScene {
   column.circle(cx, 342, 128).stroke({ width: 1, color: cyan, alpha: 0.14 });
   emblem.addChild(column);
 
+  // ∞ 光环外环：椭圆刻度环、菱形标点与分段弧光，给无穷徽记加一层星盘式装饰
+  const infHalo = new Container();
+  infHalo.position.set(cx, 342);
+  const ihg = new Graphics();
+  ihg.ellipse(0, 0, 248, 158).stroke({ width: 1.2, color: violetBright, alpha: 0.22 });
+  ihg.ellipse(0, 0, 236, 148).stroke({ width: 3.4, color: cyan, alpha: 0.08 });
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * TAU;
+    const px = Math.cos(a) * 248;
+    const py = Math.sin(a) * 158;
+    if (i % 4 === 0) {
+      ihg.poly([px, py - 7, px + 5, py, px, py + 7, px - 5, py]).fill({ color: i % 8 === 0 ? COLORS.goldBright : cyanBright, alpha: 0.72 });
+      ihg.circle(px, py, 10).fill({ color: cyanBright, alpha: 0.14 });
+    } else {
+      ihg.circle(px, py, 2.2).fill({ color: i % 2 === 0 ? cyan : violet, alpha: 0.55 });
+    }
+  }
+  for (let i = 0; i < 6; i += 1) {
+    const a0 = (i / 6) * TAU + 0.25;
+    const seg: Pt[] = [];
+    for (let k = 0; k <= 8; k += 1) {
+      const a = a0 + (0.42 * k) / 8;
+      seg.push([Math.cos(a) * 230, Math.sin(a) * 145]);
+    }
+    tracePolyline(ihg, seg);
+    ihg.stroke({ width: 2.2, color: i % 2 === 0 ? cyanBright : violetBright, alpha: 0.4, cap: 'round', join: 'round' });
+  }
+  infHalo.addChild(ihg);
+  emblem.addChild(infHalo);
+  animators.push(spinNode(infHalo, -0.1));
+
   const infinity = new Container();
   infinity.position.set(cx, 342);
   const infG = new Graphics();
@@ -980,10 +1331,19 @@ function buildEndlessScene(ctx: SceneBuildArgs): BuiltScene {
     const denom = 1 + Math.sin(t) * Math.sin(t);
     loop.push((Math.cos(t) / denom) * 208, (Math.sin(t) * Math.cos(t) / denom) * 236);
   }
+  // 外圈残影环与中心亮芯：让粗描边光环出现冷青到白亮的三层质感
+  infG.poly(loop.map((value) => value * 1.14)).stroke({ width: 1.4, color: violetBright, alpha: 0.16, join: 'round' });
   infG.poly(loop).stroke({ width: 26, color: cyan, alpha: 0.13, join: 'round' });
   infG.poly(loop).stroke({ width: 12, color: cyan, alpha: 0.88, join: 'round' });
   infG.poly(loop).stroke({ width: 4.5, color: cyanBright, alpha: 0.95, join: 'round' });
+  infG.poly(loop).stroke({ width: 1.5, color: 0xffffff, alpha: 0.72, join: 'round' });
+  infG.circle(0, 0, 22).fill(makeRadialFill([
+    [0, cyanBright, 0.5],
+    [0.6, cyan, 0.16],
+    [1, cyan, 0],
+  ], 0.5, 48));
   infG.circle(0, 0, 7).fill({ color: cyanBright, alpha: 0.9 });
+  infG.circle(-2, -2, 2.4).fill({ color: 0xffffff, alpha: 0.85 });
   infG.circle(0, 0, 18).stroke({ width: 1.6, color: COLORS.ice, alpha: 0.45 });
   infinity.addChild(infG);
   emblem.addChild(infinity);
@@ -994,6 +1354,32 @@ function buildEndlessScene(ctx: SceneBuildArgs): BuiltScene {
     infinity.scale.set(s);
   });
 
+  // 沿 ∞ 轨迹巡游的光点：五枚小菱形挂在光环容器内沿双环路径前进并随深度呼吸缩放
+  const infinityBeads: Array<{ node: Container; phase: number }> = [];
+  for (let i = 0; i < 5; i += 1) {
+    const node = makeMote(i % 2 === 0 ? cyanBright : violetBright, 2.6, 0.95, i % 2 === 0);
+    infinity.addChild(node);
+    infinityBeads.push({ node, phase: i / 5 });
+  }
+  animators.push((time) => {
+    for (const bead of infinityBeads) {
+      const t = (time * 0.26 + bead.phase) * TAU;
+      const denom = 1 + Math.sin(t) * Math.sin(t);
+      bead.node.position.set(
+        (Math.cos(t) / denom) * 208,
+        (Math.sin(t) * Math.cos(t) / denom) * 236,
+      );
+      const s = 0.75 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2 + bead.phase * 5));
+      bead.node.scale.set(s);
+    }
+  });
+
+  // 楼梯底部柔光与投影：托住回廊入口的透视层次
+  const stairGlow = makeGlow(224, 68, cyan, 0.24, 4);
+  stairGlow.position.set(cx, 570);
+  emblem.addChild(stairGlow);
+  animators.push(pulseNode(stairGlow, 1, 0.06, 1.3, 0.4));
+
   const stair = new Container();
   stair.position.set(cx, 568);
   const sg = new Graphics();
@@ -1001,6 +1387,12 @@ function buildEndlessScene(ctx: SceneBuildArgs): BuiltScene {
   ringRadii.forEach(([rx, ry, alpha], index) => {
     sg.ellipse(0, 0, rx, ry).stroke({ width: index === 0 ? 2.4 : 1.5, color: index % 2 === 0 ? cyan : violet, alpha });
   });
+  // 最外圈虚线刻环与金色细环，强化透视台阶的纵深
+  sg.ellipse(0, 0, 210, 62).stroke({ width: 1.2, color: cyanBright, alpha: 0.24 });
+  for (let i = 0; i < 20; i += 1) {
+    const a = (i / 20) * TAU;
+    sg.moveTo(Math.cos(a) * 204, Math.sin(a) * 60).lineTo(Math.cos(a) * 214, Math.sin(a) * 63).stroke({ width: 1.6, color: i % 5 === 0 ? COLORS.goldBright : cyan, alpha: i % 5 === 0 ? 0.5 : 0.26, cap: 'round' });
+  }
   for (let i = 0; i < 14; i += 1) {
     const a0 = (i / 14) * TAU;
     const a1 = a0 + (TAU / 14) * 0.62;
@@ -1018,7 +1410,14 @@ function buildEndlessScene(ctx: SceneBuildArgs): BuiltScene {
     sg.poly(pts).fill({ color: i % 2 === 0 ? cyan : violet, alpha: 0.26 });
     sg.poly(pts).stroke({ width: 1, color: i % 2 === 0 ? cyanBright : violetBright, alpha: 0.35 });
   }
+  // 入口中心：径向亮雾与深色洞口叠加
+  sg.ellipse(0, 0, 78, 24).fill(makeRadialFill([
+    [0, cyanBright, 0.38],
+    [0.55, cyan, 0.14],
+    [1, cyan, 0],
+  ], 0.5, 48));
   sg.ellipse(0, 0, 44, 13).fill({ color: mixColor(COLORS.void, cyan, 0.35), alpha: 0.75 });
+  sg.ellipse(0, 0, 44, 13).stroke({ width: 1.2, color: cyanBright, alpha: 0.5 });
   stair.addChild(sg);
   emblem.addChild(stair);
 
@@ -1102,9 +1501,22 @@ function buildHordeScene(ctx: SceneBuildArgs): BuiltScene {
     [320, 0.6, 1.16, 16, 0.2, ember],
     [318, 0.62, 1.14, 4, 0.65, emberBright],
   ];
+  // 刀光底层：宽幅柔光弧与一圈虚线速度环，让弧刃有体积与旋转势能
+  for (const [r, a0, a1, width, alpha, color] of slashArcs.slice(0, 5)) {
+    sg.moveTo(Math.cos(a0) * r, Math.sin(a0) * r).arc(0, 0, r, a0, a1).stroke({ width: width * 2.6, color, alpha: alpha * 0.22, cap: 'round' });
+  }
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * TAU;
+    sg.moveTo(Math.cos(a) * 306, Math.sin(a) * 306).arc(0, 0, 306, a, a + 0.17).stroke({ width: 1.6, color: i % 4 === 0 ? gold : emberBright, alpha: 0.22, cap: 'round' });
+  }
   for (const [r, a0, a1, width, alpha, color] of slashArcs) {
     sg.moveTo(Math.cos(a0) * r, Math.sin(a0) * r).arc(0, 0, r, a0, a1).stroke({ width, color, alpha, cap: 'round' });
   }
+  // 刃口高光：主弧内侧的细白亮线与弧端星芒
+  sg.moveTo(Math.cos(-2.36) * 291, Math.sin(-2.36) * 291).arc(0, 0, 291, -2.36, -0.52).stroke({ width: 1.8, color: 0xffffff, alpha: 0.58, cap: 'round' });
+  sg.moveTo(Math.cos(-2.1) * 251, Math.sin(-2.1) * 251).arc(0, 0, 251, -2.1, -0.8).stroke({ width: 1.4, color: 0xffffff, alpha: 0.48, cap: 'round' });
+  sg.circle(Math.cos(-2.42) * 296, Math.sin(-2.42) * 296, 5).fill({ color: goldBright, alpha: 0.82 });
+  sg.circle(Math.cos(-0.42) * 296, Math.sin(-0.42) * 296, 4).fill({ color: goldBright, alpha: 0.7 });
   slash.addChild(sg);
   emblem.addChild(slash);
   animators.push((time) => {
@@ -1114,13 +1526,19 @@ function buildHordeScene(ctx: SceneBuildArgs): BuiltScene {
     slash.scale.set(s);
   });
 
-  // 连杀弧线：沿刀光轨迹排列的五枚菱形刻度
+  // 连杀弧线：沿刀光轨迹排列的五枚菱形刻度，带柔光底与描边高光
   const comboDots: Container[] = [];
   for (let i = 0; i < 5; i += 1) {
     const node = new Container();
     const dg = new Graphics();
+    dg.circle(0, 0, 17).fill(makeRadialFill([
+      [0, i === 4 ? goldBright : emberBright, 0.4],
+      [0.55, ember, 0.14],
+      [1, ember, 0],
+    ], 0.5, 32));
     dg.poly([0, -10, 5.5, 0, 0, 10, -5.5, 0]).fill(i === 4 ? goldBright : emberBright);
-    dg.poly([0, -5, 2.8, 0, 0, 5, -2.8, 0]).fill({ color: 0xffffff, alpha: 0.65 });
+    dg.poly([0, -10, 5.5, 0, 0, 10, -5.5, 0]).stroke({ width: 1.1, color: 0xffffff, alpha: 0.55, join: 'round' });
+    dg.poly([0, -5, 2.8, 0, 0, 5, -2.8, 0]).fill({ color: 0xffffff, alpha: 0.7 });
     node.addChild(dg);
     emblem.addChild(node);
     comboDots.push(node);
@@ -1428,14 +1846,37 @@ function buildDefenseScene(ctx: SceneBuildArgs): BuiltScene {
   backdrop.addChild(bgGlow);
 
   const plate = new Graphics();
-  plate.roundRect(792, 202, 548, 450, 22).fill({ color: mixColor(COLORS.void, COLORS.panel, 0.62), alpha: 0.96 });
-  plate.roundRect(800, 210, 532, 434, 16).fill({ color: mixColor(mixColor(COLORS.void, teal, 0.1), COLORS.panel, 0.3), alpha: 0.96 });
+  plate.roundRect(792, 202, 548, 450, 22).fill(makeVerticalFill([
+    [0, mixColor(COLORS.void, COLORS.panel, 0.78), 0.98],
+    [1, mixColor(COLORS.void, 0x000000, 0.2), 0.98],
+  ], 48));
+  plate.roundRect(800, 210, 532, 434, 16).fill(makeVerticalFill([
+    [0, mixColor(COLORS.panel, teal, 0.18), 0.97],
+    [0.5, mixColor(mixColor(COLORS.void, teal, 0.1), COLORS.panel, 0.3), 0.97],
+    [1, mixColor(COLORS.void, COLORS.panel, 0.7), 0.98],
+  ], 64));
+  // 台面内暗角与扫描细线：让沙盘面有内凹的纵深感
+  plate.roundRect(800, 210, 532, 434, 16).fill(makeRadialFill([
+    [0, 0x000000, 0],
+    [0.62, 0x000000, 0.06],
+    [1, 0x000000, 0.42],
+  ], 0.7, 64));
+  for (let i = 0; i < 20; i += 1) {
+    const ly = 224 + i * 21;
+    plate.moveTo(812, ly).lineTo(1320, ly).stroke({ width: 1, color: teal, alpha: 0.035 });
+  }
   plate.roundRect(792, 202, 548, 450, 22).stroke({ width: 8, color: teal, alpha: 0.12 });
   plate.roundRect(792, 202, 548, 450, 22).stroke({ width: 2, color: teal, alpha: 0.42 });
   plate.roundRect(800, 210, 532, 434, 16).stroke({ width: 1.2, color: gold, alpha: 0.38 });
   const corners: Array<[number, number, number, number]> = [[814, 224, 1, 1], [1318, 224, -1, 1], [814, 630, 1, -1], [1318, 630, -1, -1]];
   for (const [x, y, sx, sy] of corners) {
     plate.moveTo(x, y + sy * 18).lineTo(x, y).lineTo(x + sx * 18, y).stroke({ width: 2.6, color: gold, alpha: 0.6, cap: 'round' });
+    // 角花：内缩细线、弧形饰与菱形宝石
+    plate.moveTo(x + sx * 7, y + sy * 28).lineTo(x + sx * 7, y + sy * 7).lineTo(x + sx * 28, y + sy * 7).stroke({ width: 1, color: goldBright, alpha: 0.34, cap: 'round', join: 'round' });
+    plate.circle(x + sx * 15, y + sy * 15, 7).fill({ color: teal, alpha: 0.2 });
+    plate.poly([x + sx * 15, y + sy * 9, x + sx * 20, y + sy * 15, x + sx * 15, y + sy * 21, x + sx * 10, y + sy * 15]).fill({ color: goldBright, alpha: 0.75 });
+    plate.circle(x + sx * 44, y + sy * 2, 2.4).fill({ color: teal, alpha: 0.7 });
+    plate.circle(x + sx * 2, y + sy * 44, 2.4).fill({ color: teal, alpha: 0.7 });
   }
   const tileRnd = seeded(67);
   for (let i = 0; i < 18; i += 1) {
@@ -1561,9 +2002,16 @@ function buildDefenseScene(ctx: SceneBuildArgs): BuiltScene {
   // 三座旋转炮塔
   turretSpecs.forEach((spec) => {
     const base = new Graphics();
+    // 炮塔底部柔光：让炮塔在沙盘上更有立体感
+    base.circle(spec.x, spec.y, 44).fill(makeRadialFill([
+      [0, teal, 0.32],
+      [0.55, teal, 0.12],
+      [1, teal, 0],
+    ], 0.5, 32));
     base.circle(spec.x, spec.y, 27).fill({ color: mixColor(COLORS.void, 0x000000, 0.25), alpha: 0.65 });
     base.circle(spec.x, spec.y, 25).fill(mixColor(COLORS.panel, teal, 0.14));
     base.circle(spec.x, spec.y, 25).stroke({ width: 3, color: teal, alpha: 0.88 });
+    base.circle(spec.x, spec.y, 25).stroke({ width: 1.1, color: cyanBright, alpha: 0.55 });
     base.circle(spec.x, spec.y, 18).fill(mixColor(COLORS.void, COLORS.panel, 0.9));
     base.circle(spec.x, spec.y, 18).stroke({ width: 1.4, color: gold, alpha: 0.45 });
     for (let i = 0; i < 6; i += 1) {
@@ -1594,16 +2042,50 @@ function buildDefenseScene(ctx: SceneBuildArgs): BuiltScene {
   const cg = new Graphics();
   const outerHex = hexPoints(0, 0, 56);
   cg.poly(flatten(outerHex)).fill({ color: mixColor(COLORS.void, teal, 0.26), alpha: 0.96 });
+  // 核心表面径向受光：中心偏亮、边缘压暗，呈现六边形晶体质感
+  cg.poly(flatten(outerHex)).fill(makeRadialFill([
+    [0, cyanBright, 0.34],
+    [0.55, teal, 0.14],
+    [1, teal, 0],
+  ], 0.5, 48));
   cg.poly(flatten(outerHex)).stroke({ width: 3, color: gold, alpha: 0.82, join: 'round' });
   cg.poly(flatten(hexPoints(0, 0, 45))).fill({ color: mixColor(teal, COLORS.panel, 0.45), alpha: 0.96 });
   cg.poly(flatten(hexPoints(0, 0, 45))).stroke({ width: 2, color: cyanBright, alpha: 0.85, join: 'round' });
   cg.poly(flatten(hexPoints(0, 0, 30))).fill({ color: mixColor(teal, COLORS.ice, 0.3), alpha: 0.9 });
   cg.poly(flatten(hexPoints(0, 0, 30))).stroke({ width: 1.4, color: goldBright, alpha: 0.7, join: 'round' });
+  cg.circle(0, 0, 24).fill(makeRadialFill([
+    [0, COLORS.bone, 0.6],
+    [0.5, goldBright, 0.24],
+    [1, goldBright, 0],
+  ], 0.5, 32));
   cg.circle(0, 0, 13).fill(goldBright);
   cg.circle(0, 0, 7).fill(COLORS.bone);
+  cg.circle(-2.4, -2.6, 2.2).fill({ color: 0xffffff, alpha: 0.85 });
   core.addChild(cg);
   emblem.addChild(core);
   animators.push(pulseNode(core, 1, 0.045, 2.4, 0.4));
+
+  // 核心外圈：慢速反向旋转的瞄准刻度与弧段，增加精密塔防仪器的层次
+  const coreReticle = new Container();
+  coreReticle.position.set(coreX, coreY);
+  const rt = new Graphics();
+  rt.circle(0, 0, 88).stroke({ width: 1.2, color: gold, alpha: 0.26 });
+  rt.circle(0, 0, 106).stroke({ width: 1, color: teal, alpha: 0.16 });
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * TAU + Math.PI / 4;
+    const px = Math.cos(a) * 88;
+    const py = Math.sin(a) * 88;
+    rt.poly([px, py - 6, px + 4.5, py, px, py + 6, px - 4.5, py]).fill({ color: goldBright, alpha: 0.78 });
+    const a0 = a + 0.24;
+    rt.moveTo(Math.cos(a0) * 98, Math.sin(a0) * 98).arc(0, 0, 98, a0, a0 + 0.72).stroke({ width: 2, color: cyanBright, alpha: 0.44, cap: 'round' });
+  }
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * TAU;
+    rt.circle(Math.cos(a) * 106, Math.sin(a) * 106, 1.8).fill({ color: teal, alpha: 0.55 });
+  }
+  coreReticle.addChild(rt);
+  emblem.addChild(coreReticle);
+  animators.push(spinNode(coreReticle, -0.24));
 
   const coreRing = new Container();
   coreRing.position.set(coreX, coreY);
@@ -2015,6 +2497,15 @@ function buildSurvivalScene(ctx: SceneBuildArgs): BuiltScene {
   emblem.addChild(sweep);
   animators.push(spinNode(sweep, 0.68));
 
+  // 沙漏背后的冰蓝光晕与底部投影：托起中央沙漏的悬浮层次
+  const hgGlow = makeGlow(96, 126, iceBlue, 0.28, 4);
+  hgGlow.position.set(cx, 410);
+  emblem.addChild(hgGlow);
+  animators.push(pulseNode(hgGlow, 1, 0.05, 1.5, 0.6));
+  const hgShadow = new Graphics();
+  hgShadow.ellipse(cx, 488, 60, 10).fill({ color: 0x000000, alpha: 0.34 });
+  emblem.addChild(hgShadow);
+
   // 中央沙漏
   const hourglass = new Container();
   const hgBaseX = cx;
@@ -2025,6 +2516,13 @@ function buildSurvivalScene(ctx: SceneBuildArgs): BuiltScene {
   hg.roundRect(-49, -74, 98, 12, 4).stroke({ width: 1.8, color: gold, alpha: 0.82 });
   hg.roundRect(-49, 61, 98, 12, 4).fill(mixColor(COLORS.panel, gold, 0.24));
   hg.roundRect(-49, 61, 98, 12, 4).stroke({ width: 1.8, color: gold, alpha: 0.82 });
+  // 端盖高光条与铆钉：让金属框有受光面
+  hg.roundRect(-40, -72, 80, 3, 1.5).fill({ color: 0xffffff, alpha: 0.22 });
+  hg.roundRect(-40, 63, 80, 3, 1.5).fill({ color: 0xffffff, alpha: 0.18 });
+  for (const sx2 of [-36, 36]) {
+    hg.circle(sx2, -68, 2.2).fill({ color: goldBright, alpha: 0.9 });
+    hg.circle(sx2, 67, 2.2).fill({ color: goldBright, alpha: 0.9 });
+  }
   hg.moveTo(-43, -62).lineTo(-43, 61).stroke({ width: 3.4, color: gold, alpha: 0.65, cap: 'round' });
   hg.moveTo(43, -62).lineTo(43, 61).stroke({ width: 3.4, color: gold, alpha: 0.65, cap: 'round' });
   hg.poly([0, -90, 7, -78, 0, -67, -7, -78]).fill(goldBright);
@@ -2038,13 +2536,20 @@ function buildSurvivalScene(ctx: SceneBuildArgs): BuiltScene {
     hgProfile.push([w, -60 + u * 120]);
   }
   const glassPts: Pt[] = [...hgProfile.map(([w, y]) => [-w, y] as Pt), ...hgProfile.slice().reverse().map(([w, y]) => [w, y] as Pt)];
-  hg.poly(flatten(glassPts)).fill({ color: mixColor(COLORS.void, ice, 0.22), alpha: 0.8 });
+  // 玻璃瓶体：纵向渐变 + 描边内的高光细线
+  hg.poly(flatten(glassPts)).fill(makeVerticalFill([
+    [0, mixColor(COLORS.void, ice, 0.34), 0.88],
+    [0.5, mixColor(COLORS.void, ice, 0.2), 0.82],
+    [1, mixColor(COLORS.void, iceBlue, 0.32), 0.88],
+  ], 48));
   hg.poly(flatten(glassPts)).stroke({ width: 2.2, color: ice, alpha: 0.82, join: 'round' });
+  hg.poly(flatten(glassPts)).stroke({ width: 0.9, color: 0xffffff, alpha: 0.25, join: 'round' });
   // 上半沙漏的漏斗沙面与下半沙堆
   const sandTop: Pt[] = [];
   for (let i = 7; i <= 10; i += 1) sandTop.push([-hgProfile[i][0] + 2, hgProfile[i][1]]);
   for (let i = 10; i >= 7; i -= 1) sandTop.push([hgProfile[i][0] - 2, hgProfile[i][1]]);
   hg.poly(flatten(sandTop)).fill({ color: sand, alpha: 0.72 });
+  hg.ellipse(0, hgProfile[7][1], hgProfile[7][0] - 4, 3.4).fill({ color: 0xffffff, alpha: 0.26 });
   const sandBottom: Pt[] = [];
   for (let i = 14; i <= 20; i += 1) sandBottom.push([-hgProfile[i][0] + 2, hgProfile[i][1]]);
   for (let i = 20; i >= 14; i -= 1) sandBottom.push([hgProfile[i][0] - 2, hgProfile[i][1]]);
@@ -2436,26 +2941,52 @@ function buildCaptureScene(ctx: SceneBuildArgs): BuiltScene {
     const poleBottom = R * 0.32;
     // 底盘、进度环、刻度与内环
     g.circle(0, 0, R + 8).fill({ color: mixColor(COLORS.void, 0x000000, 0.2), alpha: 0.5 });
-    g.circle(0, 0, R).fill({ color: mixColor(COLORS.void, spec.color, 0.13), alpha: 0.58 });
+    // 阵盘底色：中心亮、边缘暗的径向渐变，表现据点能量场
+    g.circle(0, 0, R).fill(makeRadialFill([
+      [0, spec.color, 0.34],
+      [0.55, spec.color, 0.2],
+      [1, spec.color, 0.06],
+    ], 0.5, 64));
+    for (let i = 0; i < 24; i += 1) {
+      const a = (i / 24) * TAU;
+      g.moveTo(Math.cos(a) * R * 0.78, Math.sin(a) * R * 0.78).lineTo(Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9).stroke({ width: 1, color: spec.bright, alpha: i % 2 === 0 ? 0.22 : 0.12, cap: 'round' });
+    }
     g.circle(0, 0, R).stroke({ width: 10, color: spec.color, alpha: 0.18 });
+    // 左上方高光弧：模拟阵盘受光面的反光
+    g.moveTo(Math.cos(-2.42) * R * 0.84, Math.sin(-2.42) * R * 0.84).arc(0, 0, R * 0.84, -2.42, -1.2).stroke({ width: 2.4, color: spec.bright, alpha: 0.34, cap: 'round' });
     const a0 = -Math.PI / 2;
     const a1 = a0 + TAU * spec.ratio;
     g.moveTo(Math.cos(a0) * R, Math.sin(a0) * R).arc(0, 0, R, a0, a1).stroke({ width: 8, color: spec.bright, alpha: 0.96, cap: 'round' });
+    g.moveTo(Math.cos(a0) * R, Math.sin(a0) * R).arc(0, 0, R, a0, a1).stroke({ width: 2, color: 0xffffff, alpha: 0.4, cap: 'round' });
     const ex = Math.cos(a1) * R;
     const ey = Math.sin(a1) * R;
-    g.circle(ex, ey, 11).fill({ color: spec.bright, alpha: 0.22 });
+    g.circle(ex, ey, 16).fill(makeRadialFill([
+      [0, spec.bright, 0.55],
+      [0.6, spec.bright, 0.2],
+      [1, spec.bright, 0],
+    ], 0.5, 32));
     g.circle(ex, ey, 4.6).fill(spec.bright);
+    g.circle(ex - 1.4, ey - 1.4, 1.6).fill({ color: 0xffffff, alpha: 0.8 });
     for (let i = 0; i < 12; i += 1) {
       const a = (i / 12) * TAU;
       const major = i % 3 === 0;
       g.moveTo(Math.cos(a) * (R + 11), Math.sin(a) * (R + 11)).lineTo(Math.cos(a) * (R + (major ? 18 : 15)), Math.sin(a) * (R + (major ? 18 : 15))).stroke({ width: major ? 2.4 : 1.4, color: spec.bright, alpha: major ? 0.6 : 0.36, cap: 'round' });
     }
+    for (let i = 0; i < 20; i += 1) {
+      const a = (i / 20) * TAU + 0.08;
+      g.circle(Math.cos(a) * (R + 25), Math.sin(a) * (R + 25), 1.7).fill({ color: spec.bright, alpha: 0.26 });
+    }
     for (let i = 0; i < 12; i += 1) {
       const a = (i / 12) * TAU;
       g.moveTo(Math.cos(a) * R * 0.73, Math.sin(a) * R * 0.73).arc(0, 0, R * 0.73, a, a + 0.12).stroke({ width: 1.5, color: spec.color, alpha: 0.32, cap: 'round' });
     }
-    g.circle(0, 0, R * 0.58).fill({ color: mixColor(COLORS.void, spec.color, 0.1), alpha: 0.66 });
+    g.circle(0, 0, R * 0.58).fill(makeRadialFill([
+      [0, spec.color, 0.28],
+      [0.6, mixColor(COLORS.void, spec.color, 0.12), 0.72],
+      [1, mixColor(COLORS.void, spec.color, 0.08), 0.6],
+    ], 0.5, 48));
     g.circle(0, 0, R * 0.58).stroke({ width: 1.4, color: spec.color, alpha: 0.5 });
+    g.circle(0, 0, R * 0.58).stroke({ width: 0.8, color: spec.bright, alpha: 0.22 });
     // 旗杆（位于圈外右上方）
     g.moveTo(poleX, poleBottom).lineTo(poleX, poleTop).stroke({ width: 3.2, color: gold, alpha: 0.85, cap: 'round' });
     g.circle(poleX, poleBottom, 5).fill(gold);
@@ -2471,9 +3002,15 @@ function buildCaptureScene(ctx: SceneBuildArgs): BuiltScene {
     zone.addChild(sweep);
 
     const badge = new Graphics();
-    badge.circle(0, 0, R * 0.4).fill({ color: mixColor(COLORS.void, spec.color, 0.22), alpha: 0.88 });
+    badge.circle(0, 0, R * 0.4).fill(makeRadialFill([
+      [0, spec.color, 0.46],
+      [0.55, mixColor(COLORS.void, spec.color, 0.26), 0.9],
+      [1, mixColor(COLORS.void, spec.color, 0.12), 0.92],
+    ], 0.5, 48));
     badge.circle(0, 0, R * 0.4).stroke({ width: 2.2, color: spec.color, alpha: 0.8 });
+    badge.circle(0, 0, R * 0.4).stroke({ width: 1, color: spec.bright, alpha: 0.5 });
     badge.circle(0, 0, R * 0.33).stroke({ width: 1, color: spec.bright, alpha: 0.36 });
+    badge.moveTo(Math.cos(-2.4) * R * 0.36, Math.sin(-2.4) * R * 0.36).arc(0, 0, R * 0.36, -2.4, -1.35).stroke({ width: 1.6, color: spec.bright, alpha: 0.42, cap: 'round' });
     badge.poly([0, -R * 0.5 - 5, 5, -R * 0.5, 0, -R * 0.5 + 5, -5, -R * 0.5]).fill({ color: goldBright, alpha: 0.85 });
     zone.addChild(badge);
     zone.addChild(sceneText(spec.id, 0, 2, R * 0.52, spec.bright, { font: 'num', weight: 'bold', stroke: COLORS.void, strokeWidth: 5 }));
@@ -2651,8 +3188,24 @@ function buildGateScene(ctx: SceneBuildArgs): BuiltScene {
     const swirl = new Container();
     swirl.position.set(0, portalY);
     const sg = new Graphics();
-    sg.circle(0, 0, 64).fill({ color: mixColor(COLORS.void, spec.color, 0.32), alpha: 0.8 });
-    sg.circle(0, 0, 64).stroke({ width: 2, color: spec.bright, alpha: 0.55 });
+    // 门内光晕：比门洞更大的径向柔光，让旋涡像从门里透出光来
+    sg.circle(0, 0, 108).fill(makeRadialFill([
+      [0, spec.bright, 0.26],
+      [0.5, spec.color, 0.12],
+      [1, spec.color, 0],
+    ], 0.5, 48));
+    sg.circle(0, 0, 74).stroke({ width: 1.2, color: spec.bright, alpha: 0.3 });
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * TAU;
+      sg.circle(Math.cos(a) * 74, Math.sin(a) * 74, 2).fill({ color: i % 3 === 0 ? COLORS.goldBright : spec.bright, alpha: 0.55 });
+    }
+    sg.circle(0, 0, 64).fill(makeRadialFill([
+      [0, spec.color, 0.5],
+      [0.6, mixColor(COLORS.void, spec.color, 0.32), 0.86],
+      [1, mixColor(COLORS.void, spec.color, 0.2), 0.82],
+    ], 0.5, 48));
+    sg.circle(0, 0, 64).stroke({ width: 2, color: spec.bright, alpha: 0.62 });
+    sg.circle(0, 0, 64).stroke({ width: 0.8, color: 0xffffff, alpha: 0.22 });
     sg.circle(0, 0, 48).stroke({ width: 1.6, color: spec.color, alpha: 0.52 });
     sg.circle(0, 0, 32).stroke({ width: 1.4, color: spec.bright, alpha: 0.42 });
     for (let i = 0; i < 3; i += 1) {
@@ -2660,7 +3213,13 @@ function buildGateScene(ctx: SceneBuildArgs): BuiltScene {
       const a0 = i * 2.15;
       sg.moveTo(Math.cos(a0) * r, Math.sin(a0) * r).arc(0, 0, r, a0, a0 + 2.3).stroke({ width: 3.4 - i * 0.5, color: i % 2 === 0 ? spec.bright : spec.color, alpha: 0.72, cap: 'round' });
     }
-    sg.circle(0, 0, 9).fill({ color: spec.bright, alpha: 0.9 });
+    sg.circle(0, 0, 18).fill(makeRadialFill([
+      [0, COLORS.bone, 0.55],
+      [0.55, spec.bright, 0.24],
+      [1, spec.bright, 0],
+    ], 0.5, 32));
+    sg.circle(0, 0, 9).fill({ color: spec.bright, alpha: 0.95 });
+    sg.circle(-2.6, -2.6, 2.6).fill({ color: 0xffffff, alpha: 0.85 });
     swirl.addChild(sg);
     door.addChild(swirl);
     animators.push(spinNode(swirl, spec.speed));
@@ -4273,6 +4832,155 @@ function buildDeckScene(ctx: SceneBuildArgs): BuiltScene {
   return { backdrop, emblem, animators };
 }
 
+// 按模板编号返回统一精修层的主色（沿用各场景主题色，构建时读取当前主题值以免固化）。
+function sceneAccentFor(templateId: string): number {
+  switch (templateId) {
+    case 'standard':
+    case 'siege':
+    case 'escort':
+      return COLORS.ember;
+    case 'endless':
+      return mixColor(COLORS.teal, COLORS.ice, 0.45);
+    case 'horde':
+      return COLORS.emberBright;
+    case 'bossrush':
+      return COLORS.crimson;
+    case 'defense':
+      return COLORS.teal;
+    case 'survival':
+      return COLORS.ice;
+    case 'capture':
+    case 'elitecarnival':
+    case 'deck':
+      return COLORS.violet;
+    case 'cursetrial':
+      return COLORS.green;
+    default:
+      return COLORS.gold;
+  }
+}
+
+// 绘制细金线角花：双层直角线、内弧饰、菱形宝石与渐隐延伸线，sx/sy 控制朝向。
+function drawCornerFlourish(g: Graphics, x: number, y: number, sx: number, sy: number, gold: number, goldBright: number, accent: number): void {
+  // 外层直角主线与内层细线
+  g.moveTo(x + sx * 3, y + sy * 42).lineTo(x + sx * 3, y + sy * 3).lineTo(x + sx * 42, y + sy * 3)
+    .stroke({ width: 1.6, color: gold, alpha: 0.58, cap: 'round', join: 'round' });
+  g.moveTo(x + sx * 9, y + sy * 36).lineTo(x + sx * 9, y + sy * 9).lineTo(x + sx * 36, y + sy * 9)
+    .stroke({ width: 1, color: goldBright, alpha: 0.3, cap: 'round', join: 'round' });
+  // 内弧饰：两道向角落收拢的贝塞尔弧
+  tracePolyline(g, quadPoints([x + sx * 9, y + sy * 34], [x + sx * 9, y + sy * 9], [x + sx * 34, y + sy * 9], 10));
+  g.stroke({ width: 1.2, color: goldBright, alpha: 0.42, cap: 'round' });
+  tracePolyline(g, quadPoints([x + sx * 9, y + sy * 24], [x + sx * 13, y + sy * 13], [x + sx * 24, y + sy * 9], 8));
+  g.stroke({ width: 1, color: gold, alpha: 0.32, cap: 'round' });
+  // 菱形宝石与柔光
+  const gx = x + sx * 21;
+  const gy = y + sy * 21;
+  g.circle(gx, gy, 10).fill({ color: accent, alpha: 0.16 });
+  g.poly([gx, gy - 6, gx + 4, gy, gx, gy + 6, gx - 4, gy]).fill({ color: accent, alpha: 0.95 });
+  g.poly([gx, gy - 6, gx + 4, gy, gx, gy + 6, gx - 4, gy]).stroke({ width: 1, color: goldBright, alpha: 0.8, join: 'round' });
+  g.circle(gx - 1.1, gy - 1.4, 1.3).fill({ color: 0xffffff, alpha: 0.82 });
+  // 沿画框方向渐隐的延伸线与末端小珠
+  const stretches: Array<[number, number, number]> = [[48, 56, 0.34], [58, 65, 0.2], [67, 72, 0.1]];
+  for (const [start, end, alpha] of stretches) {
+    g.moveTo(x + sx * start, y + sy * 3).lineTo(x + sx * end, y + sy * 3).stroke({ width: 1.2, color: gold, alpha, cap: 'round' });
+    g.moveTo(x + sx * 3, y + sy * start).lineTo(x + sx * 3, y + sy * end).stroke({ width: 1.2, color: gold, alpha, cap: 'round' });
+  }
+  g.circle(x + sx * 75, y + sy * 3, 1.8).fill({ color: goldBright, alpha: 0.55 });
+  g.circle(x + sx * 3, y + sy * 75, 1.8).fill({ color: goldBright, alpha: 0.55 });
+}
+
+// 为所有模板叠加统一精修层：暗角、顶底微光带、细金线边框与角花、顶部纹章及漂浮余烬，置于背景最上层且不拦截事件。
+function addScenePolish(backdrop: Container, templateId: string, animators: Animator[]): void {
+  const accent = sceneAccentFor(templateId);
+  const gold = COLORS.gold;
+  const goldBright = COLORS.goldBright;
+  const layer = new Container();
+  layer.eventMode = 'none';
+  const frame = new Graphics();
+
+  // 1) 四周暗角：径向渐变压暗边缘，让视线收束到画面中央
+  frame.rect(0, 0, W, H).fill(makeRadialFill([
+    [0, 0x000000, 0],
+    [0.52, 0x000000, 0.06],
+    [0.82, 0x000000, 0.26],
+    [1, 0x000000, 0.54],
+  ], 0.74, 128));
+  // 2) 顶部天光与底部压暗：顶部落下一层模板色微光，底部收暗托住页脚
+  frame.rect(0, 0, W, 132).fill(makeVerticalFill([
+    [0, accent, 0.16],
+    [0.45, accent, 0.055],
+    [1, accent, 0],
+  ], 64));
+  frame.rect(0, H - 150, W, 150).fill(makeVerticalFill([
+    [0, 0x000000, 0],
+    [0.55, 0x000000, 0.22],
+    [1, 0x000000, 0.62],
+  ], 64));
+  frame.ellipse(W / 2, 0, 460, 96).fill(makeRadialFill([
+    [0, accent, 0.22],
+    [0.6, accent, 0.08],
+    [1, accent, 0],
+  ], 0.5, 64));
+  // 3) 细金线边框：外框、内框与顶部横向渐隐发丝线
+  frame.roundRect(16, 16, W - 32, H - 32, 20).stroke({ width: 1.4, color: gold, alpha: 0.24 });
+  frame.roundRect(23, 23, W - 46, H - 46, 15).stroke({ width: 1, color: goldBright, alpha: 0.09 });
+  frame.rect(120, 17, W - 240, 1.4).fill(makeHorizontalFill([
+    [0, goldBright, 0],
+    [0.18, gold, 0.36],
+    [0.5, goldBright, 0.55],
+    [0.82, gold, 0.36],
+    [1, goldBright, 0],
+  ], 128));
+  // 4) 四角角花
+  drawCornerFlourish(frame, 16, 16, 1, 1, gold, goldBright, accent);
+  drawCornerFlourish(frame, W - 16, 16, -1, 1, gold, goldBright, accent);
+  drawCornerFlourish(frame, 16, H - 16, 1, -1, gold, goldBright, accent);
+  drawCornerFlourish(frame, W - 16, H - 16, -1, -1, gold, goldBright, accent);
+  // 5) 顶部居中小纹章与两侧中点菱形
+  const midX = W / 2;
+  frame.circle(midX, 16, 16).fill({ color: accent, alpha: 0.14 });
+  frame.poly([midX, 8, midX + 7, 16, midX, 24, midX - 7, 16]).fill({ color: gold, alpha: 0.85 });
+  frame.poly([midX, 11.5, midX + 3.4, 16, midX, 20.5, midX - 3.4, 16]).fill({ color: goldBright, alpha: 0.95 });
+  frame.moveTo(midX - 84, 16).lineTo(midX - 26, 16).stroke({ width: 1.2, color: gold, alpha: 0.42, cap: 'round' });
+  frame.moveTo(midX + 26, 16).lineTo(midX + 84, 16).stroke({ width: 1.2, color: gold, alpha: 0.42, cap: 'round' });
+  frame.circle(midX - 90, 16, 1.8).fill({ color: goldBright, alpha: 0.55 });
+  frame.circle(midX + 90, 16, 1.8).fill({ color: goldBright, alpha: 0.55 });
+  for (const sx of [16, W - 16]) {
+    frame.circle(sx, H / 2, 12).fill({ color: accent, alpha: 0.14 });
+    frame.poly([sx, H / 2 - 7, sx + 5, H / 2, sx, H / 2 + 7, sx - 5, H / 2]).fill({ color: gold, alpha: 0.78 });
+    frame.poly([sx, H / 2 - 3.4, sx + 2.4, H / 2, sx, H / 2 + 3.4, sx - 2.4, H / 2]).fill({ color: goldBright, alpha: 0.9 });
+  }
+  layer.addChild(frame);
+
+  // 6) 漂浮余烬：按模板编号播种的固定位置微粒，time=0 时按相位可见，沿缓弧上浮
+  const specs: DriftSpec[] = [];
+  let seed = 7411;
+  for (let i = 0; i < templateId.length; i += 1) seed = (seed * 31 + templateId.charCodeAt(i)) >>> 0;
+  const rnd = seeded(seed);
+  for (let i = 0; i < 14; i += 1) {
+    const tint = i % 4 === 0 ? goldBright : i % 4 === 1 ? accent : i % 4 === 2 ? mixColor(accent, 0xffffff, 0.45) : gold;
+    const node = makeMote(tint, 1.5 + rnd() * 1.5, 0.85, i % 5 === 0);
+    layer.addChild(node);
+    const x = 46 + rnd() * (W - 92);
+    const y = 40 + rnd() * (H - 80);
+    const dx = (rnd() - 0.5) * 76;
+    const dy = -(40 + rnd() * 96);
+    specs.push({
+      node,
+      x0: x - dx * 0.5,
+      y0: y - dy * 0.5,
+      dx,
+      dy,
+      life: 6 + rnd() * 5,
+      phase: spreadPhase(i, 14, 0.14, 0.72),
+      alpha: 0.4 + rnd() * 0.22,
+      spin: (rnd() - 0.5) * 0.9,
+    });
+  }
+  backdrop.addChild(layer);
+  animators.push(driftAnim(specs));
+}
+
 const SCENE_BUILDERS: Record<string, (ctx: SceneBuildArgs) => BuiltScene> = {
   standard: buildStandardScene,
   endless: buildEndlessScene,
@@ -4303,6 +5011,8 @@ export function buildTitleScene(options: TitleSceneOptions): TitleScene {
     height: options.height,
     reducedMotion: options.reducedMotion,
   });
+  // 所有模板统一叠加精修层（暗角、细金线边框与角花、漂浮余烬），再统一应用 time=0 静帧状态。
+  addScenePolish(built.backdrop, templateId, built.animators);
   built.backdrop.eventMode = 'none';
   built.emblem.eventMode = 'none';
   // 先应用 time=0 的帧状态，保证 reducedMotion 下不调用 update 也有完整画面。

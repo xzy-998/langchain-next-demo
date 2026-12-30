@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { BUILTIN_EXAMPLES, buildExampleConfig } from '../src/studio/examples.ts';
 import { buildStandaloneHtml } from '../src/game/html-export.ts';
+import { withElectronLock } from './helpers/electron-lock.mjs';
 
 const require = createRequire(import.meta.url);
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +21,7 @@ const SKIP = process.env.PIXI_ARPG_SKIP_ELECTRON_SMOKE === '1';
 const HARNESS_SOURCE = `
 const { app, BrowserWindow } = require('electron');
 app.commandLine.appendSwitch('mute-audio');
+app.disableHardwareAcceleration();
 const fs = require('node:fs');
 
 const manifestPath = process.argv[process.argv.length - 1];
@@ -66,8 +68,22 @@ async function waitFor(fn, label, timeoutMs) {
   throw new Error('等待超时：' + label + (last ? '（' + last + '）' : ''));
 }
 
+async function loadFileWithRetry(win, file) {
+  var attempts = 3;
+  for (var attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await win.loadFile(file, { query: { debug: '1' } });
+      return;
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      try { await win.loadURL('about:blank'); } catch (resetError) {}
+      await sleep(350 * attempt);
+    }
+  }
+}
+
 async function runScenario(win, scenario) {
-  await win.loadFile(scenario.file, { query: { debug: '1' } });
+  await loadFileWithRetry(win, scenario.file);
   await waitFor(async function () {
     return Boolean(await exec(win, function () { return Boolean(window.__EMBER_RIFT__); }));
   }, '调试接口 ' + scenario.id, 30000);
@@ -387,7 +403,7 @@ function runElectron(executable, args, cwd) {
   });
 }
 
-test('18 个内置示例静音离线导出后按真实流程全部可通关并验证余烬援助与印记', { skip: SKIP, timeout: 360000 }, async () => {
+test('18 个内置示例静音离线导出后按真实流程全部可通关并验证余烬援助与印记', { skip: SKIP, timeout: 720000 }, async () => {
   const electronPath = require('electron');
   assert.equal(typeof electronPath, 'string', 'Electron 未安装');
   assert.ok(fs.existsSync(electronPath), `未找到 Electron 可执行文件：${electronPath}`);
@@ -434,7 +450,7 @@ test('18 个内置示例静音离线导出后按真实流程全部可通关并�
     const harnessPath = path.join(temp, 'harness.cjs');
     fs.writeFileSync(harnessPath, HARNESS_SOURCE, 'utf8');
 
-    const run = await runElectron(electronPath, [harnessPath, manifestPath], temp);
+    const run = await withElectronLock(() => runElectron(electronPath, [harnessPath, manifestPath], temp), { label: 'all-modes-playthrough' });
     const result = fs.existsSync(manifest.resultPath) ? JSON.parse(fs.readFileSync(manifest.resultPath, 'utf8')) : null;
     assert.ok(result, `Electron 全模板通关未生成结果：exit=${run.code}\nstdout=${run.stdout}\nstderr=${run.stderr}`);
     assert.equal(result.ok, true, `${result.error}\n${result.stack ?? ''}\nscenarios=${JSON.stringify(result.scenarios ?? [])}\nstdout=${run.stdout}\nstderr=${run.stderr}`);

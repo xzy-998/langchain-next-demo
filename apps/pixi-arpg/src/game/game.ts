@@ -60,6 +60,14 @@ import {
   waveDropPlan,
 } from './loot-rules.ts';
 import {
+  breaksActiveSet,
+  evaluateAutoEquip,
+  towerEquipmentBonus,
+  towerEquipmentSummary,
+  type AutoEquipPolicy,
+  type AutoEquipSkipReason,
+} from './equip-policy.ts';
+import {
   DamageNumberAggregator,
   MAX_FLOAT_TEXTS,
   TRAUMA_MAX_SHAKE_PX,
@@ -1133,11 +1141,22 @@ interface LootPrefs {
   filterSlot: SlotId | 'all';
   // 自动穿戴的玩家覆盖值：null 表示跟随作品配置中的 autoEquipEnabled 默认开关。
   autoEquip: boolean | null;
+  // 套装保护：开启时自动换装不会拆散已激活的套装档位。
+  autoEquipGuardSet: boolean;
+  // 自动穿戴最低稀有度阈值：-1 表示不限制，否则新掉落稀有度低于该档时只入包不自动穿戴。
+  autoEquipMinRarity: number;
 }
 
 const LOOT_PREFS_KEY = 'ember-rift-loot-prefs-v1';
-// 默认掉落偏好：不自动分解、不筛选掉落，自动穿戴跟随作品配置的默认开关。
-const DEFAULT_LOOT_PREFS: LootPrefs = { autoSalvageBelow: -1, filterRarity: -1, filterSlot: 'all', autoEquip: null };
+// 默认掉落偏好：不自动分解、不筛选掉落，自动穿戴跟随作品配置并默认开启套装保护与不限制稀有度。
+const DEFAULT_LOOT_PREFS: LootPrefs = {
+  autoSalvageBelow: -1,
+  filterRarity: -1,
+  filterSlot: 'all',
+  autoEquip: null,
+  autoEquipGuardSet: true,
+  autoEquipMinRarity: -1,
+};
 
 // 余烬裂隙主控制器：管理战斗循环、波次、首领、掉落、背包与界面状态。
 
@@ -1505,6 +1524,8 @@ export class Game {
 
   private inventorySelected = -1;
   private inventoryPage = 0;
+  // 本局装备部位锁定：锁定后自动穿戴与一键最优都会跳过该部位，每局开始时清空。
+  private slotLocks: Partial<Record<SlotId, boolean>> = {};
   private lootPrefs: LootPrefs = { ...DEFAULT_LOOT_PREFS };
 
   private record: RecordData;
@@ -1719,6 +1740,18 @@ export class Game {
       },
       onToggleAutoEquip: () => {
         this.toggleAutoEquip();
+      },
+      onResetAutoEquip: () => {
+        this.resetAutoEquipOverride();
+      },
+      onToggleAutoEquipGuard: () => {
+        this.toggleAutoEquipGuard();
+      },
+      onCycleAutoEquipMinRarity: () => {
+        this.cycleAutoEquipMinRarity();
+      },
+      onToggleSlotLock: (slot) => {
+        this.toggleSlotLock(slot);
       },
       onCycleAutoSalvage: () => {
         this.cycleLootSetting('autoSalvage');
@@ -2170,8 +2203,8 @@ export class Game {
     const y = 400;
     const visual = this.buildCoreVisual(x, y);
     this.modeLayer.addChild(visual.view);
-    // 余烬援助同样强化守护核心生命，降低连续失败后仍守不住的压力。
-    const coreMaxHp = Math.max(1, Math.round(rules.coreHp * (1 + assistBonusForLevel(this.assistLevel).maxHpPct)));
+    // 余烬援助与装备战力共同强化守护核心生命，降低连续失败后仍守不住的压力。
+    const coreMaxHp = this.towerCoreMaxHp();
     this.core = {
       x,
       y,
@@ -2429,7 +2462,7 @@ export class Game {
       if (selected) {
         const previewKind = destroyed ? getTowerKind(tower?.kind) : selectedKindDef;
         if (previewKind) {
-          const range = towerShotProfile(previewKind, tr, destroyed ? tower?.level ?? 1 : 1, this.stats.towerPower, spot.bonus).range * rangePct;
+          const range = towerShotProfile(previewKind, tr, destroyed ? tower?.level ?? 1 : 1, this.stats.towerPower + this.towerEquipPowerPct(), spot.bonus).range * rangePct;
           drawRangeCircle(spot.x, spot.y, range, previewKind.color, 0.5, 2);
         }
       }
@@ -2439,7 +2472,7 @@ export class Game {
     if (selectedTower && selectedTower.alive) {
       const kindDef = getTowerKind(selectedTower.kind);
       if (kindDef) {
-        const range = towerShotProfile(kindDef, tr, selectedTower.level, this.stats.towerPower, this.towerSpotBonusAt(selectedTower.spot)).range * rangePct;
+        const range = towerShotProfile(kindDef, tr, selectedTower.level, this.stats.towerPower + this.towerEquipPowerPct(), this.towerSpotBonusAt(selectedTower.spot)).range * rangePct;
         drawRangeCircle(selectedTower.x, selectedTower.y, range, kindDef.color, 0.75, 2.5);
         g.circle(selectedTower.x, selectedTower.y, spotR + 6).stroke({ width: 3, color: COLORS.goldBright, alpha: 0.9 });
       }
@@ -3943,7 +3976,7 @@ export class Game {
     const rangePct = 1 + Math.max(0, rb.towerRangePct ?? 0);
     const hasteOnBoss = 1 + Math.max(0, rb.towerHasteOnBossPct ?? 0);
     const chainBonus = Math.max(0, Math.round(rb.chainTargetsBonus ?? 0));
-    const power = this.stats.towerPower;
+    const power = this.stats.towerPower + this.towerEquipPowerPct();
     const core = this.core;
     const maxLevel = Math.max(1, Math.round(tr.maxLevel));
     // 攻城战鼓令生效期间，所有防御塔开火间隔按倍率缩短。
@@ -10282,6 +10315,7 @@ export class Game {
 
     this.equipped = { weapon: generateStarterWeapon() };
     this.bag = [];
+    this.slotLocks = {};
     this.boons = {};
     // 圣遗物模板开局携带圣遗物，写入恩赐表后由 ruleBonus 统一结算。
     this.grantStartingRelic();
@@ -10664,6 +10698,7 @@ export class Game {
       challengeModifiers: this.config.rules.mode === 'challenge' ? formatModifierList(this.activeModifierIds()) : '',
       assistText: this.assistLevel > 0 ? formatAssistSummary(this.assistLevel, this.isDeckMode()) : '',
       markText: this.emberMarkLevel > 0 ? formatEmberMarkSummary(this.emberMarkLevel) : '',
+      towerEquipText: this.isTowerMode() ? towerEquipmentSummary(this.equipped) : undefined,
     };
   }
 
@@ -10780,11 +10815,14 @@ export class Game {
       // 自动穿戴覆盖值按作品 id 保存，避免一个作品的游玩切换覆盖其他作品的默认开关。
       const overrides = data.autoEquipByWork && typeof data.autoEquipByWork === 'object' ? data.autoEquipByWork as Record<string, unknown> : {};
       const autoEquipOverride = overrides[this.baseRecordKey];
+      const minRarity = Number(data.autoEquipMinRarity);
       return {
         autoSalvageBelow: Number.isInteger(auto) && auto >= -1 && auto <= maxRarity ? auto : -1,
         filterRarity: Number.isInteger(filter) && filter >= -1 && filter <= maxRarity ? filter : -1,
         filterSlot: data.filterSlot && (data.filterSlot === 'all' || SLOT_ORDER.includes(data.filterSlot)) ? data.filterSlot : 'all',
         autoEquip: typeof autoEquipOverride === 'boolean' ? autoEquipOverride : null,
+        autoEquipGuardSet: typeof data.autoEquipGuardSet === 'boolean' ? data.autoEquipGuardSet : true,
+        autoEquipMinRarity: Number.isInteger(minRarity) && minRarity >= -1 && minRarity <= maxRarity ? minRarity : -1,
       };
     } catch {
       return { ...DEFAULT_LOOT_PREFS };
@@ -10817,6 +10855,8 @@ export class Game {
           autoSalvageBelow: this.lootPrefs.autoSalvageBelow,
           filterRarity: this.lootPrefs.filterRarity,
           filterSlot: this.lootPrefs.filterSlot,
+          autoEquipGuardSet: this.lootPrefs.autoEquipGuardSet,
+          autoEquipMinRarity: this.lootPrefs.autoEquipMinRarity,
           autoEquipByWork: overrides,
         }),
       );
@@ -10851,6 +10891,110 @@ export class Game {
     } else if (this.state === 'playing') {
       this.ui.pushFeed(next ? '自动穿戴已开启：拾取更高战力装备会自动换上' : '自动穿戴已关闭：拾取装备将先收入背包', next ? COLORS.green : COLORS.muted);
     }
+  }
+
+  // 组装当前自动穿戴策略：塔防模式固定自动穿戴并跳过保护，其他模式套用玩家覆盖开关、部位锁定、稀有度阈值与套装保护。
+  private autoEquipPolicy(slot: SlotId): AutoEquipPolicy {
+    if (this.isTowerMode()) return { enabled: true, locked: false, guardSet: false, minRarity: -1 };
+    return {
+      enabled: this.isAutoEquipEnabled(),
+      locked: Boolean(this.slotLocks[slot]),
+      guardSet: this.lootPrefs.autoEquipGuardSet,
+      minRarity: this.lootPrefs.autoEquipMinRarity,
+    };
+  }
+
+  // 将自动穿戴跳过原因转成提示文案：not-upgrade 与 null 返回空串表示无需提示。
+  private autoEquipSkipHint(reason: AutoEquipSkipReason, short = false): string {
+    switch (reason) {
+      case 'disabled':
+        return short ? '自动穿戴已关闭' : '自动穿戴已关闭，待手动穿戴';
+      case 'locked':
+        return short ? '部位已锁定' : '部位已锁定，待手动穿戴';
+      case 'min-rarity':
+        return short ? '低于自动穿戴稀有度' : '低于自动穿戴稀有度，待手动穿戴';
+      case 'guard-set':
+        return short ? '套装保护' : '套装保护，未自动替换';
+      default:
+        return '';
+    }
+  }
+
+  // 自动穿戴最低稀有度当前档位的显示名称：-1 显示“不限”，其余取配置中的稀有度名称。
+  private autoEquipMinRarityLabel(): string {
+    if (this.lootPrefs.autoEquipMinRarity < 0) return '不限';
+    return this.config.loot.rarities[this.lootPrefs.autoEquipMinRarity]?.name ?? '不限';
+  }
+
+  // 取消当前作品的自动穿戴覆盖值，恢复跟随作品默认；若因此重新开启自动穿戴则立即换上背包中的最优装备。
+  private resetAutoEquipOverride(): void {
+    if (this.isTowerMode() || this.lootPrefs.autoEquip === null) return;
+    const before = this.isAutoEquipEnabled();
+    this.lootPrefs.autoEquip = null;
+    this.saveLootPrefs();
+    const after = this.isAutoEquipEnabled();
+    // 仅当自动穿戴由关转开时才补换装；覆盖值恰好等于作品默认时仅清除覆盖，不改变装备。
+    if (after && before !== after) {
+      const changed = this.equipBestFromBag();
+      if (changed > 0) {
+        this.refreshStats();
+        if (this.state === 'inventory') {
+          this.inventorySelected = this.bag.length > 0 ? 0 : -1;
+          this.inventoryPage = 0;
+        }
+        this.normalizeInventory();
+      }
+    }
+    this.audio.play('select');
+    if (this.state === 'inventory') {
+      this.ui.updateInventory(this.buildInventoryView());
+    } else if (this.state === 'playing' && before !== after) {
+      this.ui.pushFeed(after ? '已跟随作品默认：自动穿戴开启' : '已跟随作品默认：自动穿戴关闭', after ? COLORS.green : COLORS.muted);
+    }
+  }
+
+  // 切换套装保护：开启后自动换装不会拆散已激活的套装档位；塔防模式不提供该设置。
+  private toggleAutoEquipGuard(): void {
+    if (this.isTowerMode()) return;
+    this.lootPrefs.autoEquipGuardSet = !this.lootPrefs.autoEquipGuardSet;
+    this.saveLootPrefs();
+    this.audio.play('click');
+    if (this.state === 'inventory') this.ui.updateInventory(this.buildInventoryView());
+  }
+
+  // 循环切换自动穿戴最低稀有度：不限 → 1 档…… → 最高档 → 不限；稀有度不足的升级装备只入包不自动穿戴。
+  private cycleAutoEquipMinRarity(): void {
+    if (this.isTowerMode()) return;
+    const maxRarity = Math.max(0, this.config.loot.rarities.length - 1);
+    if (maxRarity < 1) {
+      this.lootPrefs.autoEquipMinRarity = -1;
+    } else {
+      const current = this.lootPrefs.autoEquipMinRarity;
+      this.lootPrefs.autoEquipMinRarity = current < 0 ? 1 : current >= maxRarity ? -1 : current + 1;
+    }
+    this.saveLootPrefs();
+    this.audio.play('click');
+    if (this.state === 'inventory') this.ui.updateInventory(this.buildInventoryView());
+  }
+
+  // 切换指定装备部位的锁定状态：锁定后自动穿戴不会替换该部位，手动穿戴与一键换装仍可选其他未锁部位。
+  private toggleSlotLock(slot: SlotId): void {
+    if (this.isTowerMode()) return;
+    this.slotLocks[slot] = !this.slotLocks[slot];
+    this.audio.play('click');
+    if (this.state === 'inventory') this.ui.updateInventory(this.buildInventoryView());
+  }
+
+  // 统计背包中可提升未锁定部位的升级件所在部位数，用于 HUD 背包待升级角标。
+  private countPendingBagUpgrades(): number {
+    if (this.isTowerMode()) return 0;
+    let slots = 0;
+    for (const slot of SLOT_ORDER) {
+      if (this.slotLocks[slot]) continue;
+      const current = this.equipped[slot]?.score ?? -1;
+      if (this.bag.some((item) => item.slot === slot && item.score > current)) slots += 1;
+    }
+    return slots;
   }
 
   // 循环切换自动分解阈值、稀有度筛选或部位筛选，并刷新背包界面。
@@ -10892,6 +11036,12 @@ export class Game {
       filterRarity: this.lootPrefs.filterRarity,
       filterSlot: this.lootPrefs.filterSlot,
       autoEquipEnabled: this.isAutoEquipEnabled(),
+      autoEquipDefault: this.config.rules.autoEquipEnabled !== false,
+      autoEquipOverride: this.lootPrefs.autoEquip,
+      autoEquipGuardSet: this.lootPrefs.autoEquipGuardSet,
+      autoEquipMinRarity: this.lootPrefs.autoEquipMinRarity,
+      autoEquipMinRarityLabel: this.autoEquipMinRarityLabel(),
+      lockedSlots: SLOT_ORDER.filter((slot) => Boolean(this.slotLocks[slot])),
       reforgeCost: currentReforgeCost,
       reforgeLeft,
       reforgeEnabled,
@@ -11044,36 +11194,60 @@ export class Game {
     this.ui.updateInventory(this.buildInventoryView());
   }
 
-  // 将背包中每个部位战力高于当前装备的物品换上，返回实际换装件数。
+  // 将背包中每个未锁定部位战力高于当前装备的物品换上，开启套装保护时跳过会拆散已激活套装档位的候选；
+  // 重复遍历至没有新的可替换装备，确保后换入的同套装件能解锁先前部位，返回实际换装件数。
   private equipBestFromBag(): number {
     let changed = 0;
-    for (const slot of SLOT_ORDER) {
-      let bestIndex = -1;
-      let bestScore = this.equipped[slot]?.score ?? -1;
-      this.bag.forEach((item, index) => {
-        if (item.slot === slot && item.score > bestScore) {
-          bestScore = item.score;
-          bestIndex = index;
+    // 每次换装都会把更低战力的旧装备换回背包且不会再次回到该部位，轮数上限取背包与部位总数即可保证收敛。
+    for (let pass = 0; pass <= this.bag.length + SLOT_ORDER.length; pass += 1) {
+      let passChanged = 0;
+      for (const slot of SLOT_ORDER) {
+        if (this.slotLocks[slot]) continue;
+        const current = this.equipped[slot];
+        const floor = current?.score ?? -1;
+        let bestIndex = -1;
+        let bestScore = floor;
+        // 按战力从高到低收集候选，逐件检查套装保护，命中第一件可安全替换的装备即停。
+        const candidates = this.bag
+          .map((item, index) => ({ item, index }))
+          .filter((entry) => entry.item.slot === slot && entry.item.score > floor)
+          .sort((a, b) => b.item.score - a.item.score);
+        for (const entry of candidates) {
+          if (this.lootPrefs.autoEquipGuardSet && breaksActiveSet(this.equipped, slot, entry.item)) continue;
+          bestIndex = entry.index;
+          bestScore = entry.item.score;
+          break;
         }
-      });
-      if (bestIndex < 0) continue;
-      const item = this.bag[bestIndex];
-      const current = this.equipped[slot];
-      this.equipped[slot] = item;
-      if (current) this.bag[bestIndex] = current;
-      else this.bag.splice(bestIndex, 1);
-      changed += 1;
+        if (bestIndex < 0 || bestScore <= floor) continue;
+        const item = this.bag[bestIndex];
+        this.equipped[slot] = item;
+        if (current) this.bag[bestIndex] = current;
+        else this.bag.splice(bestIndex, 1);
+        passChanged += 1;
+      }
+      changed += passChanged;
+      if (passChanged === 0) break;
     }
     return changed;
   }
 
-  // 一键将背包中每个部位战力更高的装备换上。
+  // 一键将背包中每个未锁定部位战力更高的装备换上，并在保护策略阻止换装时给出说明。
   private equipBest(): void {
     if (this.state !== 'inventory') return;
     const changed = this.equipBestFromBag();
     if (changed === 0) {
       this.audio.play('click');
-      this.ui.pushFeed('背包中没有战力更高的装备', COLORS.muted);
+      const lockedPending = SLOT_ORDER.some((slot) => this.slotLocks[slot] && this.bag.some((item) => item.slot === slot && item.score > (this.equipped[slot]?.score ?? -1)));
+      // 未锁定部位仍存在更高战力装备却没有换装，说明候选均被套装保护拦截。
+      const guardBlocked = !lockedPending && SLOT_ORDER.some((slot) => !this.slotLocks[slot] && this.bag.some((item) => item.slot === slot && item.score > (this.equipped[slot]?.score ?? -1)));
+      this.ui.pushFeed(
+        lockedPending
+          ? '可提升部位已锁定，解除锁定后可一键换装'
+          : guardBlocked && this.lootPrefs.autoEquipGuardSet
+            ? '升级装备会拆散已激活套装，套装保护已拦截'
+            : '背包中没有可自动换上的更高战力装备',
+        COLORS.muted,
+      );
       return;
     }
     this.refreshStats();
@@ -11082,6 +11256,30 @@ export class Game {
     this.normalizeInventory();
     this.audio.play('rare');
     this.ui.updateInventory(this.buildInventoryView());
+  }
+
+  // 计算塔防建造模式守护核心生命上限：基础核心生命叠加余烬援助与装备战力换算的核心加成。
+  private towerCoreMaxHp(): number {
+    const rules = this.config.rules;
+    const assistPct = assistBonusForLevel(this.assistLevel).maxHpPct;
+    const equipPct = this.isTowerMode() ? towerEquipmentBonus(this.equipped).coreHpPct : 0;
+    return Math.max(1, Math.round(rules.coreHp * (1 + assistPct) * (1 + equipPct)));
+  }
+
+  // 塔防建造模式装备提供的防御塔伤害加成百分比：射程预览、炮塔结算与指挥官号令共用同一口径。
+  private towerEquipPowerPct(): number {
+    return this.isTowerMode() ? towerEquipmentBonus(this.equipped).powerPct : 0;
+  }
+
+  // 装备变化后同步守护核心生命上限：上限提高时按差值补足当前核心生命。
+  private syncTowerCoreMaxHp(): void {
+    if (!this.isTowerMode() || !this.core) return;
+    const nextMax = this.towerCoreMaxHp();
+    if (nextMax === this.core.maxHp) return;
+    const delta = nextMax - this.core.maxHp;
+    this.core.maxHp = nextMax;
+    if (delta > 0 && this.core.alive) this.core.hp += delta;
+    this.core.hp = Math.min(nextMax, this.core.hp);
   }
 
   // 重新计算角色属性，并在生命上限提高时同步增加当前生命。
@@ -11096,6 +11294,7 @@ export class Game {
     if (delta > 0) this.player.hp += delta;
     this.player.hp = Math.min(this.player.hp, this.stats.maxHp);
     this.player.hp = Math.max(0, this.player.hp);
+    this.syncTowerCoreMaxHp();
     this.syncEquipmentProgress();
     this.checkAchievements();
   }
@@ -11689,6 +11888,8 @@ export class Game {
       emberMarkLevel: this.emberMarkLevel,
       // 玩法专属状态条（疾风连杀 / 搜刮撤离 / 灵火生命 / 连战祝福）。
       modeMeter: this.buildModeMeter(),
+      // 背包中可提升未锁定部位的升级件数量，用于 HUD 背包按钮的待升级角标。
+      pendingUpgrades: this.countPendingBagUpgrades(),
       // 塔防建造模式：向左上角指挥面板提供核心生命与防御塔数量。
       towerHud:
         this.isTowerMode() && this.core
@@ -11700,6 +11901,7 @@ export class Game {
               waiting: this.towerFirstWavePending,
               gold: Math.round(this.player.gold),
               orderHint: this.towerOrderHint(),
+              equipText: towerEquipmentSummary(this.equipped),
             }
           : undefined,
     };
@@ -13989,7 +14191,7 @@ export class Game {
     this[cdKey] = def.cooldown;
     if (kind === 'q') {
       const radius = TOWER_ORDER_THUNDER_RADIUS;
-      const power = 1 + Math.max(0, this.stats.towerPower) + Math.max(0, this.ruleBonus.towerDamagePct ?? 0);
+      const power = 1 + Math.max(0, this.stats.towerPower) + Math.max(0, this.ruleBonus.towerDamagePct ?? 0) + this.towerEquipPowerPct();
       const damage = towerOrderDamage(this.wave, power);
       let hits = 0;
       for (const enemy of [...this.enemies]) {
@@ -18082,9 +18284,10 @@ export class Game {
       this.checkAchievements();
       return;
     }
-    const autoEquip = this.isAutoEquipEnabled();
-    const isUpgrade = !current || item.score > current.score;
-    if (autoEquip && isUpgrade) {
+    // 自动穿戴裁决：关闭开关、部位锁定、最低稀有度与套装保护均会让升级装备只入包不自动穿戴。
+    const policy = this.autoEquipPolicy(item.slot);
+    const decision = evaluateAutoEquip(item, current, this.equipped, policy);
+    if (decision.equip) {
       this.equipped[item.slot] = item;
       this.refreshStats();
       if (current) this.pushToBag(current);
@@ -18099,8 +18302,18 @@ export class Game {
     } else {
       const stored = this.pushToBag(item);
       if (stored) {
-        const pending = !autoEquip && isUpgrade ? ' · 自动穿戴已关闭，待穿戴' : '';
-        this.ui.pushFeed(`获得 [${rarityLabel(item.rarity, this.config)}] ${item.name} · 战力 ${item.score}${pending}`, rarity.color);
+        const hint = decision.isUpgrade ? this.autoEquipSkipHint(decision.reason) : '';
+        this.ui.pushFeed(
+          `获得 [${rarityLabel(item.rarity, this.config)}] ${item.name} · 战力 ${item.score}${hint ? ` · ${hint}` : ''}`,
+          rarity.color,
+        );
+        // 升级装备被关闭开关或保护策略拦下、或史诗以上掉落入包时，在屏幕边缘弹出非阻塞掉落提示，不占用首领与中心公告位置。
+        if (decision.isUpgrade || item.rarity >= 3) {
+          const sub = decision.isUpgrade
+            ? `${current ? `战力 +${item.score - current.score}` : '新部位'} · ${this.autoEquipSkipHint(decision.reason, true) || '待穿戴'}`
+            : `战力 ${item.score} · 已收入背包`;
+          this.ui.showLootNotice(`${rarity.name} · ${item.name}`, sub, rarity.color);
+        }
       }
       this.audio.play('pickup');
       this.pushAffixNotice(item);
@@ -19306,6 +19519,15 @@ export class Game {
         },
         lootPrefs: { ...this.lootPrefs },
         autoEquipEnabled: this.isAutoEquipEnabled(),
+        autoEquip: {
+          override: this.lootPrefs.autoEquip,
+          guardSet: this.lootPrefs.autoEquipGuardSet,
+          minRarity: this.lootPrefs.autoEquipMinRarity,
+          lockedSlots: SLOT_ORDER.filter((slot) => Boolean(this.slotLocks[slot])),
+          pendingUpgrades: this.countPendingBagUpgrades(),
+          towerBonus: this.isTowerMode() ? towerEquipmentBonus(this.equipped) : null,
+          towerSummary: this.isTowerMode() ? towerEquipmentSummary(this.equipped) : '',
+        },
         perf: {
           fps: Number(this.perfFps.toFixed(1)),
           frameMs: Number(this.perfFrameMs.toFixed(2)),
@@ -19588,6 +19810,8 @@ export class Game {
             : typeof patch.autoEquip === 'boolean'
               ? patch.autoEquip
               : null,
+          autoEquipGuardSet: patch.autoEquipGuardSet ?? this.lootPrefs.autoEquipGuardSet,
+          autoEquipMinRarity: patch.autoEquipMinRarity ?? this.lootPrefs.autoEquipMinRarity,
         };
         this.saveLootPrefs();
         if (!this.previewMode) this.lootPrefs = this.loadLootPrefs();
@@ -19597,6 +19821,31 @@ export class Game {
       toggleAutoEquip: () => {
         this.toggleAutoEquip();
         return { ...this.lootPrefs, enabled: this.isAutoEquipEnabled() };
+      },
+      resetAutoEquipOverride: () => {
+        this.resetAutoEquipOverride();
+        return { ...this.lootPrefs, enabled: this.isAutoEquipEnabled() };
+      },
+      toggleAutoEquipGuard: () => {
+        this.toggleAutoEquipGuard();
+        return { ...this.lootPrefs };
+      },
+      cycleAutoEquipMinRarity: () => {
+        this.cycleAutoEquipMinRarity();
+        return { ...this.lootPrefs };
+      },
+      toggleSlotLock: (slot: SlotId) => {
+        this.toggleSlotLock(slot);
+        return { lockedSlots: SLOT_ORDER.filter((item) => Boolean(this.slotLocks[item])) };
+      },
+      equipBestFromBag: () => {
+        const changed = this.equipBestFromBag();
+        if (changed > 0) {
+          this.refreshStats();
+          this.normalizeInventory();
+          if (this.state === 'inventory') this.ui.updateInventory(this.buildInventoryView());
+        }
+        return changed;
       },
       acquireItem: (item: Item) => {
         this.acquireItem(item);

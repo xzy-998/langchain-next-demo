@@ -11,6 +11,7 @@ import { build } from 'esbuild';
 import { buildGameFromTemplate } from '../src/studio/templates.ts';
 import { buildStandaloneHtml } from '../src/game/html-export.ts';
 import { getCombatStyle } from '../src/game/modes.ts';
+import { withElectronLock } from './helpers/electron-lock.mjs';
 
 const require = createRequire(import.meta.url);
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +21,7 @@ const SKIP = process.env.PIXI_ARPG_SKIP_ELECTRON_SMOKE === '1';
 const HARNESS_SOURCE = `
 const { app, BrowserWindow } = require('electron');
 app.commandLine.appendSwitch('mute-audio');
+app.disableHardwareAcceleration();
 const fs = require('node:fs');
 
 const manifestPath = process.argv[process.argv.length - 1];
@@ -66,8 +68,22 @@ async function waitFor(fn, label, timeoutMs) {
   throw new Error('等待超时：' + label + (last ? '（' + last + '）' : ''));
 }
 
+async function loadFileWithRetry(win, file) {
+  var attempts = 3;
+  for (var attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      await win.loadFile(file, { query: { debug: '1' } });
+      return;
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      try { await win.loadURL('about:blank'); } catch (resetError) {}
+      await sleep(350 * attempt);
+    }
+  }
+}
+
 async function readInitial(win, scenario) {
-  await win.loadFile(scenario.file, { query: { debug: '1' } });
+  await loadFileWithRetry(win, scenario.file);
   await waitFor(async function () {
     return Boolean(await exec(win, function () { return Boolean(window.__EMBER_RIFT__); }));
   }, '调试接口 ' + scenario.mode, 30000);
@@ -308,6 +324,188 @@ async function runScenario(win, scenario) {
     check(autoEquip.reset.autoEquip === null && autoEquip.finalEnabled === scenario.autoEquipEnabled, '恢复跟随配置后自动穿戴应回到作品默认值：' + JSON.stringify(autoEquip));
   }
 
+  if (scenario.mode === 'standard') {
+    const protection = await exec(win, function () {
+      var api = window.__EMBER_RIFT__;
+      // 生成一件指定部位且战力高于给定下限的装备，最多尝试 40 次避免随机波动造成偶发失败。
+      function upgradeItem(slot, floorScore, rarity) {
+        var best = null;
+        for (var i = 0; i < 40; i += 1) {
+          var item = api.generateItem(rarity, slot);
+          if (item.score > floorScore && (!best || item.score > best.score)) best = item;
+        }
+        return best;
+      }
+      // 构造带指定评分的测试装备，用于套装保护等确定性场景。
+      function craftItem(id, slot, name, score, setId) {
+        var item = { id: id, slot: slot, name: name, rarity: 4, level: 1, stats: {}, score: score };
+        if (setId) item.setId = setId;
+        return item;
+      }
+      api.startWithSeed(5150);
+      api.setLootPrefs({ autoEquip: null, autoEquipGuardSet: true, autoEquipMinRarity: -1 });
+      var starterWeaponText = api.getState().equipped.weapon;
+      var starterScore = Number((starterWeaponText.match(/\\((\\d+)\\)$/) || [0, 0])[1]);
+      // 恢复跟随默认：从作品默认状态切换出覆盖值后重置，应清除覆盖并回到作品默认值。
+      var toggledOverride = api.toggleAutoEquip();
+      var resetResult = api.resetAutoEquipOverride();
+      // 后续保护策略场景需要自动穿戴处于开启状态，显式开启以免受作品默认值影响。
+      api.setLootPrefs({ autoEquip: true });
+      // 最低稀有度循环：-1 不限 → 1 档。
+      var cycleFirst = api.cycleAutoEquipMinRarity();
+      api.setLootPrefs({ autoEquipMinRarity: -1 });
+      // 部位锁定：锁定武器后更高战力武器只入包，且不计入待升级角标。
+      var lockRes = api.toggleSlotLock('weapon');
+      var upWeapon = upgradeItem('weapon', starterScore, 4);
+      api.acquireItem(upWeapon);
+      var lockedState = api.getState();
+      var unlockRes = api.toggleSlotLock('weapon');
+      var unlockedState = api.getState();
+      var bestChanged = api.equipBestFromBag();
+      var afterBest = api.getState();
+      // 最低稀有度 3：稀有度 2 的升级装备被拦下，稀有度 4 正常自动穿戴。
+      api.setLootPrefs({ autoEquipMinRarity: 3 });
+      var lowArmor = api.generateItem(2, 'armor');
+      api.acquireItem(lowArmor);
+      var lowState = api.getState();
+      var highArmor = api.generateItem(4, 'armor');
+      api.acquireItem(highArmor);
+      var highState = api.getState();
+      api.setLootPrefs({ autoEquipMinRarity: -1 });
+      // 套装保护：三件烬火套激活 3 档时，更高战力散件不自动替换；关闭保护后一键换装可替换。
+      api.startWithSeed(6161);
+      api.setLootPrefs({ autoEquip: true, autoEquipGuardSet: true, autoEquipMinRarity: -1 });
+      api.acquireItem(craftItem(9101, 'weapon', '测试烬火剑', 9000, 'ember'));
+      api.acquireItem(craftItem(9102, 'helm', '测试烬火盔', 9000, 'ember'));
+      api.acquireItem(craftItem(9103, 'armor', '测试烬火甲', 9000, 'ember'));
+      var nonSetWeapon = craftItem(9104, 'weapon', '测试破誓刃', 12000);
+      api.acquireItem(nonSetWeapon);
+      var guardState = api.getState();
+      var guardOff = api.toggleAutoEquipGuard();
+      var guardEquipChanged = api.equipBestFromBag();
+      var guardAfter = api.getState();
+      api.setLootPrefs({ autoEquipGuardSet: true, autoEquip: null });
+      api.start();
+      return {
+        starterWeaponText: starterWeaponText,
+        toggledOverride: toggledOverride,
+        resetResult: resetResult,
+        cycleFirst: cycleFirst,
+        lockRes: lockRes,
+        unlockRes: unlockRes,
+        upWeaponName: upWeapon.name,
+        lockedWeapon: lockedState.equipped.weapon,
+        lockedBag: lockedState.bag.length,
+        lockedPending: lockedState.autoEquip.pendingUpgrades,
+        lockedSlots: lockedState.autoEquip.lockedSlots,
+        unlockedPending: unlockedState.autoEquip.pendingUpgrades,
+        bestChanged: bestChanged,
+        afterBestWeapon: afterBest.equipped.weapon,
+        lowArmorName: lowArmor.name,
+        lowArmorEquipped: lowState.equipped.armor || null,
+        lowPending: lowState.autoEquip.pendingUpgrades,
+        highArmorName: highArmor.name,
+        highArmorEquipped: highState.equipped.armor || null,
+        guardWeapon: guardState.equipped.weapon,
+        guardBagNames: guardState.bag.slice(),
+        guardPending: guardState.autoEquip.pendingUpgrades,
+        guardSet: guardState.autoEquip.guardSet,
+        guardOff: guardOff,
+        guardEquipChanged: guardEquipChanged,
+        guardAfterWeapon: guardAfter.equipped.weapon,
+      };
+    });
+    check(
+      protection.toggledOverride.autoEquip === !scenario.autoEquipEnabled &&
+        protection.toggledOverride.enabled === !scenario.autoEquipEnabled &&
+        protection.resetResult.autoEquip === null &&
+        protection.resetResult.enabled === scenario.autoEquipEnabled,
+      '恢复跟随默认按钮应清除覆盖值并回到作品默认：' + JSON.stringify(protection),
+    );
+    check(protection.cycleFirst.autoEquipMinRarity === 1, '最低稀有度应从“不限”循环到首个可用稀有度档：' + JSON.stringify(protection.cycleFirst));
+    check(
+      protection.lockRes.lockedSlots.indexOf('weapon') >= 0 &&
+        protection.lockedWeapon.indexOf(protection.starterWeaponText.split(' (')[0]) === 0 &&
+        protection.lockedBag === 1 &&
+        protection.lockedPending === 0,
+      '锁定部位后更高战力武器应只入包且不计入待升级角标：' + JSON.stringify(protection),
+    );
+    check(
+      protection.unlockRes.lockedSlots.length === 0 &&
+        protection.unlockedPending === 1 &&
+        protection.bestChanged === 1 &&
+        protection.afterBestWeapon.indexOf(protection.upWeaponName) === 0,
+      '解除锁定后应计入待升级并可一键换装：' + JSON.stringify(protection),
+    );
+    check(
+      protection.lowArmorEquipped === null &&
+        protection.lowPending >= 1 &&
+        protection.highArmorEquipped &&
+        protection.highArmorEquipped.indexOf(protection.highArmorName) === 0,
+      '最低稀有度阈值应拦截低档升级装备并放行达标装备：' + JSON.stringify(protection),
+    );
+    check(
+      protection.guardSet === true &&
+        protection.guardWeapon.indexOf('测试烬火剑') === 0 &&
+        protection.guardBagNames.some(function (name) { return name.indexOf('测试破誓刃') === 0; }) &&
+        protection.guardPending >= 1,
+      '套装保护应拦截会拆散三件套的散件并保留待升级提示：' + JSON.stringify(protection),
+    );
+    check(
+      protection.guardOff.autoEquipGuardSet === false &&
+        protection.guardEquipChanged === 1 &&
+        protection.guardAfterWeapon.indexOf('测试破誓刃') === 0,
+      '关闭套装保护后一键换装应可替换被保护的部位：' + JSON.stringify(protection),
+    );
+  }
+
+  if (scenario.mode === 'defense' && scenario.towerMode) {
+    const towerGear = await exec(win, function () {
+      var api = window.__EMBER_RIFT__;
+      var before = api.getState();
+      var starterText = before.equipped.weapon || '';
+      var starterScore = Number((starterText.match(/\\((\\d+)\\)$/) || [0, 0])[1]);
+      // 塔防模式固定自动穿戴：即使玩家写入关闭覆盖值也不生效。
+      api.setLootPrefs({ autoEquip: false });
+      var enabledAfterDisable = api.getState().autoEquipEnabled;
+      var item = api.generateItem(4, 'weapon');
+      var best = item;
+      for (var i = 0; i < 30; i += 1) {
+        item = api.generateItem(4, 'weapon');
+        if (item.score > best.score) best = item;
+      }
+      if (best.score <= starterScore) {
+        // 极端波动下直接构造高战力装备，确保触发装备加成结算。
+        best = { id: 9501, slot: 'weapon', name: '测试塔防圣剑', rarity: 4, level: 1, stats: {}, score: starterScore + 2500 };
+      }
+      api.acquireItem(best);
+      var after = api.getState();
+      api.setLootPrefs({ autoEquip: null });
+      return {
+        enabledAfterDisable: enabledAfterDisable,
+        bonus0: before.autoEquip.towerBonus,
+        core0: before.core.maxHp,
+        bonus1: after.autoEquip.towerBonus,
+        core1: after.core.maxHp,
+        summary: after.autoEquip.towerSummary,
+        weapon: after.equipped.weapon,
+        itemName: best.name,
+      };
+    });
+    check(towerGear.enabledAfterDisable === true, '塔防建造模式应忽略关闭覆盖值并保持自动穿戴：' + JSON.stringify(towerGear));
+    check(
+      towerGear.bonus1 && towerGear.bonus1.powerPct > 0 && towerGear.bonus1.coreHpPct > 0 &&
+        towerGear.weapon.indexOf(towerGear.itemName) === 0,
+      '塔防模式获得更高战力装备应自动穿戴并产生塔伤/核心加成：' + JSON.stringify(towerGear),
+    );
+    check(
+      towerGear.core1 > towerGear.core0 &&
+        towerGear.summary.indexOf('塔伤 +') >= 0 &&
+        towerGear.summary.indexOf('核心 +') >= 0,
+      '塔防装备加成应同步到核心生命上限与摘要文本：' + JSON.stringify(towerGear),
+    );
+  }
+
   const acted = await exec(win, function (towerMode) {
     var api = window.__EMBER_RIFT__;
     var s = api.getState();
@@ -351,6 +549,15 @@ async function runScenario(win, scenario) {
     api.castDash();
     var d = api.getState().cooldowns.dash;
     api.step(600);
+    // 模拟帧内击杀可能触发升级、选门或祭坛界面，按默认选项关闭后回到战斗再校验状态与冷却。
+    for (var settle = 0; settle < 4; settle += 1) {
+      var now = api.getState();
+      if (now.state === 'levelup') api.chooseBoon(0);
+      else if (now.state === 'gate') api.chooseGate(0);
+      else if (now.state === 'altar') api.chooseAltar(0);
+      else break;
+      api.step(10);
+    }
     var after = api.getState();
     return { q: q, e: e, d: d, state: after.state, time: after.time };
   }, scenario.towerMode);
@@ -694,7 +901,7 @@ function runElectron(executable, args, cwd) {
   });
 }
 
-test('独立导出 HTML 可在 Electron 离线运行并完成十种玩法完整流程', { skip: SKIP, timeout: 240000 }, async () => {
+test('独立导出 HTML 可在 Electron 离线运行并完成十种玩法完整流程', { skip: SKIP, timeout: 600000 }, async () => {
   const electronPath = require('electron');
   assert.equal(typeof electronPath, 'string', 'Electron 未安装');
   assert.ok(fs.existsSync(electronPath), `未找到 Electron 可执行文件：${electronPath}`);
@@ -770,7 +977,7 @@ test('独立导出 HTML 可在 Electron 离线运行并完成十种玩法完整�
     const harnessPath = path.join(temp, 'harness.cjs');
     fs.writeFileSync(harnessPath, HARNESS_SOURCE, 'utf8');
 
-    const run = await runElectron(electronPath, [harnessPath, manifestPath], temp);
+    const run = await withElectronLock(() => runElectron(electronPath, [harnessPath, manifestPath], temp), { label: 'export-smoke' });
     const result = fs.existsSync(manifest.resultPath) ? JSON.parse(fs.readFileSync(manifest.resultPath, 'utf8')) : null;
     assert.ok(result, `Electron 冒烟未生成结果：exit=${run.code}\nstdout=${run.stdout}\nstderr=${run.stderr}`);
     assert.equal(
