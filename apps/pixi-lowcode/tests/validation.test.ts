@@ -2154,3 +2154,93 @@ test('validateGameSettings 在启用游戏化但无可计分题时告警，练�
   project.pages[0].nodes.push(createNode('fillBlank', { id: 'scored' }));
   assert.ok(!validateGameSettings(project).some((issue) => issue.field === 'game.enabled'));
 });
+
+
+test('交互增强字段规范化：找一找热区、词卡填空、拖拽分类与滑块目标区间', () => {
+  const nodes = normalizeNodes([
+    {
+      type: 'hotspot', id: 'hs-find', mode: 'find', isTarget: false, variableName: ' found_a ', foundTip: '找到了',
+      wrongTip: '不对', allFoundVariable: ' all_found ', tip: '普通提示',
+    },
+    { type: 'hotspot', id: 'hs-bad', mode: 'unknown' },
+    {
+      type: 'fillBlank', id: 'fb-bank', wordBank: ['甲', '乙', ' 甲 ', '', 3, 'x'.repeat(40)], wordBankReuse: true,
+      blanks: [{ id: 'b1', label: '空', answers: ['甲'], width: 120 }],
+    },
+    {
+      type: 'sortable', id: 'sort-cls', mode: 'classify', instantCheck: false,
+      items: [
+        { id: 'i1', text: '一' }, { id: 'i2', text: '二' }, { id: 'i3', text: '三' }, { id: 'i4', text: '四' }, { id: 'i5', text: '五' },
+      ],
+      correctOrder: ['i1', 'i2', 'i3', 'i4', 'i5'],
+      categories: [
+        { id: 'c1', label: '第一类', accepts: ['i1', 'i1', 'missing'], color: '#ff0000' },
+        { id: 'c2', label: '', accepts: ['i2', 'i1'] },
+        { id: 'c3', label: '第三类', accepts: ['i3', 'i2'] },
+        { id: 'c4', label: '第四类', accepts: ['i4'], color: 'not-a-color' },
+        { id: 'c5', label: '第五类', accepts: ['i5'] },
+      ],
+    },
+    {
+      type: 'sortable', id: 'sort-one-cat', mode: 'classify',
+      items: [{ id: 'a1', text: '甲' }],
+      categories: [{ id: 'only', label: '唯一一类', accepts: ['a1'] }],
+    },
+    {
+      type: 'sortable', id: 'sort-order', mode: 'order',
+      items: [{ id: 'o1', text: '一' }, { id: 'o2', text: '二' }],
+      categories: [{ id: 'x', label: '不应保留', accepts: ['o1'] }, { id: 'y', label: '不应保留', accepts: ['o2'] }],
+    },
+    { type: 'slider', id: 'sl-clamp', min: 0, max: 100, step: 5, targetMin: 120, targetMax: -10, targetLabel: '越界区间' },
+    { type: 'slider', id: 'sl-swap', min: 0, max: 100, targetMin: 70, targetMax: 30 },
+    { type: 'slider', id: 'sl-same', min: 0, max: 100, targetMin: 50, targetMax: 50 },
+    { type: 'slider', id: 'sl-missing', min: 0, max: 100, targetMin: 20 },
+  ]);
+  const find = nodeOfType(nodes.filter((node) => node.id === 'hs-find'), 'hotspot');
+  assert.equal(find.mode, 'find');
+  assert.equal(find.isTarget, false);
+  assert.equal(find.variableName, 'found_a');
+  assert.equal(find.foundTip, '找到了');
+  assert.equal(find.wrongTip, '不对');
+  assert.equal(find.allFoundVariable, 'all_found');
+  assert.equal(nodeOfType(nodes.filter((node) => node.id === 'hs-bad'), 'hotspot').mode, 'info');
+
+  const bank = nodeOfType(nodes.filter((node) => node.id === 'fb-bank'), 'fillBlank');
+  assert.deepEqual(bank.wordBank, ['甲', '乙', '甲', 'x'.repeat(30)]);
+  assert.equal(bank.wordBankReuse, true);
+
+  const cls = nodeOfType(nodes.filter((node) => node.id === 'sort-cls'), 'sortable');
+  assert.equal(cls.mode, 'classify');
+  assert.equal(cls.instantCheck, false);
+  assert.equal(cls.categories?.length, 4);
+  assert.equal(cls.categories?.[0].label, '第一类');
+  assert.equal(cls.categories?.[0].color, '#ff0000');
+  assert.deepEqual(cls.categories?.[0].accepts, ['i1', 'i5']);
+  assert.equal(cls.categories?.[1].label, '分类 2');
+  assert.deepEqual(cls.categories?.[1].accepts, ['i2']);
+  assert.deepEqual(cls.categories?.[2].accepts, ['i3']);
+  assert.deepEqual(cls.categories?.[3].accepts, ['i4']);
+  assert.equal('color' in (cls.categories?.[3] ?? {}), false);
+
+  const oneCat = nodeOfType(nodes.filter((node) => node.id === 'sort-one-cat'), 'sortable');
+  assert.equal(oneCat.mode, 'order');
+  assert.deepEqual(oneCat.categories, []);
+  const order = nodeOfType(nodes.filter((node) => node.id === 'sort-order'), 'sortable');
+  assert.equal(order.mode, 'order');
+  assert.deepEqual(order.categories, []);
+
+  const clampSlider = nodeOfType(nodes.filter((node) => node.id === 'sl-clamp'), 'slider');
+  assert.equal(clampSlider.targetMin, 0);
+  assert.equal(clampSlider.targetMax, 100);
+  assert.equal(clampSlider.targetLabel, '越界区间');
+  const swapSlider = nodeOfType(nodes.filter((node) => node.id === 'sl-swap'), 'slider');
+  assert.equal(swapSlider.targetMin, 30);
+  assert.equal(swapSlider.targetMax, 70);
+  assert.equal(swapSlider.targetLabel, '目标区间');
+  assert.equal(nodeOfType(nodes.filter((node) => node.id === 'sl-same'), 'slider').targetMin, undefined);
+  assert.equal(nodeOfType(nodes.filter((node) => node.id === 'sl-missing'), 'slider').targetMax, undefined);
+
+  // 再次规范化应保持结果幂等
+  const again = normalizeNodes(JSON.parse(JSON.stringify(nodes)));
+  assert.deepEqual(again, nodes);
+});

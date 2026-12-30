@@ -137,7 +137,7 @@ test.describe('模板库、帮助中心与新版内容', () => {
     expect(errors).toEqual([]);
   });
 
-  test('页面版式弹窗展示 16 种内置版式并可新建金句引用页', async ({ page }) => {
+  test('页面版式弹窗展示 19 种内置版式并可新建金句引用页', async ({ page }) => {
     const errors = trackPageErrors(page);
     await openTemplateEditor(page);
     const pageCountEl = page.locator('.panel-tab', { hasText: '页面' }).locator('em');
@@ -145,7 +145,7 @@ test.describe('模板库、帮助中心与新版内容', () => {
     await page.locator('.page-layout-btn').click();
     const picker = page.locator('.layout-picker-card');
     await expect(picker).toBeVisible();
-    await expect(picker.locator('.layout-card')).toHaveCount(16);
+    await expect(picker.locator('.layout-card')).toHaveCount(19);
     await expect(picker.locator('.layout-card', { hasText: '金句引用' })).toBeVisible();
     await expect(picker.locator('.layout-card', { hasText: '现场投票' })).toBeVisible();
     await picker.locator('.layout-card', { hasText: '金句引用' }).click();

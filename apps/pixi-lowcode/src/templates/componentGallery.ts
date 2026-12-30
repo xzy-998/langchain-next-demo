@@ -350,6 +350,28 @@ function navBar(prefix: string, hintText: string, zoneLabel: string, tipId?: str
   return { prev, next, hint, footerLeft, footerRight, nodes: [prev, next, hint, footerLeft, footerRight] };
 }
 
+/** 玩法 / 行业 / 挑战馆页面底部翻页条：上一页 + 下一页 + 翻页提示 */
+function extNavBar(prefix: string): { prev: ButtonNode; next: ButtonNode; hint: TextNode } {
+  const prev = makeBtn({
+    id: `${prefix}-prev`, name: '上一页按钮', label: '上一页', x: 120, y: 906, width: 172, height: 52,
+    icon: 'arrowLeft', iconPosition: 'left', tone: 'ghost', fontSize: 19,
+  });
+  interact(prev, 'click', [act.prev()]);
+  pressFx(prev);
+  const next = makeBtn({
+    id: `${prefix}-next`, name: '下一页按钮', label: '下一页', x: 1628, y: 906, width: 172, height: 52,
+    icon: 'arrowRight', iconPosition: 'right', tone: 'gold', fontSize: 19,
+  });
+  interact(next, 'click', [act.next()]);
+  pressFx(next);
+  const hint = t({
+    id: `${prefix}-navhint`, name: '导航提示', x: 310, y: 916, width: 1300, height: 32,
+    text: '点「下一页」继续下一站 · 按 H 开关提示 · 按 F 全屏',
+    style: { fontSize: 16, fontWeight: 500, color: C.textMuted, align: 'center', valign: 'middle', wrap: false, lineHeight: 1.3 },
+  });
+  return { prev, next, hint };
+}
+
 // ---------------------------------------------------------------- 内嵌原创 SVG 素材
 /** 展馆主视觉插画：展馆大厅、招牌与四张漂浮组件卡（原创 SVG，含中文标注） */
 const GALLERY_SVG = `
@@ -4386,9 +4408,13 @@ function buildWhackPage(): Page {
     count: 44, speed: 0.9, size: 0.9, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, quizGroup, boardGroup, confetti);
+  const nav = extNavBar('gal-wh');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, quizGroup, boardGroup, confetti);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(formula, 'zoomIn', { startMode: 'delay', delay: 120, duration: 520 });
   animate(quizGroup, 'riseIn', { startMode: 'delay', delay: 80, duration: 520 });
   animate(boardGroup, 'riseIn', { startMode: 'delay', delay: 160, duration: 520 });
@@ -4516,9 +4542,13 @@ function buildMemoryPage(): Page {
     count: 40, speed: 0.85, size: 0.9, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, ...cards, panelGroup, timerNode, sparkles);
+  const nav = extNavBar('gal-mem');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, ...cards, panelGroup, timerNode, sparkles);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   cards.forEach((card, index) => animate(card, 'flipIn', { startMode: 'delay', delay: 120 + index * 65, duration: 560 }));
   animate(panelGroup, 'riseIn', { startMode: 'delay', delay: 420, duration: 480 });
   animate(timerNode, 'riseIn', { startMode: 'delay', delay: 480, duration: 480 });
@@ -4681,7 +4711,8 @@ function buildMazePage(): Page {
     count: 42, speed: 0.9, size: 0.9, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, h.kick, h.num, h.title, h.lead, h.tip, boardGroup, sideGroup, confetti);
+  const nav = extNavBar('gal-mz');
+  add(p, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, boardGroup, sideGroup, confetti);
 
   // ---------- 移动逻辑：按当前位置分支
   const bumpActions = (): Action[] => [
@@ -4725,6 +4756,9 @@ function buildMazePage(): Page {
   ]);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(boardGroup, 'riseIn', { startMode: 'delay', delay: 100, duration: 520 });
   animate(sideGroup, 'riseIn', { startMode: 'delay', delay: 160, duration: 520 });
   animate(tokens[0], 'zoomIn', { startMode: 'delay', delay: 240, duration: 480 });
@@ -4865,9 +4899,13 @@ function buildTunerPage(): Page {
   const pvStarClip = animate(pvStar, 'spin', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 900, name: '预览星标旋转' });
   const pvBodyClip = animate(pvBody, 'riseIn', { trigger: 'manual', startMode: 'delay', delay: 0, duration: 520, name: '预览正文上浮' });
 
-  add(p, h.kick, h.num, h.title, h.lead, h.tip, sliderPanel, previewPanel);
+  const nav = extNavBar('gal-tu');
+  add(p, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, sliderPanel, previewPanel);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(sliderPanel, 'riseIn', { startMode: 'delay', delay: 100, duration: 520 });
   animate(previewPanel, 'riseIn', { startMode: 'delay', delay: 180, duration: 520 });
   animate(pvStar, 'float', { startMode: 'delay', delay: 300, duration: 2600 });
@@ -5066,9 +5104,13 @@ function buildChainPage(): Page {
     count: 44, speed: 0.9, size: 0.9, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, ...cards, toast, winBanner, bottomGroup, confetti);
+  const nav = extNavBar('gal-cn');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, ...cards, toast, winBanner, bottomGroup, confetti);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   cards.forEach((card, index) => animate(card, 'riseIn', { startMode: 'delay', delay: 100 + index * 60, duration: 460 }));
   animate(bottomGroup, 'riseIn', { startMode: 'delay', delay: 420, duration: 480 });
   animate(glow, 'pulseLoop', { startMode: 'delay', delay: 0, duration: 2300 });
@@ -5332,9 +5374,13 @@ function buildReportPage(): Page {
     count: 36, speed: 0.85, size: 0.9, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, ...kpiCards, barChart, fillNode, tabsNode, flowGroup, sparkles);
+  const nav = extNavBar('gal-rp');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, ...kpiCards, barChart, fillNode, tabsNode, flowGroup, sparkles);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   kpiCards.forEach((card, index) => animate(card, 'riseIn', { startMode: 'delay', delay: 80 + index * 50, duration: 440 }));
   animate(barChart, 'chartReveal', { startMode: 'delay', delay: 160, duration: 820 });
   animate(fillNode, 'riseIn', { startMode: 'delay', delay: 210, duration: 480 });
@@ -5473,9 +5519,13 @@ function buildShopPage(): Page {
     back: { title: '答案：左位数字效应 + 尾数定价', body: '199 的首位是 1，感觉落在「一百多」；200 像跨过一道坎。再配合「限时 24 小时」更容易促成下单。', background: '#3A2A6B', color: '#FFF7E8', accent: C.goldLight },
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, shopHotspot, sortableNode, matchingNode, quizNode, flipNode);
+  const nav = extNavBar('gal-shop');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, shopHotspot, sortableNode, matchingNode, quizNode, flipNode);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(sortableNode, 'riseIn', { startMode: 'delay', delay: 100, duration: 500 });
   animate(matchingNode, 'riseIn', { startMode: 'delay', delay: 160, duration: 500 });
   animate(quizNode, 'riseIn', { startMode: 'delay', delay: 220, duration: 480 });
@@ -5632,9 +5682,13 @@ function buildCodeLabPage(): Page {
     extHotspot('gal-cd-hs', '调试口诀热点', 474, 14, '调试', C.mint, '调试口诀：先预测、再运行、对比差异；把每次变量的中间值写下来，比盯着错误信息更快找到原因。', 'bottom', 42),
   ], { id: 'gal-cd-tips', name: '写代码习惯面板', x: 1260, y: 660, width: 540, height: 210 });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, code1, fillNode, code2, flipNode, countSlider, totalDyn, quizNode, tipsGroup);
+  const nav = extNavBar('gal-cd');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, code1, fillNode, code2, flipNode, countSlider, totalDyn, quizNode, tipsGroup);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(code1, 'riseIn', { startMode: 'delay', delay: 100, duration: 480 });
   animate(fillNode, 'riseIn', { startMode: 'delay', delay: 150, duration: 480 });
   animate(code2, 'riseIn', { startMode: 'delay', delay: 180, duration: 480 });
@@ -5782,9 +5836,13 @@ function buildVotePage(): Page {
     count: 42, speed: 0.9, size: 0.9, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, candsGroup, boardGroup, confetti);
+  const nav = extNavBar('gal-vt');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, candsGroup, boardGroup, confetti);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(candsGroup, 'riseIn', { startMode: 'delay', delay: 100, duration: 520 });
   animate(boardGroup, 'riseIn', { startMode: 'delay', delay: 160, duration: 520 });
   candCards.forEach((card, index) => animate(card, 'riseIn', { startMode: 'delay', delay: 140 + index * 60, duration: 440 }));
@@ -5914,7 +5972,7 @@ function buildSciencePage(): Page {
   const tempSlider = slider({
     id: 'gal-sc-slider', name: '加热温度滑块', x: 680, y: 700, width: 520, height: 112,
     label: '加热温度（只改这一个量）', min: 20, max: 100, step: 5, value: 60, unit: '℃', decimals: 0, showValue: true,
-    variableName: 'ext_sci_temp', syncFromVariable: true,
+    variableName: 'ext_sci_temp', syncFromVariable: true, targetMin: 40, targetMax: 75, targetLabel: '反应平稳区',
     trackColor: '#2F2760', fillColor: C.orange, thumbColor: C.goldLight, textColor: C.text, fontSize: 16,
   });
   const tempDyn = extText(
@@ -5952,9 +6010,13 @@ function buildSciencePage(): Page {
     extHotspot('gal-sc-hs', '安全提示热点', 496, 14, '安全', C.orange, '安全提示：本节温度滑块为模拟演示，真实实验必须在教师指导下进行；加热与试剂使用遵守实验室安全规范。', 'bottom', 42),
   ], { id: 'gal-sc-safety', name: '实验安全面板', x: 1240, y: 680, width: 560, height: 210 });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, sortableNode, matchingNode, tempSlider, tempDyn, quizNode, safetyGroup);
+  const nav = extNavBar('gal-sc');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, sortableNode, matchingNode, tempSlider, tempDyn, quizNode, safetyGroup);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(sortableNode, 'riseIn', { startMode: 'delay', delay: 100, duration: 500 });
   animate(quizNode, 'riseIn', { startMode: 'delay', delay: 120, duration: 500 });
   animate(matchingNode, 'riseIn', { startMode: 'delay', delay: 150, duration: 500 });
@@ -6020,7 +6082,7 @@ function buildReviewIntroPage(): Page {
   }[] = [
     { id: 'gal-ri-card-rush', name: '复盘卡 · 限时抢答', icon: 'clock', title: '限时抢答', desc: '60 秒内答完选择、填空、选择三道题，点「结算成绩」让 branch 统分，3 分自动撒彩带。', accent: C.gold, pageId: 'gal-rush', key: '1' },
     { id: 'gal-ri-card-spot', name: '复盘卡 · 找不同', icon: 'search', title: '找不同', desc: '两块展板藏着三处差异：标题、柱状图柱子、按钮文案。点热点标记，三处找齐自动通关。', accent: C.mint, pageId: 'gal-spot', key: '2' },
-    { id: 'gal-ri-card-mastery', name: '复盘卡 · 结业测验', icon: 'graduationCap', title: '结业测验', desc: '选择、两空填空与拖拽排序三题连考，点「生成结业评语」得到 0–3 分与专属评语。', accent: C.blue, pageId: 'gal-mastery', key: '3' },
+    { id: 'gal-ri-card-mastery', name: '复盘卡 · 结业测验', icon: 'graduationCap', title: '结业测验', desc: '选择、两空填空与拖拽分类三题连考，点「生成结业评语」得到 0–3 分与专属评语。', accent: C.blue, pageId: 'gal-mastery', key: '3' },
     { id: 'gal-ri-card-map', name: '复盘卡 · 知识地图', icon: 'book', title: '知识地图', desc: '六站步骤条复盘全馆，标签页速查节点与动作，翻转卡与热点补充三连问，再填空补全口诀。', accent: C.purple, pageId: 'gal-map', key: '4' },
     { id: 'gal-ri-card-builder', name: '复盘卡 · 创作工坊', icon: 'blocks', title: '创作工坊', desc: '选场景、挑组件、配交互，右侧预览实时刷新，点「生成」得到属于你的第一份课件方案。', accent: C.orange, pageId: 'gal-builder', key: '5' },
     { id: 'gal-ri-card-next', name: '复盘卡 · 通关预告', icon: 'trophy', title: '通关预告', desc: '回顾七大章节，点亮三盏预告灯并撒出彩带，然后从前门走进第 30 页的创作挑战。', accent: C.goldLight, pageId: 'gal-next', key: '6' },
@@ -6075,7 +6137,7 @@ function buildReviewIntroPage(): Page {
   richNotes(p, {
     minutes: 2,
     script:
-      '欢迎来到最后一章「挑战与复盘馆」。前面 22 页走过了入馆路线、基础三馆、媒体布局、动效速查、玩法互动馆与行业场景馆，最后这七页用挑战把知识变成能力。这一页有六张卡片：第一张限时抢答，60 秒内答完选择、填空、选择三道题，再点「结算成绩」让 branch 统分；第二张找不同，两块展板藏着标题、柱状图与按钮三处差异，点问号热点标记；第三张结业测验，选择、两空填空、拖拽排序三题连考，点「生成结业评语」得到 0 到 3 分的评语；第四张知识地图，用六站步骤条、三个标签页、翻转卡与热点把全馆复盘成一张图；第五张创作工坊，选场景、挑组件、配交互，右侧预览实时刷新并生成方案；第六张通关预告，点亮三盏预告灯撒出彩带，再进入第 30 页的创作挑战。每张卡片整张都可以点击：点一下卡片会弹跳并响提示音，同时跳到对应页面；也可以按数字键 1 到 6 直达，按 F 全屏、按 H 显示快捷键提示。底部推荐了完整顺序：先挑战、再复盘、最后进创作挑战。',
+      '欢迎来到最后一章「挑战与复盘馆」。前面 22 页走过了入馆路线、基础三馆、媒体布局、动效速查、玩法互动馆与行业场景馆，最后这七页用挑战把知识变成能力。这一页有六张卡片：第一张限时抢答，60 秒内答完选择、填空、选择三道题，再点「结算成绩」让 branch 统分；第二张找不同，两块展板藏着标题、柱状图与按钮三处差异，点问号热点标记；第三张结业测验，选择、两空填空、拖拽分类三题连考，点「生成结业评语」得到 0 到 3 分的评语；第四张知识地图，用六站步骤条、三个标签页、翻转卡与热点把全馆复盘成一张图；第五张创作工坊，选场景、挑组件、配交互，右侧预览实时刷新并生成方案；第六张通关预告，点亮三盏预告灯撒出彩带，再进入第 30 页的创作挑战。每张卡片整张都可以点击：点一下卡片会弹跳并响提示音，同时跳到对应页面；也可以按数字键 1 到 6 直达，按 F 全屏、按 H 显示快捷键提示。底部推荐了完整顺序：先挑战、再复盘、最后进创作挑战。',
     goal: '了解挑战与复盘馆的六张卡片主题与推荐顺序，并能通过点击卡片、底部按钮或数字键 1–6 进入任意一页。',
     points: [
       '六张复盘卡：限时抢答、找不同、结业测验、知识地图、创作工坊、通关预告，对应第 24–29 页。',
@@ -6204,9 +6266,13 @@ function buildRushPage(): Page {
     count: 44, speed: 0.9, size: 0.95, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, timerNode, scorePanel, rulesGroup, quiz1, fillNode, quiz2, confetti);
+  const nav = extNavBar('gal-ru');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, timerNode, scorePanel, rulesGroup, quiz1, fillNode, quiz2, confetti);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(timerNode, 'riseIn', { startMode: 'delay', delay: 80, duration: 460 });
   animate(scorePanel, 'riseIn', { startMode: 'delay', delay: 120, duration: 480 });
   animate(rulesGroup, 'riseIn', { startMode: 'delay', delay: 160, duration: 480 });
@@ -6369,9 +6435,13 @@ function buildSpotPage(): Page {
     count: 42, speed: 0.9, size: 0.95, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, panelA.panel, panelB.panel, ...findMarks, bottomGroup, confetti);
+  const nav = extNavBar('gal-sp');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, panelA.panel, panelB.panel, ...findMarks, bottomGroup, confetti);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(panelA.panel, 'riseIn', { startMode: 'delay', delay: 100, duration: 500 });
   animate(panelB.panel, 'riseIn', { startMode: 'delay', delay: 150, duration: 500 });
   animate(bottomGroup, 'riseIn', { startMode: 'delay', delay: 260, duration: 500 });
@@ -6421,7 +6491,7 @@ function buildSpotPage(): Page {
     answer: '左右各放一个，让观众在任一侧发现差异都能点；重复点击时因为该差异变量已经是 yes，不满足「等于 no」的条件，所以不会重复加计数、不会重复亮编号。',
     operation:
       '对照左右展板找三处差异，点击对应位置的「?」热点，查看提示与编号标记；点「看 / 收提示」开关文字提示；找齐三处查看彩带与动态文本；点「重新找不同」清零再玩一轮；按 H 开关提示、F 全屏；点击空白画布收起提示并停止声音。',
-    transition: '眼力考验完毕，下一关是结业综合测验：选择、填空、排序三题连考。',
+    transition: '眼力考验完毕，下一关是结业综合测验：选择、填空、分类三题连考。',
     board: '找不同口诀：标题柱子与按钮，三处差异藏其中；热点一点亮编号，找齐三处撒彩带。',
   });
 
@@ -6440,9 +6510,9 @@ function buildMasteryPage(): Page {
   const glow = extGlow('gal-ms-glow', '结业测验环境光晕', 1320, 50, 480, 180, C.blue, 0.08);
   const h = extHeader(
     'gal-ms', 26,
-    '挑战 03 · 结业测验 · 选择、填空、排序一起考',
+    '挑战 03 · 结业测验 · 选择、填空、分类一起考',
     '结业测验：三道题检验逛展成果',
-    '把整座展馆的知识串起来：节点与变量、动态文本机制、创作流程。先独立作答，三题完成后点「生成结业评语」。',
+    '把整座展馆的知识串起来：节点与变量、动态文本机制、组件分类。先独立作答，三题完成后点「生成结业评语」。',
     '快捷键已就绪：F 全屏 · H 提示 · 答完三题再生成评语',
     1180,
   );
@@ -6485,19 +6555,25 @@ function buildMasteryPage(): Page {
   });
 
   const sortNode = sortable({
-    id: 'gal-ms-sort', name: '结业排序题 · 创作流程', x: 1240, y: 240, width: 560, height: 430,
-    prompt: '拖拽排序：从想法到发布，把创作顺序排好',
+    id: 'gal-ms-sort', name: '结业分类题 · 组件归类', x: 1240, y: 240, width: 560, height: 430,
+    mode: 'classify', instantCheck: true,
+    prompt: '拖拽分类：把组件放进正确的类别',
     items: [
-      { id: 'gal-ms-sort-1', text: '明确目标与受众' },
-      { id: 'gal-ms-sort-2', text: '选模板并搭页面' },
-      { id: 'gal-ms-sort-3', text: '加图表与互动' },
-      { id: 'gal-ms-sort-4', text: '绑定变量与分支' },
-      { id: 'gal-ms-sort-5', text: '预览并导出发布' },
+      { id: 'gal-ms-sort-1', text: '图表' },
+      { id: 'gal-ms-sort-2', text: '表格' },
+      { id: 'gal-ms-sort-3', text: '选择题' },
+      { id: 'gal-ms-sort-4', text: '翻牌' },
+      { id: 'gal-ms-sort-5', text: '标签页' },
+      { id: 'gal-ms-sort-6', text: '步骤条' },
     ],
-    correctOrder: ['gal-ms-sort-1', 'gal-ms-sort-2', 'gal-ms-sort-3', 'gal-ms-sort-4', 'gal-ms-sort-5'],
-    orientation: 'vertical', shuffle: true, variableName: 'ext_mastery_sort',
-    explanation: '先明确目标与受众，再选模板并搭页面，接着加图表与互动，然后绑定变量与分支，最后预览并导出发布。',
-    correctText: '排序正确！这就是从想法到发布的完整流程。', wrongText: '顺序还不对：先想清楚给谁看，最后才是预览发布。',
+    categories: [
+      { id: 'gal-ms-cat-content', label: '内容展示', accepts: ['gal-ms-sort-1', 'gal-ms-sort-2'], color: C.blue },
+      { id: 'gal-ms-cat-practice', label: '互动练习', accepts: ['gal-ms-sort-3', 'gal-ms-sort-4'], color: C.mint },
+      { id: 'gal-ms-cat-layout', label: '版式布局', accepts: ['gal-ms-sort-5', 'gal-ms-sort-6'], color: C.gold },
+    ],
+    shuffle: true, variableName: 'ext_mastery_sort',
+    explanation: '图表和表格负责展示数据与信息，属于内容展示；选择题和翻牌需要学习者作答或翻转，属于互动练习；标签页和步骤条用来切换与组织页面结构，属于版式布局。',
+    correctText: '分类正确！内容展示、互动练习、版式布局三类组件各归其位。', wrongText: '再想想这个组件的用途：是展示内容、让人练习作答，还是切换与组织页面。',
     style: {
       promptColor: C.text, itemBg: '#2A2158', itemBorder: C.line, itemTextColor: C.text,
       activeBg: '#3A2F7A', activeBorder: C.gold, correctColor: C.green, wrongColor: C.red,
@@ -6512,7 +6588,7 @@ function buildMasteryPage(): Page {
     shape('roundRect', { id: 'gal-ms-bottom-bg', name: '成绩核对底板', x: 0, y: 0, width: 1680, height: 198, radius: 22, fill: cardFill, stroke: cardStroke, shadow: cardShadow }),
     shape('rect', { id: 'gal-ms-bottom-bar', name: '成绩核对色条', x: 0, y: 0, width: 6, height: 198, radius: 3, fill: { type: 'solid', color: C.gold } }),
     t({ id: 'gal-ms-bottom-title', name: '成绩核对标题', x: 22, y: 12, width: 700, height: 28, text: '成绩核对 · 生成结业评语', style: { fontSize: 17, fontWeight: 700, color: C.gold, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
-    t({ id: 'gal-ms-status', name: '动态文本 · 三题状态', x: 22, y: 44, width: 1000, height: 34, text: "选择题：{{ext_mastery_quiz == 'correct' ? '✓ 正确' : '待作答'}} · 填空题：{{ext_mastery_fill == '1' ? '✓ 正确' : '待作答'}} · 排序题：{{ext_mastery_sort == '1' ? '✓ 正确' : '待作答'}}", style: { fontSize: 18, fontWeight: 600, color: C.textSoft, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+    t({ id: 'gal-ms-status', name: '动态文本 · 三题状态', x: 22, y: 44, width: 1000, height: 34, text: "选择题：{{ext_mastery_quiz == 'correct' ? '✓ 正确' : '待作答'}} · 填空题：{{ext_mastery_fill == '1' ? '✓ 正确' : '待作答'}} · 分类题：{{ext_mastery_sort == '1' ? '✓ 正确' : '待作答'}}", style: { fontSize: 18, fontWeight: 600, color: C.textSoft, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
     extReadout('gal-ms-score-dyn', '动态文本 · 结业得分', 22, 84, 620, 48, '本次得分：{{ext_mastery_score}} / 3 题', C.goldLight, 30),
     t({ id: 'gal-ms-remark', name: '动态文本 · 结业评语', x: 22, y: 136, width: 1000, height: 34, text: "{{ext_mastery_score >= 3 ? '三题全对，你已经可以独立创作了！' : ext_mastery_score == 2 ? '掌握不错，再补一题就满分。' : '回到速查表再温习一下，然后回来重试。'}}", style: { fontSize: 17, fontWeight: 600, color: C.mint, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
     scoreBtn, sheetBtn,
@@ -6525,9 +6601,13 @@ function buildMasteryPage(): Page {
     count: 44, speed: 0.9, size: 0.95, loop: false, autoPlay: false, visible: false,
   });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, quizNode, fillNode, sortNode, bottomGroup, confetti);
+  const nav = extNavBar('gal-ms');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, quizNode, fillNode, sortNode, bottomGroup, confetti);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(quizNode, 'riseIn', { startMode: 'delay', delay: 100, duration: 500 });
   animate(fillNode, 'riseIn', { startMode: 'delay', delay: 140, duration: 500 });
   animate(sortNode, 'riseIn', { startMode: 'delay', delay: 180, duration: 500 });
@@ -6562,20 +6642,20 @@ function buildMasteryPage(): Page {
   richNotes(p, {
     minutes: 2,
     script:
-      '第三关是结业综合测验，三道题把整座展馆的知识串起来。左边第一题单选：动态文本（双大括号插值）为什么能在变量变化时自动刷新？答案是第一项「变量改写后会通知绑定的文本节点重新插值」——每次 setVariable 或 addVariable 之后，运行时会立刻刷新所有使用双大括号的文本节点，不需要手动刷新。中间第二题两空填空：本模板共覆盖 21 类节点，其中图表有 8 种，节点事件有 6 种；两空都答对，这道题变量才会写成 1。右边第三题拖拽排序：从想法到发布的顺序是——明确目标与受众、选模板并搭页面、加图表与互动、绑定变量与分支、预览并导出发布。三道题下面有状态栏，实时显示每题是「待作答」还是「正确」。全部完成后再点「生成结业评语」：先把得分清零，再用三条 branch 依次核对三题变量并加分；3 分撒彩带并播成功音，评语提示「三题全对，你已经可以独立创作了！」，2 分与其余分别给出对应评语和音效。旁边的「回到速查表」可以直接跳回组件速查表复习。',
-    goal: '独立完成选择、填空与排序三道结业题，理解动态文本刷新机制，并能用结算按钮按三题变量自动生成 0–3 分结业评语。',
+      '第三关是结业综合测验，三道题把整座展馆的知识串起来。左边第一题单选：动态文本（双大括号插值）为什么能在变量变化时自动刷新？答案是第一项「变量改写后会通知绑定的文本节点重新插值」——每次 setVariable 或 addVariable 之后，运行时会立刻刷新所有使用双大括号的文本节点，不需要手动刷新。中间第二题两空填空：本模板共覆盖 21 类节点，其中图表有 8 种，节点事件有 6 种；两空都答对，这道题变量才会写成 1。右边第三题拖拽分类：把六个组件放进正确类别——图表、表格属于内容展示；选择题、翻牌属于互动练习；标签页、步骤条属于版式布局。三道题下面有状态栏，实时显示每题是「待作答」还是「正确」。全部完成后再点「生成结业评语」：先把得分清零，再用三条 branch 依次核对三题变量并加分；3 分撒彩带并播成功音，评语提示「三题全对，你已经可以独立创作了！」，2 分与其余分别给出对应评语和音效。旁边的「回到速查表」可以直接跳回组件速查表复习。',
+    goal: '独立完成选择、填空与分类三道结业题，理解动态文本刷新机制，并能用结算按钮按三题变量自动生成 0–3 分结业评语。',
     points: [
       '选择题答案：变量改写后会通知绑定的文本节点重新插值，所以动态文本无需手动刷新。',
       '填空题答案：图表 8 种（柱状、条形、折线、面积、饼图、环形、散点、雷达）；节点事件 6 种（click、doubleClick、hoverEnter、hoverLeave、pressDown、pressUp）。',
-      '排序题答案：明确目标与受众 → 选模板并搭页面 → 加图表与互动 → 绑定变量与分支 → 预览并导出发布。',
+      '分类题答案：图表、表格 → 内容展示；选择题、翻牌 → 互动练习；标签页、步骤条 → 版式布局。',
       '「生成结业评语」先清零，再按三条 branch 依次判断 quiz 等于 correct、fill 等于 1、sort 等于 1 各加 1 分；3 分彩带成功音、2 分提示音、其余提醒音。',
     ],
-    question: '三道题里，选择题和排序题写进变量的值分别是怎样的？结算按钮怎样把三道题的结果合并成分数？',
+    question: '三道题里，选择题和分类题写进变量的值分别是怎样的？结算按钮怎样把三道题的结果合并成分数？',
     answer: 'quizChoice 写的是字符串 correct 或 wrong；sortable 与 fillBlank 写的是字符串 1 或 0。结算按钮先清零，再用三条 branch 分别判断「等于 correct」「等于 1」「等于 1」，每命中一条就 add 1 分，最后按分数给出彩带、提示音或提醒音。',
     operation:
-      '完成左侧选择题、中间两空填空（8 与 6）并提交、右侧拖拽排序并检查；点「生成结业评语」查看得分、评语与彩带；可修改答案后再次生成；点「回到速查表」复习；按 H 开关提示、F 全屏；点击空白画布收起提示并停止声音。',
+      '完成左侧选择题、中间两空填空（8 与 6）并提交、右侧拖拽分类；点「生成结业评语」查看得分、评语与彩带；可修改答案后再次生成；点「回到速查表」复习；按 H 开关提示、F 全屏；点击空白画布收起提示并停止声音。',
     transition: '三题考完，下一站用一张知识地图把 30 页内容复盘成体系。',
-    board: '结业口诀：动态文本随变量，图表八种事件六；创作流程五步走，三题全对拿满分。',
+    board: '结业口诀：动态文本随变量，图表八种事件六；组件分类记用途，三题全对拿满分。',
   });
 
   return p;
@@ -6683,9 +6763,13 @@ function buildMapPage(): Page {
     goBtn,
   ], { id: 'gal-mp-bottom', name: '知识地图口诀面板', x: 120, y: 760, width: 1680, height: 130 });
 
-  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, stepDyn, stepperNode, tabsNode, mapFlip, hsCard, fillNode, bottomGroup);
+  const nav = extNavBar('gal-mp');
+  add(p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint, stepDyn, stepperNode, tabsNode, mapFlip, hsCard, fillNode, bottomGroup);
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   animate(stepDyn, 'fadeIn', { startMode: 'delay', delay: 80, duration: 420 });
   animate(stepperNode, 'riseIn', { startMode: 'delay', delay: 100, duration: 500 });
   animate(tabsNode, 'riseIn', { startMode: 'delay', delay: 150, duration: 500 });
@@ -6861,13 +6945,17 @@ function buildBuilderPage(): Page {
     count: 44, speed: 0.9, size: 0.95, loop: false, autoPlay: false, visible: false,
   });
 
+  const nav = extNavBar('gal-bd');
   add(
-    p, glow, h.kick, h.num, h.title, h.lead, h.tip,
+    p, glow, h.kick, h.num, h.title, h.lead, h.tip, nav.prev, nav.next, nav.hint,
     ...labelNodes, ...sceneBtns, ...compBtns, ...fxBtns,
     generateBtn, resetBtn, resultGroup, previewGroup, confetti,
   );
 
   enterHeader(h);
+  animate(nav.prev, 'riseIn', { startMode: 'delay', delay: 600, duration: 380 });
+  animate(nav.next, 'riseIn', { startMode: 'delay', delay: 640, duration: 380 });
+  animate(nav.hint, 'fadeIn', { startMode: 'delay', delay: 680, duration: 360 });
   labelNodes.forEach((node, index) => animate(node, 'fadeIn', { startMode: 'delay', delay: 80 + index * 120, duration: 400 }));
   sceneBtns.forEach((node, index) => animate(node, 'riseIn', { startMode: 'delay', delay: 120 + index * 40, duration: 440 }));
   compBtns.forEach((node, index) => animate(node, 'riseIn', { startMode: 'delay', delay: 240 + index * 40, duration: 440 }));
@@ -7262,6 +7350,7 @@ export function createComponentGalleryTemplate(): Project {
   // 游戏化后处理：组件奇境·九馆集章玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
     theme: 'playful',
+    findPages: ['gal-spot'],
     badges: [
       badge('badge-gal-guide', '场馆见习生', '连续 2 题首次作答正确', 'grid', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-gal-text', '文本展印章', '3 题以上首答正确率 80%', 'edit', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),

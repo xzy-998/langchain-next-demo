@@ -11,6 +11,7 @@ import { formatBytes } from '@/shared/format';
 import { createId } from '@/shared/ids';
 import { createNode } from '@/shared/defaults';
 import { nodeDisplayName } from '@/shared/nodeLabel';
+import { ARCHETYPE_LABELS, rhythmDistanceLabel, rhythmReport } from '@/shared/interactionRhythm';
 import { pageThumb } from '@/lib/thumb';
 import type { Asset, GroupNode, Page, SceneNode } from '@/shared/types';
 import { useEditorStore, type LeftTab } from '@/stores/editor';
@@ -58,6 +59,28 @@ function pageHasAnimation(page: Page): boolean {
   return page.nodes.some((node) => node.animations.some((clip) => clip.trigger === 'enter' && clip.enabled));
 }
 
+/** 项目互动节拍体检报告：页面原型徽标与「距上次互动」提示随页面列表实时刷新 */
+const rhythm = computed(() => rhythmReport(store.project ?? { pages: [] }));
+
+/** 取指定序号页面的节拍画像 */
+function pageRhythmOf(index: number) {
+  return rhythm.value.pages[index];
+}
+
+/** 页面原型中文标签（供卡片徽标与提示文案） */
+function archetypeLabel(index: number): string {
+  const row = pageRhythmOf(index);
+  return row ? ARCHETYPE_LABELS[row.archetype] : '';
+}
+
+/** 页面节拍提示：原型 + 是否显式声明 + 距上次互动页数/分钟 */
+function rhythmTitle(index: number): string {
+  const row = pageRhythmOf(index);
+  if (!row) return '';
+  const source = row.explicit ? '显式声明' : '自动推断';
+  return `${ARCHETYPE_LABELS[row.archetype]}（${source}） · ${rhythmDistanceLabel(row)}`;
+}
+
 function selectPage(index: number): void {
   store.setPage(index);
 }
@@ -99,6 +122,8 @@ const LAYER_ICONS: Record<SceneNode['type'], string> = {
   fillBlank: 'edit',
   sortable: 'drag',
   matching: 'link',
+  drawBoard: 'edit',
+  gameShell: 'rocket',
 };
 
 /** 图层搜索关键词：支持按图层名称与文本内容筛选 */
@@ -451,6 +476,8 @@ onBeforeUnmount(() => {
               />
               <div class="page-meta">
                 <span>{{ page.nodes.length }} 个元素</span>
+                <span v-if="pageRhythmOf(index)" class="page-role-chip" :class="`is-${pageRhythmOf(index)!.archetype}`" :title="rhythmTitle(index)">{{ archetypeLabel(index) }}</span>
+                <span v-if="pageRhythmOf(index) && pageRhythmOf(index)!.gapPages > 0" class="page-rhythm-gap" :title="rhythmTitle(index)">距互动 {{ pageRhythmOf(index)!.gapPages }} 页</span>
                 <span class="page-ops" @click.stop>
                   <button type="button" title="上移" aria-label="上移页面" :disabled="index === 0" @click="store.movePage(index, -1)">
                     <UiIcon name="arrowUp" :size="13" />
@@ -1262,5 +1289,42 @@ onBeforeUnmount(() => {
 }
 .panel-body::-webkit-scrollbar-thumb:hover {
   background: rgba(29, 92, 84, 0.36);
+}
+.page-role-chip {
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  background: rgba(29, 92, 84, 0.09);
+  color: var(--pine-3);
+  font-size: 9.5px;
+  line-height: 1;
+  flex: none;
+}
+.page-role-chip.is-hook {
+  background: rgba(185, 123, 10, 0.16);
+  color: #8a5c04;
+}
+.page-role-chip.is-predict {
+  background: rgba(64, 112, 196, 0.14);
+  color: #2f5aa3;
+}
+.page-role-chip.is-branch {
+  background: rgba(158, 72, 158, 0.14);
+  color: #7e3a7e;
+}
+.page-role-chip.is-challenge {
+  background: rgba(210, 92, 54, 0.14);
+  color: #a34425;
+}
+.page-role-chip.is-review {
+  background: rgba(94, 122, 92, 0.16);
+  color: #47604a;
+}
+.page-rhythm-gap {
+  color: var(--muted);
+  font-size: 9.5px;
+  white-space: nowrap;
 }
 </style>

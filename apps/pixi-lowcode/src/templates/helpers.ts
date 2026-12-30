@@ -28,10 +28,12 @@ import type {
   ChartNode,
   CodeBlockNode,
   Condition,
+  DrawBoardNode,
   EffectNode,
   FillBlankNode,
   FlipCardNode,
   GameSettings,
+  GameShellNode,
   GroupNode,
   HotspotNode,
   HudGoalCard,
@@ -39,6 +41,8 @@ import type {
   ImageNode,
   Interaction,
   InteractionEvent,
+  OutcomeSlot,
+  ReportOutcomeAction,
   InteractionEvent as EventName,
   LearningPathNode,
   MatchingNode,
@@ -48,6 +52,9 @@ import type {
   PageTransition,
   ProgressNode,
   Project,
+  PageArchetype,
+  RevealSequenceConfig,
+  ScenarioConfig,
   QuizBehavior,
   QuizChoiceNode,
   ResultsSettings,
@@ -179,6 +186,64 @@ export function sortable(props: OverrideOf<'sortable'>): SortableNode {
   return createNode('sortable', props);
 }
 
+/** 创建拖拽分类节点（sortable 的 classify 模式：把条目放进对应分类框；可覆盖 defaults 里的 categories） */
+export function classifyNode(props: OverrideOf<'sortable'>): SortableNode {
+  return createNode('sortable', { mode: 'classify', ...props } as OverrideOf<'sortable'>);
+}
+
+/** 创建词库填空节点（fillBlank 的 wordBank 模式：点卡填词、可设干扰项与复用语） */
+export function wordBankNode(props: OverrideOf<'fillBlank'>): FillBlankNode {
+  return createNode('fillBlank', { wordBank: [], wordBankReuse: false, ...props } as OverrideOf<'fillBlank'>);
+}
+
+/** 创建「找一找」探索热点（find 模式；isTarget=false 作为干扰项，不推进进度） */
+export function findNode(props: OverrideOf<'hotspot'>): HotspotNode {
+  return createNode('hotspot', { mode: 'find', isTarget: true, ...props } as OverrideOf<'hotspot'>);
+}
+
+/** 创建目标区间滑块节点（targetMin/targetMax 同时配置后显示目标带并即时判定命中） */
+export function targetSliderNode(props: OverrideOf<'slider'>): SliderNode {
+  return createNode('slider', { ...props } as OverrideOf<'slider'>);
+}
+
+/** 创建学生画板节点（drawBoard：底图 + 多色画笔 / 橡皮 / 撤销 / 清空 / 回放 / 完成标记） */
+export function drawBoardNode(props: OverrideOf<'drawBoard'>): DrawBoardNode {
+  return createNode('drawBoard', props);
+}
+
+/** 创建参数化游戏壳节点（gameShell：whack 打地鼠 / memory 记忆翻牌 / sequence 序列复现） */
+export function gameShellNode(props: OverrideOf<'gameShell'>): GameShellNode {
+  return createNode('gameShell', props);
+}
+
+/** 声明一个玩法结果槽位（reportOutcome 去重 / 分账；缺省 required:false 不计入正确率分母） */
+export function outcomeSlot(id: string, title: string, extra: Partial<OutcomeSlot> = {}): OutcomeSlot {
+  return { id, title, ...extra };
+}
+
+/** 把页面声明为分支情景页：scene 情节点 / decision 决策点 / ending 结局（可配置重走目标页） */
+export function scenarioPage<T extends Page>(pageRef: T, config: ScenarioConfig): T {
+  pageRef.scenario = { ...config };
+  return pageRef;
+}
+
+/** 为页面开启渐进揭示：nodeIds 按序逐个揭示；mode 见 RevealSequenceConfig */
+export function revealSequence<T extends Page>(
+  pageRef: T,
+  nodeIds: string[],
+  options: Partial<Omit<RevealSequenceConfig, 'enabled' | 'nodeIds'>> = {},
+): T {
+  pageRef.revealSequence = { enabled: true, nodeIds: [...nodeIds], mode: options.mode ?? 'showThenInteract', effect: options.effect ?? 'fade', showCounter: options.showCounter ?? true };
+  return pageRef;
+}
+
+/** 设置页面原型与预计用时（写入显式 role/estMinutes，供互动节拍体检识别） */
+export function archetypePage<T extends Page>(pageRef: T, role: PageArchetype, estMinutes?: number): T {
+  pageRef.role = role;
+  if (estMinutes !== undefined && estMinutes > 0) pageRef.estMinutes = estMinutes;
+  return pageRef;
+}
+
 /** 创建连线配对节点 */
 export function matching(props: OverrideOf<'matching'>): MatchingNode {
   return createNode('matching', props);
@@ -223,6 +288,11 @@ export function when(variable: string, operator: Condition['operator'], value = 
   return { variable, operator, value };
 }
 
+/** 表达式条件：expression 非空时优先求值，variable/operator/value 仅作兼容占位 */
+export function whenExpr(expression: string): Condition {
+  return { variable: '', operator: 'truthy', value: '', expression: expression.slice(0, 240) };
+}
+
 /**
  * 为节点或页面添加交互事件。
  * 节点支持 click/doubleClick/hoverEnter/hoverLeave/pressDown/pressUp；
@@ -232,7 +302,7 @@ export function interact(
   target: SceneNode | Page,
   event: InteractionEvent,
   actions: Action[],
-  options: { key?: string; condition?: Condition | null } = {},
+  options: { key?: string; condition?: Condition | null; watch?: string; elseActions?: Action[] } = {},
 ): Interaction {
   const interaction: Interaction = {
     id: createId('i'),
@@ -241,6 +311,8 @@ export function interact(
     actions,
     condition: options.condition ?? null,
     enabled: true,
+    ...(options.watch !== undefined ? { watch: options.watch } : {}),
+    ...(options.elseActions !== undefined ? { elseActions: options.elseActions } : {}),
   };
   target.interactions.push(interaction);
   return interaction;
@@ -287,6 +359,10 @@ export const act = {
   toggleVar(name: string): Action {
     return { id: createId('ac'), type: 'setVariable', name, op: 'toggle', value: '' };
   },
+  /** 表达式求值赋值：按安全表达式计算后写回变量（失败保持原值） */
+  setVarExpr(name: string, expression: string): Action {
+    return { id: createId('ac'), type: 'setVariable', name, op: 'eval', value: expression.slice(0, 240) };
+  },
   audio(assetId: string, loop = false): Action {
     return { id: createId('ac'), type: 'playAudio', assetId, loop };
   },
@@ -310,6 +386,34 @@ export const act = {
   },
   branch(condition: Condition, thenActions: Action[], elseActions: Action[] = []): Action {
     return { id: createId('ac'), type: 'branch', condition, then: thenActions, else: elseActions };
+  },
+  /** 上报玩法结果：把自建小游戏 / 探索 / 题目结果接入玩法分、连击与错题回顾 */
+  report(
+    result: ReportOutcomeAction['result'] = 'correct',
+    options: { nodeId?: string; slotId?: string; label?: string; source?: ReportOutcomeAction['source']; scoreWeight?: number } = {},
+  ): ReportOutcomeAction {
+    return {
+      id: createId('ac'),
+      type: 'reportOutcome',
+      result,
+      ...(options.nodeId ? { nodeId: options.nodeId } : {}),
+      ...(options.slotId ? { slotId: options.slotId } : {}),
+      ...(options.label ? { label: options.label } : {}),
+      ...(options.source ? { source: options.source } : {}),
+      ...(options.scoreWeight !== undefined ? { scoreWeight: options.scoreWeight } : {}),
+    };
+  },
+  /** 重置分支情景：清空路径与结局收集记录并复位指定业务变量，跳到结局页配置的重走目标 */
+  resetScenario(resetVars: string[] = []): Action {
+    return { id: createId('ac'), type: 'resetScenario', ...(resetVars.length > 0 ? { resetVars } : {}) };
+  },
+  /** 设置对象状态：写入只读变量 state.<nodeId>，供同页反馈条件与表达式读取 */
+  setState(nodeId: string, state: string): Action {
+    return { id: createId('ac'), type: 'setState', nodeId, state: state.slice(0, 24) };
+  },
+  /** 打开段末小结覆盖层 */
+  showSummary(sectionId?: string): Action {
+    return { id: createId('ac'), type: 'showSummary', ...(sectionId ? { sectionId } : {}) };
   },
 };
 
@@ -613,6 +717,10 @@ export interface TemplateGameOptions {
   practice?: string[];
   /** 选做计分题（计分但不要求必答，如数据汇报中的读数任务） */
   optional?: string[];
+  /** 「找一找」探索页：pageId 列表，页内热点统一切换为 find 模式并计入发现进度 */
+  findPages?: string[];
+  /** 连线配对拖拽模式：true 时把模板内全部连线题切换为拖拽连线（保留点选替代操作） */
+  matchingDrag?: boolean;
   /** 按拍覆盖：pageId → 部分字段 */
   beats?: Record<string, Partial<PageBeat>>;
   /** 结算设置覆盖 */
@@ -683,6 +791,28 @@ function appendCoverHook(pageRef: Page, spec: TemplateHookSpec): void {
  * 优先采用调用方 hints，其次模板专属提示表与补充解析，最后才回退通用提示；
  * 每页循环片段超过 3 个时，多出的循环降为有限重复；封面追加钩子文案。
  */
+/** 判断答案是否为纯数字 / 算式（此类计算题保留键盘输入，不转为词卡点选） */
+function isPureNumericAnswer(text: string): boolean {
+  return /^[\d\s.,%+\-/()×÷=]+$/.test(text);
+}
+
+/**
+ * 为填空题生成默认词库：2–4 个空、每空标准答案不超过 8 字且不是纯数字计算题时，
+ * 取各空首个标准答案作为词卡（保留重复词以便每空各用一张）；不满足条件返回 null。
+ */
+function buildAutoWordBank(node: { blanks?: { answers?: string[] }[] }): string[] | null {
+  const blanks = node.blanks ?? [];
+  if (blanks.length < 2 || blanks.length > 4) return null;
+  const answers: string[] = [];
+  for (const blank of blanks) {
+    const first = (blank.answers ?? []).map((item) => String(item).trim()).find(Boolean) ?? '';
+    if (!first || first.length > 8) return null;
+    answers.push(first);
+  }
+  if (answers.every(isPureNumericAnswer)) return null;
+  return answers;
+}
+
 export function applyTemplateGameFeel(project: Project, options: TemplateGameOptions): Project {
   const base = createDefaultGameSettings();
   // 先按主题预设铺满令牌，再叠加调用方显式覆盖的 theme 字段
@@ -727,6 +857,7 @@ export function applyTemplateGameFeel(project: Project, options: TemplateGameOpt
 
   const practiceSet = new Set(options.practice ?? []);
   const optionalSet = new Set(options.optional ?? []);
+  const findPageSet = new Set(options.findPages ?? []);
   const templateQuizHints = project.templateId ? TEMPLATE_QUIZ_HINTS[project.templateId] : undefined;
   const templateQuizExplanations = project.templateId ? TEMPLATE_QUIZ_EXPLANATIONS[project.templateId] : undefined;
   const lastIndex = project.pages.length - 1;
@@ -756,6 +887,23 @@ export function applyTemplateGameFeel(project: Project, options: TemplateGameOpt
           loopCount += 1;
           // 超出上限的循环片段降为最多再重复 2 次，避免 ticker 常亮
           if (loopCount > 3) clip.repeat = 2;
+        }
+      }
+      // 连线配对拖拽模式：试点模板把连线题切换为按住拖到对侧落线
+      if (node.type === 'matching' && options.matchingDrag) {
+        node.mode = 'drag';
+      }
+      // 「找一找」探索页：页内全部热点切换为 find 模式，计入发现进度并显示计数徽标
+      if (node.type === 'hotspot' && findPageSet.has(pg.id)) {
+        node.mode = 'find';
+        if (node.isTarget === undefined) node.isTarget = true;
+      }
+      // 词卡填空自动补全：短答案且不是纯数字计算题的空格，自动生成由各空标准答案组成的词库
+      if (node.type === 'fillBlank' && !(Array.isArray(node.wordBank) && node.wordBank.length > 0)) {
+        const autoBank = buildAutoWordBank(node);
+        if (autoBank) {
+          node.wordBank = autoBank;
+          if (node.wordBankReuse === undefined) node.wordBankReuse = false;
         }
       }
       if (!isQuestionSceneNode(node)) continue;

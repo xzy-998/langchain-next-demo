@@ -4,6 +4,7 @@
  */
 
 import type { Project } from '@/shared/types';
+import { applyInteractivityLayers } from './interactivityLayers';
 
 type TemplateFactory = () => Project;
 
@@ -47,7 +48,9 @@ const loaders: Record<string, () => Promise<TemplateFactory>> = {
 export async function loadTemplateFactory(id: string): Promise<TemplateFactory | null> {
   const loader = loaders[id];
   if (!loader) return null;
-  return loader();
+  const factory = await loader();
+  // 与首页同步模板入口一致：模板工厂产出后统一叠加互动增强层
+  return () => applyInteractivityLayers(id, factory());
 }
 
 /** 动态加载并直接创建模板项目 */

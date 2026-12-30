@@ -1948,12 +1948,14 @@ function buildCompressPage(): Page {
   const depthSlider = slider({
     id: 'fa-cp-depth', name: '按压深度滑块', x: 950, y: 348, width: 540, height: 112,
     label: '按压深度', min: 3, max: 8, step: 0.5, value: 5, unit: 'cm', decimals: 1, showValue: true,
-    variableName: 'fa_depth', syncFromVariable: true, trackColor: C.track, fillColor: C.crimson, thumbColor: C.amber, textColor: C.ink, fontSize: 20,
+    variableName: 'fa_depth', syncFromVariable: true, targetMin: 5, targetMax: 6, targetLabel: '目标深度',
+    trackColor: C.track, fillColor: C.crimson, thumbColor: C.amber, textColor: C.ink, fontSize: 20,
   });
   const rateSlider = slider({
     id: 'fa-cp-rate', name: '按压频率滑块', x: 950, y: 466, width: 540, height: 112,
     label: '按压频率', min: 60, max: 140, step: 5, value: 100, unit: '次/分', decimals: 0, showValue: true,
-    variableName: 'fa_rate', syncFromVariable: true, trackColor: C.track, fillColor: C.teal, thumbColor: C.amber, textColor: C.ink, fontSize: 20,
+    variableName: 'fa_rate', syncFromVariable: true, targetMin: 100, targetMax: 120, targetLabel: '目标频率',
+    trackColor: C.track, fillColor: C.teal, thumbColor: C.amber, textColor: C.ink, fontSize: 20,
   });
 
   const checkBtn = amberBtn({ id: 'fa-cp-check', name: '检查按压参数按钮', label: '检查参数', x: 1512, y: 356, width: 250, height: 56, icon: 'search', iconPosition: 'left', fontSize: 21 });

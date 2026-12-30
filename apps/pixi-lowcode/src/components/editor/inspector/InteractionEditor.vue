@@ -57,6 +57,7 @@ const eventOptions = computed(() =>
         { value: 'pageLeave', label: '离开页面时' },
         { value: 'backgroundClick', label: '点击页面空白处' },
         { value: 'keyDown', label: '按下按键时' },
+        { value: 'variableChange', label: '变量变化时' },
       ]
     : [
         { value: 'click', label: '点击' },
@@ -73,6 +74,7 @@ const eventHint: Record<string, string> = {
   pageLeave: '离开当前页面时执行，适合清理变量或停止音频。',
   backgroundClick: '演示中点击页面空白区域时执行。',
   keyDown: '演示过程中按下指定按键时执行；留空表示任意按键。',
+  variableChange: '页面变量值真正发生变化时执行一次（同一动作链批量写入只触发一次）；可指定监听变量，留空监听全部可写变量。',
   click: '演示或预览中点击该节点时执行。',
   doubleClick: '快速双击该节点时执行。',
   hoverEnter: '鼠标移入节点时执行（触摸屏无悬停）。',
@@ -136,6 +138,14 @@ function makeAction(type: Action['type'], id: string, basedOn?: Action): Action 
       return { id, type, duration: 500 };
     case 'branch':
       return { id, type, condition: { variable: '', operator: 'truthy', value: '' }, then: [], else: [] };
+    case 'reportOutcome':
+      return { id, type, nodeId: firstNode, slotId: '', label: '', result: 'correct', source: 'game', scoreWeight: 1 };
+    case 'resetScenario':
+      return { id, type };
+    case 'setState':
+      return { id, type, nodeId: firstNode, state: 'done' };
+    case 'showSummary':
+      return { id, type };
     default:
       return { id, type: 'gotoPage', mode: 'next' };
   }
@@ -176,6 +186,12 @@ function setEvent(id: string, event: InteractionEvent): void {
     } else {
       delete item.key;
     }
+    // 变量监听仅在 variableChange 事件下保留 watch 字段
+    if (event === 'variableChange') {
+      if (item.watch === undefined) item.watch = '';
+    } else {
+      delete item.watch;
+    }
   }, false);
 }
 
@@ -203,13 +219,42 @@ function updateActions(interactionId: string, payload: ActionListUpdate): void {
   }, payload.coalesce);
 }
 
-/** 动作摘要，显示在折叠状态下也可浏览 */
+/** 动作摘要，显示在折叠状态下也可浏览；表达式条件优先展示 */
 function conditionSummary(item: Interaction): string {
   const cond = item.condition;
-  if (!cond || !cond.variable) return '';
+  if (!cond) return '';
+  const expr = (cond.expression ?? '').trim();
+  if (expr) return `表达式 ${expr}`;
+  if (!cond.variable) return '';
   const op = operatorOptions.find((option) => option.value === cond.operator)?.label ?? cond.operator;
   if (cond.operator === 'truthy' || cond.operator === 'falsy') return `${cond.variable} ${op}`;
   return `${cond.variable} ${op} ${cond.value || '（空）'}`;
+}
+
+/** 表达式条件即时校验：空串不报错，返回中文错误说明或 null */
+function conditionExprError(cond: Condition): string | null {
+  const text = (cond.expression ?? '').trim();
+  if (!text) return null;
+  if (text.length > 240) return '表达式不能超过 240 字';
+  if (/[;{}]|=>/.test(text)) return '表达式不支持语句、分号或箭头函数';
+  if ((text.match(/\(/g) ?? []).length !== (text.match(/\)/g) ?? []).length) return '括号未成对闭合';
+  if ((text.match(/"/g) ?? []).length % 2 !== 0) return '引号未成对闭合';
+  return null;
+}
+
+/** 切换「否则动作」：开启时初始化空动作列表，关闭时移除 */
+function toggleElseActions(id: string, enabled: boolean): void {
+  patchInteraction(id, '切换否则动作', (item) => {
+    if (enabled) item.elseActions = [];
+    else delete item.elseActions;
+  }, false);
+}
+
+/** 接收「否则动作」列表提交的更新 */
+function updateElseActions(interactionId: string, payload: ActionListUpdate): void {
+  patchInteraction(interactionId, payload.label, (item) => {
+    item.elseActions = payload.actions;
+  }, payload.coalesce);
 }
 
 const accentColor = computed(() => (props.kind === 'page' ? '#1d5c54' : '#b97b0a'));
@@ -251,6 +296,11 @@ const accentColor = computed(() => (props.kind === 'page' ? '#1d5c54' : '#b97b0a
         <div class="field-label"><span>指定按键</span></div>
         <TextInput :model-value="item.key ?? ''" placeholder="如 a、Enter、Space，留空表示任意键" :maxlength="20" @update:model-value="(v) => patchInteraction(item.id, '修改触发按键', (it) => { it.key = v; })" />
       </div>
+      <div v-if="item.event === 'variableChange'" class="field ie-row-space">
+        <div class="field-label"><span>监听变量</span></div>
+        <SelectInput :model-value="item.watch ?? ''" :options="[{ value: '', label: '全部可写变量' }, ...variableOptions]" @update:model-value="(v) => patchInteraction(item.id, '修改变量监听目标', (it) => { it.watch = String(v); }, false)" />
+        <div class="field-hint">只读变量（game. / explore. / scenario. / state. / visited.）变化不触发监听；同一次动作链的连续写入合并为一次触发。</div>
+      </div>
 
       <!-- 条件 -->
       <div class="ie-cond-head">
@@ -258,6 +308,14 @@ const accentColor = computed(() => (props.kind === 'page' ? '#1d5c54' : '#b97b0a
         <ToggleInput :model-value="!!item.condition" label="切换触发条件" @update:model-value="(v) => toggleCondition(item.id, v)" />
       </div>
       <div v-if="item.condition" class="ie-cond">
+        <TextInput
+          :model-value="item.condition.expression ?? ''"
+          placeholder="表达式条件（可选，填了优先于变量比较），如 score >= 2 && likes > 0"
+          :maxlength="240"
+          @update:model-value="(v) => patchCondition(item.id, '修改条件表达式', { expression: v.slice(0, 240) })"
+        />
+        <div v-if="conditionExprError(item.condition)" class="ie-cond-error">{{ conditionExprError(item.condition) }}</div>
+        <div class="ie-cond-divider">或按变量比较</div>
         <SelectInput :model-value="item.condition.variable" :options="variableOptions" placeholder="选择变量（需先在项目设置中添加）" @update:model-value="(v) => patchCondition(item.id, '修改变量条件', { variable: String(v) }, false)" />
         <div class="ie-cond-row">
           <SelectInput :model-value="item.condition.operator" :options="operatorOptions" @update:model-value="(v) => patchCondition(item.id, '修改条件运算符', { operator: v as Condition['operator'] }, false)" />
@@ -279,6 +337,19 @@ const accentColor = computed(() => (props.kind === 'page' ? '#1d5c54' : '#b97b0a
         :depth="0"
         add-mode="quick"
         @update:actions="(payload) => updateActions(item.id, payload)"
+      />
+
+      <!-- 否则动作：触发条件不成立时执行 -->
+      <div class="ie-cond-head">
+        <span>否则动作（条件不成立时执行）</span>
+        <ToggleInput :model-value="!!item.elseActions" label="切换否则动作" @update:model-value="(v) => toggleElseActions(item.id, v)" />
+      </div>
+      <ActionListEditor
+        v-if="item.elseActions"
+        :actions="item.elseActions"
+        :depth="1"
+        add-mode="picker"
+        @update:actions="(payload) => updateElseActions(item.id, payload)"
       />
     </div>
   </div>
@@ -419,6 +490,18 @@ const accentColor = computed(() => (props.kind === 'page' ? '#1d5c54' : '#b97b0a
   font-size: 11px;
   color: var(--pine-3);
   font-weight: 500;
+}
+.ie-cond-error {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--danger);
+}
+.ie-cond-divider {
+  margin: 6px 0 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--line);
+  font-size: 10.5px;
+  color: var(--muted);
 }
 .ie-actions-title {
   margin-top: 10px;

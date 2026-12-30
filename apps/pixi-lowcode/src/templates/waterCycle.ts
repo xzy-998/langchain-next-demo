@@ -3486,6 +3486,23 @@ function buildSpongeLabPage(): Page {
   interact(mnemonicBtn, 'doubleClick', [act.audio('wc-asset-chime', false)]);
   bindPress(mnemonicBtn, mnemonicClip);
 
+  const nextBtn = btn({
+    id: 'wc-lab-next',
+    name: '下一页：雨天大闯关按钮',
+    x: 1470,
+    y: 908,
+    width: 330,
+    height: 58,
+    label: '下一页：雨天大闯关',
+    icon: 'arrowRight',
+    iconPosition: 'right',
+    hoverEffect: 'lift',
+    style: deepBtnStyle,
+  });
+  const nextClip = pressClip(nextBtn);
+  interact(nextBtn, 'click', [act.goto('wc-ext11')]);
+  bindPress(nextBtn, nextClip);
+
   const bottomHint = t({
     id: 'wc-lab-hint',
     name: '口诀状态与快捷键提示',
@@ -3499,10 +3516,10 @@ function buildSpongeLabPage(): Page {
   const footerNum = t({
     id: 'wc-lab-num',
     name: '页码 10 / 30',
-    x: 1400,
-    y: 920,
-    width: 400,
-    height: 40,
+    x: 1490,
+    y: 986,
+    width: 310,
+    height: 32,
     text: '10 / 30',
     style: { fontSize: 19, fontWeight: 600, color: C.muted, letterSpacing: 1, align: 'right', valign: 'middle', wrap: false },
   });
@@ -3529,6 +3546,7 @@ function buildSpongeLabPage(): Page {
     resetBtn,
     fullBtn,
     mnemonicBtn,
+    nextBtn,
     bottomHint,
     footerNum,
     footer,
@@ -3560,7 +3578,8 @@ function buildSpongeLabPage(): Page {
   animate(resetBtn, 'zoomIn', { startMode: 'delay', delay: 900, duration: 460 });
   animate(fullBtn, 'zoomIn', { startMode: 'delay', delay: 940, duration: 460 });
   animate(mnemonicBtn, 'zoomIn', { startMode: 'delay', delay: 980, duration: 460 });
-  animate(bottomHint, 'fadeIn', { startMode: 'delay', delay: 1020, duration: 420 });
+  animate(nextBtn, 'zoomIn', { startMode: 'delay', delay: 1020, duration: 460 });
+  animate(bottomHint, 'fadeIn', { startMode: 'delay', delay: 1040, duration: 420 });
   animate(footerNum, 'fadeIn', { startMode: 'delay', delay: 1020, duration: 420 });
   animate(footer, 'fadeIn', { startMode: 'delay', delay: 980, duration: 420 });
 
@@ -3577,8 +3596,8 @@ function buildSpongeLabPage(): Page {
     ],
     question: '校园操场如果全部换成透水铺装，下雨时会有什么变化？',
     answer: '雨水下渗增多，地表径流减少，路面积水减轻；下渗的雨水还能补充地下水，减轻排水管网压力。',
-    operation: '点击左侧步骤条切换流程；拖动右侧设施排序并点「检查顺序」；完成选择题；点击讨论卡翻面；点击计时器开始 60 秒讨论；点击「提示音」/「停止」控制音效；点击「六字诀」或按 H 键切换口诀；底部按钮可上一页、返回封面、重做本页、全屏。',
-    transition: '最后，我们用一组随堂检测和课堂小结，把整节课的收获串起来。按「下一页」进入检测页，也可以按 2 回到上一页复习海绵城市设施。',
+    operation: '点击左侧步骤条切换流程；拖动右侧设施排序并点「检查顺序」；完成选择题；点击讨论卡翻面；点击计时器开始 60 秒讨论；点击「提示音」/「停止」控制音效；点击「六字诀」或按 H 键切换口诀；底部按钮可上一页、返回封面、重做本页、全屏，以及「下一页：雨天大闯关」进入拓展关卡。',
+    transition: '按「下一页：雨天大闯关」进入第四站关卡，也可以按 2 回到上一页复习海绵城市设施。',
   });
   return p;
 }

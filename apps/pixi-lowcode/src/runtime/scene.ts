@@ -5,14 +5,18 @@
 import 'pixi.js/advanced-blend-modes';
 import { Container, FillGradient, Graphics, Sprite } from 'pixi.js';
 import { baseVisualOf, composeNodeState } from '@/shared/animation';
+import { resolveNodeBindings } from '@/shared/expressionBindings';
 import type { GroupNode, PageBackground, SceneNode } from '@/shared/types';
 import { createButtonView, createFlipCardView, createHotspotView, createIconView, createImageView, createProgressView } from './basicViews';
 import { createChartView } from './chartView';
+import { createClassifyView } from './classifyView';
 import { createCodeBlockView } from './codeBlockView';
 import { roundRectPath } from './draw';
 import { createEffectView } from './effectView';
 import { createFillBlankView } from './fillBlankView';
 import { createMatchingView } from './matchingView';
+import { createDrawBoardView } from './drawBoardView';
+import { createGameShellView } from './gameShellView';
 import { createQuizChoiceView } from './quizView';
 import { createShapeView } from './shapeView';
 import { createSliderView } from './sliderView';
@@ -116,6 +120,24 @@ function buildBackground(page: SceneBuildContext['page'], ctx: SceneBuildContext
 }
 
 function createTypedView(node: SceneNode, ctx: SceneBuildContext): NodeView {
+  // 排序 / 连线等未做逐帧刷新的题型：运行时构建前先按当前变量解析一次文本绑定（身份与判题数据不变）
+  if (!ctx.editorMode && (node.type === 'sortable' || node.type === 'matching') && typeof ctx.hooks?.getVariables === 'function') {
+    try {
+      const vars = ctx.hooks.getVariables();
+      if (vars) {
+        const bound = resolveNodeBindings(node, vars);
+        const boundView = createTypedViewInner(bound, ctx);
+        if (bound !== node) boundView.node = node;
+        return boundView;
+      }
+    } catch {
+      // 变量读取失败时退回原始节点
+    }
+  }
+  return createTypedViewInner(node, ctx);
+}
+
+function createTypedViewInner(node: SceneNode, ctx: SceneBuildContext): NodeView {
   switch (node.type) {
     case 'text':
       return createTextView(node, ctx);
@@ -154,9 +176,15 @@ function createTypedView(node: SceneNode, ctx: SceneBuildContext): NodeView {
     case 'fillBlank':
       return createFillBlankView(node, ctx);
     case 'sortable':
-      return createSortableView(node, ctx);
+      return node.mode === 'classify' && (node.categories?.length ?? 0) >= 2
+        ? createClassifyView(node, ctx)
+        : createSortableView(node, ctx);
     case 'matching':
       return createMatchingView(node, ctx);
+    case 'drawBoard':
+      return createDrawBoardView(node, ctx);
+    case 'gameShell':
+      return createGameShellView(node, ctx);
     case 'group':
       return createShell(node, ctx.editorMode);
     default:

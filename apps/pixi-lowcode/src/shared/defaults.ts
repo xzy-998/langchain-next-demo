@@ -13,11 +13,13 @@ import type {
   BaseNode,
   ChartNode,
   CodeBlockNode,
+  DrawBoardNode,
   EffectNode,
   ExportOptions,
   FillBlankNode,
   FlipCardNode,
   GameSettings,
+  GameShellNode,
   GroupNode,
   GuideCharacter,
   HotspotNode,
@@ -68,6 +70,8 @@ export const NODE_TYPE_LABELS: Record<NodeType, string> = {
   fillBlank: '填空题',
   sortable: '拖拽排序',
   matching: '连线配对',
+  drawBoard: '学生画板',
+  gameShell: '游戏壳',
 };
 
 export const CANVAS_PRESETS: { id: string; label: string; width: number; height: number; hint: string }[] = [
@@ -134,6 +138,7 @@ export function createDefaultGameSettings(): GameSettings {
       maxAttempts: 3,
       defaultWeight: 1,
       defaultRequired: true,
+      scoreMode: 'accuracy',
     },
     combo: {
       enabled: true,
@@ -316,6 +321,23 @@ export function createDefaultGameSettings(): GameSettings {
       tier3MaxFps: 30,
       filtersDisabledFromTier: 3,
       projectionParticleFactor: 0.6,
+    },
+    runMode: 'classic',
+    session: {
+      persist: false,
+      studentId: '',
+      reviewQueueMax: 12,
+      reviewWrongThreshold: 1,
+      adaptive: false,
+      adaptiveLow: 0.8,
+      adaptiveHigh: 0.85,
+    },
+    challenge: {
+      boardSize: 3,
+      teams: ['红队', '蓝队'],
+      bossHpPerHit: 10,
+      rewardCardStreak: 3,
+      rewardCards: ['翻倍卡', '加时卡', '护盾卡'],
     },
   };
 }
@@ -580,6 +602,12 @@ function typeDefaults(type: NodeType): Record<string, unknown> {
         labelPosition: 'right',
         pulse: true,
         tipWidth: 280,
+        mode: 'info',
+        isTarget: true,
+        variableName: '',
+        foundTip: '',
+        wrongTip: '',
+        allFoundVariable: '',
       } satisfies Partial<HotspotNode>;
     case 'flipCard':
       return {
@@ -814,6 +842,8 @@ function typeDefaults(type: NodeType): Record<string, unknown> {
         correctText: '全部答对！',
         wrongText: '还有空没填对，再想一想。',
         variableName: '',
+        wordBank: [],
+        wordBankReuse: false,
         behavior: { ...DEFAULT_QUIZ_BEHAVIOR, hints: [] },
         style: {
           questionColor: DEFAULT_TEXT_COLOR,
@@ -852,6 +882,9 @@ function typeDefaults(type: NodeType): Record<string, unknown> {
         correctText: '排序正确！',
         wrongText: '顺序还不对，再调整试试。',
         behavior: { ...DEFAULT_QUIZ_BEHAVIOR, hints: [] },
+        mode: 'order',
+        categories: [],
+        instantCheck: true,
         style: {
           promptColor: DEFAULT_TEXT_COLOR,
           itemBg: '#FFFFFF',
@@ -901,6 +934,51 @@ function typeDefaults(type: NodeType): Record<string, unknown> {
           radius: 14,
         },
       } satisfies Partial<MatchingNode>;
+    case 'drawBoard':
+      return {
+        name: '学生画板',
+        width: 760,
+        height: 520,
+        title: '画出你的思路',
+        prompt: '在画板上写下步骤或画出示意图，完成后点击「完成」。',
+        backgroundAssetId: '',
+        backgroundOpacity: 1,
+        variableName: '',
+        doneText: '完成',
+        allowUndo: true,
+        allowEraser: true,
+        allowReplay: true,
+        style: {
+          background: '#FFFFFF',
+          border: '#CBD7D3',
+          brushColors: ['#1D5C54', '#E05252', '#2563EB', '#D97706'],
+          defaultBrush: '#1D5C54',
+          brushSize: 6,
+          radius: 16,
+        },
+      } satisfies Partial<DrawBoardNode>;
+    case 'gameShell':
+      return {
+        name: '游戏壳',
+        width: 960,
+        height: 620,
+        mode: 'whack',
+        title: '快问快答挑战',
+        prompt: '在限定时间内完成目标次数。',
+        rounds: 6,
+        roundSec: 0,
+        pointsPerHit: 10,
+        variableName: '',
+        doneText: '挑战完成！',
+        symbols: ['⭐', '🎯', '⚡', '🔥', '💡', '🎈'],
+        style: {
+          accent: DEFAULT_ACCENT,
+          cardBg: '#FFFFFF',
+          cardBorder: '#CBD7D3',
+          textColor: '#263532',
+          radius: 16,
+        },
+      } satisfies Partial<GameShellNode>;
     case 'group':
       return {
         name: '分组',

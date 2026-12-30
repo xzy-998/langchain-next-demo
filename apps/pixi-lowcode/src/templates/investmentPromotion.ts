@@ -1031,7 +1031,7 @@ function buildCityPage(): Page {
     { radius: 26 },
   );
 
-  const { prev, cta } = sideNav({ prefix: 'inv-city', nextLabel: '下一站：区位交通', nextPageId: 'inv-location', ctaWidth: 360 });
+  const { prev, cta } = sideNav({ prefix: 'inv-city', nextLabel: '下一站：城市与园区', nextPageId: 'inv-chcity', ctaWidth: 360 });
   const hint = t({
     id: 'inv-city-hint', x: 680, y: 922, width: 820, height: 34, text: '点击底部三个热点看补充数据；右侧图表展示了园区五年产值的变化趋势。',
     style: { fontSize: 19, color: C.muted, valign: 'middle' },
@@ -1064,8 +1064,8 @@ function buildCityPage(): Page {
     ],
     question: '为什么招商不能只比“谁给的土地便宜”，还要看亩均税收和亩均投资强度？',
     answer: '土地是不可再生的稀缺资源。只看总投资额容易“摊大饼”，而亩均税收、亩均投资强度衡量的是单位土地上的产出和贡献；用亩均论英雄，才能把好地留给真正高产出、高成长的项目。',
-    operation: '点击底部“成长关键词卡”上的三个热点查看补充数据；点击「下一站：区位交通」进入第 5 页，或点击「上一页」返回第 2 页；按 F 切换全屏。',
-    transition: '产值亮眼只是结果，企业为什么愿意来？下一站我们打开区位交通地图，用寻宝的方式找到答案。',
+    operation: '点击底部“成长关键词卡”上的三个热点查看补充数据；点击「下一站：城市与园区」进入第 4 页章节过场，或点击「上一页」返回第 2 页；按 F 切换全屏。',
+    transition: '产值亮眼只是结果，企业为什么愿意来？先进入第 4 页「城市与园区」章节过场，再打开区位交通地图，用寻宝的方式找到答案。',
   });
   return p;
 }
@@ -4366,6 +4366,7 @@ export function createInvestmentPromotionTemplate(): Project {
 
   applyTemplateGameFeel(project, {
     theme: 'tech',
+    findPages: ['inv-location'],
     badges: [
       badge('inv-badge-explorer', '园区探索家', '连续 2 题首次作答正确', 'search', { kind: 'firstTryStreak', count: 2 }),
       badge('inv-badge-accurate', '精准招商官', '3 题以上首答正确率 80%', 'target', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),

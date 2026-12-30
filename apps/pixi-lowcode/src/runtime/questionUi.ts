@@ -65,6 +65,26 @@ export function resolveQuizBehavior(raw?: Partial<QuizBehavior> | null): QuizBeh
   if (typeof src.correctText === 'string' && src.correctText.trim()) behavior.correctText = src.correctText.trim();
   if (typeof src.wrongText === 'string' && src.wrongText.trim()) behavior.wrongText = src.wrongText.trim();
   if (typeof src.explanation === 'string' && src.explanation.trim()) behavior.explanation = src.explanation.trim();
+  // 反馈阶梯 / 思考窗 / 投票预测扩展字段：缺省不写出，保持旧序列化一致
+  if (src.mode === 'predict' || src.mode === 'opinion') behavior.mode = src.mode;
+  if (typeof src.thinkSec === 'number' && Number.isFinite(src.thinkSec) && src.thinkSec > 0) {
+    const clampedThink = Math.max(0, Math.min(120, Math.round(src.thinkSec)));
+    behavior.thinkSec = behavior.timeLimitSec > 0 ? Math.min(clampedThink, behavior.timeLimitSec) : clampedThink;
+  }
+  if (Array.isArray(src.hintKinds)) {
+    const allowedKinds = ['orient', 'step', 'example'] as const;
+    const kinds = src.hintKinds
+      .filter((item): item is (typeof allowedKinds)[number] => (allowedKinds as readonly string[]).includes(item))
+      .slice(0, 3);
+    if (kinds.length > 0) behavior.hintKinds = kinds;
+  }
+  if (typeof src.hintCooldownMs === 'number' && Number.isFinite(src.hintCooldownMs) && src.hintCooldownMs > 0) {
+    behavior.hintCooldownMs = Math.max(1, Math.min(30000, Math.round(src.hintCooldownMs)));
+  }
+  if (typeof src.reviewPageId === 'string' && src.reviewPageId.trim()) behavior.reviewPageId = src.reviewPageId.trim();
+  if (typeof src.wrongCauseTag === 'string' && src.wrongCauseTag.trim()) behavior.wrongCauseTag = src.wrongCauseTag.trim();
+  if (src.partialCredit === true) behavior.partialCredit = true;
+  if (src.revealMode === 'afterSubmit' || src.revealMode === 'end') behavior.revealMode = src.revealMode;
   return behavior;
 }
 
@@ -98,6 +118,10 @@ export function buildOutcomeReport(params: {
   state: QuestionState;
   hintsUsed: number;
   output: QuestionOutput;
+  /** 分量判定明细（仅 partialCredit 开启时写入） */
+  parts?: boolean[];
+  /** 分量得分比例 0..1（仅 partialCredit 开启时写入） */
+  partialScore?: number;
 }): OutcomeReport | null {
   const { output, behavior, state, hintsUsed } = params;
   const base = {
@@ -108,9 +132,22 @@ export function buildOutcomeReport(params: {
     scoreWeight: behavior.scoreWeight,
     scored: behavior.scored,
   };
+  // 反馈阶梯扩展字段：按需写入，缺省不写出以保持旧上报结构完全一致
+  const extras: Partial<OutcomeReport> = {};
+  if (behavior.hintKinds && hintsUsed > 0) {
+    extras.hintKindsUsed = behavior.hintKinds.slice(0, hintsUsed);
+  }
+  const incompleteExtras: Partial<OutcomeReport> = { ...extras };
+  if (behavior.wrongCauseTag) incompleteExtras.wrongCauseTag = behavior.wrongCauseTag;
+  if (behavior.partialCredit && typeof params.partialScore === 'number') {
+    incompleteExtras.partialScore = Math.max(0, Math.min(1, params.partialScore));
+    if (params.parts) {
+      incompleteExtras.parts = params.parts.map((correct, index) => ({ index, correct }));
+    }
+  }
   switch (output.kind) {
     case 'correct':
-      return { ...base, correct: true, attempt: output.attempt, firstTry: output.firstTry, revealed: false };
+      return { ...base, correct: true, attempt: output.attempt, firstTry: output.firstTry, revealed: false, ...extras };
     case 'wrong':
       return {
         ...base,
@@ -118,6 +155,7 @@ export function buildOutcomeReport(params: {
         attempt: output.attempt,
         firstTry: state.firstTryCorrect === true,
         revealed: false,
+        ...incompleteExtras,
       };
     case 'revealed':
       return {
@@ -126,6 +164,7 @@ export function buildOutcomeReport(params: {
         attempt: Math.max(1, state.attempt),
         firstTry: state.firstTryCorrect === true,
         revealed: true,
+        ...incompleteExtras,
       };
     default:
       return null;
@@ -175,6 +214,16 @@ export class QuestionController {
   private explanationValue: string;
   private answerTextValue: string;
   private elapsedMs = 0;
+  /** 思考窗已计时毫秒（thinkSec > 0 时生效：到点或点击「我准备好了」后解锁作答） */
+  private thinkElapsedMs = 0;
+  /** 思考窗是否已结束（进入页面 / 重置时复位，重试不重复触发） */
+  private thinkDone = false;
+  /** 提示按钮冷却总时长与剩余毫秒（手动请求提示后进入冷却；答错自动提示不受冷却限制；未配置节点不启用冷却） */
+  private hintCooldownMs = 0;
+  private hintCooldownRemainingMs = 0;
+  /** 最近一次分量判定明细与得分比例（partialCredit 开启时随上报写入） */
+  private lastParts: boolean[] | undefined;
+  private lastPartialScore: number | undefined;
   /** 最近一次状态机输出（含自动提示产生的第二次输出） */
   private lastOutput: QuestionOutput | null = null;
 
@@ -185,6 +234,10 @@ export class QuestionController {
     this.behavior = resolveQuizBehavior(options.behavior);
     this.hooks = options.hooks ?? null;
     this.scoring = resolveQuestionScoring(this.behavior, this.hooks?.getGameScoring?.() ?? null);
+    this.hintCooldownMs =
+      typeof this.behavior.hintCooldownMs === 'number' && this.behavior.hintCooldownMs > 0
+        ? Math.min(30000, this.behavior.hintCooldownMs)
+        : 0;
     const rawLimit = this.scoring.maxAttempts > 0 ? this.scoring.maxAttempts : 3;
     const local = this.behavior.attempts > 0 ? this.behavior.attempts : rawLimit;
     this.maxAttempts = Math.max(1, Math.min(local, rawLimit));
@@ -215,6 +268,8 @@ export class QuestionController {
       state: this.state(),
       hintsUsed: this.session.usedHints,
       output,
+      parts: this.lastParts,
+      partialScore: this.lastPartialScore,
     });
     if (!report) return;
     try {
@@ -259,10 +314,67 @@ export class QuestionController {
     return Math.max(0, this.maxAttempts - this.state().attempt);
   }
 
-  /** 是否还能请求下一级提示（未锁定且提示未用完） */
+  /** 是否还能请求下一级提示（未锁定、提示未用完且不在冷却中） */
   canHint(): boolean {
     const state = this.state();
-    return !state.locked && state.hintTier < this.behavior.hints.length;
+    return this.hintCooldownRemainingMs <= 0 && !state.locked && state.hintTier < this.behavior.hints.length;
+  }
+
+  /** 提示按钮是否处于冷却中 */
+  isHintCooling(): boolean {
+    return this.hintCooldownRemainingMs > 0;
+  }
+
+  /** 提示冷却剩余毫秒 */
+  hintCooldownLeftMs(): number {
+    return Math.max(0, this.hintCooldownRemainingMs);
+  }
+
+  /** 提示冷却总时长（毫秒） */
+  hintCooldownTotalMs(): number {
+    return this.hintCooldownMs;
+  }
+
+  /** 提示冷却剩余比例 0..1（用于绘制冷却环） */
+  hintCooldownFraction(): number {
+    return this.hintCooldownMs > 0 ? Math.max(0, Math.min(1, this.hintCooldownRemainingMs / this.hintCooldownMs)) : 0;
+  }
+
+  /** 当前提示的分型标签（orient 思路 / step 步骤 / example 示例，缺省按级别映射） */
+  hintKindLabel(tier?: number): string {
+    const kinds = this.behavior.hintKinds ?? ['orient', 'step', 'example'];
+    const index = Math.max(0, (tier ?? this.state().hintTier) - 1);
+    const kind = kinds[Math.min(index, kinds.length - 1)] ?? 'orient';
+    return kind === 'step' ? '步骤提示' : kind === 'example' ? '示例提示' : '思路提示';
+  }
+
+  /** 反馈第二层「为什么」：答对 / 揭示显示解析；答错优先显示所选干扰项的专属反馈，否则回退提示或解析 */
+  whyMessage(optionFeedback?: string | null): string {
+    const state = this.state();
+    if (state.phase === 'correct') return this.explanationValue;
+    if (state.phase === 'wrong') {
+      if (optionFeedback && optionFeedback.trim()) return optionFeedback.trim();
+      return this.hintMessage() ?? this.explanationValue;
+    }
+    if (state.phase === 'revealed') return this.explanationValue || this.revealMessage();
+    return '';
+  }
+
+  /** 反馈第三层「下一步」：根据当前作答阶段给出一句可执行的行动建议 */
+  nextStepMessage(): string {
+    const state = this.state();
+    switch (state.phase) {
+      case 'correct':
+        return '下一步：继续完成后面的题目或进入下一页';
+      case 'wrong':
+        return this.canHint() ? '下一步：再读一遍题干，或点击提示按钮' : '下一步：检查关键条件后重新作答';
+      case 'revealed':
+        return this.behavior.allowRetry !== false
+          ? '下一步：对照解析记下关键点，可点击「再做一次」巩固'
+          : '下一步：对照解析记下关键点';
+      default:
+        return '';
+    }
   }
 
   /** 是否允许「再做一次」（不计分重试） */
@@ -342,16 +454,38 @@ export class QuestionController {
 
   /** 提交一次作答；onChange 会在输出上报后同步触发，返回本次提交输出 */
   submit(correct: boolean): QuestionOutput {
+    this.lastParts = undefined;
+    this.lastPartialScore = undefined;
+    return this.submitDetailed(correct);
+  }
+
+  /**
+   * 带分量判定的提交（填空 / 排序 / 连线）：parts 为逐项对错，partialScore 为 0..1 部分分；
+   * 仅 behavior.partialCredit 开启时写入上报，首答正确语义仍要求首次提交全部正确。
+   */
+  submitDetailed(correct: boolean, parts?: boolean[], partialScore?: number): QuestionOutput {
     this.lastOutput = null;
+    // 思考窗未结束时忽略提交（视图同时置灰选项，此处兜底防键盘/指针绕过）
+    if (this.isThinking()) return { kind: 'ignored', reason: 'not-active' };
+    this.lastParts = this.behavior.partialCredit && parts ? parts.slice() : undefined;
+    this.lastPartialScore =
+      this.behavior.partialCredit && typeof partialScore === 'number' && Number.isFinite(partialScore)
+        ? Math.max(0, Math.min(1, partialScore))
+        : undefined;
     const output = this.session.submit(correct);
     this.notify(this.lastOutput ?? output);
     return output;
   }
 
-  /** 请求下一级提示；返回 hint / ignored 输出 */
+  /** 请求下一级提示；返回 hint / ignored 输出；手动请求成功后进入冷却 */
   requestHint(): QuestionOutput {
     this.lastOutput = null;
+    if (this.isThinking()) return { kind: 'ignored', reason: 'not-active' };
+    const before = this.session.usedHints;
     const output = this.session.requestHint();
+    if (this.session.usedHints > before && !this.isThinking()) {
+      this.hintCooldownRemainingMs = this.hintCooldownMs;
+    }
     this.notify(this.lastOutput ?? output);
     return output;
   }
@@ -368,6 +502,7 @@ export class QuestionController {
   /** 主动揭示答案 */
   reveal(): QuestionOutput {
     this.lastOutput = null;
+    if (this.isThinking()) return { kind: 'ignored', reason: 'not-active' };
     const output = this.session.reveal();
     this.notify(this.lastOutput ?? output);
     return output;
@@ -376,12 +511,48 @@ export class QuestionController {
   /** 重置：full = true 回到初始未作答状态（进入页面 / 重新开始），不触发 onChange */
   reset(full: boolean): void {
     this.elapsedMs = 0;
+    this.hintCooldownRemainingMs = 0;
+    if (full) {
+      // 进入页面 / 重新开始时思考窗重新开始；不计分重试保留已结束状态
+      this.thinkElapsedMs = 0;
+      this.thinkDone = false;
+      this.lastParts = undefined;
+      this.lastPartialScore = undefined;
+    }
     this.session.reset(full);
   }
 
-  /** 是否处于限时计时中（配置了限时且尚未锁定） */
+  /** 思考窗总时长（毫秒；0 = 未启用） */
+  thinkMs(): number {
+    const sec = this.behavior.thinkSec ?? 0;
+    return sec > 0 ? Math.round(sec * 1000) : 0;
+  }
+
+  /** 是否处于思考窗中（题目出现后、解锁作答前） */
+  isThinking(): boolean {
+    if (this.thinkMs() <= 0 || this.thinkDone) return false;
+    const state = this.state();
+    return !state.locked && state.phase !== 'correct' && state.phase !== 'revealed';
+  }
+
+  /** 思考窗剩余毫秒 */
+  thinkRemainingMs(): number {
+    if (!this.isThinking()) return 0;
+    return Math.max(0, this.thinkMs() - this.thinkElapsedMs);
+  }
+
+  /** 提前结束思考窗（「我准备好了」），通知视图解锁作答 */
+  skipThink(): void {
+    if (!this.isThinking()) return;
+    this.thinkElapsedMs = this.thinkMs();
+    this.thinkDone = true;
+    this.notify(this.lastOutput);
+  }
+
+  /** 是否处于限时计时中（配置了限时且尚未锁定；思考窗期间不计时） */
   isTiming(): boolean {
     if (!(this.behavior.timeLimitSec > 0)) return false;
+    if (this.isThinking()) return false;
     const state = this.state();
     return !state.locked && state.phase !== 'correct' && state.phase !== 'revealed';
   }
@@ -393,11 +564,25 @@ export class QuestionController {
   }
 
   /**
-   * 每帧推进限时计时：仅在配置了限时且未锁定时累计；到点触发 timeout 揭示。
+   * 每帧推进计时：先推进思考窗（到点自动解锁并通知视图），再推进限时倒计时，到点触发 timeout 揭示。
    * 返回 true 表示本次 tick 触发了超时揭示。
    */
   tick(dtMs: number): boolean {
-    if (!(dtMs > 0) || !this.isTiming()) return false;
+    if (!(dtMs > 0)) return false;
+    // 提示冷却倒计时：与思考窗 / 限时无关，始终推进
+    if (this.hintCooldownRemainingMs > 0) {
+      this.hintCooldownRemainingMs = Math.max(0, this.hintCooldownRemainingMs - dtMs);
+    }
+    if (this.isThinking()) {
+      this.thinkElapsedMs = Math.min(this.thinkMs(), this.thinkElapsedMs + dtMs);
+      if (this.thinkElapsedMs >= this.thinkMs()) {
+        this.thinkDone = true;
+        // 思考窗结束：通知视图重建（解锁选项、隐藏环形倒计时）
+        this.notify(this.lastOutput);
+      }
+      return false;
+    }
+    if (!this.isTiming()) return false;
     const limitMs = this.behavior.timeLimitSec * 1000;
     this.elapsedMs = Math.min(limitMs, this.elapsedMs + dtMs);
     if (this.elapsedMs < limitMs) return false;

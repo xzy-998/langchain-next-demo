@@ -10,7 +10,7 @@
  * 04 微观本质      宏观 / 微观 / 符号三重表征标签页、分子示意 SVG、粒子热点与离子方程式
  * 05 pH 与指示剂   0~14 滑块实时读数与三档条件反馈、滴定 pH 曲线、pH 色阶 SVG、指示剂卡片
  * 06 中和反应的应用 用途与原理连线配对、化学方程式与离子方程式填空、常见实例表格
- * 07 盐与复分解反应 实验操作拖拽排序、常见盐性质标签页、即时判断选择题、复分解反应热点
+ * 07 盐与复分解反应 酸/碱/盐拖拽分类、常见盐性质标签页、即时判断选择题、复分解反应热点
  * 08 随堂检测      两道选择题、一道填空题、60 秒倒计时与条件反馈、解析速查
  * 09 虚拟实验台    取碱 / 滴酸按钮切换、动态记录单、提示音、重置实验与实验完成证书
  * 10 第 05 章 · 闯关挑战营（章节页） 章节导览、闯关路线、徽章与任务卡
@@ -3099,34 +3099,40 @@ function buildSaltPage(): Page {
     { type: 'cube', duration: 600, easing: 'easeInOutCubic' },
   );
 
-  const kicker = pageKicker('chem-salt-kicker', '06 / 盐与复分解反应 · ORDER THE STEPS');
-  const title = pageTitle('chem-salt-title', '盐与复分解反应：把实验操作按顺序排好');
-  const sub = pageSub('chem-salt-sub', '拖拽排序实验操作，切换标签认识常见盐，再用一道选择题检验理解。', C.body, 1660);
+  const kicker = pageKicker('chem-salt-kicker', '06 / 盐与复分解反应 · CLASSIFY THE SUBSTANCES');
+  const title = pageTitle('chem-salt-title', '盐与复分解反应：酸、碱、盐分一分');
+  const sub = pageSub('chem-salt-sub', '拖拽分类常见物质（酸、碱、盐），切换标签认识常见盐，再用一道选择题检验理解。', C.body, 1660);
   const num = pageNum('chem-salt-num', '07 / 30');
 
-  // 左侧：实验操作拖拽排序
+  // 左侧：常见物质拖拽分类（酸 / 碱 / 盐）
   const sortNode = sortable({
     id: 'chem-salt-sort',
-    name: '中和实验操作拖拽排序',
+    name: '酸、碱、盐拖拽分类',
     x: 90,
     y: 196,
     width: 760,
     height: 560,
-    prompt: '拖拽排序：把“氢氧化钠与盐酸中和实验”的操作按正确顺序排好。',
+    mode: 'classify',
+    instantCheck: true,
+    prompt: '拖拽分类：把下面 6 种物质放进「酸」「碱」「盐」分类框',
     items: [
-      { id: 'chem-salt-sort-1', text: '检查装置与仪器，佩戴护目镜' },
-      { id: 'chem-salt-sort-2', text: '取 10 mL NaOH 溶液于烧杯中' },
-      { id: 'chem-salt-sort-3', text: '滴入 2~3 滴酚酞溶液，溶液变红' },
-      { id: 'chem-salt-sort-4', text: '用胶头滴管逐滴加入稀盐酸并振荡' },
-      { id: 'chem-salt-sort-5', text: '红色恰好褪去时停止滴加，记录现象' },
+      { id: 'chem-salt-sort-1', text: 'HCl（盐酸）' },
+      { id: 'chem-salt-sort-2', text: 'NaOH（氢氧化钠）' },
+      { id: 'chem-salt-sort-3', text: 'NaCl（氯化钠）' },
+      { id: 'chem-salt-sort-4', text: 'H₂SO₄（硫酸）' },
+      { id: 'chem-salt-sort-5', text: 'Ca(OH)₂（氢氧化钙）' },
+      { id: 'chem-salt-sort-6', text: 'Na₂CO₃（碳酸钠）' },
     ],
-    correctOrder: ['chem-salt-sort-1', 'chem-salt-sort-2', 'chem-salt-sort-3', 'chem-salt-sort-4', 'chem-salt-sort-5'],
-    orientation: 'vertical',
+    categories: [
+      { id: 'chem-salt-cat-acid', label: '酸', accepts: ['chem-salt-sort-1', 'chem-salt-sort-4'], color: C.rose },
+      { id: 'chem-salt-cat-base', label: '碱', accepts: ['chem-salt-sort-2', 'chem-salt-sort-5'], color: C.cyan },
+      { id: 'chem-salt-cat-salt', label: '盐', accepts: ['chem-salt-sort-3', 'chem-salt-sort-6'], color: C.amber },
+    ],
     shuffle: true,
     variableName: 'chem_sort',
-    explanation: '正确顺序：检查仪器 → 取碱 → 滴酚酞 → 逐滴加酸并振荡 → 红色恰好褪去记录现象。先加酚酞是为了用颜色变化判断反应是否恰好完成，属于视觉上的“指示剂”。',
-    correctText: '排序正确！实验操作一气呵成。',
-    wrongText: '顺序还不对，想想哪一步应该最先做、哪一步用来判断终点。',
+    explanation: 'HCl、H₂SO₄ 是常见的酸；NaOH、Ca(OH)₂ 是常见的碱；NaCl、Na₂CO₃ 由金属离子和酸根离子构成，属于盐。碳酸钠俗称纯碱，但按组成分类它是盐，不是碱。',
+    correctText: '分类正确！酸、碱、盐各归各位，纯碱其实属于盐。',
+    wrongText: '再想想电离出的离子：阳离子全是 H⁺ 的是酸，阴离子全是 OH⁻ 的是碱，其余由金属离子和酸根构成的是盐。',
     style: {
       promptColor: C.ink,
       itemBg: '#F6FBFD',
@@ -3329,17 +3335,17 @@ function buildSaltPage(): Page {
   richNotes(p, {
     minutes: 4,
     script:
-      '请一位同学上台拖动左侧五个操作卡片，把它们按正确顺序排好：检查装置与仪器 → 取 10 mL NaOH 溶液 → 滴入酚酞溶液变红 → 用胶头滴管逐滴加入稀盐酸并振荡 → 红色恰好褪去时停止滴加并记录。排好后点击检查，系统会给出反馈。接着切换右侧三个标签页，认识氯化钠、碳酸钠和碳酸氢钠三种常见的盐，特别注意：碳酸钠是盐，但它的水溶液显碱性。最后完成下方选择题，并点击知识卡上的热点复习复分解反应发生的条件。',
-    goal: '明确中和实验的操作顺序，认识常见盐的性质与用途，理解复分解反应发生的条件。',
+      '请一位同学上台把左侧六种物质拖进对应的分类框：HCl 和 H₂SO₄ 是酸，NaOH 和 Ca(OH)₂ 是碱，NaCl 和 Na₂CO₃ 是盐。特别提醒：碳酸钠俗称纯碱、苏打，但按组成分类它属于盐，不是碱，它的水溶液显碱性。每放对一张卡片都会立即得到反馈，全部放对后显示通关反馈。接着切换右侧三个标签页，认识氯化钠、碳酸钠和碳酸氢钠三种常见的盐。最后完成下方选择题，并点击知识卡上的热点复习复分解反应发生的条件。',
+    goal: '能按组成把常见物质分为酸、碱、盐，认识常见盐的性质与用途，理解复分解反应发生的条件。',
     points: [
-      '中和实验顺序：检查仪器 → 取碱 → 滴酚酞 → 逐滴加酸并振荡 → 红色恰好褪去记录现象。',
-      '氯化钠 NaCl 水溶液呈中性；碳酸钠 Na₂CO₃ 俗称纯碱、苏打，水溶液呈碱性；碳酸氢钠 NaHCO₃ 俗称小苏打。',
+      '酸：HCl、H₂SO₄ 等；碱：NaOH、Ca(OH)₂ 等；盐：NaCl、Na₂CO₃ 等。',
+      '氯化钠 NaCl 水溶液呈中性；碳酸钠 Na₂CO₃ 俗称纯碱、苏打，水溶液呈碱性，但按组成属于盐；碳酸氢钠 NaHCO₃ 俗称小苏打。',
       '复分解反应：两种化合物互相交换成分，生成另外两种化合物；生成物中有沉淀、气体或水时才能发生。',
       '中和反应属于复分解反应，因为生成了水。',
     ],
     question: '碳酸钠俗称“纯碱”，它是碱吗？为什么它的水溶液能使酚酞变红？',
     answer: '碳酸钠属于盐，不属于碱；但它的水溶液显碱性，能使无色酚酞变红，所以俗称“纯碱”。',
-    operation: '拖拽排序后点击检查，结果写入变量 chem_sort；切换标签页可查看三种盐的性质；选择题会即时判题并写入 chem_salt_quiz；点击「复分解反应」热点可查看发生条件。',
+    operation: '把常见物质拖进「酸」「碱」「盐」分类框（也可先点卡片再点分类框），结果写入变量 chem_sort；切换标签页可查看三种盐的性质；选择题会即时判题并写入 chem_salt_quiz；点击「复分解反应」热点可查看发生条件。',
     board: '复分解反应条件：生成物有沉淀 / 气体 / 水　｜　中和反应属于复分解反应',
     transition: '学了这么多，是时候检验一下了。请翻到下一页，限时完成三道随堂检测题。',
   });
@@ -12829,7 +12835,8 @@ export function createChemistryNeutralizationTemplate(): Project {
 
   // 游戏化后处理：中和实验室除酸行动玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
-    theme: 'tech',
+    matchingDrag: true,    theme: 'tech',
+    findPages: ['chem-page-ch6'],
     badges: [
       badge('badge-chem-trainee', '见习化验员', '连续 2 题首次作答正确', 'flask', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-chem-observe', '实验观察', '3 题以上首答正确率 80%', 'eye', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),

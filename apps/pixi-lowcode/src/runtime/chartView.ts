@@ -7,7 +7,9 @@ import { Container, FillGradient, Graphics, Text } from 'pixi.js';
 import type { ComposedNodeState } from '@/shared/animation';
 import type { ChartNode, ChartOptions, ChartSeries, PageBackground } from '@/shared/types';
 import { hexToRgba } from '@/shared/palette';
+import { resolveChartNode } from '@/shared/expressionBindings';
 import { createText, roundRectPath } from './draw';
+import { clearContainer } from './draw';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
 
@@ -251,7 +253,8 @@ function traceCurve(g: Graphics, points: Point[], smooth: boolean): void {
   }
 }
 
-export function createChartView(node: ChartNode, ctx: SceneBuildContext): NodeView {
+/** 按已解析的图表数据构建视图内部实现（不包含变量刷新包装） */
+function buildChartView(node: ChartNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
   const W = node.width;
@@ -1178,6 +1181,79 @@ export function createChartView(node: ChartNode, ctx: SceneBuildContext): NodeVi
       drawLines(state.progress);
       updateLineValueLayer(state.progress);
     }
+  };
+  return view;
+}
+
+/** 图表解析结果签名：标题、分类与各系列数值变化时才重建内容 */
+function chartSignature(node: ChartNode): string {
+  return JSON.stringify([
+    node.title,
+    node.categories,
+    node.series.map((item) => [item.name, item.values, item.color]),
+  ]);
+}
+
+/**
+ * 图表节点视图入口：运行时先按变量解析（标题/分类插值、categoriesExpr、系列 expr 采样）再构建；
+ * 变量刷新时重新解析，结果未变化不重建，变化时替换内容并沿用最后一次动画进度。
+ */
+export function createChartView(node: ChartNode, ctx: SceneBuildContext): NodeView {
+  const readVars = (): Record<string, string> | null => {
+    if (ctx.editorMode || typeof ctx.hooks?.getVariables !== 'function') return null;
+    try {
+      return ctx.hooks.getVariables() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const initialVars = readVars();
+  if (!initialVars) {
+    const editorView = buildChartView(node, ctx);
+    return editorView;
+  }
+  const initialResolved = resolveChartNode(node, initialVars);
+  let signature = chartSignature(initialResolved);
+  const view = buildChartView(initialResolved, ctx);
+  // 原始节点：交互、显隐与尺寸都以项目数据为准
+  view.node = node;
+  let lastState: ComposedNodeState | null = null;
+  const firstUpdate = view.update;
+  view.update = (state: ComposedNodeState) => {
+    lastState = state;
+    firstUpdate?.(state);
+  };
+  view.refresh = () => {
+    const vars = readVars();
+    if (!vars) return;
+    const resolved = resolveChartNode(node, vars);
+    const nextSignature = chartSignature(resolved);
+    if (nextSignature === signature) return;
+    signature = nextSignature;
+    const fresh = buildChartView(resolved, ctx);
+    // 清空旧内容，移除滤镜与遮罩引用，再搬移新内容子节点
+    clearContainer(view.content);
+    view.content.filters = null;
+    view.content.mask = null;
+    delete view.visuals;
+    for (const child of [...fresh.content.children]) {
+      fresh.content.removeChild(child);
+      view.content.addChild(child);
+    }
+    try {
+      fresh.slot.destroy({ children: false });
+    } catch {
+      // 空壳容器释放失败不影响运行
+    }
+    view.update = (state: ComposedNodeState) => {
+      lastState = state;
+      fresh.update?.(state);
+    };
+    view.tick = fresh.tick;
+    view.isBusy = fresh.isBusy;
+    view.handleKey = fresh.handleKey;
+    view.dispose = fresh.dispose;
+    if (lastState) view.update(lastState);
   };
   return view;
 }

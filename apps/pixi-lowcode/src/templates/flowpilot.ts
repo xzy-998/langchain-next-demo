@@ -3682,18 +3682,18 @@ function buildFaqPage(): Page {
   });
   const btnNext = btn({
     id: 'fp-fq-btn-next',
-    name: '进入结尾页',
+    name: '进入试炼关',
     x: 1520,
     y: 124,
     width: 280,
     height: 64,
-    label: '进入结尾页',
+    label: '进入试炼关',
     icon: 'arrowRight',
     iconPosition: 'right',
     hoverEffect: 'lift',
     style: { background: INK, hoverBackground: '#17383C', textColor: LIGHT_BG, fontSize: 22, fontWeight: 700, radius: 14, paddingX: 24 },
   });
-  interact(btnNext, 'click', [act.goto('fp-cta')]);
+  interact(btnNext, 'click', [act.goto('fp-ext-lab')]);
   const nextPop = animate(btnNext, 'pop', { trigger: 'click' });
   interact(btnNext, 'pressDown', [act.play('fp-fq-btn-next', nextPop.id)]);
   interact(btnNext, 'pressUp', [act.stop('fp-fq-btn-next', nextPop.id, true)]);
@@ -3822,7 +3822,7 @@ function buildFaqPage(): Page {
     back: { title: 'A3 · 4 周分阶段上线', body: '第 1 周配权限，第 3 周试运行，第 4 周全量', background: CORAL, color: INK, accent: INK },
   });
 
-  // 左下控制条：提示音 / 提示开关 / 重置 / 返回封面 / 进入结尾页
+  // 左下控制条：提示音 / 提示开关 / 重置 / 返回封面 / 进入试炼关
   const chimeBtn = btn({
     id: 'fp-fq-btn-chime',
     name: '提示音按钮',
@@ -3877,12 +3877,12 @@ function buildFaqPage(): Page {
   });
   const ctaBtn = btn({
     id: 'fp-fq-btn-cta',
-    name: '继续到结尾行动号召',
+    name: '继续到试炼关',
     x: 790,
     y: 22,
     width: 328,
     height: 54,
-    label: '继续：结尾行动号召',
+    label: '继续：试炼关',
     icon: 'rocket',
     iconPosition: 'left',
     hoverEffect: 'glow',
@@ -3943,7 +3943,7 @@ function buildFaqPage(): Page {
     act.branch(when('fp_faq_quiz', 'eq', 'correct'), [
       act.audio('fp-asset-chime'),
     ]),
-    act.goto('fp-cta'),
+    act.goto('fp-ext-lab'),
   ]);
   interact(ctaBtn, 'hoverEnter', [act.setVar('fp_faq_tip_on', 'true'), act.show('fp-fq-tip', 'rise')]);
   interact(ctaBtn, 'hoverLeave', [act.setVar('fp_faq_tip_on', 'false'), act.hide('fp-fq-tip', 'fade')]);
@@ -4002,7 +4002,7 @@ function buildFaqPage(): Page {
   interact(p, 'keyDown', [act.fullscreen()], { key: 'f' });
   interact(p, 'keyDown', [act.fullscreen(true)], { key: 'Escape' });
   interact(p, 'keyDown', [act.goto('fp-security')], { key: '1' });
-  interact(p, 'keyDown', [act.goto('fp-cta')], { key: '2' });
+  interact(p, 'keyDown', [act.goto('fp-ext-lab')], { key: '2' });
   interact(p, 'backgroundClick', [
     act.hide('fp-fq-welcome', 'fade'),
     act.hide('fp-fq-tip', 'fade'),
@@ -4043,7 +4043,7 @@ function buildFaqPage(): Page {
   richNotes(p, {
     minutes: 3,
     script:
-      '这一页是现场互动与答疑。左侧拖拽排序：请把 FlowPilot 的 5 步上手路线排成正确顺序——创建租户并邀请成员、连接第一个触发源、拖拽编排条件分支与审批人、用测试数据试运行并检查日志、发布流程并开启监控提醒。中间随堂测验问「上线前最应该先做哪一步」，正确答案是用测试数据试运行并检查日志；答对后进入结尾页时会触发通关提示音。右侧三张 Q&A 翻转卡回答最常见的三个问题：数据安全、是否需要开发、多久能上线，点击翻面即可看到答案。底部控制条提供提示音、提示开关、重置本页、返回封面与进入结尾页五个按钮。',
+      '这一页是现场互动与答疑。左侧拖拽排序：请把 FlowPilot 的 5 步上手路线排成正确顺序——创建租户并邀请成员、连接第一个触发源、拖拽编排条件分支与审批人、用测试数据试运行并检查日志、发布流程并开启监控提醒。中间随堂测验问「上线前最应该先做哪一步」，正确答案是用测试数据试运行并检查日志；答对后进入试炼关时会触发通关提示音。右侧三张 Q&A 翻转卡回答最常见的三个问题：数据安全、是否需要开发、多久能上线，点击翻面即可看到答案。底部控制条提供提示音、提示开关、重置本页、返回封面与进入试炼关五个按钮。',
     goal: '用一页完成「学—练—问」的闭环，并让听众亲手操作排序与测验，加深对上线流程的记忆。',
     points: [
       '五步上手路线：建租户与成员 → 连接触发源 → 编排分支与审批人 → 试运行检查日志 → 发布并开启监控。',
@@ -4054,7 +4054,7 @@ function buildFaqPage(): Page {
     answer: '参考答案：一定放在上线前；试运行能暴露分支、审批人与回写的问题，避免把错误推给全部团队。',
     operation: '拖动左侧 5 个条目排序并点「提交检查」；在中间选择题作答；点击右侧三张卡片翻面看答案；底部「提示音」单击播放交互音、双击播放答对音，悬停显示提示；「提示开关」可切换提示并让提示音静音；「重置本页」清空变量并重载；「返回封面」回到第 1 页；键盘按 F 全屏、按 Esc 退出全屏、按 1 / 2 快速跳页；点击空白背景会关闭提示并停止音频。',
     board: '互动顺序：排序（5 步）→ 测验（1 题）→ 翻卡（3 问）。',
-    transition: '最后，我们把整场演示收个尾：把重复工作交给 FlowPilot。',
+    transition: '演示流程和常见问答都清楚了，接下来进入试炼关，用一关关小挑战检验学习成果。',
   });
   const pageBadge = extBadge('fp-fq-pagenum', 10, false);
   p.nodes.push(pageBadge);
@@ -9860,6 +9860,7 @@ export function createFlowPilotTemplate(): Project {
   // 游戏化后处理：FlowPilot 上线评审·流程指挥官玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
     theme: 'classroom',
+    findPages: ['fp-ext-diag', 'fp-ext-hunt'],
     badges: [
       badge('badge-fp-commander', '流程指挥官', '连续 2 题首次作答正确', 'play', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-fp-diag', '诊断达人', '2 题以上首答正确率 80%', 'search', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 2 }),

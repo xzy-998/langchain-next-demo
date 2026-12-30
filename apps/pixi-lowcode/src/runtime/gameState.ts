@@ -8,12 +8,17 @@ import { DEFAULT_QUIZ_BEHAVIOR } from '@/shared/defaults';
 import {
   advanceCombo,
   attemptScoreFactor,
+  bossHpAfterHits,
   clampComboXp,
   comboMilestoneXp,
+  confidenceWrongPenalty,
   evaluateBadges,
   levelForXp,
+  nextTeamIndex,
   perQuestionXp,
   questionPoints,
+  runModePolicy,
+  shouldIssueRewardCard,
   starRating,
   xpForAttempt,
   type BadgeStats,
@@ -47,6 +52,12 @@ export interface QuestionRecord {
   xp: number;
   /** 最佳得分系数 0..1 */
   bestScoreFactor: number;
+  /** 错因标签（来自 QuizBehavior.wrongCauseTag，供错题回顾归类） */
+  wrongCauseTag?: string;
+  /** 分量得分比例 0..1（partialCredit 开启时记录的最高部分分） */
+  partial?: number;
+  /** 本题使用过的提示类型（orient / step / example） */
+  hintKindsUsed?: string[];
 }
 
 export interface GameSnapshot {
@@ -71,6 +82,76 @@ export interface GameSnapshot {
   elapsedMs: number;
   perNode: Record<Id, QuestionRecord>;
   wrongNodeIds: Id[];
+  /** 玩法上报累计得分（reportOutcome 来源，不计入必答统计与正确率分母） */
+  playScore: number;
+  /** 已完成的玩法槽位 / 上报项数量 */
+  playCorrect: number;
+  /** 当前轮到的队伍索引（仅配置了团队时输出） */
+  teamIndex?: number;
+  /** 各队累计得分（仅配置了团队时输出） */
+  teamScores?: { name: string; score: number }[];
+  /** Boss 剩余血量 0..100（仅配置了挑战关时输出） */
+  bossHp?: number;
+  /** 已获得的连胜奖励卡标签（仅配置了挑战关时输出） */
+  rewardCards?: string[];
+}
+
+/** 可持久化的会话状态（学习会话续存 / 断点恢复；不含监听器与缓存快照） */
+export interface GameSessionState {
+  version: 1;
+  score: number;
+  combo: number;
+  peakCombo: number;
+  baseXp: number;
+  comboXpRaw: number;
+  completionAwarded: boolean;
+  longestFirstTryStreak: number;
+  currentFirstTryStreak: number;
+  retryRecovered: number;
+  retryRecoveredNodes: string[];
+  lastCorrect: boolean;
+  previousStars: 0 | 1 | 2 | 3;
+  perNode: Record<Id, QuestionRecord>;
+  playRecords: PlayRecord[];
+  playScore: number;
+  playCorrectCount: number;
+  badgesEarned: string[];
+  pathDone: string[];
+  teamIndex: number;
+  teamScores: { name: string; score: number }[];
+  bossHits: number;
+  rewardCards: string[];
+  startedAt: number;
+}
+
+/** 玩法上报记录（按页面 + 槽位 / 标签去重，targetCount 达标后完成） */
+export interface PlayRecord {
+  key: string;
+  pageId: Id;
+  nodeId: Id;
+  slotId?: string;
+  label: string;
+  /** 已计入的答对次数（不超过 targetCount） */
+  count: number;
+  targetCount: number;
+  /** 累计尝试次数（含答错 / 揭示） */
+  attempts: number;
+  firstTryCorrect: boolean;
+  completed: boolean;
+  score: number;
+  xp: number;
+}
+
+/** 玩法结果槽位元信息（来自 Page.outcomeSlots；不计入必答题目与正确率分母） */
+export interface OutcomeSlotMeta {
+  id: Id;
+  pageId: Id;
+  title: string;
+  answer: string;
+  explanation: string;
+  scoreWeight?: number;
+  required: boolean;
+  targetCount: number;
 }
 
 export interface SessionSummary extends GameSnapshot {
@@ -218,6 +299,12 @@ export class GameSession {
   private currentPage: { index: number; page: Page } | null = null;
 
   private meta = new Map<string, QuestionMeta>();
+  /** 玩法结果槽位声明（Page.outcomeSlots），供 reportOutcome 分账与错题回顾使用 */
+  private slots = new Map<string, OutcomeSlotMeta>();
+  /** 玩法上报记录：key = pageId:slot:<slotId> 或 pageId:play:<label|nodeId> */
+  private playMap = new Map<string, PlayRecord>();
+  private playScore = 0;
+  private playCorrectCount = 0;
   private scorableCount = 0;
   private requiredTotal = 0;
   private pathTotal = 0;
@@ -229,6 +316,17 @@ export class GameSession {
   private droppedWarned = false;
   private snapshotCache: GameSnapshot | null = null;
   private disposed = false;
+  /** 每题首次上报时间（速度优先计分使用） */
+  private firstAttemptAt = new Map<string, number>();
+  /** 团队模式当前队伍索引与各队得分 */
+  private teamIndex = 0;
+  private teamScores: { name: string; score: number }[] = [];
+  /** Boss 血条命中次数与已发放奖励卡 */
+  private bossHits = 0;
+  private rewardCards: string[] = [];
+  /** 暂停时间累计（演讲者 / Host Dock 暂停时冻结会话用时） */
+  private pausedAt: number | null = null;
+  private pausedTotal = 0;
 
   constructor(project: Project, settings: GameSettings, now?: () => number) {
     this.project = project;
@@ -236,6 +334,8 @@ export class GameSession {
     this.now = now ?? (() => Date.now());
     this.startedAt = this.now();
     this.pathTotal = settings.learningPath.enabled ? settings.learningPath.nodes.length : 0;
+    const teamNames = settings.challenge?.teams ?? [];
+    this.teamScores = teamNames.map((name) => ({ name, score: 0 }));
     // 预先扫描全部页面：统计可判分节点、必答节点与节点元信息
     for (const page of project.pages) {
       for (const node of flattenSceneNodes(page.nodes ?? [])) {
@@ -261,6 +361,24 @@ export class GameSession {
         });
         if (scored) this.scorableCount += 1;
         if (required) this.requiredTotal += 1;
+      }
+      // 玩法结果槽位：登记元信息（title / answer / explanation 供错题回顾），不计入 requiredTotal 与正确率分母
+      for (const slot of page.outcomeSlots ?? []) {
+        if (!slot || !slot.id || this.slots.has(slot.id)) continue;
+        const targetCount =
+          typeof slot.targetCount === 'number' && Number.isFinite(slot.targetCount) && slot.targetCount > 0
+            ? Math.round(slot.targetCount)
+            : 1;
+        this.slots.set(slot.id, {
+          id: slot.id,
+          pageId: page.id,
+          title: slot.title || slot.id,
+          answer: slot.answer ?? '',
+          explanation: slot.explanation ?? '',
+          scoreWeight: typeof slot.scoreWeight === 'number' && Number.isFinite(slot.scoreWeight) ? slot.scoreWeight : undefined,
+          required: slot.required === true,
+          targetCount,
+        });
       }
     }
   }
@@ -327,6 +445,11 @@ export class GameSession {
     const captured: GameEvent[] = [];
     if (this.disposed) return captured;
     const nodeId = input.nodeId;
+    // 玩法上报（带非 question 来源 / 命中 outcomeSlots / 指定 slotId）走独立分账路径，不进入必答与正确率分母
+    const slot = (input.slotId ? this.slots.get(input.slotId) : undefined) ?? this.slots.get(nodeId);
+    if (slot || (input.source !== undefined && input.source !== 'question')) {
+      return this.submitPlayOutcome(input, captured, slot);
+    }
     let meta = this.meta.get(nodeId);
     if (!meta) {
       // 未在初始化时扫描到的节点（例如运行时新增）：按上报信息补建元信息
@@ -354,6 +477,7 @@ export class GameSession {
     const revealed = !!input.revealed;
     const attempt = Math.max(0, Math.round(input.attempt));
     const elapsedMs = this.elapsedMs();
+    if (!this.firstAttemptAt.has(nodeId)) this.firstAttemptAt.set(nodeId, this.now());
 
     const run = (events: GameEvent[]): GameEvent[] => {
       const previous = this.capture;
@@ -428,6 +552,7 @@ export class GameSession {
       this.peakCombo = Math.max(this.peakCombo, this.combo);
 
       const weight = input.scoreWeight ?? behavior.scoreWeight ?? this.settings.scoring.defaultWeight;
+      const questionElapsed = Math.max(0, this.now() - (this.firstAttemptAt.get(nodeId) ?? this.now()));
       const points = questionPoints({
         attempt: Math.max(1, attempt),
         hintsUsed: hintUsed,
@@ -435,8 +560,13 @@ export class GameSession {
         scoreWeight: weight,
         scoring: this.settings.scoring,
         behaviorHintPenalty: behavior.hintPenalty,
+        scoreMode: this.settings.scoring.scoreMode,
+        timeLimitSec: behavior.timeLimitSec,
+        elapsedMs: questionElapsed > 0 ? questionElapsed : elapsedMs,
+        confidence: input.confidence,
       });
       this.score += points;
+      this.applyChallengeProgress(points);
 
       const perQ = perQuestionXp(this.scorableCount, this.settings.xp);
       const xpGain = xpForAttempt({
@@ -476,6 +606,8 @@ export class GameSession {
         xp: xpGain,
         bestScoreFactor: Math.max(0, Math.min(1, attemptScoreFactor(Math.max(1, attempt), this.settings.scoring) / 100)),
       };
+      if (input.hintKindsUsed && input.hintKindsUsed.length > 0) rec.hintKindsUsed = input.hintKindsUsed.slice(0, 3);
+      if (input.wrongCauseTag) rec.wrongCauseTag = input.wrongCauseTag;
       this.perNode[nodeId] = rec;
       this.invalidate();
 
@@ -517,6 +649,10 @@ export class GameSession {
       this.currentFirstTryStreak = 0;
       this.lastCorrect = false;
       const hintUsed = Math.min(behavior.hints?.length ? behavior.hints.length : 3, Math.max(0, Math.round(input.hintsUsed ?? 0)));
+      const revealedPartial =
+        behavior.partialCredit && typeof input.partialScore === 'number' && Number.isFinite(input.partialScore)
+          ? Math.max(0, Math.min(1, input.partialScore))
+          : 0;
       this.perNode[nodeId] = {
         nodeId,
         pageId,
@@ -530,6 +666,9 @@ export class GameSession {
         score: 0,
         xp: 0,
         bestScoreFactor: 0,
+        ...(input.wrongCauseTag ? { wrongCauseTag: input.wrongCauseTag } : {}),
+        ...(revealedPartial > 0 ? { partial: revealedPartial } : {}),
+        ...(input.hintKindsUsed && input.hintKindsUsed.length > 0 ? { hintKindsUsed: input.hintKindsUsed.slice(0, 3) } : {}),
       };
       this.invalidate();
       const events: GameEvent[] = [{ type: 'questionReveal', nodeId, pageId, answer: meta.answer, explanation: meta.explanation }];
@@ -551,6 +690,22 @@ export class GameSession {
     this.lastCorrect = false;
     const previous = this.perNode[nodeId];
     const hintUsed = Math.min(behavior.hints?.length ? behavior.hints.length : 3, Math.max(0, Math.round(input.hintsUsed ?? 0)));
+    // 分量判定部分分：partialCredit 开启且答错时按最高部分分补记一半权重分值（不重复累加）
+    const partialScore =
+      behavior.partialCredit && typeof input.partialScore === 'number' && Number.isFinite(input.partialScore)
+        ? Math.max(0, Math.min(1, input.partialScore))
+        : 0;
+    // 信心押注答错扣分：仅在 confidence 计分模式下按押注等级扣减（下限 0），不影响默认正确率口径
+    if ((this.settings.scoring.scoreMode ?? 'accuracy') === 'confidence' && input.confidence && input.confidence > 1) {
+      const weight = input.scoreWeight ?? behavior.scoreWeight ?? this.settings.scoring.defaultWeight;
+      this.score = Math.max(0, this.score - confidenceWrongPenalty(this.settings.scoring.basePoints * weight, input.confidence));
+    }
+    const prevPartial = previous?.partial ?? 0;
+    if (partialScore > prevPartial) {
+      const weight = input.scoreWeight ?? behavior.scoreWeight ?? this.settings.scoring.defaultWeight;
+      const partialDelta = Math.round(this.settings.scoring.basePoints * weight * 0.5 * (partialScore - prevPartial));
+      this.score += partialDelta;
+    }
     this.perNode[nodeId] = {
       nodeId,
       pageId,
@@ -564,6 +719,9 @@ export class GameSession {
       score: previous?.score ?? 0,
       xp: previous?.xp ?? 0,
       bestScoreFactor: previous?.bestScoreFactor ?? 0,
+      ...(input.wrongCauseTag || previous?.wrongCauseTag ? { wrongCauseTag: input.wrongCauseTag ?? previous?.wrongCauseTag } : {}),
+      ...(partialScore > 0 ? { partial: partialScore } : previous?.partial ? { partial: previous.partial } : {}),
+      ...(input.hintKindsUsed && input.hintKindsUsed.length > 0 ? { hintKindsUsed: input.hintKindsUsed.slice(0, 3) } : {}),
     };
     this.invalidate();
     const hints = behavior.hints ?? [];
@@ -575,6 +733,169 @@ export class GameSession {
     this.appendStarAndBadgeEvents(events);
     run(events);
     return captured;
+  }
+
+  /**
+   * 玩法上报分账：按页面 + 槽位 / 标签去重，达标 targetCount 前每次答对计分；
+   * 只写入 playScore / playCorrect 与总分 / XP / 连击，不污染 requiredTotal 与首次正确率。
+   */
+  private submitPlayOutcome(
+    input: OutcomeReport & { pageId?: Id; nodeType?: QuestionNodeType },
+    captured: GameEvent[],
+    slot?: OutcomeSlotMeta,
+  ): GameEvent[] {
+    const run = (events: GameEvent[]): GameEvent[] => {
+      const previous = this.capture;
+      this.capture = captured;
+      try {
+        for (const evt of events) this.dispatch(evt);
+      } finally {
+        this.capture = previous;
+      }
+      return captured;
+    };
+    const pageId = input.pageId ?? this.currentPage?.page.id ?? slot?.pageId ?? '';
+    const slotId = input.slotId || slot?.id;
+    const label = (input.label || slot?.title || slotId || input.nodeId || '').trim();
+    const nodeId = slotId || input.nodeId || `play:${pageId}:${label}`;
+    const nodeType = input.nodeType ?? 'quizChoice';
+    const key = slotId ? `${pageId}:slot:${slotId}` : `${pageId}:play:${label || nodeId}`;
+    const correct = !!input.correct;
+    const revealed = !!input.revealed;
+    const scored = input.scored !== false;
+    const attempt = Math.max(1, Math.round(input.attempt || 1));
+    const elapsedMs = this.elapsedMs();
+    run([{ type: 'questionAttempt', nodeId, pageId, nodeType, correct, attempt, firstTry: !!input.firstTry, elapsedMs }]);
+    let record = this.playMap.get(key);
+    if (!record) {
+      record = {
+        key,
+        pageId,
+        nodeId,
+        slotId,
+        label,
+        count: 0,
+        targetCount: Math.max(1, Math.round(slot?.targetCount ?? 1)),
+        attempts: 0,
+        firstTryCorrect: true,
+        completed: false,
+        score: 0,
+        xp: 0,
+      };
+      this.playMap.set(key, record);
+    }
+    // 不计分玩法（投票参与 / 观点题等）：只派发反馈事件，不计分、不加 XP、不进入必答
+    if (!scored) {
+      if (correct) {
+        run([{ type: 'questionCorrect', nodeId, pageId, attempt, firstTry: !!input.firstTry, points: 0, xp: 0, combo: this.combo }]);
+      } else if (revealed) {
+        run([{ type: 'questionReveal', nodeId, pageId, answer: slot?.answer ?? '', explanation: slot?.explanation ?? '' }]);
+      } else {
+        run([{ type: 'questionWrong', nodeId, pageId, attempt, attemptsLeft: 0, hintTier: 0, hintText: null }]);
+      }
+      this.invalidate();
+      return captured;
+    }
+    if (correct) {
+      if (record.completed) {
+        // 一遍过关只记一次：重复上报不再加分 / 连击 / XP
+        run([{ type: 'questionCorrect', nodeId, pageId, attempt, firstTry: !!input.firstTry, points: 0, xp: 0, combo: this.combo }]);
+        return captured;
+      }
+      const firstTry = record.attempts === 0;
+      const prevXp = this.xpTotal();
+      const prevLevel = levelForXp(prevXp, this.settings.xp).level;
+      const weight = input.scoreWeight ?? slot?.scoreWeight ?? this.settings.scoring.defaultWeight;
+      const comboResult = advanceCombo(this.combo, true, this.settings.combo);
+      this.combo = comboResult.combo;
+      this.peakCombo = Math.max(this.peakCombo, this.combo);
+      const points = questionPoints({
+        attempt,
+        hintsUsed: 0,
+        comboMult: comboResult.multiplier,
+        scoreWeight: weight,
+        scoring: this.settings.scoring,
+        behaviorHintPenalty: 0,
+      });
+      this.score += points;
+      this.playScore += points;
+      record.score += points;
+      this.applyChallengeProgress(points);
+      const perQ = perQuestionXp(Math.max(1, this.scorableCount + this.slots.size), this.settings.xp);
+      const xpGain = xpForAttempt({
+        attempt,
+        revealed: false,
+        alreadyCompleted: false,
+        perQuestionXp: perQ,
+        xp: this.settings.xp,
+      });
+      this.baseXp += xpGain;
+      record.xp += xpGain;
+      record.attempts += 1;
+      record.count += 1;
+      if (!firstTry) record.firstTryCorrect = false;
+      if (record.count >= record.targetCount && !record.completed) {
+        record.completed = true;
+        this.playCorrectCount += 1;
+      }
+      this.lastCorrect = true;
+      this.invalidate();
+      const events: GameEvent[] = [
+        { type: 'questionCorrect', nodeId, pageId, attempt, firstTry, points, xp: xpGain, combo: this.combo },
+      ];
+      if (comboResult.milestone !== null) {
+        const tierIndex = Math.max(0, this.settings.combo.tiers.findIndex((tier) => tier.threshold <= comboResult.milestone!));
+        const bonusXp = comboMilestoneXp(comboResult.milestone, this.settings.combo);
+        this.comboXpRaw += bonusXp;
+        events.push({
+          type: 'comboMilestone',
+          combo: this.combo,
+          tierIndex,
+          multiplier: comboResult.multiplier,
+          xpBonus: bonusXp,
+        });
+      }
+      const newXp = this.xpTotal();
+      const newLevel = levelForXp(newXp, this.settings.xp).level;
+      if (newLevel > prevLevel) {
+        events.push({ type: 'levelUp', from: prevLevel, to: newLevel, level: newLevel, xp: newXp });
+      }
+      run(events);
+      return captured;
+    }
+    if (revealed) {
+      record.attempts += 1;
+      if (!record.completed) record.firstTryCorrect = false;
+      this.combo = advanceCombo(this.combo, false, this.settings.combo).combo;
+      this.lastCorrect = false;
+      this.invalidate();
+      run([{ type: 'questionReveal', nodeId, pageId, answer: slot?.answer ?? '', explanation: slot?.explanation ?? '' }]);
+      return captured;
+    }
+    record.attempts += 1;
+    if (!record.completed) record.firstTryCorrect = false;
+    this.combo = advanceCombo(this.combo, false, this.settings.combo).combo;
+    this.lastCorrect = false;
+    this.invalidate();
+    run([{ type: 'questionWrong', nodeId, pageId, attempt, attemptsLeft: 0, hintTier: 0, hintText: null }]);
+    return captured;
+  }
+
+  /** 玩法上报记录副本（调试 / 单测使用） */
+  getPlayRecords(): PlayRecord[] {
+    return [...this.playMap.values()].map((record) => ({ ...record }));
+  }
+
+  /** 按节点 / 槽位 ID 查询题目或槽位的展示信息（错题回顾与回跳使用） */
+  describeOutcome(nodeId: Id): { title: string; answer: string; explanation: string; pageId: Id; cause?: string } | null {
+    const slot = this.slots.get(nodeId);
+    if (slot) return { title: slot.title, answer: slot.answer, explanation: slot.explanation, pageId: slot.pageId };
+    const meta = this.meta.get(nodeId);
+    if (meta) {
+      const cause = meta.behavior.wrongCauseTag;
+      return { title: meta.title, answer: meta.answer, explanation: meta.explanation, pageId: meta.pageId, ...(cause ? { cause } : {}) };
+    }
+    return null;
   }
 
   /** 提示已揭示：累计提示次数并派发 questionHint（同一节点最多 3 级或节点提示条数） */
@@ -719,6 +1040,11 @@ export class GameSession {
       elapsedMs: this.elapsedMs(),
       perNode,
       wrongNodeIds,
+      playScore: this.playScore,
+      playCorrect: this.playCorrectCount,
+      ...(this.teamScores.length > 0 ? { teamIndex: this.teamIndex, teamScores: this.teamScores.map((team) => ({ ...team })) } : {}),
+      ...(this.settings.challenge ? { bossHp: bossHpAfterHits(this.bossHits, this.settings.challenge.bossHpPerHit).hp } : {}),
+      ...(this.settings.challenge ? { rewardCards: [...this.rewardCards] } : {}),
     };
     this.snapshotCache = snap;
     return snap;
@@ -749,8 +1075,18 @@ export class GameSession {
       this.lastCorrect = false;
       this.previousStars = 0;
       this.perNode = {};
+      this.playMap.clear();
+      this.playScore = 0;
+      this.playCorrectCount = 0;
       this.badgesEarned = [];
       this.pathDone = [];
+      this.firstAttemptAt.clear();
+      this.teamIndex = 0;
+      this.teamScores = this.teamScores.map((team) => ({ name: team.name, score: 0 }));
+      this.bossHits = 0;
+      this.rewardCards = [];
+      this.pausedAt = null;
+      this.pausedTotal = 0;
       this.startedAt = this.now();
       this.invalidate();
       return;
@@ -759,6 +1095,16 @@ export class GameSession {
     for (const [nodeId, rec] of Object.entries(this.perNode)) {
       if (rec.pageId === pageId || this.meta.get(nodeId)?.pageId === pageId) delete this.perNode[nodeId];
     }
+    // 重播当前页：清空该页玩法上报记录（允许再次计分），并同步 playScore / playCorrect 与总分
+    let replayedCompleted = 0;
+    for (const [key, record] of [...this.playMap.entries()]) {
+      if (record.pageId !== pageId) continue;
+      if (record.completed) replayedCompleted += 1;
+      this.playScore = Math.max(0, this.playScore - record.score);
+      this.score = Math.max(0, this.score - record.score);
+      this.playMap.delete(key);
+    }
+    this.playCorrectCount = Math.max(0, this.playCorrectCount - replayedCompleted);
     this.pathDone = this.pathDone.filter((id) => {
       const node = this.settings.learningPath.nodes.find((item) => item.id === id);
       return !node || node.pageId !== pageId;
@@ -776,8 +1122,119 @@ export class GameSession {
 
   // ---------------- 内部计算 ----------------
 
+  /** 团队 / Boss 血条 / 连胜奖励卡推进：重置与快照都通过此处统一记账 */
+  private applyChallengeProgress(points: number): void {
+    const policy = runModePolicy(this.settings.runMode);
+    if (this.teamScores.length > 0) {
+      const team = this.teamScores[this.teamIndex] ?? this.teamScores[0];
+      if (team) team.score += points;
+      if (policy.rotateTeams) this.teamIndex = nextTeamIndex(this.teamIndex, this.teamScores.length);
+    }
+    const challenge = this.settings.challenge;
+    if (challenge) {
+      this.bossHits += 1;
+      if (challenge.rewardCards.length > 0 && shouldIssueRewardCard(this.combo, challenge.rewardCardStreak)) {
+        const card = challenge.rewardCards[(this.combo / Math.max(1, challenge.rewardCardStreak) - 1) % challenge.rewardCards.length];
+        if (card && !this.rewardCards.includes(card)) this.rewardCards.push(card);
+      }
+    }
+  }
+
+  /** 暂停会话计时（动画、计时器、自动翻页与用时冻结由播放器协调） */
+  pause(): void {
+    if (this.pausedAt === null) this.pausedAt = this.now();
+  }
+
+  /** 恢复会话计时；重复调用安全 */
+  resume(): void {
+    if (this.pausedAt === null) return;
+    this.pausedTotal += Math.max(0, this.now() - this.pausedAt);
+    this.pausedAt = null;
+  }
+
+  /** 当前是否处于暂停状态 */
+  isPaused(): boolean {
+    return this.pausedAt !== null;
+  }
+
+  /** 导出可持久化状态（供学习会话续存与错题回炉使用） */
+  exportState(): GameSessionState {
+    return {
+      version: 1,
+      score: this.score,
+      combo: this.combo,
+      peakCombo: this.peakCombo,
+      baseXp: this.baseXp,
+      comboXpRaw: this.comboXpRaw,
+      completionAwarded: this.completionAwarded,
+      longestFirstTryStreak: this.longestFirstTryStreak,
+      currentFirstTryStreak: this.currentFirstTryStreak,
+      retryRecovered: this.retryRecovered,
+      retryRecoveredNodes: [...this.retryRecoveredNodes],
+      lastCorrect: this.lastCorrect,
+      previousStars: this.previousStars,
+      perNode: Object.fromEntries(Object.entries(this.perNode).map(([key, rec]) => [key, { ...rec }])),
+      playRecords: this.getPlayRecords().map((rec) => ({ ...rec })),
+      playScore: this.playScore,
+      playCorrectCount: this.playCorrectCount,
+      badgesEarned: [...this.badgesEarned],
+      pathDone: [...this.pathDone],
+      teamIndex: this.teamIndex,
+      teamScores: this.teamScores.map((team) => ({ ...team })),
+      bossHits: this.bossHits,
+      rewardCards: [...this.rewardCards],
+      startedAt: this.startedAt,
+    };
+  }
+
+  /** 恢复持久化状态：版本或字段非法时返回 false 且不修改当前会话 */
+  importState(state: unknown): boolean {
+    if (!state || typeof state !== 'object') return false;
+    const raw = state as Partial<GameSessionState>;
+    if (raw.version !== 1 || typeof raw.score !== 'number' || !raw.perNode || typeof raw.perNode !== 'object') return false;
+    this.score = Math.max(0, Math.round(raw.score));
+    this.combo = Math.max(0, Math.round(raw.combo ?? 0));
+    this.peakCombo = Math.max(0, Math.round(raw.peakCombo ?? this.combo));
+    this.baseXp = Math.max(0, Math.round(raw.baseXp ?? 0));
+    this.comboXpRaw = Math.max(0, Math.round(raw.comboXpRaw ?? 0));
+    this.completionAwarded = !!raw.completionAwarded;
+    this.longestFirstTryStreak = Math.max(0, Math.round(raw.longestFirstTryStreak ?? 0));
+    this.currentFirstTryStreak = Math.max(0, Math.round(raw.currentFirstTryStreak ?? 0));
+    this.retryRecovered = Math.max(0, Math.round(raw.retryRecovered ?? 0));
+    this.retryRecoveredNodes = new Set(Array.isArray(raw.retryRecoveredNodes) ? raw.retryRecoveredNodes.filter((id) => typeof id === 'string') : []);
+    this.lastCorrect = !!raw.lastCorrect;
+    this.previousStars = (raw.previousStars === 1 || raw.previousStars === 2 || raw.previousStars === 3 ? raw.previousStars : 0) as 0 | 1 | 2 | 3;
+    this.perNode = {};
+    for (const [nodeId, rec] of Object.entries(raw.perNode)) {
+      if (!rec || typeof rec !== 'object') continue;
+      if (!this.meta.has(nodeId)) continue;
+      this.perNode[nodeId] = { ...rec };
+    }
+    this.playMap.clear();
+    for (const rec of Array.isArray(raw.playRecords) ? raw.playRecords : []) {
+      if (!rec || typeof rec !== 'object' || typeof rec.key !== 'string') continue;
+      this.playMap.set(rec.key, { ...rec });
+    }
+    this.playScore = Math.max(0, Math.round(raw.playScore ?? 0));
+    this.playCorrectCount = Math.max(0, Math.round(raw.playCorrectCount ?? 0));
+    this.badgesEarned = Array.isArray(raw.badgesEarned) ? raw.badgesEarned.filter((id) => typeof id === 'string') : [];
+    this.pathDone = Array.isArray(raw.pathDone) ? raw.pathDone.filter((id) => typeof id === 'string') : [];
+    this.teamIndex = this.teamScores.length > 0 ? Math.max(0, Math.min(this.teamScores.length - 1, Math.round(raw.teamIndex ?? 0))) : 0;
+    if (Array.isArray(raw.teamScores) && this.teamScores.length > 0) {
+      this.teamScores = this.teamScores.map((team, index) => ({ name: team.name, score: Math.max(0, Math.round(raw.teamScores?.[index]?.score ?? 0)) }));
+    }
+    this.bossHits = Math.max(0, Math.round(raw.bossHits ?? 0));
+    this.rewardCards = Array.isArray(raw.rewardCards) ? raw.rewardCards.filter((card) => typeof card === 'string') : [];
+    this.startedAt = typeof raw.startedAt === 'number' && Number.isFinite(raw.startedAt) ? raw.startedAt : this.now();
+    this.firstAttemptAt.clear();
+    this.invalidate();
+    return true;
+  }
+
   private elapsedMs(): number {
-    return Math.max(0, this.now() - this.startedAt);
+    const now = this.now();
+    const runningPause = this.pausedAt !== null ? Math.max(0, now - this.pausedAt) : 0;
+    return Math.max(0, now - this.startedAt - this.pausedTotal - runningPause);
   }
 
   private effectiveAttempts(behavior: QuizBehavior): number {

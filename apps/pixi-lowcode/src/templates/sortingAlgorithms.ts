@@ -4095,7 +4095,7 @@ function buildScenarioPage(): Page {
     question: '“刷卡记录”这个场景，为什么不能用快速排序“顺便”解决？',
     answer: '快速排序划分时会大量交换元素；如果每次交换都等于一次昂贵的存储写入，总成本会很高。选择排序交换最多 n−1 次，在写入昂贵的场景更划算。',
     operation: '点击左侧三个场景按钮切换场景（中间卡片与“关键约束”同步变化）；点击右侧三个算法按钮作答，选对出现绿色反馈与彩带，选错出现提示；按 F 切换全屏；点击「继续：算法归类配对赛」进入第 27 页。',
-    transition: '三个场景选完了，下一页用配对赛和拖拽题，把三种算法的特征再巩固一遍。',
+    transition: '三个场景选完了，下一页用配对赛和分类题，把三种算法的特征再巩固一遍。',
   });
   return p;
 }
@@ -4106,8 +4106,8 @@ function buildClassifyPage(): Page {
   const p = page('sorting-classify', '算法归类配对赛', PAPER_BG);
   const kicker = pageKicker('p27-kicker', '实战挑战 · 归类配对赛');
   const num = pageNum('p27-num', 27);
-  const title = pageTitle('p27-title', '算法归类配对赛：配对 + 排序，两关全通才算赢', 1560);
-  const sub = pageSub('p27-sub', '第一关：把四种排序与最典型的特征连起来；第二关：把快速排序的一次划分流程排成正确顺序。');
+  const title = pageTitle('p27-title', '算法归类配对赛：配对 + 分类，两关全通才算赢', 1560);
+  const sub = pageSub('p27-sub', '第一关：把四种排序与最典型的特征连起来；第二关：把算法特征卡片拖进正确的算法分类框。');
   const deco = icon({ id: 'p27-deco', name: '装饰拖拽图标', x: 1732, y: 150, width: 64, height: 64, icon: 'drag', color: '#D8D2C4', strokeWidth: 1.8, rotation: -6 });
 
   const matchGame = matching({
@@ -4132,19 +4132,26 @@ function buildClassifyPage(): Page {
   });
 
   const sortGame = sortable({
-    id: 'p27-sort', name: '快速排序划分流程拖拽排序', x: 940, y: 284, width: 860, height: 470,
-    prompt: '拖拽排序：把快速排序的一次划分流程排成正确顺序',
+    id: 'p27-sort', name: '排序算法特征拖拽分类', x: 940, y: 284, width: 860, height: 470,
+    mode: 'classify', instantCheck: true,
+    prompt: '拖拽分类：把下面的算法特征放进对应的算法框',
     items: [
-      { id: 'p27-s1', text: '选枢轴：pivot = arr[high]' },
-      { id: 'p27-s2', text: 'j 从 low 扫到 high − 1' },
-      { id: 'p27-s3', text: 'arr[j] <= pivot 时 i++ 并交换 a[i]、a[j]' },
-      { id: 'p27-s4', text: '交换 a[i + 1] 与枢轴，返回 i + 1' },
+      { id: 'p27-s1', text: '比较相邻元素，逆序就交换' },
+      { id: 'p27-s2', text: '每轮记住最小值下标，结束才交换' },
+      { id: 'p27-s3', text: '选末尾元素作枢轴，扫描并划分' },
+      { id: 'p27-s4', text: '带标志位，排好的一趟可提前结束' },
+      { id: 'p27-s5', text: '每轮结束，已排序区固定在前面' },
+      { id: 'p27-s6', text: '递归划分左右子区间，平均 O(n log n)' },
     ],
-    correctOrder: ['p27-s1', 'p27-s2', 'p27-s3', 'p27-s4'],
-    orientation: 'vertical', shuffle: true, variableName: 'sorting_sort_flow',
-    explanation: '划分流程：取末尾元素作枢轴 → j 从左到右扫描 → 小于等于枢轴的数交换到 i 位置 → 最后交换枢轴归位并返回 i + 1。',
-    correctText: '顺序正确！选枢轴 → 扫描 → 交换 → 枢轴归位。',
-    wrongText: '顺序还不对：先选枢轴并扫描完，最后才交换枢轴归位。',
+    categories: [
+      { id: 'p27-cat-bubble', label: '冒泡排序', accepts: ['p27-s1', 'p27-s4'], color: C.teal },
+      { id: 'p27-cat-select', label: '选择排序', accepts: ['p27-s2', 'p27-s5'], color: C.amberDeep },
+      { id: 'p27-cat-quick', label: '快速排序', accepts: ['p27-s3', 'p27-s6'], color: C.violet },
+    ],
+    shuffle: true, variableName: 'sorting_sort_classify',
+    explanation: '冒泡排序两层循环比较相邻元素，带标志位可提前结束；选择排序每轮只记最小值下标、结束后交换一次，已排序区固定在数组最前面；快速排序选枢轴划分后递归处理左右子区间，平均 O(n log n)。',
+    correctText: '分类正确！冒泡比相邻、选择选最小、快速靠划分。',
+    wrongText: '有卡片放错了：冒泡和选择都是两层循环，区别在于比较相邻还是选最小值。',
     style: {
       promptColor: C.ink, itemBg: C.cream, itemBorder: C.rule, itemTextColor: C.ink,
       activeBg: C.amberTint, activeBorder: C.amber, correctColor: C.teal, wrongColor: C.rose,
@@ -4158,7 +4165,7 @@ function buildClassifyPage(): Page {
 
   const statusText = t({
     id: 'p27-status', x: 660, y: 772, width: 760, height: 44,
-    text: `配对：{{sorting_match == "1" ? "全部正确" : sorting_match == "0" ? "还有不对" : "未完成"}}　｜　排序：{{sorting_sort_flow == "1" ? "顺序正确" : sorting_sort_flow == "0" ? "顺序不对" : "未检查"}}`,
+    text: `配对：{{sorting_match == "1" ? "全部正确" : sorting_match == "0" ? "还有不对" : "未完成"}}　｜　分类：{{sorting_sort_classify == "1" ? "全部分对" : sorting_sort_classify == "0" ? "还有放错" : "未完成"}}`,
     style: { fontSize: 20, fontWeight: 600, color: C.ink, valign: 'middle' },
   });
 
@@ -4166,7 +4173,7 @@ function buildClassifyPage(): Page {
     id: 'p27-win', name: '两关全通通关横幅', x: 460, y: 380, width: 1000, height: 160,
     iconName: 'trophy', accent: '#047857', bg: C.successBg, stroke: C.successLine,
     title: '两关全通！归类配对赛完成',
-    body: '配对：冒泡稳定、选择换最少、快速靠划分、归并要额外空间；排序：选枢轴 → 扫描 → 交换 → 归位。',
+    body: '配对：冒泡稳定、选择换最少、快速靠划分、归并要额外空间；分类：相邻比较归冒泡、选最小归选择、枢轴划分归快速。',
     titleColor: C.successInk, bodyColor: '#1F5B3A',
   });
   const halfBanner = banner({
@@ -4180,7 +4187,7 @@ function buildClassifyPage(): Page {
     id: 'p27-retry', name: '尚未通关横幅', x: 500, y: 400, width: 920, height: 140,
     iconName: 'lightbulb', accent: C.amberDeep, bg: C.note, stroke: C.noteLine,
     title: '还没有通关',
-    body: '先完成左侧连线配对，再把右侧划分流程排成正确顺序，然后点「完成挑战」。',
+    body: '先完成左侧连线配对，再把右侧算法特征卡片放进正确的算法分类框，然后点「完成挑战」。',
     titleColor: C.amberInk, bodyColor: '#5B4212',
   });
   const confetti = effect({
@@ -4192,7 +4199,7 @@ function buildClassifyPage(): Page {
   interact(checkBtn, 'click', [
     act.audio('sorting-asset-click', false),
     act.branch(when('sorting_match', 'eq', '1'), [
-      act.branch(when('sorting_sort_flow', 'eq', '1'), [
+      act.branch(when('sorting_sort_classify', 'eq', '1'), [
         act.hide('p27-half', 'none'),
         act.hide('p27-retry', 'none'),
         act.show('p27-win', 'pop'),
@@ -4205,7 +4212,7 @@ function buildClassifyPage(): Page {
         act.audio('sorting-asset-alert', false),
       ]),
     ], [
-      act.branch(when('sorting_sort_flow', 'eq', '1'), [
+      act.branch(when('sorting_sort_classify', 'eq', '1'), [
         act.hide('p27-win', 'none'),
         act.hide('p27-retry', 'none'),
         act.show('p27-half', 'pop'),
@@ -4223,7 +4230,7 @@ function buildClassifyPage(): Page {
   const { prev, cta } = navPair({ prefix: 'p27', nextLabel: '继续：限时找错挑战', nextPageId: 'sorting-debug-challenge', y: 906, ctaWidth: 420 });
   const hint = t({
     id: 'p27-hint', x: 120, y: 842, width: 1000, height: 32,
-    text: '先在左侧完成连线配对，再把右侧划分流程拖成正确顺序，然后点「完成挑战」；按 R 可重做本页。',
+    text: '先在左侧完成连线配对，再把右侧算法特征分类好，然后点「完成挑战」；按 R 可重做本页。',
     style: { fontSize: 18, color: C.muted, valign: 'middle' },
   });
   const footer = pageFooter('p27-footer', 27, '算法归类配对赛');
@@ -4256,17 +4263,17 @@ function buildClassifyPage(): Page {
 
   richNotes(p, {
     minutes: 2,
-    script: '这一页是两关挑战。第一关在左边：连线配对，把四种排序和最典型的特征连起来。点击左侧一个算法，再点击右侧对应的特征即可连线。冒泡排序的特点是什么？只在相邻逆序时才交换，所以稳定；选择排序——每趟最多交换 1 次；快速排序——靠枢轴划分，平均 O(n log n)；归并排序不在本课三种里，但常拿来对比——它稳定，但需要 O(n) 额外空间。配对完成后点“检查配对”。第二关在右边：把快速排序的划分流程拖成正确顺序——先选枢轴，再让 j 扫描，遇到小于等于枢轴的数就交换，最后把枢轴换到分界位置并返回 i + 1；排好后点“检查顺序”。两关都显示正确后，点下方“完成挑战”，绿横幅和彩带就会出现；只过一关会提示“已完成一半”。',
-    goal: '通过连线配对与拖拽排序两关，巩固四种排序的标志性特征与快速排序划分流程，培养检查与纠错习惯。',
+    script: '这一页是两关挑战。第一关在左边：连线配对，把四种排序和最典型的特征连起来。点击左侧一个算法，再点击右侧对应的特征即可连线。冒泡排序的特点是什么？只在相邻逆序时才交换，所以稳定；选择排序——每趟最多交换 1 次；快速排序——靠枢轴划分，平均 O(n log n)；归并排序不在本课三种里，但常拿来对比——它稳定，但需要 O(n) 额外空间。配对完成后点“检查配对”。第二关在右边：把算法特征卡片放进对应的算法分类框——比较相邻元素、带标志位提前结束属于冒泡排序；每轮记最小值下标、结束后交换一次、已排序区固定在前面属于选择排序；选枢轴划分、递归处理左右子区间属于快速排序。每放对一张卡片会立即反馈，全部分对后点下方“完成挑战”，绿横幅和彩带就会出现；只过一关会提示“已完成一半”。',
+    goal: '通过连线配对与拖拽分类两关，巩固三种排序算法的标志性特征，培养比较与归类能力。',
     points: [
-      '冒泡：相邻逆序才交换，稳定；选择：每趟最多交换 1 次。',
-      '快排：枢轴划分，平均 O(n log n)；归并：稳定但需 O(n) 额外空间。',
-      '划分流程：选枢轴 → j 扫描 → 交换 → 枢轴归位并返回 i + 1。',
+      '冒泡：相邻逆序才交换，稳定，带标志位可在已有序时提前结束。',
+      '选择：每轮记录最小值下标、只交换一次，已排序区固定在数组最前面。',
+      '快排：选枢轴划分后递归处理左右子区间，平均 O(n log n)；归并：稳定但需 O(n) 额外空间。',
       '两关都通过后点「完成挑战」；任一关未通过会给出对应提示。',
     ],
     question: '为什么归并排序虽然不是本课主角，却常被拿来和快速排序比较？',
     answer: '两者都采用分治思想、平均 O(n log n)；但归并稳定且最坏也是 O(n log n)，代价是需要 O(n) 额外空间；快排原地性更好（O(log n) 栈）但不稳定、最坏 O(n²)。',
-    operation: '左侧连线配对：依次点击左侧算法与右侧特征，点节点内置「检查配对」；右侧拖拽排序：拖动或点击两项交换顺序，点节点内置「检查顺序」；两关通过后点「完成挑战」；点「重做本页」或按 R 重置；按 F 切换全屏。',
+    operation: '左侧连线配对：依次点击左侧算法与右侧特征，点节点内置「检查配对」；右侧拖拽分类：把算法特征卡片拖进对应算法框（也可先点卡片再点分类框）；两关通过后点「完成挑战」；点「重做本页」或按 R 重置；按 F 切换全屏。',
     transition: '两关都过了，下一页来当一回“代码医生”——60 秒内找出冒泡排序代码里的 bug。',
   });
   return p;
@@ -4865,7 +4872,7 @@ export function createSortingAlgorithmsTemplate(): Project {
       ['sorting_scene', '0'],
       ['sorting_scene_result', 'pending'],
       ['sorting_match', ''],
-      ['sorting_sort_flow', ''],
+      ['sorting_sort_classify', ''],
       ['sorting_debug_quiz', ''],
       ['sorting_vote_a', '0'],
       ['sorting_vote_b', '0'],
@@ -4980,9 +4987,9 @@ export function createSortingAlgorithmsTemplate(): Project {
         '归并排序稳定但要额外 O(n) 空间；快排靠枢轴划分。',
       ],
       'p27-sort': [
-        '先选枢轴，再从头扫描，遇到更小的数才交换。',
-        '扫完整个区间之后，才把枢轴换到分界位置。',
-        '最后一步是交换 a[i + 1] 与枢轴并返回 i + 1。',
+        '先抓关键词：出现“相邻元素”的是冒泡，出现“最小值下标”的是选择。',
+        '“带标志位提前结束”和“比较相邻元素”都属于冒泡排序的特征。',
+        '选枢轴划分、递归处理左右子区间都是快速排序；每轮只交换一次并形成前端有序区的是选择排序。',
       ],
       'p28-quiz': [
         '结果变成降序，说明小的数被推到了后面。',

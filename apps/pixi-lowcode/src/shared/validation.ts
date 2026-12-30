@@ -28,13 +28,17 @@ import type {
   Asset,
   BadgeCriterion,
   BadgeDefinition,
+  ChallengeSettings,
   ChapterCard,
+  ChartSeries,
+  CheckpointConfig,
   CodeLanguage,
   Condition,
   EasingName,
   FillBlankItem,
   GameHook,
   GameSettings,
+  GateConfig,
   GuideCharacter,
   GuideConfig,
   GuideStep,
@@ -44,20 +48,34 @@ import type {
   Keyframe,
   MatchPair,
   NodeType,
+  OutcomeSlot,
+  PacingConfig,
   Page,
+  PageArchetype,
   PageBackground,
   PageBeat,
   PageTransition,
   PerfTier,
+  PollConfig,
   Project,
   ProjectSettings,
   QuizBehavior,
+  QuizOption,
   ResultsActId,
+  RevealMaskConfig,
+  RevealSequenceConfig,
+  RunMode,
+  ScenarioConfig,
   SceneNode,
+  ScoreMode,
+  SectionConfig,
+  SessionSettings,
+  SortableCategory,
   SortableItem,
   StepperStep,
   TransitionType,
   Variable,
+  VoteRoundConfig,
 } from './types';
 
 export const SCHEMA_VERSION = 'pixi-lowcode/v1';
@@ -84,6 +102,8 @@ const NODE_TYPES: NodeType[] = [
   'fillBlank',
   'sortable',
   'matching',
+  'drawBoard',
+  'gameShell',
 ];
 
 const EASING_KEYS: EasingName[] = [
@@ -145,10 +165,12 @@ const INTERACTION_EVENTS: InteractionEvent[] = [
   'pageLeave',
   'keyDown',
   'backgroundClick',
+  'variableChange',
 ];
 
 const NODE_EVENTS: InteractionEvent[] = ['click', 'doubleClick', 'hoverEnter', 'hoverLeave', 'pressDown', 'pressUp'];
-const PAGE_EVENTS: InteractionEvent[] = ['pageEnter', 'pageLeave', 'keyDown', 'backgroundClick'];
+const PAGE_EVENTS: InteractionEvent[] = ['pageEnter', 'pageLeave', 'keyDown', 'backgroundClick', 'variableChange'];
+const PAGE_ARCHETYPES: PageArchetype[] = ['hook', 'predict', 'explore', 'manipulate', 'explain', 'branch', 'challenge', 'review'];
 
 const ANIM_PROP_KEYS: (keyof AnimationProps)[] = [
   'x',
@@ -315,12 +337,15 @@ export function normalizeAnimations(raw: unknown): AnimationClip[] {
 function normalizeCondition(raw: unknown): Condition | null {
   if (!isPlainObject(raw)) return null;
   const variable = str(raw.variable, '').trim();
-  if (!variable) return null;
-  return {
+  const expression = str(raw.expression, '').trim().slice(0, 240);
+  if (!variable && !expression) return null;
+  const condition: Condition = {
     variable,
     operator: isOneOf(raw.operator, ['eq', 'neq', 'gt', 'lt', 'gte', 'lte', 'truthy', 'falsy'] as const, 'eq'),
     value: str(raw.value, ''),
   };
+  if (expression) condition.expression = expression;
+  return condition;
 }
 
 /** 动作嵌套最大层数（顶层动作列表为第 0 层，分支子列表最多到第 4 层） */
@@ -365,23 +390,69 @@ function normalizeActionList(raw: unknown, seen: Set<string>, depth: number): Ac
         break;
       case 'show':
       case 'hide':
-      case 'toggle':
-        actions.push({
+      case 'toggle': {
+        const showAction: Action = {
           id,
           type,
           nodeId: str(item.nodeId, ''),
           effect: isOneOf(item.effect, ['none', 'fade', 'rise', 'drop', 'slideLeft', 'slideRight', 'zoom', 'pop'] as const, 'fade'),
-        });
+        };
+        if (bool(item.modal, false)) showAction.modal = true;
+        actions.push(showAction);
         break;
+      }
       case 'setVariable':
         actions.push({
           id,
           type: 'setVariable',
           name: str(item.name, ''),
-          op: isOneOf(item.op, ['set', 'add', 'toggle'] as const, 'set'),
+          op: isOneOf(item.op, ['set', 'add', 'toggle', 'eval'] as const, 'set'),
           value: str(item.value, ''),
         });
         break;
+      case 'reportOutcome': {
+        const outcome: Action = {
+          id,
+          type: 'reportOutcome',
+          result: isOneOf(item.result, ['correct', 'wrong', 'reveal'] as const, 'correct'),
+          source: isOneOf(item.source, ['game', 'exploration', 'question'] as const, 'game'),
+          scoreWeight: clamp(num(item.scoreWeight, 1), 0.25, 2),
+        };
+        const nodeId = str(item.nodeId, '').trim();
+        const slotId = str(item.slotId, '').trim();
+        const label = str(item.label, '').trim();
+        if (nodeId) outcome.nodeId = nodeId.slice(0, 80);
+        if (slotId) outcome.slotId = slotId.slice(0, 80);
+        if (label) outcome.label = limitStr(label, '', 60);
+        actions.push(outcome);
+        break;
+      }
+      case 'resetScenario': {
+        const resetVars: string[] = [];
+        if (Array.isArray(item.resetVars)) {
+          for (const name of item.resetVars) {
+            if (resetVars.length >= 20) break;
+            if (typeof name !== 'string') continue;
+            const clean = name.trim();
+            if (clean && !resetVars.includes(clean)) resetVars.push(clean);
+          }
+        }
+        actions.push({ id, type: 'resetScenario', ...(resetVars.length > 0 ? { resetVars } : {}) });
+        break;
+      }
+      case 'setState':
+        actions.push({
+          id,
+          type: 'setState',
+          nodeId: str(item.nodeId, '').trim(),
+          state: limitStr(str(item.state, '').trim(), '', 40),
+        });
+        break;
+      case 'showSummary': {
+        const sectionId = str(item.sectionId, '').trim();
+        actions.push({ id, type: 'showSummary', ...(sectionId ? { sectionId } : {}) });
+        break;
+      }
       case 'playAudio':
         actions.push({
           id,
@@ -457,15 +528,23 @@ export function normalizeInteractions(raw: unknown, allowedEvents: InteractionEv
     if (!isPlainObject(item)) continue;
     const event = isOneOf(item.event, allowedEvents, allowedEvents[0]);
     const actions = normalizeActions(item.actions);
-    if (actions.length === 0) continue;
-    result.push({
+    const elseActions = normalizeActions(item.elseActions);
+    if (actions.length === 0 && elseActions.length === 0) continue;
+    const interaction: Interaction = {
       id: ensureId(item.id, seen, 'i'),
       event,
       key: str(item.key, ''),
       actions,
       condition: normalizeCondition(item.condition),
       enabled: bool(item.enabled, true),
-    });
+    };
+    // 变量监听：仅页面级 variableChange 使用，留空表示监听任意变量
+    if (event === 'variableChange') {
+      const watch = str(item.watch, '').trim().slice(0, 60);
+      if (watch) interaction.watch = watch;
+    }
+    if (elseActions.length > 0) interaction.elseActions = elseActions;
+    result.push(interaction);
   }
   return result;
 }
@@ -508,7 +587,209 @@ export function normalizeQuizBehavior(raw: unknown): QuizBehavior {
   if (typeof src.explanation === 'string' && src.explanation.trim()) {
     behavior.explanation = limitStr(src.explanation.trim(), '', 2000);
   }
+  // 作答模式：仅非默认值写入，保持旧项目序列化不变
+  if (src.mode === 'opinion' || src.mode === 'predict') {
+    behavior.mode = src.mode;
+  }
+  if (typeof src.thinkSec === 'number' && Number.isFinite(src.thinkSec)) {
+    const thinkSec = clamp(Math.round(src.thinkSec), 0, 120);
+    // 思考窗不得超过作答限时（限时为 0 时不限制）
+    const limit = behavior.timeLimitSec > 0 ? Math.min(thinkSec, behavior.timeLimitSec) : thinkSec;
+    if (limit > 0) behavior.thinkSec = limit;
+  }
+  if (Array.isArray(src.hintKinds)) {
+    const kinds: ('orient' | 'step' | 'example')[] = [];
+    for (const item of src.hintKinds) {
+      if (kinds.length >= 3) break;
+      if ((item === 'orient' || item === 'step' || item === 'example') && !kinds.includes(item)) kinds.push(item);
+    }
+    if (kinds.length > 0) behavior.hintKinds = kinds;
+  }
+  if (typeof src.hintCooldownMs === 'number' && Number.isFinite(src.hintCooldownMs)) {
+    const cooldown = clamp(Math.round(src.hintCooldownMs), 0, 30000);
+    if (cooldown > 0 && cooldown !== 3000) behavior.hintCooldownMs = cooldown;
+  }
+  const reviewPageId = str(src.reviewPageId, '').trim();
+  if (reviewPageId) behavior.reviewPageId = reviewPageId.slice(0, 80);
+  const wrongCauseTag = str(src.wrongCauseTag, '').trim();
+  if (wrongCauseTag) behavior.wrongCauseTag = limitStr(wrongCauseTag, '', 30);
+  if (bool(src.partialCredit, false)) behavior.partialCredit = true;
+  if (src.revealMode === 'afterSubmit' || src.revealMode === 'end') behavior.revealMode = src.revealMode;
   return behavior;
+}
+
+/** 规范化渐进揭示序列；非对象或未启用时返回 undefined（不附加字段） */
+export function normalizeRevealSequence(raw: unknown): RevealSequenceConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const ids: string[] = [];
+  if (Array.isArray(raw.nodeIds)) {
+    for (const id of raw.nodeIds) {
+      if (ids.length >= 20) break;
+      if (typeof id !== 'string') continue;
+      const clean = id.trim();
+      if (clean && !ids.includes(clean)) ids.push(clean);
+    }
+  }
+  const seq: RevealSequenceConfig = {
+    enabled: bool(raw.enabled, false),
+    nodeIds: ids,
+    mode: isOneOf(raw.mode, ['showThenInteract', 'showOnly', 'interactOnly'] as const, 'showThenInteract'),
+  };
+  if (typeof raw.effect === 'string') {
+    const effect = isOneOf(
+      raw.effect,
+      ['none', 'fade', 'rise', 'drop', 'slideLeft', 'slideRight', 'zoom', 'pop'] as const,
+      'fade',
+    );
+    if (effect !== 'fade') seq.effect = effect;
+  }
+  if (typeof raw.showCounter === 'boolean') seq.showCounter = raw.showCounter;
+  return seq;
+}
+
+/** 规范化继续门禁；缺省或 none 时返回 undefined 保持旧项目不变 */
+export function normalizeGate(raw: unknown): GateConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const mode = isOneOf(raw.mode, ['none', 'above', 'allAbove', 'explicit', 'score'] as const, 'none');
+  if (mode === 'none') return undefined;
+  const gate: GateConfig = { mode };
+  if (Array.isArray(raw.nodeIds)) {
+    const ids: string[] = [];
+    for (const id of raw.nodeIds) {
+      if (ids.length >= 20) break;
+      if (typeof id !== 'string') continue;
+      const clean = id.trim();
+      if (clean && !ids.includes(clean)) ids.push(clean);
+    }
+    if (ids.length > 0) gate.nodeIds = ids;
+    else if (mode === 'explicit') gate.nodeIds = [];
+  }
+  if (typeof raw.minScore === 'number' && Number.isFinite(raw.minScore)) {
+    gate.minScore = clamp(Math.round(raw.minScore), 0, 100);
+  }
+  const hint = str(raw.hint, '').trim();
+  if (hint) gate.hint = limitStr(hint, '', 120);
+  return gate;
+}
+
+/** 规范化自动暂停检查点列表；空数组返回 undefined */
+export function normalizeCheckpoints(raw: unknown): CheckpointConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const list: CheckpointConfig[] = [];
+  for (const item of raw) {
+    if (list.length >= 8) break;
+    if (!isPlainObject(item)) continue;
+    const cp: CheckpointConfig = {
+      id: ensureId(item.id, seen, 'cp'),
+      pauseMode: isOneOf(item.pauseMode, ['hard', 'soft', 'optional'] as const, 'soft'),
+    };
+    if (typeof item.atMs === 'number' && Number.isFinite(item.atMs)) cp.atMs = clamp(Math.round(item.atMs), 0, 3600000);
+    const afterClip = str(item.afterClip, '').trim();
+    if (afterClip) cp.afterClip = afterClip.slice(0, 80);
+    if (typeof item.preCueMs === 'number' && Number.isFinite(item.preCueMs)) cp.preCueMs = clamp(Math.round(item.preCueMs), 0, 10000);
+    if (typeof item.retries === 'number' && Number.isFinite(item.retries)) cp.retries = clamp(Math.round(item.retries), 0, 3);
+    const reviewPageId = str(item.reviewPageId, '').trim();
+    if (reviewPageId) cp.reviewPageId = reviewPageId.slice(0, 80);
+    const nodeId = str(item.nodeId, '').trim();
+    if (nodeId) cp.nodeId = nodeId.slice(0, 80);
+    list.push(cp);
+  }
+  return list.length > 0 ? list : undefined;
+}
+
+/** 规范化页面节奏编排；空对象返回 undefined */
+export function normalizePacing(raw: unknown): PacingConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const pacing: PacingConfig = {};
+  const phase = str(raw.phase, '').trim();
+  if (phase) pacing.phase = limitStr(phase, '', 20);
+  if (typeof raw.estMinutes === 'number' && Number.isFinite(raw.estMinutes)) {
+    const est = clamp(Math.round(raw.estMinutes * 10) / 10, 0.5, 120);
+    if (est > 0) pacing.estMinutes = est;
+  }
+  const primaryNodeId = str(raw.primaryNodeId, '').trim();
+  if (primaryNodeId) pacing.primaryNodeId = primaryNodeId.slice(0, 80);
+  return Object.keys(pacing).length > 0 ? pacing : undefined;
+}
+
+/** 规范化玩法结果槽位；空数组返回 undefined */
+export function normalizeOutcomeSlots(raw: unknown): OutcomeSlot[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const slots: OutcomeSlot[] = [];
+  for (const item of raw) {
+    if (slots.length >= 20) break;
+    if (!isPlainObject(item)) continue;
+    const slot: OutcomeSlot = {
+      id: ensureId(item.id, seen, 'slot'),
+      title: limitStr(str(item.title, '').trim() || '玩法任务', '玩法任务', 40),
+    };
+    const answer = str(item.answer, '').trim();
+    if (answer) slot.answer = limitStr(answer, '', 200);
+    const explanation = str(item.explanation, '').trim();
+    if (explanation) slot.explanation = limitStr(explanation, '', 600);
+    if (typeof item.scoreWeight === 'number' && Number.isFinite(item.scoreWeight)) {
+      slot.scoreWeight = clamp(item.scoreWeight, 0.25, 2);
+    }
+    if (bool(item.required, false)) slot.required = true;
+    if (typeof item.targetCount === 'number' && Number.isFinite(item.targetCount)) {
+      const target = clamp(Math.round(item.targetCount), 1, 50);
+      if (target > 1) slot.targetCount = target;
+    }
+    slots.push(slot);
+  }
+  return slots.length > 0 ? slots : undefined;
+}
+
+/** 规范化两轮投票配置；空对象返回 undefined */
+export function normalizeVoteRound(raw: unknown): VoteRoundConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const varPrefix = str(raw.varPrefix, '').trim().replace(/[^\w\u4e00-\u9fa5-]/g, '').slice(0, 40);
+  if (!varPrefix) return undefined;
+  const round: VoteRoundConfig = { varPrefix };
+  if (raw.round === 1 || raw.round === 2) round.round = raw.round;
+  if (typeof raw.discussionSec === 'number' && Number.isFinite(raw.discussionSec)) {
+    round.discussionSec = clamp(Math.round(raw.discussionSec), 0, 600);
+  }
+  return round;
+}
+
+/** 规范化分支情景页配置；非对象返回 undefined */
+export function normalizeScenario(raw: unknown): ScenarioConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const role = isOneOf(raw.role, ['scene', 'decision', 'ending'] as const, 'scene');
+  const scenario: ScenarioConfig = { role };
+  const endingId = str(raw.endingId, '').trim();
+  if (endingId) scenario.endingId = endingId.slice(0, 60);
+  const endingTitle = str(raw.endingTitle, '').trim();
+  if (endingTitle) scenario.endingTitle = limitStr(endingTitle, '', 60);
+  const tier = str(raw.endingTier, '');
+  if (tier === 'best' || tier === 'ok' || tier === 'worst') scenario.endingTier = tier;
+  const replayToPageId = str(raw.replayToPageId, '').trim();
+  if (replayToPageId) scenario.replayToPageId = replayToPageId.slice(0, 80);
+  return scenario;
+}
+
+/** 规范化段末小结分组配置；非对象返回 undefined */
+export function normalizeSection(raw: unknown): SectionConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const id = str(raw.id, '').trim().slice(0, 60);
+  const title = str(raw.title, '').trim();
+  if (!id && !title) return undefined;
+  const section: SectionConfig = { id: id || 'section', title: limitStr(title || '本段小结', '本段小结', 40) };
+  if (Array.isArray(raw.points)) {
+    const points: string[] = [];
+    for (const point of raw.points) {
+      if (points.length >= 6) break;
+      if (typeof point !== 'string') continue;
+      const text = point.trim();
+      if (text) points.push(limitStr(text, '', 120));
+    }
+    if (points.length > 0) section.points = points;
+  }
+  if (bool(raw.summary, false)) section.summary = true;
+  return section;
 }
 
 /** 规范化页面多动画按拍编排配置；非对象时返回 undefined 表示不附加该字段 */
@@ -716,6 +997,7 @@ export function normalizeGameSettings(raw: unknown): GameSettings {
     maxAttempts: clamp(Math.round(num(scoringSrc.maxAttempts, d.scoring.maxAttempts)), 1, 3),
     defaultWeight: clamp(num(scoringSrc.defaultWeight, d.scoring.defaultWeight), 0.25, 2),
     defaultRequired: bool(scoringSrc.defaultRequired, d.scoring.defaultRequired),
+    scoreMode: isOneOf(scoringSrc.scoreMode, ['accuracy', 'speed', 'confidence'] as const, 'accuracy' as ScoreMode),
   };
 
   // —— 连击 ——
@@ -1114,6 +1396,43 @@ export function normalizeGameSettings(raw: unknown): GameSettings {
     projectionParticleFactor: clamp(num(perfSrc.projectionParticleFactor, d.perf.projectionParticleFactor), 0.1, 1),
   };
 
+  // —— 运行模式、会话续存与挑战关 ——
+  const sessionSrc = isPlainObject(src.session) ? src.session : {};
+  const adaptiveLowRaw = clamp(num(sessionSrc.adaptiveLow, d.session?.adaptiveLow ?? 0.8), 0.5, 0.95);
+  const session: SessionSettings = {
+    persist: bool(sessionSrc.persist, d.session?.persist ?? false),
+    studentId: limitStr(str(sessionSrc.studentId, '').trim(), '', 40),
+    reviewQueueMax: clamp(Math.round(num(sessionSrc.reviewQueueMax, d.session?.reviewQueueMax ?? 12)), 1, 50),
+    reviewWrongThreshold: clamp(Math.round(num(sessionSrc.reviewWrongThreshold, d.session?.reviewWrongThreshold ?? 1)), 1, 5),
+    adaptive: bool(sessionSrc.adaptive, d.session?.adaptive ?? false),
+    adaptiveLow: adaptiveLowRaw,
+    adaptiveHigh: Math.max(adaptiveLowRaw + 0.02, clamp(num(sessionSrc.adaptiveHigh, d.session?.adaptiveHigh ?? 0.85), 0.55, 0.98)),
+  };
+  const challengeSrc = isPlainObject(src.challenge) ? src.challenge : {};
+  const teamsRaw = Array.isArray(challengeSrc.teams) ? challengeSrc.teams : (d.challenge?.teams ?? ['红队', '蓝队']);
+  const challengeTeams: string[] = [];
+  for (const team of teamsRaw) {
+    if (challengeTeams.length >= 4) break;
+    if (typeof team !== 'string') continue;
+    const name = team.trim().slice(0, 8);
+    if (name) challengeTeams.push(name);
+  }
+  const cardsRaw = Array.isArray(challengeSrc.rewardCards) ? challengeSrc.rewardCards : (d.challenge?.rewardCards ?? []);
+  const rewardCards: string[] = [];
+  for (const card of cardsRaw) {
+    if (rewardCards.length >= 6) break;
+    if (typeof card !== 'string') continue;
+    const name = card.trim().slice(0, 12);
+    if (name) rewardCards.push(name);
+  }
+  const challenge: ChallengeSettings = {
+    boardSize: challengeSrc.boardSize === 4 ? 4 : 3,
+    teams: challengeTeams.length >= 2 ? challengeTeams : ['红队', '蓝队'],
+    bossHpPerHit: clamp(Math.round(num(challengeSrc.bossHpPerHit, d.challenge?.bossHpPerHit ?? 10)), 1, 100),
+    rewardCardStreak: clamp(Math.round(num(challengeSrc.rewardCardStreak, d.challenge?.rewardCardStreak ?? 3)), 0, 20),
+    rewardCards: rewardCards.length > 0 ? rewardCards : (d.challenge?.rewardCards ?? ['翻倍卡', '加时卡', '护盾卡']),
+  };
+
   return {
     enabled: bool(src.enabled, d.enabled),
     version: 1,
@@ -1132,6 +1451,9 @@ export function normalizeGameSettings(raw: unknown): GameSettings {
     classroom,
     theme,
     perf,
+    runMode: isOneOf(src.runMode, ['paced', 'classic', 'team', 'test', 'practice'] as const, 'classic' as RunMode),
+    session,
+    challenge,
   };
 }
 
@@ -1209,6 +1531,19 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
   normalizeShadowAndFilters(clean, raw);
   clean.animations = normalizeAnimations(raw.animations);
   clean.interactions = normalizeInteractions(raw.interactions, NODE_EVENTS);
+  // 节点级蒙层刮擦：仅原数据显式存在对象时附加并规范化
+  if (isPlainObject(raw.revealMask)) {
+    const mask: RevealMaskConfig = {
+      enabled: bool(raw.revealMask.enabled, true),
+      color: hex(raw.revealMask.color, '#334155'),
+      brushSize: clamp(Math.round(num(raw.revealMask.brushSize, 72)), 40, 120),
+      threshold: Math.round(clamp(num(raw.revealMask.threshold, 0.85), 0.5, 0.95) * 100) / 100,
+      label: limitStr(str(raw.revealMask.label, '').trim() || '刮开查看', '刮开查看', 40),
+    };
+    const maskVar = str(raw.revealMask.variableName, '').trim().replace(/[^\w\u4e00-\u9fa5-]/g, '').slice(0, 40);
+    if (maskVar) mask.variableName = maskVar;
+    clean.revealMask = mask;
+  }
 
   switch (type) {
     case 'text': {
@@ -1307,15 +1642,30 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.chartType = isOneOf(raw.chartType, ['bar', 'hbar', 'line', 'area', 'pie', 'donut', 'radar', 'scatter'] as const, 'bar');
       clean.title = str(raw.title, '数据图表');
       clean.categories = stringArray(raw.categories, defaults.categories as string[]);
+      const categoriesExpr = str(raw.categoriesExpr, '').trim();
+      if (categoriesExpr) clean.categoriesExpr = limitStr(categoriesExpr, '', 240);
       const rawSeries = Array.isArray(raw.series) ? raw.series : [];
-      const series: { name: string; values: number[]; color: string }[] = [];
+      const series: ChartSeries[] = [];
       for (const item of rawSeries) {
         if (!isPlainObject(item)) continue;
-        series.push({
+        if (series.length >= 12) break;
+        const entry: ChartSeries = {
           name: str(item.name, `系列 ${series.length + 1}`),
           values: numberArray(item.values, []),
           color: typeof item.color === 'string' && item.color.trim() ? normalizeHex(item.color, '') : '',
-        });
+        };
+        const expr = str(item.expr, '').trim();
+        if (expr) entry.expr = limitStr(expr, '', 240);
+        if (isPlainObject(item.exprDomain)) {
+          const dMin = num(item.exprDomain.min, 0);
+          const dMax = num(item.exprDomain.max, 100);
+          entry.exprDomain = {
+            min: Math.min(dMin, dMax),
+            max: Math.max(dMin, dMax),
+            steps: clamp(Math.round(num(item.exprDomain.steps, 10)), 2, 100),
+          };
+        }
+        series.push(entry);
       }
       clean.series = series.length > 0 ? series : (defaults.series as unknown[]);
       const options = isPlainObject(clean.options) ? { ...clean.options } : {};
@@ -1374,6 +1724,8 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
     }
     case 'progress': {
       clean.value = clamp(num(raw.value, 72), 0, 100);
+      const valueExpr = str(raw.valueExpr, '').trim();
+      if (valueExpr) clean.valueExpr = limitStr(valueExpr, '', 240);
       clean.orientation = isOneOf(raw.orientation, ['horizontal', 'vertical'] as const, 'horizontal');
       clean.trackColor = hex(raw.trackColor, '#E3EBE8');
       clean.fillColor = hex(raw.fillColor, '#1D5C54');
@@ -1393,6 +1745,13 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.labelPosition = isOneOf(raw.labelPosition, ['right', 'left', 'top', 'bottom'] as const, 'right');
       clean.pulse = bool(raw.pulse, true);
       clean.tipWidth = clamp(num(raw.tipWidth, 280), 120, 800);
+      // 探索模式：find 为「找一找」，目标点计入页面发现进度，干扰项只给提示
+      clean.mode = isOneOf(raw.mode, ['info', 'find'] as const, 'info');
+      clean.isTarget = bool(raw.isTarget, true);
+      clean.variableName = str(raw.variableName, '').trim();
+      clean.foundTip = limitStr(raw.foundTip, '', 300);
+      clean.wrongTip = limitStr(raw.wrongTip, '', 300);
+      clean.allFoundVariable = str(raw.allFoundVariable, '').trim();
       break;
     }
     case 'flipCard': {
@@ -1421,14 +1780,39 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.behavior = normalizeQuizBehavior(raw.behavior);
       const rawOptions = Array.isArray(raw.options) ? raw.options : [];
       const optionSeen = new Set<string>();
-      const options = rawOptions
+      const options: QuizOption[] = rawOptions
         .filter((item): item is Record<string, unknown> => isPlainObject(item))
-        .map((item) => ({
-          id: ensureId(item.id, optionSeen, 'opt'),
-          text: str(item.text, ''),
-          correct: bool(item.correct, false),
-        }));
+        .map((item) => {
+          const option: QuizOption = {
+            id: ensureId(item.id, optionSeen, 'opt'),
+            text: str(item.text, ''),
+            correct: bool(item.correct, false),
+          };
+          const feedback = str(item.feedback, '').trim();
+          if (feedback) option.feedback = limitStr(feedback, '', 200);
+          const misconception = str(item.misconception, '').trim();
+          if (misconception) option.misconception = limitStr(misconception, '', 200);
+          const nextPageId = str(item.nextPageId, '').trim();
+          if (nextPageId) option.nextPageId = nextPageId.slice(0, 80);
+          return option;
+        });
       clean.options = options.length > 0 ? options : (defaults.options as unknown[]);
+      // 投票聚合配置（选项投票题型）
+      if (isPlainObject(raw.poll)) {
+        const pollSrc = raw.poll;
+        const poll: PollConfig = {
+          source: isOneOf(pollSrc.source, ['live', 'preset', 'self'] as const, 'live'),
+          anonymous: bool(pollSrc.anonymous, true),
+          revealMode: isOneOf(pollSrc.revealMode, ['afterSubmit', 'always'] as const, 'afterSubmit'),
+          resetOnEnter: bool(pollSrc.resetOnEnter, true),
+        };
+        if (Array.isArray(pollSrc.counts)) {
+          poll.counts = pollSrc.counts.slice(0, 8).map((v) => clamp(Math.round(num(v, 0)), 0, 99999));
+        }
+        clean.poll = poll;
+      }
+      // 结构化自解释模式：选项是理由而不是答案
+      if (bool(raw.reason, false)) clean.reason = true;
       clean.multi = bool(raw.multi, false);
       clean.checkMode = isOneOf(raw.checkMode, ['instant', 'submit'] as const, 'instant');
       clean.explanation = str(raw.explanation, '');
@@ -1574,6 +1958,16 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.thumbColor = hex(raw.thumbColor, '#F4B740');
       clean.textColor = hex(raw.textColor, '#16211F');
       clean.fontSize = clamp(num(raw.fontSize, 20), 8, 160);
+      // 目标区间：两项同时存在且下限 < 上限时启用，超界自动裁回滑块范围
+      if (typeof raw.targetMin === 'number' && Number.isFinite(raw.targetMin) && typeof raw.targetMax === 'number' && Number.isFinite(raw.targetMax)) {
+        const low = clamp(Math.min(raw.targetMin, raw.targetMax), min, max);
+        const high = clamp(Math.max(raw.targetMin, raw.targetMax), min, max);
+        if (high > low) {
+          clean.targetMin = low;
+          clean.targetMax = high;
+          clean.targetLabel = limitStr(raw.targetLabel, '目标区间', 30);
+        }
+      }
       break;
     }
     case 'codeBlock': {
@@ -1642,6 +2036,17 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       clean.correctText = limitStr(raw.correctText, '回答正确！', 300);
       clean.wrongText = limitStr(raw.wrongText, '再想一想。', 300);
       clean.variableName = str(raw.variableName, '').trim();
+      // 词库：非空时启用词卡填空，最多 24 张词卡、每张不超过 30 字（保留重复词以便多次使用）
+      const bankRaw = Array.isArray(raw.wordBank) ? raw.wordBank : [];
+      const wordBank: string[] = [];
+      for (const word of bankRaw) {
+        if (wordBank.length >= 24) break;
+        if (typeof word !== 'string') continue;
+        const text = word.slice(0, 30).trim();
+        if (text) wordBank.push(text);
+      }
+      clean.wordBank = wordBank;
+      clean.wordBankReuse = bool(raw.wordBankReuse, false);
       const style = isPlainObject(clean.style) ? { ...clean.style } : {};
       const rawStyle = isPlainObject(raw.style) ? raw.style : {};
       style.questionColor = hex(rawStyle.questionColor, '#16211F');
@@ -1692,6 +2097,41 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
         correctOrder.push(item.id);
       }
       clean.correctOrder = correctOrder;
+      // 玩法模式：classify 为拖拽分类，需至少 2 个分类，未归属条目自动并回第 1 类
+      clean.mode = isOneOf(raw.mode, ['order', 'classify'] as const, 'order');
+      clean.instantCheck = bool(raw.instantCheck, true);
+      const rawCats = Array.isArray(raw.categories) ? raw.categories : [];
+      const catSeen = new Set<string>();
+      const categories: SortableCategory[] = [];
+      for (const cat of rawCats) {
+        if (categories.length >= 4) break;
+        if (!isPlainObject(cat)) continue;
+        const accepts: string[] = [];
+        const acceptRaw = Array.isArray(cat.accepts) ? cat.accepts : [];
+        for (const id of acceptRaw) {
+          if (typeof id !== 'string' || !itemIdSet.has(id) || accepts.includes(id)) continue;
+          if (categories.some((existing) => existing.accepts.includes(id))) continue;
+          accepts.push(id);
+        }
+        const label = limitStr(cat.label, '', 30).trim() || `分类 ${categories.length + 1}`;
+        const colorRaw = typeof cat.color === 'string' ? normalizeHex(cat.color, '') : '';
+        const entry: SortableCategory = {
+          id: ensureId(cat.id, catSeen, 'cat'),
+          label,
+          accepts,
+        };
+        if (colorRaw) entry.color = colorRaw;
+        categories.push(entry);
+      }
+      let classifyMode = clean.mode === 'classify' && categories.length >= 2;
+      if (classifyMode) {
+        for (const item of items) {
+          if (categories.some((entry) => entry.accepts.includes(item.id))) continue;
+          categories[0].accepts.push(item.id);
+        }
+      }
+      clean.mode = classifyMode ? 'classify' : 'order';
+      clean.categories = classifyMode ? categories : [];
       clean.orientation = isOneOf(raw.orientation, ['vertical', 'horizontal'] as const, 'vertical');
       clean.shuffle = bool(raw.shuffle, true);
       clean.variableName = str(raw.variableName, '').trim();
@@ -1751,6 +2191,66 @@ export function normalizeNode(raw: unknown, seenIds: Set<string>): SceneNode | n
       style.accent = hex(rawStyle.accent, '#1D5C54');
       style.fontSize = clamp(num(rawStyle.fontSize, 20), 8, 120);
       style.radius = clamp(num(rawStyle.radius, 14), 0, 200);
+      clean.style = style;
+      break;
+    }
+    case 'drawBoard': {
+      clean.title = limitStr(raw.title, '画出你的思路', 120);
+      clean.prompt = limitStr(raw.prompt, '', 600);
+      clean.backgroundAssetId = str(raw.backgroundAssetId, '').trim();
+      clean.backgroundOpacity = clamp(num(raw.backgroundOpacity, 1), 0, 1);
+      clean.variableName = str(raw.variableName, '').trim();
+      clean.doneText = limitStr(raw.doneText, '完成', 20).trim() || '完成';
+      clean.allowUndo = bool(raw.allowUndo, true);
+      clean.allowEraser = bool(raw.allowEraser, true);
+      clean.allowReplay = bool(raw.allowReplay, true);
+      const style = isPlainObject(clean.style) ? { ...clean.style } : {};
+      const rawStyle = isPlainObject(raw.style) ? raw.style : {};
+      style.background = hex(rawStyle.background, '#FFFFFF');
+      style.border = hex(rawStyle.border, '#CBD7D3');
+      const colors: string[] = [];
+      if (Array.isArray(rawStyle.brushColors)) {
+        for (const color of rawStyle.brushColors) {
+          if (colors.length >= 6) break;
+          const cleanColor = normalizeHex(typeof color === 'string' ? color : '', '');
+          if (cleanColor && !colors.includes(cleanColor)) colors.push(cleanColor);
+        }
+      }
+      const brushColors: string[] = colors.length > 0 ? colors : ['#1D5C54', '#E05252', '#2563EB', '#D97706'];
+      style.brushColors = brushColors;
+      let defaultBrush = hex(rawStyle.defaultBrush, brushColors[0]);
+      if (!brushColors.includes(defaultBrush)) defaultBrush = brushColors[0];
+      style.defaultBrush = defaultBrush;
+      style.brushSize = clamp(Math.round(num(rawStyle.brushSize, 6)), 1, 60);
+      style.radius = clamp(num(rawStyle.radius, 16), 0, 200);
+      clean.style = style;
+      break;
+    }
+    case 'gameShell': {
+      clean.mode = isOneOf(raw.mode, ['whack', 'memory', 'sequence'] as const, 'whack');
+      clean.title = limitStr(raw.title, '挑战', 120);
+      clean.prompt = limitStr(raw.prompt, '', 600);
+      clean.rounds = clamp(Math.round(num(raw.rounds, 6)), 3, 12);
+      clean.roundSec = clamp(Math.round(num(raw.roundSec, 0)), 0, 300);
+      clean.pointsPerHit = clamp(Math.round(num(raw.pointsPerHit, 10)), 0, 200);
+      clean.variableName = str(raw.variableName, '').trim();
+      clean.doneText = limitStr(raw.doneText, '挑战完成！', 120);
+      const symbolRaw = Array.isArray(raw.symbols) ? raw.symbols : (defaults.symbols as unknown[]);
+      const symbols: string[] = [];
+      for (const symbol of symbolRaw) {
+        if (symbols.length >= 12) break;
+        if (typeof symbol !== 'string') continue;
+        const text = symbol.trim().slice(0, 4);
+        if (text && !symbols.includes(text)) symbols.push(text);
+      }
+      clean.symbols = symbols.length >= 3 ? symbols : ['⭐', '🎯', '⚡', '🔥', '💡', '🎈'];
+      const style = isPlainObject(clean.style) ? { ...clean.style } : {};
+      const rawStyle = isPlainObject(raw.style) ? raw.style : {};
+      style.accent = hex(rawStyle.accent, '#1D5C54');
+      style.cardBg = hex(rawStyle.cardBg, '#FFFFFF');
+      style.cardBorder = hex(rawStyle.cardBorder, '#CBD7D3');
+      style.textColor = hex(rawStyle.textColor, '#263532');
+      style.radius = clamp(num(rawStyle.radius, 16), 0, 200);
       clean.style = style;
       break;
     }
@@ -1914,6 +2414,41 @@ export function normalizeProject(raw: unknown): Project {
     if (chapter) page.chapter = chapter;
     const gameHooks = normalizeGameHooks(item.gameHooks);
     if (gameHooks.length > 0) page.gameHooks = gameHooks;
+    // 互动编排扩展字段：原数据显式存在时才附加并规范化，旧项目输出零差异
+    if (isOneOf(item.role, PAGE_ARCHETYPES, '') !== '') {
+      page.role = item.role as PageArchetype;
+    }
+    if (typeof item.estMinutes === 'number' && Number.isFinite(item.estMinutes)) {
+      const est = clamp(Math.round(item.estMinutes * 10) / 10, 0.5, 120);
+      if (est > 0) page.estMinutes = est;
+    }
+    const gate = normalizeGate(item.gate);
+    if (gate) page.gate = gate;
+    const checkpoints = normalizeCheckpoints(item.checkpoints);
+    if (checkpoints) page.checkpoints = checkpoints;
+    const pacing = normalizePacing(item.pacing);
+    if (pacing) page.pacing = pacing;
+    const revealSequence = normalizeRevealSequence(item.revealSequence);
+    if (revealSequence) page.revealSequence = revealSequence;
+    const outcomeSlots = normalizeOutcomeSlots(item.outcomeSlots);
+    if (outcomeSlots) page.outcomeSlots = outcomeSlots;
+    const voteRound = normalizeVoteRound(item.voteRound);
+    if (voteRound) page.voteRound = voteRound;
+    const scenario = normalizeScenario(item.scenario);
+    if (scenario) page.scenario = scenario;
+    const section = normalizeSection(item.section);
+    if (section) page.section = section;
+    // 画板底图引用校验：资源不存在时清空
+    const checkBoardAssets = (list: SceneNode[]): void => {
+      for (const node of list) {
+        if (node.type === 'drawBoard' && node.backgroundAssetId && !imageIds.has(node.backgroundAssetId)) {
+          node.backgroundAssetId = '';
+        } else if (node.type === 'group') {
+          checkBoardAssets(node.children);
+        }
+      }
+    };
+    checkBoardAssets(page.nodes);
     if (page.background.imageAssetId && !imageIds.has(page.background.imageAssetId)) {
       page.background.imageAssetId = '';
       if (page.background.type === 'image') page.background.type = 'solid';
@@ -1985,6 +2520,7 @@ export function validateGameSettings(project: Project): GameValidationIssue[] {
   };
   const pages = Array.isArray(project?.pages) ? project.pages : [];
   const game = project?.settings?.game;
+  const pageIdSet = new Set(pages.map((page) => page.id));
   let scorableCount = 0;
 
   pages.forEach((page, pageIndex) => {
@@ -2047,6 +2583,126 @@ export function validateGameSettings(project: Project): GameValidationIssue[] {
       if (!Number.isFinite(behavior.timeLimitSec) || behavior.timeLimitSec < 0 || behavior.timeLimitSec > 600) {
         push('warn', `${nodeField}.timeLimitSec`, `${label}的「${node.name}」限时需在 0–600 秒之间`);
       }
+      // 思考窗不得超过作答限时
+      if (behavior.thinkSec && behavior.timeLimitSec > 0 && behavior.thinkSec > behavior.timeLimitSec) {
+        push('warn', `${nodeField}.thinkSec`, `${label}的「${node.name}」思考窗 ${behavior.thinkSec} 秒超过作答限时 ${behavior.timeLimitSec} 秒`);
+      }
+      // 回看讲解页必须存在
+      if (behavior.reviewPageId && !pageIdSet.has(behavior.reviewPageId)) {
+        push('error', `${nodeField}.reviewPageId`, `${label}的「${node.name}」回看页不存在`);
+      }
+    }
+    // 选择题扩展校验：投票 / 自解释 / 预置票数
+    for (const node of nodes) {
+      if (node.type !== 'quizChoice') continue;
+      const nodeField = `${pageField}.nodes.${node.id}`;
+      if (node.reason) {
+        if (node.options.length < 2) {
+          push('warn', `${nodeField}.options`, `${label}的「${node.name}」自解释题至少需要 2 个理由选项`);
+        }
+        if (node.options.some((option) => !option.misconception && !option.feedback)) {
+          push('warn', `${nodeField}.options`, `${label}的「${node.name}」自解释题建议每个理由补充误区说明`);
+        }
+      }
+      if (node.poll && node.poll.source === 'preset' && node.poll.counts && node.poll.counts.length !== node.options.length) {
+        push('warn', `${nodeField}.poll.counts`, `${label}的「${node.name}」预置票数（${node.poll.counts.length}）与选项数量（${node.options.length}）不一致`);
+      }
+    }
+    // 继续门禁：节点引用存在、score 模式需启用游戏化
+    if (page.gate) {
+      const gate = page.gate;
+      const pageNodeIds = new Set(nodes.map((node) => node.id));
+      for (const id of gate.nodeIds ?? []) {
+        if (!pageNodeIds.has(id)) push('error', `${pageField}.gate.nodeIds`, `${label}的继续门禁引用了不存在的节点 ${id}`);
+      }
+      if (gate.mode === 'explicit' && (!gate.nodeIds || gate.nodeIds.length === 0)) {
+        push('warn', `${pageField}.gate.nodeIds`, `${label}的继续门禁为「指定节点」，但没有选择任何节点`);
+      }
+      if (gate.mode === 'score' && !(game && game.enabled)) {
+        push('error', `${pageField}.gate.mode`, `${label}的继续门禁使用「正确率」模式，但游戏化未启用，将在运行时回退为「全部作答」`);
+      }
+      if (gate.mode === 'score' && gate.minScore !== undefined && (gate.minScore < 0 || gate.minScore > 100)) {
+        push('warn', `${pageField}.gate.minScore`, `${label}的正确率门槛需在 0–100 之间`);
+      }
+    }
+    // 渐进揭示：节点必须存在、建议不超过 12 项
+    if (page.revealSequence && page.revealSequence.enabled) {
+      const seq = page.revealSequence;
+      const pageNodeIds = new Set(nodes.map((node) => node.id));
+      if (seq.nodeIds.length === 0) push('warn', `${pageField}.revealSequence.nodeIds`, `${label}已启用渐进揭示但未选择节点`);
+      if (seq.nodeIds.length > 12) push('warn', `${pageField}.revealSequence.nodeIds`, `${label}的渐进揭示有 ${seq.nodeIds.length} 项，建议不超过 12 项`);
+      for (const id of seq.nodeIds) {
+        if (!pageNodeIds.has(id)) push('error', `${pageField}.revealSequence.nodeIds`, `${label}的渐进揭示引用了不存在的节点 ${id}`);
+      }
+    }
+    // 玩法结果槽位：ID 唯一、必做槽位需有上报、引用存在
+    if (page.outcomeSlots && page.outcomeSlots.length > 0) {
+      const slotIds = new Set<string>();
+      const reportedSlotIds = new Set<string>();
+      const reportedLabels = new Set<string>();
+      const reportedNodeIds = new Set<string>();
+      const scanActions = (actions: Action[]): void => {
+        for (const action of actions) {
+          if (action.type === 'reportOutcome') {
+            if (action.slotId) reportedSlotIds.add(action.slotId);
+            if (action.label) reportedLabels.add(action.label);
+            if (action.nodeId) reportedNodeIds.add(action.nodeId);
+          } else if (action.type === 'branch') {
+            scanActions(action.then);
+            scanActions(action.else);
+          }
+        }
+      };
+      for (const interaction of page.interactions) {
+        scanActions(interaction.actions);
+        if (interaction.elseActions) scanActions(interaction.elseActions);
+      }
+      for (const node of nodes) {
+        for (const interaction of node.interactions) {
+          scanActions(interaction.actions);
+          if (interaction.elseActions) scanActions(interaction.elseActions);
+        }
+      }
+      const pageNodeIds = new Set(nodes.map((node) => node.id));
+      page.outcomeSlots.forEach((slot, index) => {
+        if (slotIds.has(slot.id)) push('error', `${pageField}.outcomeSlots.${index}.id`, `${label}的槽位 ID「${slot.id}」重复`);
+        slotIds.add(slot.id);
+        const used = reportedSlotIds.has(slot.id) || reportedLabels.has(slot.title);
+        if (slot.required && !used) push('warn', `${pageField}.outcomeSlots.${index}`, `${label}的必做槽位「${slot.title}」没有任何上报动作`);
+      });
+      for (const id of reportedSlotIds) {
+        if (!slotIds.has(id)) push('error', `${pageField}.outcomeSlots`, `${label}的 reportOutcome 引用了未声明的槽位 ${id}`);
+      }
+      for (const id of reportedNodeIds) {
+        if (!pageNodeIds.has(id)) push('error', `${pageField}.outcomeSlots`, `${label}的 reportOutcome 引用了不存在的节点 ${id}`);
+      }
+    }
+    // 自动暂停检查点：触发方式、绑定节点与复习页存在
+    if (page.checkpoints && page.checkpoints.length > 0) {
+      const pageNodeIds = new Set(nodes.map((node) => node.id));
+      page.checkpoints.forEach((cp, index) => {
+        if (cp.atMs === undefined && !cp.afterClip) {
+          push('warn', `${pageField}.checkpoints.${index}`, `${label}的检查点需设置触发时间或入场片段`);
+        }
+        if (cp.nodeId && !pageNodeIds.has(cp.nodeId)) {
+          push('error', `${pageField}.checkpoints.${index}.nodeId`, `${label}的检查点绑定的题目节点不存在`);
+        }
+        if (cp.reviewPageId && !pageIdSet.has(cp.reviewPageId)) {
+          push('error', `${pageField}.checkpoints.${index}.reviewPageId`, `${label}的检查点复习页不存在`);
+        }
+      });
+    }
+    // 分支情景与段末小结
+    if (page.scenario) {
+      if (page.scenario.replayToPageId && !pageIdSet.has(page.scenario.replayToPageId)) {
+        push('error', `${pageField}.scenario.replayToPageId`, `${label}的情景重走目标页不存在`);
+      }
+      if (page.scenario.role === 'ending' && !page.scenario.endingId) {
+        push('warn', `${pageField}.scenario.endingId`, `${label}是结局页但没有设置结局 ID`);
+      }
+    }
+    if (page.section && page.section.summary && (page.section.points?.length ?? 0) === 0) {
+      push('warn', `${pageField}.section.points`, `${label}的段末小结没有要点，建议补充 2–4 条`);
     }
   });
 

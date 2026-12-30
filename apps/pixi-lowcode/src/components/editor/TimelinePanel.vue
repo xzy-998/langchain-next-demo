@@ -436,6 +436,8 @@ const NODE_TYPE_ICONS: Record<NodeType, string> = {
   fillBlank: 'edit',
   sortable: 'drag',
   matching: 'link',
+  drawBoard: 'edit',
+  gameShell: 'rocket',
 };
 </script>
 

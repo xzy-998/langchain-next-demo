@@ -66,6 +66,8 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   const { content } = view;
   const skinSlot = createSkinSlot(ctx);
   const { width: W, height: H, style } = node;
+  // 拖拽连线模式：按住卡片拖到对侧卡片落线；仍保留点选两下的键盘/触屏替代操作
+  const dragMode = node.mode === 'drag';
   const hooks = (ctx.hooks ?? null) as ExtendedHooks | null;
   const editable = !ctx.editorMode;
   const pairs: MatchPair[] = node.pairs;
@@ -210,6 +212,10 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
   const linesLayer = new Container();
   const cardsLayer = new Container();
   content.addChild(linesLayer, cardsLayer);
+  // 拖拽临时连线层：位于卡片之上，不参与命中测试
+  const dragLayer = new Container();
+  dragLayer.eventMode = 'none';
+  content.addChild(dragLayer);
 
   if (needMask) {
     const makeClip = (): Graphics => {
@@ -334,6 +340,159 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
 
   const rowTopOf = (index: number): number => columnsTop + index * (cardHeight + rowGap);
 
+  // ---------- 拖拽连线状态与几何 ----------
+  interface DragState {
+    side: 'left' | 'right';
+    index: number;
+    curX: number;
+    curY: number;
+    moved: boolean;
+  }
+  let dragState: DragState | null = null;
+  /** 拖拽结束后短暂屏蔽 pointertap，避免同一手势既连线又被当成点选 */
+  let suppressTapUntil = 0;
+  let dragCleanup: (() => void) | null = null;
+
+  /** 穿线孔圆心（与重建时的连线端点保持一致） */
+  const eyeletPoint = (side: 'left' | 'right', index: number): { x: number; y: number } => {
+    const eyeletR = Math.max(3, Math.min(6, Math.round(Math.min(cardHeight * 0.17, 6))));
+    const inset = eyeletR + 0.6;
+    return {
+      x: side === 'left' ? leftX + colW - inset : rightX + inset,
+      y: rowTopOf(index) + cardHeight / 2,
+    };
+  };
+
+  /** 查找落点所在的对侧卡片索引（超出可见区域返回 null） */
+  const findDropTarget = (side: 'left' | 'right', x: number, y: number): number | null => {
+    const targetSide = side === 'left' ? 'right' : 'left';
+    const x0 = targetSide === 'right' ? rightX : leftX;
+    if (x < x0 || x > x0 + colW) return null;
+    const rowCount = targetSide === 'right' ? rightOrder.length : count;
+    for (let i = 0; i < rowCount; i += 1) {
+      const top = rowTopOf(i);
+      if (top >= columnsBottom - 0.5) break;
+      const visibleH = Math.min(cardHeight, columnsBottom - top);
+      if (y >= top && y <= top + visibleH) return i;
+    }
+    return null;
+  };
+
+  /** 重绘拖动中的临时连线与落点高亮 */
+  const drawDragOverlay = (): void => {
+    clearContainer(dragLayer);
+    if (!dragState) return;
+    const start = eyeletPoint(dragState.side, dragState.index);
+    const hover = findDropTarget(dragState.side, dragState.curX, dragState.curY);
+    const g = new Graphics();
+    if (hover !== null) {
+      const targetSide = dragState.side === 'left' ? 'right' : 'left';
+      const top = rowTopOf(hover);
+      const tx = targetSide === 'right' ? rightX : leftX;
+      roundRectPath(g, tx - 1.5, top - 1.5, colW + 3, cardHeight + 3, Math.min(style.radius, colW / 2, cardHeight / 2));
+      g.stroke({ color: style.accent, width: 2.5, alpha: 0.9 });
+    }
+    const end = hover !== null ? eyeletPoint(dragState.side === 'left' ? 'right' : 'left', hover) : { x: dragState.curX, y: dragState.curY };
+    const ctrlOffset = Math.max(18, Math.abs(end.x - start.x) * 0.4);
+    g.moveTo(start.x, start.y);
+    if (dragState.side === 'left') g.bezierCurveTo(start.x + ctrlOffset, start.y, end.x - ctrlOffset, end.y, end.x, end.y);
+    else g.bezierCurveTo(start.x - ctrlOffset, start.y, end.x + ctrlOffset, end.y, end.x, end.y);
+    g.stroke({ color: style.accent, width: 2.6, cap: 'round', alpha: 0.85 });
+    g.circle(end.x, end.y, 5).fill({ color: style.accent });
+    dragLayer.addChild(g);
+  };
+
+  /** 把窗口坐标换算为节点本地内容坐标（经舞台缩放与偏移） */
+  const toContentPoint = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const transform = ctx.hooks?.getStageTransform?.();
+    const host = ctx.hooks?.getOverlayHost?.();
+    if (!transform || !host) return null;
+    const rect = host.getBoundingClientRect();
+    const designX = (clientX - rect.left - transform.offsetX) / transform.scale;
+    const designY = (clientY - rect.top - transform.offsetY) / transform.scale;
+    // 节点默认不旋转缩放，设计坐标减去节点原点即内容坐标
+    return { x: designX - node.x, y: designY - node.y };
+  };
+
+  /** 结束拖拽并清理全局监听 */
+  const finishDrag = (): void => {
+    dragCleanup?.();
+    dragCleanup = null;
+    if (!dragState) return;
+    const moved = dragState.moved;
+    dragState = null;
+    clearContainer(dragLayer);
+    if (moved) suppressTapUntil = performance.now() + 160;
+    ctx.requestRender();
+  };
+
+  /** 拖拽移动：更新临时连线与落点高亮 */
+  const handleDragMove = (event: PointerEvent): void => {
+    if (!dragState) return;
+    const point = toContentPoint(event.clientX, event.clientY);
+    if (!point) return;
+    dragState.curX = point.x;
+    dragState.curY = point.y;
+    const start = eyeletPoint(dragState.side, dragState.index);
+    if (!dragState.moved && Math.hypot(point.x - start.x, point.y - start.y) > 8) dragState.moved = true;
+    if (dragState.moved) drawDragOverlay();
+  };
+
+  /** 拖拽结束：落在对侧卡片上则建立连线，未移动则交回点选处理 */
+  const handleDragEnd = (event: PointerEvent): void => {
+    if (!dragState) return;
+    const state = dragState;
+    const point = toContentPoint(event.clientX, event.clientY) ?? { x: state.curX, y: state.curY };
+    const wasMoved = state.moved;
+    const target = wasMoved ? findDropTarget(state.side, point.x, point.y) : null;
+    finishDrag();
+    if (!wasMoved || target === null || question.isLocked() || ctx.editorMode) return;
+    const leftIndex = state.side === 'left' ? state.index : target;
+    const rightIndex = state.side === 'right' ? state.index : target;
+    connectPair(leftIndex, rightIndex);
+  };
+
+  /** 开始在卡片上拖拽：挂载窗口级 pointermove / pointerup 监听 */
+  const startDrag = (side: 'left' | 'right', index: number, event: FederatedPointerEvent): void => {
+    if (!editable || question.isLocked()) return;
+    finishDrag();
+    const start = eyeletPoint(side, index);
+    let cur = start;
+    try {
+      const local = content.toLocal(event.global);
+      cur = { x: local.x, y: local.y };
+    } catch {
+      // 视口换算失败时以孔心为起点
+    }
+    dragState = { side, index, curX: cur.x, curY: cur.y, moved: false };
+    const onMove = (ev: PointerEvent): void => handleDragMove(ev);
+    const onUp = (ev: PointerEvent): void => handleDragEnd(ev);
+    const onCancel = (): void => finishDrag();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    dragCleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+  };
+
+  /** 建立一条 left→right 连线（清除冲突旧线；可与点选和拖拽共用） */
+  const connectPair = (leftIndex: number, rightIndex: number): void => {
+    if (!editable || question.isLocked()) return;
+    if (checked) {
+      checked = false;
+      renderFeedback();
+    }
+    const existing = links.find((link) => link.left === leftIndex && link.right === rightIndex);
+    links = links.filter((link) => link.left !== leftIndex && link.right !== rightIndex);
+    if (!existing) links.push({ left: leftIndex, right: rightIndex });
+    selected = null;
+    rebuild();
+    ctx.requestRender();
+  };
+
   const handleCardTap = (side: 'left' | 'right', index: number): void => {
     if (!editable || question.isLocked()) return;
     if (checked) {
@@ -350,13 +509,8 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
       }
       const leftIndex = side === 'left' ? index : selected.index;
       const rightIndex = side === 'right' ? index : selected.index;
-      const existing = links.find((link) => link.left === leftIndex && link.right === rightIndex);
       // 清除与本次配对冲突的旧连线（每张卡只保留一条线）
-      links = links.filter((link) => link.left !== leftIndex && link.right !== rightIndex);
-      if (!existing) links.push({ left: leftIndex, right: rightIndex });
-      selected = null;
-      rebuild();
-      ctx.requestRender();
+      connectPair(leftIndex, rightIndex);
       return;
     }
     selected = { side, index };
@@ -384,8 +538,15 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     if (editable) {
       cardNode.on('pointertap', (event: FederatedPointerEvent) => {
         event.stopPropagation();
+        if (performance.now() < suppressTapUntil) return;
         handleCardTap(side, index);
       });
+      if (dragMode) {
+        cardNode.on('pointerdown', (event: FederatedPointerEvent) => {
+          event.stopPropagation();
+          startDrag(side, index, event);
+        });
+      }
     }
     cardsLayer.addChild(cardNode);
 
@@ -574,7 +735,13 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     const allMatched = count === 0 ? true : links.length === count;
     const allCorrectLinks = links.every((link) => isLinkCorrect(link));
     selected = null;
-    question.submit(allMatched && allCorrectLinks);
+    // 分量判定：逐左侧配对正确性与部分分（仅 behavior.partialCredit 开启时随上报写入）
+    const parts = pairs.map((_, left) => {
+      const link = links.find((item) => item.left === left);
+      return !!link && isLinkCorrect(link);
+    });
+    const partialScore = parts.length > 0 ? parts.filter(Boolean).length / parts.length : 0;
+    question.submitDetailed(allMatched && allCorrectLinks, parts, partialScore);
   };
 
   /** 请求下一级提示 */
@@ -699,6 +866,7 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
 
   /** 重置为未作答状态：进入页面或重新开始时调用，清空连线与变量 */
   const resetFull = (): void => {
+    finishDrag();
     links = [];
     selected = null;
     checked = false;
@@ -720,7 +888,13 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     view.accessibleText = (): string[] => {
       const texts: string[] = [];
       if (node.prompt.trim()) texts.push(node.prompt);
-      if (!question.isLocked()) texts.push('依次点击左侧与右侧卡片建立连线，完成后点击检查');
+      if (!question.isLocked()) {
+        texts.push(
+          dragMode
+            ? '拖动左侧卡片到右侧对应卡片建立连线（也可以依次点击两侧卡片），完成后点击检查'
+            : '依次点击左侧与右侧卡片建立连线，完成后点击检查',
+        );
+      }
       pairs.forEach((pair, leftIndex) => {
         const link = findLinkByLeft(leftIndex);
         const connected = link ? pairs[rightOrder[link.right]]?.right ?? '' : '';
@@ -733,20 +907,23 @@ export function createMatchingView(node: MatchingNode, ctx: SceneBuildContext): 
     };
     /** 推进限时倒计时（配置了 timeLimitSec 时生效） */
     view.tick = (dtMs: number): void => {
-      if (question.behavior.timeLimitSec > 0) question.tick(dtMs);
+      // 提示冷却倒计时始终推进；思考窗 / 限时倒计时按需推进（思考窗结束由 onChange 通知视图解锁）
+      question.tick(dtMs);
     };
-    /** 限时计时中需要逐帧推进倒计时 */
-    view.isBusy = () => question.behavior.timeLimitSec > 0 && question.isTiming();
+    /** 提示冷却、思考窗或限时计时中需要逐帧推进 */
+    view.isBusy = () => question.isHintCooling() || question.isThinking() || (question.behavior.timeLimitSec > 0 && question.isTiming());
     view.onEnter = () => {
       resetFull();
     };
     view.onLeave = () => {
+      finishDrag();
       if (selected === null) return;
       selected = null;
       rebuild();
       ctx.requestRender();
     };
     view.dispose = () => {
+      finishDrag();
       selected = null;
       skinSlot.dispose();
     };

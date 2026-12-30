@@ -338,6 +338,8 @@ export function createStepperView(node: StepperNode, ctx: SceneBuildContext): No
       render();
     }
     writeVariable();
+    // 步骤条走到最后一步视为本节点互动完成（探索完成度 / 门禁统计）
+    if (count > 0 && activeIndex >= count - 1) ctx.hooks?.markActivityDone?.(node.id);
     ctx.requestRender();
   };
 

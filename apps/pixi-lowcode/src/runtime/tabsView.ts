@@ -214,6 +214,8 @@ export function createTabsView(node: TabsNode, ctx: SceneBuildContext): NodeView
           buildContent(true);
           // 标签页切换属于揭晓类动作，派发 reveal 事件触发轻量反馈
           ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
+          // 至少切换过一次标签即视为本节点互动完成（探索完成度 / 门禁统计）
+          ctx.hooks?.markActivityDone?.(node.id);
           ctx.hooks?.requestAccessibleRefresh?.();
           // 切换后内容层从透明开始淡入，唤醒可能已暂停的渲染循环推进过渡
           ctx.requestRender();

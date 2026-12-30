@@ -59,7 +59,7 @@ function collectActionIds(actions: Action[], out: string[] = []): string[] {
 
 /** 读取动作中引用的节点 ID，非节点引用动作返回空字符串 */
 function nodeIdOf(action: Action): string {
-  return 'nodeId' in action ? action.nodeId : '';
+  return 'nodeId' in action && typeof action.nodeId === 'string' ? action.nodeId : '';
 }
 
 /** 构造指定层数的嵌套 branch 链路，最内层为 restart 叶子动作 */

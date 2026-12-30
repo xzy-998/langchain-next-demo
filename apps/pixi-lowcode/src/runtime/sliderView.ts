@@ -1,6 +1,7 @@
 /**
  * 滑块节点视图：静态绘制标签、滑轨、填充进度、滑块圆点与当前值。
  * 运行时支持点击/拖动滑轨或滑块调整取值，并可将数值同步到项目变量。
+ * 配置目标区间（targetMin / targetMax）时在滑轨上标出目标带并实时显示是否命中。
  */
 
 import { Container, Graphics, Rectangle } from 'pixi.js';
@@ -66,6 +67,16 @@ export function createSliderView(node: SliderNode, ctx: SceneBuildContext): Node
     const snapped = min + Math.round((clamped - min) / step) * step;
     return clampValue(snapped);
   };
+
+  // 目标区间：两项都在滑块范围内且上限大于下限时启用
+  const rawTargetMin = typeof node.targetMin === 'number' && Number.isFinite(node.targetMin) ? node.targetMin : NaN;
+  const rawTargetMax = typeof node.targetMax === 'number' && Number.isFinite(node.targetMax) ? node.targetMax : NaN;
+  const hasTarget = Number.isFinite(rawTargetMin) && Number.isFinite(rawTargetMax);
+  const targetLow = hasTarget ? clampValue(Math.min(rawTargetMin, rawTargetMax)) : min;
+  const targetHigh = hasTarget ? clampValue(Math.max(rawTargetMin, rawTargetMax)) : max;
+  const targetEnabled = hasTarget && targetHigh > targetLow;
+  const targetLabel = (node.targetLabel || '目标区间').trim() || '目标区间';
+  const TARGET_COLOR = '#1F9D6B';
 
   const initialValue = (): number => {
     if (!ctx.editorMode && node.syncFromVariable && node.variableName) {
@@ -138,10 +149,27 @@ export function createSliderView(node: SliderNode, ctx: SceneBuildContext): Node
     clipLayer.addChild(valueText);
   }
 
-  // 顶部文字占用的高度决定滑轨区域的起点
+  // 目标区间提示行：显示目标范围或命中状态
+  const targetText = targetEnabled
+    ? createText(formatDisplay(targetLow) + ' – ' + formatDisplay(targetHigh), {
+        color: node.textColor,
+        fontSize: Math.max(11, Math.round(fontSize * 0.64)),
+        fontWeight: 600,
+        fontFamily,
+        resolution: 2,
+      })
+    : null;
+  if (targetText) {
+    targetText.alpha = 0.72;
+    targetText.position.set(padX, padY + Math.max(labelText ? labelText.height : 0, 0) + 2);
+    clipLayer.addChild(targetText);
+  }
+
+  // 顶部文字（含目标提示行）占用的高度决定滑轨区域的起点
   const topRowH = Math.max(labelText ? labelText.height : 0, valueText ? valueText.height : 0);
   const hasTopRow = topRowH > 0;
-  const trackZoneTop = hasTopRow ? padY + topRowH + 8 : padY;
+  const targetRowH = targetText ? targetText.height + 2 : 0;
+  const trackZoneTop = (hasTopRow ? padY + topRowH + 2 : padY) + targetRowH + (targetText ? 4 : 8);
   const trackZoneBottom = H - padY;
   const trackZoneH = Math.max(16, trackZoneBottom - trackZoneTop);
 
@@ -162,10 +190,20 @@ export function createSliderView(node: SliderNode, ctx: SceneBuildContext): Node
   const graphics = new Graphics();
   drawLayer.addChild(graphics);
 
+  /** 当前取值是否落在目标区间内（未启用目标区间时始终为 false） */
+  const inTarget = (): boolean => targetEnabled && currentValue >= targetLow - 1e-9 && currentValue <= targetHigh + 1e-9;
+
   const updateValueText = (): void => {
     if (!valueText) return;
     const next = formatDisplay(currentValue);
     if (valueText.text !== next) valueText.text = next;
+    if (targetText) {
+      const hit = inTarget();
+      const nextTarget = hit ? `✓ 已命中${targetLabel}` : `${targetLabel} ${formatDisplay(targetLow)} – ${formatDisplay(targetHigh)}`;
+      if (targetText.text !== nextTarget) targetText.text = nextTarget;
+      targetText.style.fill = hit ? TARGET_COLOR : node.textColor;
+      targetText.alpha = hit ? 1 : 0.72;
+    }
   };
 
   const drawSlider = (): void => {
@@ -185,10 +223,32 @@ export function createSliderView(node: SliderNode, ctx: SceneBuildContext): Node
       graphics.fill({ color: node.fillColor });
     }
 
+    // 目标区间色带：覆盖在滑轨上并略微加高，左右端带刻度帽；命中时加粗描边
+    if (targetEnabled) {
+      const bandX1 = trackX + trackW * ((targetLow - min) / (max - min));
+      const bandX2 = trackX + trackW * ((targetHigh - min) / (max - min));
+      const bandW = Math.max(trackH, bandX2 - bandX1);
+      const hit = inTarget();
+      roundRectPath(graphics, bandX1, trackTop - 3, bandW, trackH + 6, (trackH + 6) / 2);
+      graphics.fill({ color: TARGET_COLOR, alpha: hit ? 0.34 : 0.2 });
+      graphics.stroke({ color: TARGET_COLOR, width: hit ? 2.2 : 1.5, alpha: hit ? 0.95 : 0.62, alignment: 0.5 });
+      graphics.moveTo(bandX1, trackTop - 6);
+      graphics.lineTo(bandX1, trackTop + trackH + 6);
+      graphics.moveTo(bandX2, trackTop - 6);
+      graphics.lineTo(bandX2, trackTop + trackH + 6);
+      graphics.stroke({ color: TARGET_COLOR, width: 2, alpha: 0.8, cap: 'round' });
+    }
+
     const thumbX = trackX + trackW * progress;
-    // 滑块阴影与白色外圈，保证在深色/浅色背景上都清晰
+    // 滑块阴影与白色外圈，保证在深色/浅色背景上都清晰；命中目标区间时外加成功色光环
     graphics.circle(thumbX, trackCenterY + 2, thumbR);
     graphics.fill({ color: '#000000', alpha: 0.18 });
+    if (inTarget()) {
+      graphics.circle(thumbX, trackCenterY, thumbR + 5);
+      graphics.fill({ color: TARGET_COLOR, alpha: 0.16 });
+      graphics.circle(thumbX, trackCenterY, thumbR + 5);
+      graphics.stroke({ color: TARGET_COLOR, width: 2, alpha: 0.85, alignment: 0.5 });
+    }
     graphics.circle(thumbX, trackCenterY, thumbR + 2);
     graphics.fill({ color: '#FFFFFF' });
     graphics.circle(thumbX, trackCenterY, thumbR);
@@ -229,6 +289,8 @@ export function createSliderView(node: SliderNode, ctx: SceneBuildContext): Node
         updateValueText();
       }
       writeVariable();
+      // 滑块落入目标区间即视为本节点互动完成（探索完成度 / 门禁统计）
+      if (targetEnabled && inTarget()) ctx.hooks?.markActivityDone?.(node.id);
       ctx.requestRender();
     };
 
@@ -280,6 +342,13 @@ export function createSliderView(node: SliderNode, ctx: SceneBuildContext): Node
       drawSlider();
       ctx.requestRender();
     };
+    if (targetEnabled) {
+      /** 读屏摘要：播报当前值与目标区间是否命中 */
+      view.accessibleText = () => [
+        `${node.label || '滑块'}：${formatDisplay(currentValue)}`,
+        inTarget() ? `已命中${targetLabel}` : `${targetLabel} ${formatDisplay(targetLow)} – ${formatDisplay(targetHigh)}`,
+      ];
+    }
     view.onEnter = resetValue;
     view.restart = resetValue;
     view.dispose = () => {

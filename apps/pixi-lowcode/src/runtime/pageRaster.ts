@@ -3,10 +3,11 @@
  * 供演讲者视图的当前页/下一页预览，以及编辑器导出 PDF、逐页图片复用。
  */
 
-import { Application, TexturePool } from 'pixi.js';
-import { releaseSharedPixiPools } from './pixiPools';
+import { Application } from 'pixi.js';
+import { disposePixiApplication } from './pixiPools';
 import type { Page, Project, SceneNode } from '@/shared/types';
 import { interpolateText } from '@/shared/templateText';
+import { resolveNodeBindings, resolveProgressValue } from '@/shared/expressionBindings';
 import { buildPageScene, createSceneContext } from './scene';
 import { TextureStore } from './textures';
 import { detectWebGLSupport } from '@/shared/webglSupport';
@@ -27,30 +28,25 @@ function initialVariables(project: Project): Record<string, string> {
   return variables;
 }
 
-/** 把动态文本中的 {{表达式}} 替换为当前变量值，避免静态导出出现花括号模板 */
+/** 把动态文本与变量绑定解析为当前变量下的静态数据，避免静态导出出现花括号模板或表达式原样输出 */
 function prepareNodesForRaster(nodes: SceneNode[], variables: Record<string, string>): SceneNode[] {
   return nodes.map((node) => {
-    if (node.type === 'text' && node.text.includes('{{')) {
-      return { ...node, text: interpolateText(node.text, variables) };
+    if (node.type === 'text') {
+      return node.text.includes('{{') ? { ...node, text: interpolateText(node.text, variables) } : node;
     }
     if (node.type === 'group') {
       return { ...node, children: prepareNodesForRaster(node.children, variables) };
     }
-    return node;
+    if (node.type === 'progress') {
+      return { ...node, value: resolveProgressValue(node, variables) };
+    }
+    // 其余支持变量绑定的节点（图表、表格、题面、热点、步骤条、标签页等）统一走共享解析
+    return resolveNodeBindings(node, variables);
   });
 }
 
-/** 递归判断页面内（含分组子节点）是否存在动态文本模板 */
-function containsTemplate(nodes: SceneNode[]): boolean {
-  return nodes.some((node) => {
-    if (node.type === 'text' && node.text.includes('{{')) return true;
-    if (node.type === 'group') return containsTemplate(node.children);
-    return false;
-  });
-}
-
+/** 页面栅格化前统一解析全部变量绑定 */
 function preparePage(page: Page, variables: Record<string, string>): Page {
-  if (!containsTemplate(page.nodes)) return page;
   return { ...page, nodes: prepareNodesForRaster(page.nodes, variables) };
 }
 
@@ -75,18 +71,24 @@ export async function renderProjectPages(
   const timeoutMs = options.timeoutMs ?? 4000;
 
   const app = new Application();
-  await app.init({
-    width,
-    height,
-    background: '#0b1415',
-    antialias: true,
-    autoDensity: false,
-    resolution: 1,
-    preference: 'webgl',
-    autoStart: false,
-    sharedTicker: false,
-    preserveDrawingBuffer: true,
-  });
+  try {
+    await app.init({
+      width,
+      height,
+      background: '#0b1415',
+      antialias: true,
+      autoDensity: false,
+      resolution: 1,
+      preference: 'webgl',
+      autoStart: false,
+      sharedTicker: false,
+      preserveDrawingBuffer: true,
+    });
+  } catch (error) {
+    // 初始化失败时释放半初始化应用并清理共享池
+    disposePixiApplication(app);
+    throw error;
+  }
 
   const textures = new TextureStore(project.assets);
   const results: string[] = [];
@@ -131,13 +133,8 @@ export async function renderProjectPages(
     }
   } finally {
     textures.dispose();
-    try {
-      TexturePool.clear(true);
-      app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true, context: true });
-    } catch {
-      // 忽略离屏应用销毁异常
-    }
-    releaseSharedPixiPools();
+    // 先清空纹理池再销毁离屏应用，最后清理共享对象池
+    disposePixiApplication(app);
   }
   return results;
 }

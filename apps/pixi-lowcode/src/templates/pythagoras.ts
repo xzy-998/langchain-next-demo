@@ -1008,9 +1008,9 @@ function buildLabPage(): Page {
     { id: 'pyth-lab-tip-card', name: '小贴士卡片（初始隐藏）', x: 432, y: 92, width: 364, height: 96, visible: false },
   );
   const btnShow = softBtn({ id: 'pyth-lab-btn-show', label: '显示', x: 24, y: 98, width: 112, height: 46, icon: 'eye', tone: 'teal' });
-  interact(btnShow, 'click', [act.show('pyth-lab-tip-card', 'zoom')]);
+  interact(btnShow, 'click', [act.show('pyth-lab-tip-card', 'zoom'), act.report('correct', { source: 'exploration', label: 'pyth-lab-tip', scoreWeight: 0.5 }), act.setState('pyth-lab-tip-card', 'shown')]);
   const btnHide = softBtn({ id: 'pyth-lab-btn-hide', label: '隐藏', x: 148, y: 98, width: 112, height: 46, icon: 'eyeOff', tone: 'plain' });
-  interact(btnHide, 'click', [act.hide('pyth-lab-tip-card', 'fade')]);
+  interact(btnHide, 'click', [act.hide('pyth-lab-tip-card', 'fade'), act.setState('pyth-lab-tip-card', 'hidden')]);
   const btnToggle = softBtn({ id: 'pyth-lab-btn-toggle', label: '切换显示', x: 272, y: 98, width: 150, height: 46, icon: 'refresh', tone: 'ink' });
   interact(btnToggle, 'click', [act.toggle('pyth-lab-tip-card', 'rise')]);
   const panelA = demoPanel({
@@ -1134,7 +1134,7 @@ function buildLabPage(): Page {
   const btnFsExit = softBtn({ id: 'pyth-lab-btn-fs-exit', label: '退出全屏', x: 184, y: 98, width: 150, height: 44, icon: 'close', tone: 'plain' });
   interact(btnFsExit, 'click', [act.fullscreen(true)]);
   const btnResetPage = softBtn({ id: 'pyth-lab-btn-reset-page', label: '重置本页', x: 344, y: 98, width: 150, height: 44, icon: 'refresh', tone: 'plain' });
-  interact(btnResetPage, 'click', [act.resetPage()]);
+  interact(btnResetPage, 'click', [act.resetScenario([]), act.resetPage()]);
   const btnRestart = softBtn({ id: 'pyth-lab-btn-restart', label: '重新开始放映', x: 24, y: 152, width: 196, height: 44, icon: 'rotate', tone: 'teal' });
   interact(btnRestart, 'click', [act.restart()]);
   const btnUrl = softBtn({ id: 'pyth-lab-btn-url', label: '打开 PixiJS 官网', x: 232, y: 152, width: 232, height: 44, icon: 'globe', tone: 'plain' });
@@ -1256,12 +1256,19 @@ function buildSummaryPage(): Page {
     style: { background: C.teal, hoverBackground: '#35B3A4', textColor: '#FFFFFF', fontSize: 25, fontWeight: 600, radius: 34, borderColor: C.teal, borderWidth: 0, paddingX: 26 },
   });
   interact(restartBtn, 'click', [act.restart()]);
+  const nextBtn = btn({
+    id: 'pyth-sm-next', name: '继续：数学史按钮', x: 976, y: 904, width: 280, height: 68, label: '继续：数学史', icon: 'arrowRight', iconPosition: 'right', hoverEffect: 'lift',
+    style: { background: C.tealLight, hoverBackground: '#7CE8DC', textColor: C.dark, fontSize: 25, fontWeight: 700, radius: 34, borderColor: C.tealLight, borderWidth: 0, paddingX: 26 },
+  });
+  interact(nextBtn, 'click', [act.goto('pyth-history')]);
   const hint = t({
-    id: 'pyth-sm-hint', name: '操作提示', x: 976, y: 922, width: 700, height: 36, text: '「再学一遍」回到探究一，或「重新开始放映」重置变量从头播放',
+    id: 'pyth-sm-hint', name: '操作提示', x: 1284, y: 922, width: 520, height: 36, text: '「继续：数学史」进入拓展，或「重新开始放映」从头播放',
     style: { fontSize: 20, fontWeight: 400, color: C.onDarkMuted, valign: 'middle' },
   });
 
-  add(p, confetti, kick, title, num, ...cards, closing, watermark, replayBtn, backBtn, restartBtn, hint);
+  add(p, confetti, kick, title, num, ...cards, closing, watermark, replayBtn, backBtn, restartBtn, nextBtn, hint);
+  // 点击空白画布打开本页段末小结（演示 showSummary 动作与 section 配置）
+  interact(p, 'backgroundClick', [act.showSummary('pyth-summary')]);
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0 });
   animate(title, 'riseIn', { startMode: 'delay', delay: 80, duration: 620 });
@@ -1271,11 +1278,12 @@ function buildSummaryPage(): Page {
   animate(replayBtn, 'zoomIn', { startMode: 'delay', delay: 700, duration: 500 });
   animate(backBtn, 'zoomIn', { startMode: 'delay', delay: 740, duration: 500 });
   animate(restartBtn, 'zoomIn', { startMode: 'delay', delay: 780, duration: 500 });
-  animate(hint, 'fadeIn', { startMode: 'delay', delay: 840, duration: 520 });
+  animate(nextBtn, 'zoomIn', { startMode: 'delay', delay: 820, duration: 500 });
+  animate(hint, 'fadeIn', { startMode: 'delay', delay: 880, duration: 520 });
 
   richNotes(p, {
     minutes: 2,
-    script: '对照四张卡片小结：定理内容、认准斜边、常见勾股数、证明思想（拼图 → 等面积 → 化简）。请学生合上笔记用一句话复述勾股定理，并说出斜边的两个特征：直角所对、最长。带读金句“数学之美，在于一个简洁的式子，解释了千万个直角三角形”。「再学一遍」回第 3 页；「回到封面」使用 gotoPage first 回第 1 页；「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带自动播放一次（effect：autoPlay = true、loop = false）。',
+    script: '对照四张卡片小结：定理内容、认准斜边、常见勾股数、证明思想（拼图 → 等面积 → 化简）。请学生合上笔记用一句话复述勾股定理，并说出斜边的两个特征：直角所对、最长。带读金句“数学之美，在于一个简洁的式子，解释了千万个直角三角形”。「再学一遍」回第 3 页；「回到封面」使用 gotoPage first 回第 1 页；「继续：数学史」进入第 9 页数学史拓展；「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带自动播放一次（effect：autoPlay = true、loop = false）。',
     goal: '用四张卡片收束全课，能一句话复述勾股定理，并说出斜边特征、常见勾股数与证明思想。',
     points: [
       '定理内容：直角三角形两直角边的平方和等于斜边的平方，即 a² + b² = c²。',
@@ -1285,7 +1293,7 @@ function buildSummaryPage(): Page {
     ],
     question: '合上笔记，用一句话说说勾股定理，并说出斜边的两个特征。',
     answer: '直角三角形两条直角边的平方和等于斜边的平方，即 a² + b² = c²；斜边是直角所对的边，也是最长边。',
-    operation: '带读金句后，请学生齐声复述定理；点击「再学一遍」回第 3 页，点击「回到封面」使用 gotoPage first 回第 1 页，点击「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带特效自动播放一次（autoPlay = true、loop = false）。',
+    operation: '带读金句后，请学生齐声复述定理；点击「再学一遍」回第 3 页，点击「回到封面」使用 gotoPage first 回第 1 页，点击「继续：数学史」进入第 9 页，点击「重新开始放映」调用 restart 重置变量并从头播放。进入本页时彩带特效自动播放一次（autoPlay = true、loop = false）。',
     transition: '课堂小结之后还有数学史拓展：第 9 页我们去看《周髀算经》与赵爽弦图；随后是三章共 20 页拓展玩法，第 30 页挑战三关练习。',
     board: 'a² + b² = c²；斜边：直角所对、最长；勾股数：3,4,5 / 5,12,13 / 8,15,17 / 7,24,25',
   });
@@ -1531,11 +1539,13 @@ function buildHistoryPage(): Page {
   // 页脚导航
   const hsBack = softBtn({ id: 'pyth-hs-back', label: '回到课堂小结', x: 120, y: 908, width: 260, height: 64, icon: 'book', tone: 'plain', fontSize: 22, radius: 32, name: '回到课堂小结按钮' });
   interact(hsBack, 'click', [act.goto('pyth-summary')]);
-  const hsLast = softBtn({ id: 'pyth-hs-last', label: '直达分层闯关', x: 396, y: 908, width: 260, height: 64, icon: 'arrowRight', iconPosition: 'right', tone: 'ink', fontSize: 22, radius: 32, name: '直达分层闯关按钮' });
-  interact(hsLast, 'click', [act.last()]);
+  const hsLast = softBtn({ id: 'pyth-hs-last', label: '继续：勾股游乐场', x: 396, y: 908, width: 300, height: 64, icon: 'arrowRight', iconPosition: 'right', tone: 'ink', fontSize: 22, radius: 32, name: '继续：勾股游乐场按钮' });
+  interact(hsLast, 'click', [act.goto('pyth-ext10-chapter')]);
+  const hsEnd = softBtn({ id: 'pyth-hs-end', label: '直达分层闯关', x: 1470, y: 908, width: 240, height: 64, icon: 'target', tone: 'plain', fontSize: 20, radius: 32, name: '直达分层闯关按钮' });
+  interact(hsEnd, 'click', [act.last()]);
   const hsHint = t({
-    id: 'pyth-hs-hint', name: '操作提示', x: 690, y: 922, width: 690, height: 36,
-    text: '先读史、再配对与排序，最后点「开始历史小测」检验收获',
+    id: 'pyth-hs-hint', name: '操作提示', x: 716, y: 922, width: 660, height: 36,
+    text: '先读史、再配对与排序，点「开始历史小测」检验收获，再进勾股游乐场',
     style: { fontSize: 20, fontWeight: 400, color: C.inkSoft, valign: 'middle', lineHeight: 1.3, wrap: false },
   });
   const hsFooter = t({
@@ -1588,7 +1598,7 @@ function buildHistoryPage(): Page {
     tripleTable, tripleCaption, tripleSort,
     historyMatch,
     hsStoryCard, hsStoryTip, hsIntroTip, hsQuizPanel,
-    hsBack, hsLast, hsHint, hsFooter,
+    hsBack, hsLast, hsEnd, hsHint, hsFooter,
   );
 
   animate(kick, 'riseIn', { startMode: 'delay', delay: 0, duration: 480 });
@@ -1603,6 +1613,7 @@ function buildHistoryPage(): Page {
   animate(storyFlip, 'riseIn', { startMode: 'delay', delay: 480, duration: 560 });
   animate(hsBack, 'zoomIn', { startMode: 'delay', delay: 640, duration: 480 });
   animate(hsLast, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 480 });
+  animate(hsEnd, 'zoomIn', { startMode: 'withPrev', delay: 0, duration: 480 });
   animate(hsHint, 'fadeIn', { startMode: 'afterPrev', delay: 0, duration: 460 });
   animate(hsFooter, 'fadeIn', { startMode: 'withPrev', delay: 120, duration: 460 });
   animate(num, 'fadeIn', { startMode: 'delay', delay: 760, duration: 480 });
@@ -1622,7 +1633,7 @@ function buildHistoryPage(): Page {
     ],
     question: '赵爽弦图中，中间小正方形的边长是多少？为什么它能帮助证明 a² + b² = c²？',
     answer: '中间小正方形边长是两直角边之差 b − a，面积 (b − a)²；大正方形面积 c² 等于四个三角形面积 4×½ab 加小正方形面积 (b − a)²，化简得 c² = a² + b²。',
-    operation: '点击弦图上的两个热点查看说明；拖动中间四组勾股数完成排序；点击右侧连线完成四组配对；点击「开始历史小测」弹出选择题，答对写入 quiz_score；点击「播放提示音」或「通关提示音」试听内嵌音频；点击「切换标记」可看到右上角动态文本 {{explore_done}} 同步变化；点击页面空白处可收起小测与提示。',
+    operation: '点击弦图上的两个热点查看说明；拖动中间四组勾股数完成排序；点击右侧连线完成四组配对；点击「开始历史小测」弹出选择题，答对写入 quiz_score；点击「播放提示音」或「通关提示音」试听内嵌音频；点击「切换标记」可看到右上角动态文本 {{explore_done}} 同步变化；点「继续：勾股游乐场」进入第 10 页章节过场；点击页面空白处可收起小测与提示。',
     transition: '历史故事讲完了，接下来进入三章拓展：先在勾股游乐场玩六关，再到生活测量局做任务，最后在思维挑战营把勾股定理用得更远，第 30 页还有分层闯关等着你。',
     board: '赵爽弦图：c² = 4×½ab + (b−a)² = a² + b²；《周髀算经》「勾三股四弦五」',
   });
@@ -2655,6 +2666,7 @@ function buildExt15SlopePage(): Page {
     id: 'pyth-ext15-slider', name: '水平距离 b 滑块', x: 30, y: 90, width: 720, height: 92,
     label: '水平距离 b（高度 a = 3 m 固定）', min: 1, max: 9, step: 1, value: 2, unit: 'm', decimals: 0,
     showValue: true, variableName: 'pyth_slope_b', syncFromVariable: true,
+    targetMin: 3, targetMax: 6, targetLabel: '坡度适中',
     trackColor: C.track, fillColor: C.teal, thumbColor: C.gold, textColor: C.ink, fontSize: 20,
   });
   const formulaText = t({

@@ -7,9 +7,11 @@ import type {
   ButtonNode,
   ChartNode,
   CodeBlockNode,
+  DrawBoardNode,
   EffectNode,
   FillBlankNode,
   FlipCardNode,
+  GameShellNode,
   GroupNode,
   HotspotNode,
   IconNode,
@@ -31,7 +33,10 @@ import { useEditorStore } from '@/stores/editor';
 import ButtonFields from './fields/ButtonFields.vue';
 import ChartFields from './fields/ChartFields.vue';
 import CodeBlockFields from './fields/CodeBlockFields.vue';
+import DrawBoardFields from './fields/DrawBoardFields.vue';
 import EffectFields from './fields/EffectFields.vue';
+import GameShellFields from './fields/GameShellFields.vue';
+import RevealMaskFields from './fields/RevealMaskFields.vue';
 import FillBlankFields from './fields/FillBlankFields.vue';
 import FlipCardFields from './fields/FlipCardFields.vue';
 import HotspotFields from './fields/HotspotFields.vue';
@@ -95,6 +100,8 @@ const groupInfo = computed(() => {
     <MatchingFields :node="props.node as MatchingNode" />
     <QuizBehaviorFields :node="props.node" />
   </template>
+  <DrawBoardFields v-else-if="props.node.type === 'drawBoard'" :node="props.node as DrawBoardNode" />
+  <GameShellFields v-else-if="props.node.type === 'gameShell'" :node="props.node as GameShellNode" />
 
   <section v-else-if="props.node.type === 'group'" class="insp-section">
     <div class="insp-section-title">分组</div>
@@ -111,6 +118,8 @@ const groupInfo = computed(() => {
       </button>
     </div>
   </section>
+  <!-- 任意节点通用的蒙层刮擦配置 -->
+  <RevealMaskFields :node="props.node" />
 </template>
 
 <style scoped>

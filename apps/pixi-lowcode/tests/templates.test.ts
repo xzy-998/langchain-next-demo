@@ -298,10 +298,10 @@ const LEGACY_NODE_TYPES: readonly NodeType[] = [
   'progress', 'hotspot', 'flipCard', 'quizChoice', 'tabs', 'timer', 'effect', 'group',
 ];
 
-/** 全部 21 类节点：新增步骤条、滑块、代码块、填空题、拖拽排序、连线配对 */
+/** 全部 23 类节点：新增步骤条、滑块、代码块、填空题、拖拽排序、连线配对、学生画板与参数化游戏壳 */
 const NODE_TYPES: readonly NodeType[] = [
   ...LEGACY_NODE_TYPES,
-  'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching',
+  'stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching', 'drawBoard', 'gameShell',
 ];
 
 const GEOMETRY_KEYS = ['x', 'y', 'width', 'height', 'rotation', 'scaleX', 'scaleY', 'skewX', 'skewY', 'opacity'] as const;
@@ -309,7 +309,7 @@ const TEXT_ALIGNS: readonly TextAlign[] = ['left', 'center', 'right'];
 const VERTICAL_ALIGNS: readonly VerticalAlign[] = ['top', 'middle', 'bottom'];
 
 const NODE_EVENTS: readonly InteractionEvent[] = ['click', 'doubleClick', 'hoverEnter', 'hoverLeave', 'pressDown', 'pressUp'];
-const PAGE_EVENTS: readonly InteractionEvent[] = ['pageEnter', 'pageLeave', 'keyDown', 'backgroundClick'];
+const PAGE_EVENTS: readonly InteractionEvent[] = ['pageEnter', 'pageLeave', 'keyDown', 'backgroundClick', 'variableChange'];
 const CLIP_TRIGGERS: readonly AnimationTrigger[] = ['enter', 'click', 'hover', 'manual'];
 const START_MODES: readonly AnimationStartMode[] = ['delay', 'afterPrev', 'withPrev'];
 const CONDITION_OPERATORS: readonly Condition['operator'][] = ['eq', 'neq', 'gt', 'lt', 'gte', 'lte', 'truthy', 'falsy'];
@@ -319,10 +319,10 @@ const LEGACY_ACTION_TYPES: readonly Action['type'][] = [
   'setVariable', 'playAudio', 'stopAudio', 'openUrl', 'fullscreen', 'restart', 'resetPage',
 ];
 /** 全部交互动作：在原有 13 种基础上新增等待与条件分支 */
-const ACTION_TYPES: readonly Action['type'][] = [...LEGACY_ACTION_TYPES, 'wait', 'branch'];
+const ACTION_TYPES: readonly Action['type'][] = [...LEGACY_ACTION_TYPES, 'wait', 'branch', 'reportOutcome', 'resetScenario', 'setState', 'showSummary'];
 const GOTO_MODES: readonly ('next' | 'prev' | 'first' | 'last' | 'page')[] = ['next', 'prev', 'first', 'last', 'page'];
 const SHOW_EFFECTS: readonly ShowEffect[] = ['none', 'fade', 'rise', 'drop', 'slideLeft', 'slideRight', 'zoom', 'pop'];
-const VARIABLE_OPS: readonly ('set' | 'add' | 'toggle')[] = ['set', 'add', 'toggle'];
+const VARIABLE_OPS: readonly ('set' | 'add' | 'toggle' | 'eval')[] = ['set', 'add', 'toggle', 'eval'];
 const PAGE_BG_TYPES: readonly PageBackground['type'][] = ['solid', 'gradient', 'image'];
 const PAGE_TRANSITION_TYPES: readonly TransitionType[] = [
   'none', 'fade', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'push', 'zoom', 'flip', 'wipe',
@@ -966,7 +966,7 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
   const zhaoArt = flatten(project.pages[3].nodes).find((n) => n.type === 'image' && n.assetId === 'asset-zhaoshuang');
   assert.ok(zhaoArt, '证明页缺少 asset-zhaoshuang 图片节点');
 
-  // 除代码块外覆盖 20 类节点与全局 pyth- 前缀（代码块由新模板覆盖）
+  // 除代码块外覆盖 22 类节点与全局 pyth- 前缀（代码块由新模板覆盖）
   const allNodes = project.pages.flatMap((pg) => flatten(pg.nodes));
   const types = new Set<NodeType>();
   for (const node of allNodes) {
@@ -1161,7 +1161,7 @@ test('勾股定理示例模板覆盖全部节点类型、动画分组与交互�
   assert.ok(proofNotes.includes('编辑提示'), '证明页备注应包含编辑提示');
 });
 
-test('内置模板覆盖全部 21 种节点类型及新增交互、转场、图表与动态文本能力', () => {
+test('内置模板覆盖全部 23 种节点类型及新增交互、转场、图表与动态文本能力', () => {
   const projects = createTemplateProjects();
   const types = new Set<NodeType>();
   const chartTypes = new Set<string>();
@@ -1188,10 +1188,10 @@ test('内置模板覆盖全部 21 种节点类型及新增交互、转场、图�
     }
   }
 
-  // 全部 21 种节点类型均需在内置模板中出现（含分组内子节点）
+  // 全部 23 种节点类型均需在内置模板中出现（含分组内子节点）
   for (const type of NODE_TYPES) assert.ok(types.has(type), `内置模板未覆盖节点类型 ${type}`);
   assert.equal(types.size, NODE_TYPES.length, `内置模板节点类型数量应为 ${NODE_TYPES.length}`);
-  for (const type of ['stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching'] as const) {
+  for (const type of ['stepper', 'slider', 'codeBlock', 'fillBlank', 'sortable', 'matching', 'drawBoard', 'gameShell'] as const) {
     assert.ok(types.has(type), `内置模板未覆盖新增节点类型 ${type}`);
   }
 

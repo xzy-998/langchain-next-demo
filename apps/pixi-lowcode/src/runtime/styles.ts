@@ -388,6 +388,101 @@ export const PLAYER_STYLES = `
   pointer-events: none;
 }
 .plc-presenter-hint.plc-hidden { display: none; }
+/* 「找一找」探索进度徽标：仅当前页存在找目标热点时显示，pointer-events 关闭避免遮挡舞台操作 */
+.plc-find-chip {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(10, 22, 22, 0.86);
+  border: 1px solid rgba(244, 183, 64, 0.55);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  color: #fff6e0;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+.plc-find-chip b { margin: 0 2px 0 4px; color: #ffd37a; font-size: 16px; font-weight: 800; }
+.plc-find-chip .plc-find-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: rgba(244, 183, 64, 0.2);
+  color: #ffd37a;
+  font-size: 12px;
+  line-height: 1;
+}
+.plc-find-chip.plc-find-complete {
+  background: rgba(14, 66, 50, 0.92);
+  border-color: rgba(95, 211, 196, 0.85);
+  color: #e9fff8;
+}
+.plc-find-chip.plc-find-complete b { color: #8ff2dd; }
+.plc-find-chip.plc-find-complete .plc-find-dot { background: rgba(95, 211, 196, 0.24); color: #8ff2dd; }
+.plc-find-chip.plc-find-pop { animation: plc-find-pop 240ms ease-out; }
+@keyframes plc-find-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plc-find-chip.plc-find-pop { animation: none; }
+}
+.plc-root.plc-blank-active .plc-find-chip,
+.plc-root.plc-results-open .plc-find-chip { display: none; }
+/* 词卡填空：空位上方预留词卡条，容器不拦截事件，词卡按钮可点选/键盘聚焦 */
+.plc-word-bank {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  overflow-y: auto;
+  pointer-events: none;
+  z-index: 2;
+  scrollbar-width: none;
+}
+.plc-word-bank::-webkit-scrollbar { display: none; }
+.plc-word-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 8px 6px 0;
+  padding: 0 12px;
+  border: 1.5px solid #6f8f88;
+  background: #ffffff;
+  color: #16211f;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 1px 0 rgba(22, 33, 31, 0.1), 0 2px 8px rgba(22, 33, 31, 0.16);
+  transition: transform 0.12s ease, background 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
+}
+.plc-word-chip:hover:not(:disabled) { background: #f1f8f6; border-color: #1d5c54; transform: translateY(-1px); }
+.plc-word-chip:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
+.plc-word-chip:focus-visible { outline: 2px solid #2457f5; outline-offset: 2px; }
+.plc-word-chip.is-used,
+.plc-word-chip:disabled { opacity: 0.34; cursor: default; box-shadow: none; background: #eef3f2; border-style: dashed; }
+.plc-word-chip.is-active { background: #eaf2ef; border-color: #1d5c54; }
+@media (prefers-reduced-motion: reduce) {
+  .plc-word-chip { transition: none; }
+  .plc-word-chip:hover:not(:disabled) { transform: none; }
+}
 .plc-context-overlay {
   position: absolute;
   inset: 0;
@@ -1239,6 +1334,27 @@ export const PLAYER_STYLES = `
 .plc-results-wrong-item:nth-child(n + 6) { display: none; }
 .plc-results-wrong.plc-results-wrong-expanded .plc-results-wrong-item:nth-child(n + 6) { display: flex; }
 .plc-wrong-answer { font-size: 14px; opacity: 0.75; margin-top: 4px; }
+.plc-wrong-cause { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: rgba(180, 67, 47, 0.1); color: #a53222; font-size: 12px; font-weight: 700; }
+.plc-wrong-explanation { font-size: 13px; opacity: 0.7; margin-top: 4px; line-height: 1.5; }
+/* 错题项可点击回跳原题 */
+.plc-results-wrong-jumpable { padding: 0; }
+.plc-wrong-jump {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.plc-wrong-jump:hover { background: rgba(29, 92, 84, 0.08); }
+.plc-wrong-jump:focus-visible { outline: 3px solid #f4b740; outline-offset: 2px; }
+.plc-wrong-jump-hint { margin-top: 4px; font-size: 12px; font-weight: 700; color: #1d5c54; }
 .plc-results-more {
   margin-top: 6px;
   min-height: 44px;
@@ -1789,6 +1905,661 @@ export const PLAYER_STYLES = `
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+/* 渐进揭示计数器：与找一找徽标同为右上角胶囊，位于其下方避免重叠 */
+.plc-reveal-counter {
+  position: absolute;
+  top: 58px;
+  right: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 22, 22, 0.86);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+  color: #e8f6ff;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.plc-root.plc-blank-active .plc-reveal-counter,
+.plc-root.plc-results-open .plc-reveal-counter { display: none; }
+/* 蒙层刮擦画布：位于舞台输入层内，覆盖节点并接收指针 / 键盘操作 */
+.plc-reveal-mask {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  border-radius: 10px;
+  cursor: crosshair;
+  touch-action: none;
+  outline: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+}
+.plc-reveal-mask:focus-visible { outline: 3px solid #f4b740; outline-offset: 2px; }
+/* 模态节点打开时禁用输入层指针事件，防止穿透到底层 DOM 输入控件 */
+.plc-root.plc-modal-open .plc-input-layer { pointer-events: none !important; }
+/* 段末小结浮层 */
+.plc-section-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 16, 16, 0.62);
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.plc-section-card {
+  width: min(560px, 100%);
+  max-height: 86%;
+  overflow-y: auto;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #16211f;
+  padding: 24px 26px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.plc-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.plc-section-title { font-size: 22px; font-weight: 800; color: #16302c; }
+.plc-section-close {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 10px;
+  background: #eef4f2;
+  color: #2a4a44;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.plc-section-close:hover { background: #e1ece9; }
+.plc-section-points { margin: 0 0 14px; padding-left: 22px; font-size: 16px; line-height: 1.75; color: #29413c; }
+.plc-section-points li { margin-bottom: 4px; }
+.plc-section-stats { padding: 10px 14px; border-radius: 12px; background: #eef6f4; color: #1d5c54; font-size: 15px; font-weight: 600; }
+.plc-section-wrong { margin-top: 8px; color: #b4432f; font-size: 14px; line-height: 1.6; }
+.plc-section-footer { margin-top: 18px; display: flex; justify-content: flex-end; }
+.plc-section-continue {
+  min-height: 44px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 12px;
+  background: #1d5c54;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plc-section-continue:hover { filter: brightness(1.08); }
+.plc-section-continue:focus-visible, .plc-section-close:focus-visible { outline: 3px solid #f4b740; outline-offset: 2px; }
+/* 继续门禁：未通过时的差项清单与禁用态按钮（不震屏） */
+.plc-gate-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 45;
+  max-width: min(520px, calc(100% - 32px));
+  padding: 10px 16px 11px;
+  border-radius: 14px;
+  background: rgba(12, 24, 24, 0.94);
+  border: 1px solid rgba(244, 183, 64, 0.65);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  color: #fff4dd;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.plc-gate-title { font-size: 14px; font-weight: 700; color: #ffd27a; }
+.plc-gate-hint-text { margin-top: 3px; color: #e9f4f0; }
+.plc-gate-list { margin: 6px 0 0; padding-left: 18px; color: #ffe9c4; }
+.plc-gate-list li { margin-bottom: 1px; }
+.plc-gate-more { list-style: none; margin-left: -10px; color: #f4b740; font-weight: 600; }
+.plc-gate-pop { animation: plc-gate-pop 0.22s ease-out; }
+@keyframes plc-gate-pop {
+  0% { opacity: 0; transform: translateX(-50%) translateY(6px); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+.plc-next.plc-gate-locked { opacity: 0.48; cursor: not-allowed; filter: saturate(0.4); }
+/* 检查点预脉冲 / 轻提示 */
+.plc-checkpoint-precue {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  max-width: min(560px, calc(100% - 200px));
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(20, 74, 66, 0.94);
+  border: 1px solid rgba(130, 226, 200, 0.6);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+  color: #f2fffb;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+.plc-checkpoint-precue.plc-precue-alert {
+  background: rgba(170, 62, 42, 0.95);
+  border-color: rgba(255, 196, 128, 0.85);
+  animation: plc-precue-pulse 0.9s ease-in-out infinite;
+}
+@keyframes plc-precue-pulse {
+  0%, 100% { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3); }
+  50% { box-shadow: 0 8px 26px rgba(255, 170, 90, 0.55); }
+}
+/* 检查点浮层：hard 阻断答题，soft 右下角非阻断卡片 */
+.plc-checkpoint-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(6, 16, 17, 0.66);
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.plc-checkpoint-overlay.plc-hidden { display: none; }
+.plc-checkpoint-overlay.plc-checkpoint-soft {
+  background: transparent;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 24px 96px 0;
+  pointer-events: none;
+}
+.plc-checkpoint-card {
+  width: min(500px, 100%);
+  max-height: 86%;
+  overflow: auto;
+  padding: 20px 22px;
+  border-radius: 18px;
+  border: 2px solid #1d5c54;
+  background: #fbfdfc;
+  color: #17332e;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+.plc-checkpoint-card.is-soft { width: min(390px, 100%); pointer-events: auto; border-color: #5a8f84; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); }
+.plc-checkpoint-head { display: flex; align-items: center; margin-bottom: 10px; }
+.plc-checkpoint-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #1d5c54;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.plc-checkpoint-mode-text { margin-left: 8px; font-size: 12px; color: #5b7770; font-weight: 600; }
+.plc-checkpoint-question { margin-bottom: 12px; font-size: 18px; font-weight: 700; line-height: 1.5; }
+.plc-checkpoint-options { display: flex; flex-direction: column; margin-bottom: 12px; }
+.plc-checkpoint-option {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #c9dcd6;
+  background: #ffffff;
+  color: #17332e;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.plc-checkpoint-option:hover { background: #eef6f4; }
+.plc-checkpoint-option.is-selected { border-color: #1d5c54; background: #e3f2ee; font-weight: 600; }
+.plc-checkpoint-option:focus-visible,
+.plc-checkpoint-btn:focus-visible,
+.plc-checkpoint-input:focus-visible { outline: 3px solid #f4b740; outline-offset: 2px; }
+.plc-checkpoint-blanks { display: flex; flex-wrap: wrap; margin-bottom: 12px; }
+.plc-checkpoint-input {
+  flex: 1 1 140px;
+  min-width: 120px;
+  margin: 0 8px 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #c9dcd6;
+  background: #ffffff;
+  color: #17332e;
+  font-family: inherit;
+  font-size: 15px;
+}
+.plc-checkpoint-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }
+.plc-checkpoint-btn {
+  min-height: 42px;
+  margin: 4px 0 0 8px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plc-checkpoint-submit, .plc-checkpoint-continue { background: #1d5c54; color: #ffffff; }
+.plc-checkpoint-submit:hover, .plc-checkpoint-continue:hover { filter: brightness(1.1); }
+.plc-checkpoint-skip { background: #e6efec; color: #2a4c45; }
+.plc-checkpoint-feedback { margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.55; }
+.plc-checkpoint-feedback.is-correct { background: #e3f5ec; color: #166a45; }
+.plc-checkpoint-feedback.is-wrong, .plc-checkpoint-feedback.is-failed { background: #fdeceb; color: #a53222; }
+.plc-checkpoint-feedback.is-info { background: #eef6f4; color: #2a4c45; }
+.plc-checkpoint-feedback-text { font-weight: 700; }
+.plc-checkpoint-feedback-detail { margin-top: 4px; font-weight: 400; }
+.plc-checkpoint-inline-feedback { min-height: 0; margin-top: 2px; font-size: 13px; color: #b4432f; }
+
+
+/* ---------------- 教师主持浮窗（Host Dock） ---------------- */
+.plc-host-root {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 40;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  pointer-events: none;
+}
+.plc-host-root > * {
+  pointer-events: auto;
+}
+.plc-host-toggle {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(244, 183, 64, 0.4);
+  border-radius: 16px;
+  background: rgba(16, 32, 30, 0.82);
+  color: #f4b740;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(8, 20, 18, 0.24);
+}
+.plc-host-toggle:hover {
+  background: rgba(24, 48, 44, 0.92);
+}
+.plc-host-dock {
+  position: absolute;
+  left: 0;
+  bottom: 40px;
+  width: 268px;
+  padding: 10px;
+  border: 1px solid rgba(244, 183, 64, 0.28);
+  border-radius: 12px;
+  background: rgba(14, 28, 26, 0.95);
+  color: #eaf3f0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  font-size: 12px;
+}
+.plc-host-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #f4b740;
+  font-size: 13px;
+}
+.plc-host-close {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #cfe0dc;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.plc-host-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.plc-host-section {
+  padding: 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.plc-host-section:first-of-type {
+  border-top: none;
+  padding-top: 2px;
+}
+.plc-host-label {
+  margin-bottom: 5px;
+  color: #9fb8b2;
+  font-size: 11px;
+}
+.plc-host-names {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #eaf3f0;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.plc-host-row {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+.plc-host-pick,
+.plc-host-goto,
+.plc-host-pause,
+.plc-host-reveal {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: #1d5c54;
+  color: #f7fbfa;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.plc-host-pick:hover,
+.plc-host-goto:hover,
+.plc-host-pause:hover,
+.plc-host-reveal:hover {
+  background: #2a7a6f;
+}
+.plc-host-pick-result {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(244, 183, 64, 0.16);
+  color: #ffdf9e;
+  font-weight: 700;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plc-host-history {
+  margin-top: 5px;
+  color: #8fa8a2;
+  font-size: 10.5px;
+  line-height: 1.5;
+  min-height: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plc-host-page-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #eaf3f0;
+  font-size: 11.5px;
+}
+.plc-host-page-select option {
+  color: #16211f;
+}
+.plc-host-controls {
+  display: flex;
+  align-items: center;
+}
+.plc-host-controls button + button {
+  margin-left: 6px;
+}
+.plc-host-reveal {
+  background: #8a5c04;
+}
+.plc-host-reveal:hover {
+  background: #a8720e;
+}
+.plc-root.plc-host-paused .plc-stage::after {
+  content: "已暂停 · 点击教师主持台的「继续」恢复";
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  z-index: 30;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 14px;
+  background: rgba(14, 28, 26, 0.86);
+  color: #ffdf9e;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* ---------------- 学习会话续存提示条 ---------------- */
+.plc-resume-banner {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  z-index: 45;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 32px);
+  padding: 7px 10px;
+  border: 1px solid rgba(244, 183, 64, 0.42);
+  border-radius: 12px;
+  background: rgba(14, 28, 26, 0.94);
+  color: #eaf3f0;
+  font-size: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.plc-resume-text {
+  margin-right: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plc-resume-continue,
+.plc-resume-dismiss {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  margin-left: 6px;
+  border: none;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.plc-resume-continue {
+  background: #f4b740;
+  color: #2a1d00;
+}
+.plc-resume-continue:hover {
+  background: #ffd06a;
+}
+.plc-resume-dismiss {
+  background: rgba(255, 255, 255, 0.12);
+  color: #dce9e6;
+}
+.plc-resume-dismiss:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* ---------------- 团队题板浮层 ---------------- */
+.plc-host-board {
+  height: 28px;
+  padding: 0 10px;
+  margin-left: 6px;
+  border: none;
+  border-radius: 7px;
+  background: #3a4c8c;
+  color: #f4f6ff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.plc-host-board:hover {
+  background: #5266ad;
+}
+.plc-board-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 14, 13, 0.62);
+}
+.plc-board-card {
+  width: min(480px, calc(100% - 28px));
+  max-height: calc(100% - 28px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid rgba(244, 183, 64, 0.3);
+  border-radius: 14px;
+  background: #10201d;
+  color: #eaf3f0;
+  font-size: 12.5px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+}
+.plc-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: #f4b740;
+  font-size: 14px;
+}
+.plc-board-close {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #d6e5e2;
+  font-size: 18px;
+  cursor: pointer;
+}
+.plc-board-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.plc-board-boss {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.plc-board-boss-label {
+  flex: none;
+  margin-right: 8px;
+  color: #ffb3a6;
+  font-weight: 600;
+}
+.plc-board-boss-track {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.plc-board-boss-track span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #e0553a, #f4b740);
+  transition: width 0.2s ease;
+}
+.plc-board-boss-num {
+  flex: none;
+  width: 40px;
+  margin-left: 8px;
+  text-align: right;
+  font-family: var(--font-mono, monospace);
+}
+.plc-board-teams {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.plc-board-team {
+  margin: 0 6px 4px 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cfe0dc;
+  font-size: 11.5px;
+}
+.plc-board-team.is-current {
+  background: rgba(244, 183, 64, 0.22);
+  color: #ffdf9e;
+  font-weight: 700;
+}
+.plc-board-grid {
+  display: grid;
+  margin: 0 -3px 5px;
+}
+.plc-board-cell {
+  margin: 3px;
+  height: 68px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #9fb8b2;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plc-board-cell:hover:not(:disabled) {
+  background: rgba(244, 183, 64, 0.16);
+  color: #ffe7b3;
+}
+.plc-board-cell:disabled {
+  cursor: default;
+}
+.plc-board-cell.is-filled {
+  background: rgba(47, 143, 111, 0.28);
+  border-color: rgba(127, 181, 149, 0.7);
+  color: #e8fbf3;
+}
+.plc-board-cell.is-win {
+  background: rgba(244, 183, 64, 0.36);
+  border-color: #f4b740;
+  color: #fff3d4;
+}
+.plc-board-status {
+  margin-bottom: 4px;
+  color: #ffdf9e;
+  font-weight: 600;
+}
+.plc-board-rewards {
+  margin-bottom: 8px;
+  color: #9fb8b2;
+  font-size: 11.5px;
+}
+.plc-board-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.plc-board-reset {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  background: transparent;
+  color: #d6e5e2;
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
 }
 `;
 

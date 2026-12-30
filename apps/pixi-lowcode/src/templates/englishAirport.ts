@@ -720,7 +720,7 @@ function buildCoverPage(): Page {
     goal: '认识本课主题与登机牌关键字段，明确 30 页学习路线与课堂操作方式。',
     points: [
       '登机牌六个字段：Flight 航班号、Destination 目的地、Gate 登机口、Boarding time 登机时间、Seat 座位、Status 航班状态。',
-      '本课路线：词汇登机牌 → 值机对话 → 信息读取 → 安检情景 → 登机与广播 → 行程时间线 → 角色扮演 → 随堂检测 → 到达与转机 → 课堂小结。',
+      '本课路线：词汇登机牌 → 值机对话 → 信息读取 → 安检情景 → 登机与广播 → 行程时间线 → 角色扮演 → 随堂检测 → 到达与转机 → 闯关游戏厅 → 情境任务站 → 拓展与复盘 → 课堂小结。',
       '操作方式：点击按钮翻页、点击卡片翻面、点击热点看说明；按 F 全屏、按 H 查看小贴士、按 R 重置本页。',
     ],
     question: '登机牌上的 Gate 和 Boarding time 分别是什么意思？',
@@ -2538,6 +2538,7 @@ function buildBoardingPage(): Page {
     id: 'brd-score-slider', name: '口语自评得分滑块', x: 22, y: 56, width: 496, height: 116,
     label: '练习得分', min: 0, max: 100, step: 5, value: 60, unit: '分', decimals: 0,
     showValue: true, variableName: 'brd_score', syncFromVariable: false,
+    targetMin: 80, targetMax: 100, targetLabel: '达标区',
     trackColor: '#E6DAC6', fillColor: C.coral, thumbColor: C.gold, textColor: C.navy, fontSize: 20,
   });
   const scoreCheckBtn = btn({
@@ -2913,10 +2914,10 @@ function buildArrivalPage(): Page {
   const resetBtn = navBtn({ id: 'arr-reset', label: '重置本页', x: 364, y: 930, width: 170, icon: 'refresh', tone: 'light', fontSize: 20 });
   const homeBtn = navBtn({ id: 'arr-home', label: '封面', x: 548, y: 930, width: 150, icon: 'home', tone: 'light', fontSize: 20 });
   interact(homeBtn, 'click', [act.goto('air-cover')]);
-  const nextBtn = navBtn({ id: 'arr-next', label: '下一页：课堂小结', x: 1470, y: 930, width: 330, icon: 'arrowRight', iconPosition: 'right', tone: 'coral' });
-  interact(nextBtn, 'click', [act.goto('air-summary')]);
+  const nextBtn = navBtn({ id: 'arr-next', label: '下一页：闯关游戏厅', x: 1470, y: 930, width: 330, icon: 'arrowRight', iconPosition: 'right', tone: 'coral' });
+  interact(nextBtn, 'click', [act.goto('air-ext-ch05')]);
   const hint = t({
-    id: 'arr-hint', name: '操作提示', x: 716, y: 946, width: 740, height: 34, text: '三项练习后点「完成打卡」，按 R 重置本页，按 S 停止提示音，再进入课堂小结。',
+    id: 'arr-hint', name: '操作提示', x: 716, y: 946, width: 740, height: 34, text: '三项练习后点「完成打卡」，按 R 重置本页，按 S 停止提示音，再进入闯关游戏厅。',
     style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle', lineHeight: 1.4, wrap: false },
   });
 
@@ -3068,7 +3069,7 @@ function buildArrivalPage(): Page {
     question: '在转机柜台，工作人员问 Are you transferring? 你应该怎么回答？',
     answer: 'Yes, I am transferring to EN-3088. 然后按工作人员指引跟随 Transfer 指示牌前往 B15 登机口；如有疑问可问 Do I need to check in again?',
     operation: '点击「到达 / 转机」切换对话；完成登机牌填空与对话排序；完成转机小测；点击流程步骤条回顾环节；点「完成打卡」查看反馈；点「提示音 / 停止」或按 S 试听与停止；按 R 重置本页。',
-    transition: '下一站进入第 30 页「课堂小结」，回看四段学习旅程与课后任务，并可直接回到封面重新开课。',
+    transition: '下一站进入第 11 页「闯关游戏厅」，先在打地鼠算术与流程排序中巩固词句，再走完三章拓展关卡，最后回到第 30 页课堂小结。',
     board: 'arrival 到达 · transfer 转机 · passport 护照 · luggage 行李 · Transfer sign 转机指示牌 · Gate B15。',
   });
   return p;

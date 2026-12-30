@@ -8561,7 +8561,9 @@ export function createFireSafetyTemplate(): Project {
 
   // 游戏化后处理：火场逃生黄金 90 秒玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
+    matchingDrag: true,
     theme: 'contrast',
+    findPages: ['fire-page-hazards'],
     badges: [
       badge('badge-fire-guard', '安全小卫士', '连续 2 题首次作答正确', 'shield', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-fire-hazard', '隐患排雷', '4 题以上首答正确率 80%', 'search', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 4 }),

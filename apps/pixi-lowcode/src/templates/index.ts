@@ -4,6 +4,7 @@
  */
 
 import type { Project } from '@/shared/types';
+import { applyInteractivityLayers } from './interactivityLayers';
 import { PROJECT_TEMPLATE_METAS } from './meta';
 import type { ProjectTemplateMeta } from './types';
 import { createPhotosynthesisTemplate } from './photosynthesis';
@@ -83,7 +84,7 @@ const FACTORIES: Record<string, () => Project> = {
 export const PROJECT_TEMPLATES: ProjectTemplateMeta[] = PROJECT_TEMPLATE_METAS.map((meta) => {
   const create = FACTORIES[meta.id];
   if (!create) throw new Error(`模板 ${meta.id} 缺少构建函数`);
-  return { ...meta, create };
+  return { ...meta, create: () => applyInteractivityLayers(meta.id, create()) };
 });
 
 /** 按 ID 查找模板元信息 */

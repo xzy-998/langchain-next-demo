@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 滑块节点专属属性：标签、范围与步长、当前值、单位小数、变量联动与外观颜色。
+ * 滑块节点专属属性：标签、范围与步长、当前值、单位小数、目标区间挑战、变量联动与外观颜色。
  */
 import { computed } from 'vue';
 import ColorInput from '@/components/ui/ColorInput.vue';
@@ -61,6 +61,48 @@ function setStep(value: number): void {
 function setValue(value: number): void {
   set('修改滑块当前值', (n) => {
     n.value = Math.max(n.min, Math.min(n.max, value));
+  });
+}
+
+/** 目标区间是否启用（下限与上限同时存在且上限大于下限） */
+const targetEnabled = computed(
+  () =>
+    typeof props.node.targetMin === 'number' &&
+    typeof props.node.targetMax === 'number' &&
+    props.node.targetMax > props.node.targetMin,
+);
+
+/** 切换目标区间挑战：开启时默认在滑块范围中段取约 25% 宽区间，关闭时移除三项字段 */
+function setTargetEnabled(on: boolean): void {
+  set('切换滑块目标区间', (n) => {
+    if (on) {
+      const span = n.max - n.min;
+      const low = Math.round((n.min + span * 0.35) * 100) / 100;
+      const high = Math.round((n.min + span * 0.6) * 100) / 100;
+      n.targetMin = low;
+      n.targetMax = high > low ? high : Math.min(n.max, low + 1);
+      n.targetLabel = n.targetLabel || '目标区间';
+    } else {
+      delete n.targetMin;
+      delete n.targetMax;
+      delete n.targetLabel;
+    }
+  }, false);
+}
+
+/** 修改目标区间下限（不高于上限） */
+function setTargetMin(value: number): void {
+  set('修改目标区间下限', (n) => {
+    const high = typeof n.targetMax === 'number' ? n.targetMax : n.max;
+    n.targetMin = Math.max(n.min, Math.min(value, high));
+  });
+}
+
+/** 修改目标区间上限（不低于下限） */
+function setTargetMax(value: number): void {
+  set('修改目标区间上限', (n) => {
+    const low = typeof n.targetMin === 'number' ? n.targetMin : n.min;
+    n.targetMax = Math.min(n.max, Math.max(value, low));
   });
 }
 
@@ -142,6 +184,33 @@ function setColor(key: SliderColorKey, value: string): void {
         <ToggleInput :model-value="props.node.syncFromVariable" label="从变量同步初始值" @update:model-value="(v) => set('切换变量同步', (n) => { n.syncFromVariable = v; }, false)" />
       </div>
       <div class="field-hint">开启后，页面进入时若变量已有值，会用该值初始化滑块位置。</div>
+    </div>
+  </section>
+
+  <section class="insp-section">
+    <div class="insp-section-title">目标区间挑战（可选）</div>
+    <div class="insp-section-body">
+      <div class="toggle-row">
+        <span>启用目标区间</span>
+        <ToggleInput :model-value="targetEnabled" label="切换目标区间" @update:model-value="setTargetEnabled" />
+      </div>
+      <template v-if="targetEnabled">
+        <div class="field-grid insp-row-space">
+          <div class="field">
+            <div class="field-label"><span>下限</span></div>
+            <NumberInput :model-value="props.node.targetMin ?? props.node.min" :min="props.node.min" :max="props.node.max" :step="props.node.step > 0 ? props.node.step : 1" :precision="4" @update:model-value="setTargetMin" />
+          </div>
+          <div class="field">
+            <div class="field-label"><span>上限</span></div>
+            <NumberInput :model-value="props.node.targetMax ?? props.node.max" :min="props.node.min" :max="props.node.max" :step="props.node.step > 0 ? props.node.step : 1" :precision="4" @update:model-value="setTargetMax" />
+          </div>
+        </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>区间名称</span></div>
+          <TextInput :model-value="props.node.targetLabel ?? '目标区间'" placeholder="目标区间" :maxlength="30" @update:model-value="(v) => set('修改目标区间名称', (n) => { n.targetLabel = v; })" />
+        </div>
+      </template>
+      <div class="field-hint">启用后在滑轨上标出目标带并实时显示「已命中」，可配合变量分支或动态文本做调参挑战。</div>
     </div>
   </section>
 

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
  * 填空题节点专属属性：题号前缀、题干、空格列表（标签/占位/答案/宽度）、
- * 反馈与解析、结果变量与外观样式。
+ * 词卡词库（可选点选填空）、反馈与解析、结果变量与外观样式。
  */
 import { computed, ref, watch } from 'vue';
 import ColorInput from '@/components/ui/ColorInput.vue';
 import NumberInput from '@/components/ui/NumberInput.vue';
 import SelectInput from '@/components/ui/SelectInput.vue';
 import TextInput from '@/components/ui/TextInput.vue';
+import ToggleInput from '@/components/ui/ToggleInput.vue';
 import { createId } from '@/shared/ids';
 import type { FillBlankItem, FillBlankNode } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
@@ -63,11 +64,50 @@ function onAnswersInput(blank: FillBlankItem, raw: string): void {
   });
 }
 
+/** 词库编辑草稿：避免输入分隔符时被即时解析结果回写打断 */
+const bankDraft = ref<string | null>(null);
+
+/** 解析词库文本：支持逗号、中文逗号、顿号与换行分隔，保留重复词（重复词可多次使用），最多 24 张、每张 30 字 */
+function parseBank(raw: string): string[] {
+  const result: string[] = [];
+  for (const token of raw.split(/[,，、\n\r]+/)) {
+    const text = token.trim().slice(0, 30);
+    if (!text) continue;
+    result.push(text);
+    if (result.length >= 24) break;
+  }
+  return result;
+}
+
+/** 读取词库编辑文本，无草稿时由已有词库拼接 */
+function bankText(): string {
+  return bankDraft.value !== null ? bankDraft.value : (props.node.wordBank ?? []).join('、');
+}
+
+/** 输入词库文本时更新草稿并解析为词库数组写入节点 */
+function onBankInput(raw: string): void {
+  bankDraft.value = raw;
+  set('编辑填空词库', (n) => {
+    n.wordBank = parseBank(raw);
+  });
+}
+
 /** 节点切换或被撤销等外部修改改变答案时，清理失效草稿以展示节点真实答案 */
 watch(
   () => props.node.id,
   () => {
     answersDrafts.value = {};
+    bankDraft.value = null;
+  },
+);
+
+/** 词库被外部修改时清理失效草稿以展示节点真实词库 */
+watch(
+  () => (props.node.wordBank ?? []).join('\u0001'),
+  (next) => {
+    if (bankDraft.value !== null && parseBank(bankDraft.value).join('\u0001') !== next) {
+      bankDraft.value = null;
+    }
   },
 );
 watch(
@@ -226,6 +266,33 @@ function setStyleNumber(key: 'fontSize' | 'questionSize' | 'radius', value: numb
   </section>
 
   <section class="insp-section">
+    <div class="insp-section-title">词卡填空（可选）</div>
+    <div class="insp-section-body">
+      <div class="field">
+        <div class="field-label"><span>词库内容</span><em>{{ (props.node.wordBank ?? []).length }} / 24</em></div>
+        <TextInput
+          :model-value="bankText()"
+          multiline
+          :rows="3"
+          :maxlength="1200"
+          placeholder="用逗号或换行分隔，如：光能、叶绿体、氧气、二氧化碳"
+          @update:model-value="onBankInput"
+        />
+        <div class="field-hint">填写后运行时切换为词卡点选填空（隐藏键盘输入），词卡顺序会自动打乱；可加入干扰词。留空则保持键盘输入。</div>
+      </div>
+      <div class="toggle-row insp-row-space">
+        <span>词卡可重复使用</span>
+        <ToggleInput
+          :model-value="props.node.wordBankReuse === true"
+          label="切换词卡可重复使用"
+          @update:model-value="(v) => set('切换词卡重复使用', (n) => { n.wordBankReuse = v; }, false)"
+        />
+      </div>
+      <div class="field-hint">默认每张词卡只能使用一次，点已填的空位可取回词卡；勾选后可反复使用同一张词卡。</div>
+    </div>
+  </section>
+
+  <section class="insp-section">
     <div class="insp-section-title">反馈与解析</div>
     <div class="insp-section-body">
       <div class="field-grid">
@@ -278,6 +345,14 @@ function setStyleNumber(key: 'fontSize' | 'questionSize' | 'radius', value: numb
 <style scoped>
 .insp-row-space {
   margin-top: 8px;
+}
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  font-size: 12.5px;
+  color: var(--text-2);
 }
 .blank-card {
   padding: 9px;

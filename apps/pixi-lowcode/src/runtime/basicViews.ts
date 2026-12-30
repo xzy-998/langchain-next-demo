@@ -13,6 +13,7 @@ import {
 } from 'pixi.js';
 import type { ComposedNodeState } from '@/shared/animation';
 import { ICONS } from '@/shared/icons';
+import { resolveHotspotNode, resolveProgressValue } from '@/shared/expressionBindings';
 import { hexToRgba, isDarkColor } from '@/shared/palette';
 import type {
   ButtonNode,
@@ -485,10 +486,22 @@ export function createProgressView(node: ProgressNode, ctx: SceneBuildContext): 
     textureSpace: 'local',
   });
 
-  let lastFraction = -1;
+  // 运行时读取变量绑定：valueExpr 表达式优先，编辑器模式下沿用静态 value
+  const readProgressVars = (): Record<string, string> | null => {
+    if (ctx.editorMode || typeof ctx.hooks?.getVariables !== 'function') return null;
+    try {
+      return ctx.hooks.getVariables() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const initialVars = readProgressVars();
+  let currentValue = initialVars ? resolveProgressValue(node, initialVars) : node.value;
+
+  let lastFraction = 1;
   let lastLabel = '';
   const render = (progress: number): void => {
-    const fraction = Math.max(0, Math.min(1, (node.value / 100) * progress));
+    const fraction = Math.max(0, Math.min(1, (currentValue / 100) * progress));
     graphics.clear();
     const barRadius = Math.min(rawRadius, layout.barW / 2, layout.barH / 2);
     roundRectPath(graphics, layout.barX, layout.barY, layout.barW, layout.barH, barRadius);
@@ -506,7 +519,7 @@ export function createProgressView(node: ProgressNode, ctx: SceneBuildContext): 
     }
 
     if (node.showLabel) {
-      const text = `${Math.round(node.value * progress)}%`;
+      const text = `${Math.round(currentValue * progress)}%`;
       if (text !== lastLabel) {
         lastLabel = text;
         label.text = text;
@@ -522,10 +535,23 @@ export function createProgressView(node: ProgressNode, ctx: SceneBuildContext): 
       render(state.progress);
     }
   };
+  // 变量变化后按 valueExpr 重新求值并重绘当前进度
+  view.refresh = () => {
+    const vars = readProgressVars();
+    if (!vars) return;
+    const next = resolveProgressValue(node, vars);
+    if (next === currentValue) return;
+    currentValue = next;
+    lastFraction = 1;
+    render(1);
+  };
   return view;
 }
 
 // ---------------- 热点 ----------------
+
+/** 找一找模式找到目标的成功色（与全站正确反馈色一致） */
+const FIND_SUCCESS_COLOR = '#1F9D6B';
 
 export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
@@ -548,10 +574,22 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
   dot.fill({ color: '#FFFFFF' });
   content.addChild(dot);
 
+  // 变量绑定：热点标签与提示支持 {{ }} 插值，点击时按当前变量解析提示文案
+  const readHotspotVars = (): Record<string, string> | null => {
+    if (ctx.editorMode || typeof ctx.hooks?.getVariables !== 'function') return null;
+    try {
+      return ctx.hooks.getVariables() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const initialHotspotVars = readHotspotVars();
+  const boundHotspot = initialHotspotVars ? resolveHotspotNode(node, initialHotspotVars) : node;
   let labelLayer: Container | null = null;
+  let labelText: Text | null = null;
   if (node.label) {
     labelLayer = new Container();
-    const text = createText(node.label, {
+    const text = createText(boundHotspot.label, {
       color: node.labelColor,
       fontSize: 20,
       fontWeight: 600,
@@ -566,6 +604,7 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
     pill.fill({ color: '#FFFFFF', alpha: 0.95 });
     pill.stroke({ color: isDarkColor('#FFFFFF') ? '#E2E8F0' : '#D8E3E0', width: 1.2, alignment: 0.5 });
     text.position.set(padX, padY - 1);
+    labelText = text;
     labelLayer.addChild(pill, text);
 
     const gap = dotRadius + 12;
@@ -590,6 +629,37 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
   };
   drawStaticRings();
 
+  // 「找一找」模式状态：找到的目标点切换为打勾徽章并停止扩散脉冲，干扰项点错时局部抖动
+  const findMode = node.mode === 'find';
+  const isFindTarget = node.isTarget !== false;
+  let found = false;
+  const foundBadge = new Graphics();
+  foundBadge.visible = false;
+  content.addChild(foundBadge);
+  const SHAKE_MS = 220;
+  let shakeElapsed = 0;
+
+  /** 绘制已找到目标的打勾徽章与静态绿色光圈 */
+  const drawFoundState = (): void => {
+    rings.clear();
+    rings.circle(centerX, centerY, dotRadius * 1.5);
+    rings.stroke({ color: FIND_SUCCESS_COLOR, alpha: 0.9, width: 3 });
+    const badgeR = Math.max(9, dotRadius * 0.62);
+    const bx = centerX + dotRadius * 0.95;
+    const by = centerY - dotRadius * 0.95;
+    foundBadge.clear();
+    foundBadge.circle(bx, by, badgeR + 2);
+    foundBadge.fill({ color: '#FFFFFF' });
+    foundBadge.circle(bx, by, badgeR);
+    foundBadge.fill({ color: FIND_SUCCESS_COLOR });
+    foundBadge.moveTo(bx - badgeR * 0.42, by);
+    foundBadge.lineTo(bx - badgeR * 0.1, by + badgeR * 0.32);
+    foundBadge.lineTo(bx + badgeR * 0.46, by - badgeR * 0.34);
+    foundBadge.stroke({ color: '#FFFFFF', width: Math.max(2, badgeR * 0.24), cap: 'round', join: 'round' });
+    foundBadge.visible = true;
+    dot.alpha = 0.9;
+  };
+
   let elapsed = 0;
   const drawPulse = (): void => {
     rings.clear();
@@ -608,28 +678,67 @@ export function createHotspotView(node: HotspotNode, ctx: SceneBuildContext): No
     view.root.cursor = 'pointer';
     view.root.hitArea = hitAreaFor(node);
     view.root.on('pointertap', () => {
-      ctx.hooks?.showHotspotTip(node, view);
+      const currentVars = readHotspotVars();
+      const current = currentVars ? resolveHotspotNode(node, currentVars) : node;
+      if (findMode) {
+        // 干扰项：弹出错误提示并局部抖动，不计入发现进度也不播放找到反馈音
+        if (!isFindTarget) {
+          ctx.hooks?.showHotspotTip(node, view, (current.wrongTip ?? '').trim() || current.tip);
+          shakeElapsed = SHAKE_MS;
+          ctx.requestRender();
+          return;
+        }
+        // 已找到过的目标：仅再次展示说明，不重复计数
+        if (found) {
+          ctx.hooks?.showHotspotTip(node, view, (current.foundTip ?? '').trim() || current.tip);
+          return;
+        }
+        found = true;
+        drawFoundState();
+        ctx.hooks?.hotspotFound?.(node);
+        ctx.hooks?.showHotspotTip(node, view, (current.foundTip ?? '').trim() || current.tip);
+        // 找到目标属于揭晓类动作，派发 reveal 事件触发粒子与音效反馈
+        ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
+        ctx.requestRender();
+        return;
+      }
+      ctx.hooks?.showHotspotTip(node, view, current.tip);
       // 热点点击属于揭晓类动作，派发 reveal 事件触发粒子与音效反馈
       ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
     });
-    if (node.pulse) {
+    if (node.pulse || findMode) {
+      /** 脉冲运行条件：开启脉冲且未处于减少动效；找一找模式下已找到的目标停止脉冲 */
+      const pulseActive = (): boolean => !!node.pulse && !ctx.reducedMotion?.() && !(findMode && isFindTarget && found);
       view.tick = (dtMs: number) => {
-        // 减少动效偏好下保持静态光圈，不运行扩散脉冲
-        if (ctx.reducedMotion?.()) {
-          if (elapsed > 0) {
-            elapsed = 0;
-            drawStaticRings();
-          }
-          return;
+        // 干扰项抖动：对本地内容容器做衰减正弦位移（不影响节点自身坐标与动画）
+        if (shakeElapsed > 0) {
+          shakeElapsed = Math.max(0, shakeElapsed - dtMs);
+          const t = 1 - shakeElapsed / SHAKE_MS;
+          content.x = Math.sin(t * Math.PI * 6) * 5 * (1 - t);
+          if (shakeElapsed <= 0) content.x = 0;
         }
-        elapsed += dtMs;
-        drawPulse();
+        // 减少动效偏好或已找到目标：保持静态光圈，不运行扩散脉冲
+        if (pulseActive()) {
+          elapsed += dtMs;
+          drawPulse();
+        } else if (elapsed > 0) {
+          elapsed = 0;
+          if (!found) drawStaticRings();
+        }
       };
-      /** 未开启减少动效时脉冲持续运行，播放器需保持逐帧渲染 */
-      view.isBusy = () => !ctx.reducedMotion?.();
+      /** 抖动或脉冲进行中时播放器保持逐帧渲染 */
+      view.isBusy = () => shakeElapsed > 0 || pulseActive();
     }
   }
 
+  // 变量刷新：标签文本随变量插值更新
+  view.refresh = () => {
+    if (!labelText) return;
+    const vars = readHotspotVars();
+    if (!vars) return;
+    const next = resolveHotspotNode(node, vars);
+    if (next.label !== labelText.text) labelText.text = next.label;
+  };
   return view;
 }
 
@@ -825,7 +934,11 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
         flipper.scale.x = 1;
         syncFaces();
         // 翻开到背面视为揭晓，派发 reveal 事件触发反馈
-        if (flipped) ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
+        if (flipped) {
+          ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
+          // 翻到背面即视为翻牌互动完成（探索完成度 / 门禁统计）
+          ctx.hooks?.markActivityDone?.(node.id);
+        }
         // 页面静止时渲染循环已暂停，主动请求重绘让正反面切换立即呈现
         ctx.requestRender();
         return;
@@ -835,7 +948,11 @@ export function createFlipCardView(node: FlipCardNode, ctx: SceneBuildContext): 
       flipTime = 0;
       targetFlipped = !flipped;
       // 翻开到背面视为揭晓，派发 reveal 事件触发粒子与音效反馈
-      if (targetFlipped) ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
+      if (targetFlipped) {
+        ctx.hooks?.dispatchEvent?.({ type: 'reveal', nodeId: node.id });
+        // 翻到背面即视为翻牌互动完成（探索完成度 / 门禁统计）
+        ctx.hooks?.markActivityDone?.(node.id);
+      }
       // 唤醒渲染循环并立即重绘首帧，避免闲置后首次点击无响应
       ctx.requestRender();
     });

@@ -17,6 +17,7 @@ import type { NarrationConfig, Page, PageBackground, PageTransition, TransitionT
 import { useEditorStore } from '@/stores/editor';
 import BeatFields from './BeatFields.vue';
 import ChapterFields from './ChapterFields.vue';
+import ChoreographyFields from './ChoreographyFields.vue';
 import GameHooksFields from './GameHooksFields.vue';
 import GuideFields from './GuideFields.vue';
 
@@ -317,8 +318,11 @@ const pageIssues = computed(() => {
         <em class="insp-group-chip" :class="{ 'is-on': !!page.beat?.enabled }">节奏 {{ page.beat?.enabled ? '开' : '关' }}</em>
         <em class="insp-group-chip" :class="{ 'is-on': !!page.guide?.enabled }">引导 {{ page.guide?.enabled ? '开' : '关' }}</em>
         <em class="insp-group-chip" :class="{ 'is-on': (page.gameHooks?.length ?? 0) > 0 }">钩子 {{ page.gameHooks?.length ?? 0 }}</em>
+        <em class="insp-group-chip" :class="{ 'is-on': !!page.gate && page.gate.mode !== 'none' }">门禁 {{ page.gate && page.gate.mode !== 'none' ? '开' : '关' }}</em>
+        <em class="insp-group-chip" :class="{ 'is-on': (page.checkpoints?.length ?? 0) > 0 }">检查点 {{ page.checkpoints?.length ?? 0 }}</em>
       </div>
       <BeatFields :page="page" />
+      <ChoreographyFields :page="page" />
       <GuideFields :page="page" />
       <GameHooksFields :page="page" />
     </div>

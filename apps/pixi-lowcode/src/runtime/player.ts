@@ -3,10 +3,11 @@
  * 编辑器预览与导出的独立 HTML 共用此播放器。
  */
 
-import { Application, BlurFilter, Container, Graphics, Point, Rectangle, TexturePool } from 'pixi.js';
-import { releaseSharedPixiPools } from './pixiPools';
+import { Application, BlurFilter, Container, Graphics, Point, Rectangle } from 'pixi.js';
+import { disposePixiApplication } from './pixiPools';
 import { clearContainer, createText, roundRectPath } from './draw';
 import { PageAnimator } from './animator';
+import { flattenNodes } from '@/shared/animation';
 import { TransitionDirector } from './transitions';
 import { resolveEnterSchedule } from '@/shared/choreography';
 import { buildPageScene, createSceneContext } from './scene';
@@ -26,8 +27,37 @@ import { ProgressHUD } from './hud';
 import { JuiceFx } from './juiceFx';
 import { PerformanceGovernor, type PerfSnapshot } from './perf';
 import { ResultsOverlay } from './results';
+import { RevealMaskController } from './revealMask';
+import {
+  ActivityProgressTracker,
+  buildExploreVariables,
+  defaultActivityLabel,
+  evaluateGate,
+  isQuestionNodeType,
+  type GateEvaluation,
+} from '@/shared/gate';
+import {
+  answerCheckpoint,
+  countPendingCheckpoints,
+  createCheckpointPlan,
+  createCheckpointStates,
+  resumeCheckpoint,
+  skipCheckpoint,
+  tickCheckpoints,
+  type CheckpointPlanItem,
+  type CheckpointState,
+} from '@/shared/checkpoint';
 import { GuideDirector } from './guide';
+import { HostDock } from './hostDock';
+import { TeamBoardOverlay } from './teamBoard';
+import { ReviewScheduler, SessionStore, adaptiveAdjustment, type PersistedSession } from '@/shared/learningSession';
 import { formatHudSummary, resolveMotionLevel } from '@/shared/gameRules';
+import {
+  compareCondition,
+  computeSetVariableValue,
+  evaluateConditionResult,
+  isReadonlyVariable,
+} from '@/shared/ruleEngine';
 import { sfxThemeForPreset } from '@/shared/themePresets';
 import {
   PRESENTER_POPUP_BLOCKED_HINT,
@@ -85,6 +115,16 @@ interface PlayerUi {
   root: HTMLDivElement;
   stageHost: HTMLDivElement;
   inputLayer: HTMLDivElement | null;
+  /** 「找一找」探索进度徽标（仅当前页存在 find 模式热点时显示） */
+  findChip: HTMLDivElement | null;
+  /** 渐进揭示计数器（已揭示 x/n，aria-live polite） */
+  revealCounter: HTMLDivElement | null;
+  /** 继续门禁未通过时的差项清单提示（显示在舞台下方） */
+  gateHint: HTMLDivElement | null;
+  /** 检查点预脉冲提示（触发前约 2 秒出现） */
+  checkpointPrecue: HTMLDivElement | null;
+  /** 检查点答题浮层（hard 暂停弹题 / soft 可翻页提示 / optional 轻提示） */
+  checkpointOverlay: HTMLDivElement | null;
   progressBar: HTMLDivElement | null;
   controls: HTMLDivElement | null;
   /** 角落控制条切换小按钮（默认收起时唯一可见的入口） */
@@ -231,6 +271,20 @@ export class PresentationPlayer {
   /** 游戏化配置（缺省 null：旧项目不创建任何游戏化运行时对象） */
   private gameSettings: GameSettings | null = null;
   private game: GameSession | null = null;
+  /** 教师主持浮窗（随机抽人 / 快速跳转 / 暂停 / 揭晓） */
+  private hostDock: HostDock | null = null;
+  /** 主持台暂停状态：冻结帧循环、自动翻页、检查点与会话用时 */
+  private hostPaused = false;
+  /** 错题回炉队列调度器（课程启用 game 时初始化） */
+  private reviewScheduler: ReviewScheduler | null = null;
+  /** 学习会话续存仓库（session.persist 开启时创建） */
+  private sessionStore: SessionStore | null = null;
+  /** 最近作答对错序列（自适应 80–85% 用） */
+  private recentOutcomes: boolean[] = [];
+  /** 续存记录提示条（继续 / 忽略） */
+  private resumeBanner: HTMLDivElement | null = null;
+  /** 团队棋盘浮层（配置 challenge 时创建） */
+  private teamBoard: TeamBoardOverlay | null = null;
   private feedback: FeedbackDirector | null = null;
   private juiceFx: JuiceFx | null = null;
   private audioEngine: AudioEngine | null = null;
@@ -256,6 +310,77 @@ export class PresentationPlayer {
   private celebrateUsed = false;
   private audioUnlockCleanup: (() => void) | null = null;
   private unsubscribeGame: (() => void)[] = [];
+  /** 「找一找」热点发现记录：按页索引保存已找到的目标热点 ID（重进页面时清空） */
+  private hotspotFoundByPage = new Map<number, Set<string>>();
+  /** 待处理的变量监听批次：同一微任务内的多次写入合并刷新一次 variableChange 规则 */
+  private pendingVarWatches = new Set<string>();
+  /** 是否已排队微任务刷新变量监听 */
+  private varWatchFlushScheduled = false;
+  /** 变量监听递归深度（≤8），防止规则互相触发导致无限循环 */
+  private variableWatchDepth = 0;
+  /** 已告警过的表达式条件（同一表达式只告警一次，失败静默按假处理） */
+  private warnedExpressions = new Set<string>();
+  /** 变量驱动视图刷新是否已合并到下一帧 */
+  private viewRefreshScheduled = false;
+  /** 合并刷新的 rAF 句柄 */
+  private viewRefreshFrame: number | null = null;
+  /** 当前打开的模态节点栈（栈顶为最上层模态，用于拦截底层点击与 Esc 关闭） */
+  private modalStack: string[] = [];
+  /** 分支情景：已走过的路径（连续去重，上限 64 步） */
+  private scenarioPath: string[] = [];
+  /** 分支情景：已到达过的结局 ID 集合 */
+  private scenarioEndings = new Set<string>();
+  /** 分支情景：已访问过的页面 ID 集合 */
+  private scenarioVisited = new Set<string>();
+  /** 当前打开的段末小结浮层元素 */
+  private sectionOverlay: HTMLDivElement | null = null;
+  /** 段末小结浮层打开前的焦点元素，关闭后归还 */
+  private sectionOverlayPrevFocus: HTMLElement | null = null;
+  /** 渐进揭示序列运行时状态（缺省 null：当前页未启用） */
+  private revealSeq: {
+    nodeIds: string[];
+    index: number;
+    mode: 'showThenInteract' | 'showOnly' | 'interactOnly';
+    effect: ShowEffect;
+    showCounter: boolean;
+    label: string;
+  } | null = null;
+  /** 揭示计数器上次写入文本的时刻（400ms 节流） */
+  private revealCounterLastAt = -1e9;
+  /** 节流窗口内待写入的计数器文本 */
+  private revealCounterPending: string | null = null;
+  /** 计数器延迟写入定时器 */
+  private revealCounterTimer: number | null = null;
+  /** 当前页的蒙层刮擦控制器列表 */
+  private revealMasks: RevealMaskController[] = [];
+  /** 地址栏 ?gate=off：临时绕过继续门禁（不写回项目设置） */
+  private gateOff = false;
+  /** 当前页探索完成度跟踪（进入页面时重置；find 目标热点逐个登记） */
+  private activityProgress = new ActivityProgressTracker();
+  /** 最近一次门禁判定结果（用于按钮状态与差项提示） */
+  private lastGateEvaluation: GateEvaluation | null = null;
+  /** 门禁差项提示自动隐藏定时器 */
+  private gateHintTimer: number | null = null;
+  /** 当前页检查点计划（按触发时刻排序） */
+  private checkpointPlan: CheckpointPlanItem[] = [];
+  /** 当前页检查点运行状态（页面代际 + id 去重） */
+  private checkpointStates: CheckpointState[] = [];
+  /** 当前页检查点累计经过毫秒（由 handleTick 推进，目录/备注/标注/结算/后台标签页期间暂停） */
+  private checkpointElapsedMs = 0;
+  /** 检查点预脉冲提示自动隐藏定时器 */
+  private checkpointPreCueTimer: number | null = null;
+  /** 当前暂停作答中的 hard 检查点（非 null 时阻断翻页与自动翻页） */
+  private checkpointHard: { item: CheckpointPlanItem; state: CheckpointState } | null = null;
+  /** 当前显示的 soft / optional 检查点浮层状态 */
+  private checkpointCard: { item: CheckpointPlanItem; state: CheckpointState } | null = null;
+  /** 检查点反馈后的自动收起定时器 */
+  private checkpointCloseTimer: number | null = null;
+  /** 检查点浮层打开前的焦点元素，关闭后归还 */
+  private checkpointPrevFocus: HTMLElement | null = null;
+  /** 同一时刻多个检查点到期时排队等待前一个浮层关闭后再处理 */
+  private checkpointPending: CheckpointPlanItem[] = [];
+  /** 重置分支情景后待执行的重走目标页 ID（无显式 gotoPage 时由动作链末尾导航） */
+  private pendingScenarioReplay: string | null = null;
 
   constructor(options: PlayerMountOptions) {
     this.project = options.project;
@@ -267,7 +392,8 @@ export class PresentationPlayer {
     this.gameSettings = this.project.settings?.game ?? null;
     this.textures = new TextureStore(this.project.assets);
     this.hooks = {
-      showHotspotTip: (node, view) => this.showHotspotTip(node, view),
+      showHotspotTip: (node, view, text) => this.showHotspotTip(node, view, text),
+      hotspotFound: (node) => this.handleHotspotFound(node),
       setVariable: (name, value) => this.setVariableDirect(name, value),
       resetVariable: (name) => this.resetVariableDirect(name),
       getVariables: () => {
@@ -289,6 +415,14 @@ export class PresentationPlayer {
       hintUsed: (nodeId) => this.handleHintUsed(nodeId),
       getGameScoring: () => (this.game && this.gameSettings ? this.gameSettings.scoring : null),
       dispatchEvent: (event) => this.handleViewGameEvent(event),
+      markActivityDone: (nodeId) => this.markActivityDone(nodeId),
+      gotoPage: (pageId) => {
+        const index = this.resolvePageIndexById(pageId);
+        if (index === null || this.destroyed) return false;
+        // 显式页面跳转（回看 / 复习 / 下一轮投票）：不经过继续门禁
+        this.gotoPage(index);
+        return true;
+      },
     };
   }
 
@@ -319,11 +453,13 @@ export class PresentationPlayer {
       this.debugPerf = search?.get('debug') === 'perf';
       this.sfxOff = search?.get('sfx') === 'off';
       this.hudOff = search?.get('hud') === 'off';
+      this.gateOff = search?.get('gate') === 'off';
     } catch {
       this.motionOverride = null;
       this.debugPerf = false;
       this.sfxOff = false;
       this.hudOff = false;
+      this.gateOff = false;
     }
     // ?sfx=off：隐藏控制条静音按钮，避免显示与静音状态不一致
     if (this.sfxOff && this.ui?.muteBtn) this.ui.muteBtn.classList.add('plc-hidden');
@@ -396,6 +532,20 @@ export class PresentationPlayer {
       this.effectAudioEl.preload = 'auto';
 
       this.bindUiEvents();
+      // 教师主持浮窗：最小实现（随机抽人、快速跳页、暂停 / 继续与揭晓答案入口）
+      this.hostDock = new HostDock(this.ui.root, {
+        pages: this.project.pages.map((page) => ({ id: page.id, name: page.name })),
+        getCurrentIndex: () => this.pageIndex,
+        gotoPage: (index) => this.gotoPage(index),
+        setPaused: (paused) => {
+          if (paused) this.pause();
+          else this.resume();
+        },
+        isPaused: () => this.hostPaused,
+        reveal: () => this.hostReveal(),
+        announce: (text) => this.announceSr(text),
+        ...(this.project.settings?.game?.challenge ? { openBoard: () => this.teamBoard?.toggle() } : {}),
+      });
       app.ticker.add(this.handleTick);
       this.handleResize();
       if (typeof ResizeObserver !== 'undefined') {
@@ -450,7 +600,7 @@ export class PresentationPlayer {
     root.setAttribute('aria-roledescription', '交互演示');
     root.innerHTML = `
       ${hasProgress ? '<div class="plc-progress"><div class="plc-progress-bar"></div></div>' : ''}
-      <div class="plc-stage"><div class="plc-input-layer"></div></div>
+      <div class="plc-stage"><div class="plc-input-layer"></div><div class="plc-find-chip plc-hidden" role="status" aria-live="polite"></div><div class="plc-reveal-counter plc-hidden" role="status" aria-live="polite"></div><div class="plc-checkpoint-precue plc-hidden" role="status" aria-live="polite"></div><div class="plc-gate-hint plc-hidden" role="status" aria-live="polite"></div></div>
       <div class="plc-blank plc-hidden" role="button" tabindex="-1" aria-label="空白屏，按任意键或 Esc 返回">
         <div class="plc-blank-hint">按任意键或 Esc 返回</div>
       </div>
@@ -503,6 +653,7 @@ export class PresentationPlayer {
           <button type="button" class="plc-ended-restart">${playerIcon('restart', 15)}<span>重新播放</span></button>
         </div>
       </div>
+      <div class="plc-checkpoint-overlay plc-hidden" role="dialog" aria-modal="true" aria-label="检查点"></div>
       <div class="plc-sr-only plc-sr-status" role="status" aria-live="polite" aria-atomic="true"></div>
       <div class="plc-sr-only plc-sr-content" role="region" aria-label="当前页面内容"></div>
     `;
@@ -512,6 +663,11 @@ export class PresentationPlayer {
       root,
       stageHost: q<HTMLDivElement>('.plc-stage')!,
       inputLayer: q<HTMLDivElement>('.plc-input-layer'),
+      findChip: q<HTMLDivElement>('.plc-find-chip'),
+      revealCounter: q<HTMLDivElement>('.plc-reveal-counter'),
+      gateHint: q<HTMLDivElement>('.plc-gate-hint'),
+      checkpointPrecue: q<HTMLDivElement>('.plc-checkpoint-precue'),
+      checkpointOverlay: q<HTMLDivElement>('.plc-checkpoint-overlay'),
       progressBar: q<HTMLDivElement>('.plc-progress-bar'),
       controls: q<HTMLDivElement>('.plc-controls'),
       controlsToggle: q<HTMLButtonElement>('.plc-controls-toggle'),
@@ -661,6 +817,8 @@ export class PresentationPlayer {
     if (this.ui.prevBtn) this.ui.prevBtn.disabled = first && !this.bootOptions.loopPages;
     if (this.ui.nextBtn) this.ui.nextBtn.disabled = last && !this.bootOptions.loopPages;
     if (this.ui.notesBtn) this.ui.notesBtn.classList.toggle('plc-btn-active', this.notesVisible);
+    // 继续门禁：仅影响 next 按钮的 aria-disabled 与提示，原生 disabled 仍只由末页决定
+    this.applyGateButtonState();
   }
 
   private updateNotesPanel(): void {
@@ -1385,8 +1543,17 @@ export class PresentationPlayer {
     if (this.ui?.inputLayer) this.ui.inputLayer.style.visibility = 'visible';
   }
 
-  /** 刷新当前页所有支持 refresh 的视图（文本模板插值等） */
+  /** 刷新当前页所有支持 refresh 的视图（文本模板插值等）；调用时取消已排队的合并刷新 */
   private refreshVariableViews(): void {
+    if (this.viewRefreshFrame !== null) {
+      try {
+        window.cancelAnimationFrame(this.viewRefreshFrame);
+      } catch {
+        // 忽略取消帧回调异常
+      }
+      this.viewRefreshFrame = null;
+    }
+    this.viewRefreshScheduled = false;
     if (!this.current) return;
     for (const view of this.current.scene.views.values()) {
       try {
@@ -1400,7 +1567,129 @@ export class PresentationPlayer {
     this.updateAccessiblePageSummary();
   }
 
+  /** 把变量驱动视图刷新合并到下一帧（每帧最多一次），避免同一动作链多次重算 */
+  private scheduleViewRefresh(): void {
+    if (this.viewRefreshScheduled || this.destroyed) return;
+    this.viewRefreshScheduled = true;
+    this.wakeTicker();
+    const run = (): void => {
+      this.viewRefreshFrame = null;
+      if (this.destroyed) {
+        this.viewRefreshScheduled = false;
+        return;
+      }
+      this.refreshVariableViews();
+    };
+    try {
+      this.viewRefreshFrame = window.requestAnimationFrame(run);
+    } catch {
+      this.refreshVariableViews();
+    }
+  }
+
+  /**
+   * 统一变量写入口：值未变化时不刷新也不触发监听；只读前缀直接忽略（内部写入除外）；
+   * 非静默写入会排队 variableChange 监听，并按需立即或合并到下一帧刷新视图。
+   */
+  private writeVariable(
+    name: string,
+    value: string,
+    options: { silent?: boolean; immediate?: boolean; watch?: boolean; internal?: boolean } = {},
+  ): boolean {
+    if (!name) return false;
+    const internal = options.internal === true;
+    if (!internal && isReadonlyVariable(name)) return false;
+    const next = String(value ?? '');
+    const prev = this.getVariableValue(name);
+    if (prev === next) return false;
+    this.variables.set(name, next);
+    if (options.silent) return true;
+    const shouldWatch = options.watch ?? (!internal && !isReadonlyVariable(name));
+    if (shouldWatch) this.queueVariableWatch(name);
+    if (options.immediate) this.refreshVariableViews();
+    else this.scheduleViewRefresh();
+    return true;
+  }
+
+  /** 把变量名加入待刷新监听集合，并在当前微任务结束后统一刷新一次 */
+  private queueVariableWatch(name: string): void {
+    if (this.destroyed || this.pending || this.transitionLocked) return;
+    this.pendingVarWatches.add(name);
+    if (this.varWatchFlushScheduled) return;
+    this.varWatchFlushScheduled = true;
+    queueMicrotask(() => {
+      this.varWatchFlushScheduled = false;
+      this.flushVariableWatches();
+    });
+  }
+
+  /** 清除待刷新的变量监听（重置、切页或销毁时调用） */
+  private clearPendingVariableWatches(): void {
+    this.pendingVarWatches.clear();
+  }
+
+  /**
+   * 执行当前页的 variableChange 监听：每轮处理一批变化变量，最多 8 轮、总计 200 次求值；
+   * 规则动作内产生的新变量变化在同一微任务内进入下一轮，递归或转场中立即中止。
+   */
+  private flushVariableWatches(): void {
+    if (this.destroyed || this.pending || this.transitionLocked || !this.current) {
+      this.pendingVarWatches.clear();
+      return;
+    }
+    if (this.variableWatchDepth >= 8) {
+      this.pendingVarWatches.clear();
+      return;
+    }
+    this.variableWatchDepth += 1;
+    try {
+      let round = 0;
+      let evalCount = 0;
+      while (this.pendingVarWatches.size > 0 && round < 8 && evalCount < 200) {
+        round += 1;
+        const batch = new Set(this.pendingVarWatches);
+        this.pendingVarWatches.clear();
+        const page = this.project.pages[this.current.index];
+        if (!page) break;
+        const watchers = (page.interactions ?? []).filter((interaction) => interaction.enabled && interaction.event === 'variableChange');
+        if (watchers.length === 0) break;
+        const generation = this.pageGeneration;
+        for (const interaction of watchers) {
+          if (evalCount >= 200) break;
+          evalCount += 1;
+          const watch = (interaction.watch ?? '').trim();
+          if (watch && !batch.has(watch)) continue;
+          const conditionOk = this.evaluateCondition(interaction.condition);
+          const actions = conditionOk ? interaction.actions : interaction.elseActions ?? [];
+          if (actions.length === 0) continue;
+          this.runActions(actions);
+          // 规则内发生页面跳转或重置：本轮与后续监听全部作废
+          if (!this.isChainAlive(generation) || this.pending || this.transitionLocked) {
+            this.pendingVarWatches.clear();
+            return;
+          }
+        }
+      }
+      if (this.pendingVarWatches.size > 0) this.pendingVarWatches.clear();
+    } finally {
+      this.variableWatchDepth -= 1;
+    }
+  }
+
+  /** 同一表达式求值失败只告警一次，避免逐帧刷屏 */
+  private warnExpressionOnce(source: string, error: string): void {
+    const key = `${source}|${error}`;
+    if (this.warnedExpressions.has(key)) return;
+    this.warnedExpressions.add(key);
+    try {
+      console.warn(`[pixi-lowcode] 表达式求值失败，已按原值/假处理：${source}（${error}）`);
+    } catch {
+      // 忽略控制台不可用场景
+    }
+  }
+
   private resetVariables(): void {
+    this.clearPendingVariableWatches();
     this.variables.clear();
     for (const variable of this.project.variables) this.variables.set(variable.name, variable.initial ?? '');
     this.refreshVariableViews();
@@ -1408,18 +1697,17 @@ export class PresentationPlayer {
 
   private setVariableDirect(name: string, value: string): void {
     if (!name) return;
-    // game.* 为只读状态变量，任何写入直接忽略
-    if (name.startsWith('game.')) return;
-    this.variables.set(name, value);
-    this.refreshVariableViews();
+    // 只读前缀（game. / explore. / scenario. / state. / visited.）不允许外部写入
+    if (isReadonlyVariable(name)) return;
+    this.writeVariable(name, value, { immediate: true });
   }
 
   /** 把变量恢复为项目定义中的初始值（未定义时为空字符串），供内置交互的“再做一次/重做”使用 */
   private resetVariableDirect(name: string): void {
     if (!name) return;
     const defined = this.project.variables.find((variable) => variable.name === name);
-    this.variables.set(name, defined ? defined.initial ?? '' : '');
-    this.refreshVariableViews();
+    // 重置走静默写入：不触发变量监听，但仍立即刷新视图
+    this.writeVariable(name, defined ? defined.initial ?? '' : '', { silent: true, immediate: true });
   }
 
   private getVariableValue(name: string): string {
@@ -1432,6 +1720,8 @@ export class PresentationPlayer {
   }
 
   private buildActive(index: number): ActivePage {
+    // 重建页面时重置该页「找一找」发现记录，与热点视图重建后的未找到状态保持一致
+    this.hotspotFoundByPage.delete(index);
     const page = this.project.pages[index];
     const scene = buildPageScene(
       createSceneContext(
@@ -1458,6 +1748,16 @@ export class PresentationPlayer {
     backdrop.hitArea = new Rectangle(0, 0, this.project.canvas.width, this.project.canvas.height);
     backdrop.on('pointertap', () => {
       if (this.pending || this.transitionLocked) return;
+      // 模态节点打开时点击遮罩：关闭栈顶模态而不是触发背景点击
+      if (this.activeModalId()) {
+        this.closeTopModal();
+        return;
+      }
+      // 渐进揭示未完成：点击空白推进下一项，不触发背景点击交互
+      if (this.revealAdvanceBlocking()) {
+        this.advanceReveal();
+        return;
+      }
       this.hideHotspotTip();
       this.runPageInteractions('backgroundClick');
     });
@@ -1487,7 +1787,16 @@ export class PresentationPlayer {
       if (hasClickInteraction || hasClickClip) {
         view.root.on('pointertap', () => {
           if (this.pending || this.transitionLocked) return;
+          // 模态层打开时拦截底层节点点击
+          if (this.isPointerBlocked(node.id)) return;
+          // 渐进揭示拦截：未揭示完 / 未解锁 / showOnly 时吞掉交互并推进揭示
+          if (this.isRevealBlocked(node.id)) {
+            this.advanceReveal();
+            return;
+          }
           this.wakeTicker();
+          // 记录节点访问状态：visited.<节点 ID> 供同页反馈规则与条件读取
+          this.writeVariable(`visited.${node.id}`, '1', { internal: true });
           const now = performance.now();
           const isDouble = now - lastTapTime < 480;
           lastTapTime = now;
@@ -1500,6 +1809,7 @@ export class PresentationPlayer {
       if (hasHoverInteraction || hasHoverClip) {
         view.root.on('pointerover', () => {
           if (this.pending || this.transitionLocked) return;
+          if (this.isPointerBlocked(node.id)) return;
           this.wakeTicker();
           this.runNodeInteractions(node, 'hoverEnter');
           active.animator.handleHoverEnter(node.id);
@@ -1514,6 +1824,8 @@ export class PresentationPlayer {
       if (hasPressInteraction) {
         view.root.on('pointerdown', () => {
           if (this.pending || this.transitionLocked) return;
+          if (this.isPointerBlocked(node.id)) return;
+          if (this.isRevealBlocked(node.id)) return;
           this.wakeTicker();
           this.runNodeInteractions(node, 'pressDown');
         });
@@ -1535,8 +1847,35 @@ export class PresentationPlayer {
     this.pageGeneration += 1;
     this.current = active;
     this.pageIndex = active.index;
+    // 分支情景：记录场景页路径（≤64 步、连续去重防回环）与已到达结局，同步 scenario.* 只读变量
+    const scenarioPage = this.project.pages[active.index];
+    if (scenarioPage?.scenario?.role) {
+      this.scenarioVisited.add(scenarioPage.id);
+      const lastId = this.scenarioPath[this.scenarioPath.length - 1];
+      if (lastId !== scenarioPage.id) {
+        this.scenarioPath.push(scenarioPage.id);
+        if (this.scenarioPath.length > 64) this.scenarioPath = this.scenarioPath.slice(-64);
+      }
+      if (scenarioPage.scenario.role === 'ending' && scenarioPage.scenario.endingId) {
+        this.scenarioEndings.add(scenarioPage.scenario.endingId);
+      }
+      this.syncScenarioVariables();
+    }
     this.visibilityOverrides.clear();
     this.showInputLayer();
+    // 渐进揭示与蒙层刮擦：按当前页配置初始化（无配置时为空操作）
+    const activePageForReveal = this.project.pages[active.index];
+    if (activePageForReveal) {
+      this.initRevealSequence(activePageForReveal);
+      this.setupRevealMasks(activePageForReveal);
+      // 探索完成度与检查点：进入页面时按页重置
+      this.resetActivityProgress(activePageForReveal);
+      this.initCheckpoints(activePageForReveal, active);
+    } else {
+      this.clearRevealSequence();
+      this.clearRevealMasks();
+      this.clearCheckpoints();
+    }
     // 减少动效偏好下入场动画直接落到最终状态，避免停留在初始隐藏帧
     if (this.reducedMotion) active.animator.finishEntrancesImmediately();
     this.runPageInteractions('pageEnter');
@@ -1544,6 +1883,7 @@ export class PresentationPlayer {
     this.startAutoAdvance();
     this.updateControls();
     this.updateNotesPanel();
+    this.updateFindChip();
     this.updateAccessiblePageSummary();
     // 切页时清除上一页笔迹与激光显示，工具条开关与当前工具保持
     this.annotations?.clearPage();
@@ -1566,12 +1906,15 @@ export class PresentationPlayer {
   private autoAdvanceBlocked(): boolean {
     return (
       this.destroyed ||
+      this.hostPaused ||
       !!this.pending ||
       this.blankMode !== null ||
       this.directoryOpen ||
       this.notesVisible ||
       !!this.annotations?.isOpen ||
       !!this.results?.isOpen() ||
+      // hard 检查点暂停作答期间冻结自动翻页与检查点时钟
+      !!this.checkpointHard ||
       this.contextLost ||
       (typeof document !== 'undefined' && document.hidden)
     );
@@ -1638,9 +1981,17 @@ export class PresentationPlayer {
     this.stopAllAudio();
     this.hideHotspotTip();
     this.closeDirectory();
-    // 离开页面：清理瞬时反馈与引导气泡、隐藏 HUD 本页内容并通知游戏会话（未启用游戏化时为空操作）
+    // 离开页面：清理渐进揭示、蒙层、模态栈、小结浮层与检查点状态
+    this.clearRevealSequence();
+    this.clearRevealMasks();
+    this.modalStack = [];
+    this.syncModalState();
+    this.closeSectionSummary();
+    this.clearCheckpoints();
+    this.hideGateHint();
+    // 离开页面：清理反馈队列与节点绑定特效（旧页视图即将销毁，避免弹性缩放等引用失效节点）、引导气泡并隐藏 HUD 本页内容
     this.guide?.clear();
-    this.feedback?.clear('transient');
+    this.feedback?.clear('all');
     if (this.game && this.gameSettings) {
       const old = this.current;
       const oldPage = this.project.pages[old.index];
@@ -1655,7 +2006,16 @@ export class PresentationPlayer {
     if (this.destroyed) return;
     const pages = this.project.pages;
     if (index < 0 || index >= pages.length) return;
-    if (this.pending) this.interruptTransition();
+    if (this.pending) {
+      const pendingNext = this.pending.next;
+      // 显式跳到正在进入的页面：强制落定当前转场（不受可跳过时限限制），避免重复重建
+      if (pendingNext.index === index && !options.fresh && options.transition === undefined && this.transitions) {
+        this.transitions.finish();
+        if (this.pending) this.completeTransitionTo(pendingNext);
+        return;
+      }
+      this.interruptTransition();
+    }
     this.wakeTicker();
 
     this.hideInputLayer();
@@ -1716,7 +2076,7 @@ export class PresentationPlayer {
     this.finishActivation(next);
   }
 
-  /** 转场被新的翻页打断：立即结束且不激活，释放旧页与遮罩后由调用方继续切页 */
+  /** 转场被新的跳转打断：释放旧页与尚未激活的新页场景，清空当前页标记，由调用方直接切到目标页 */
   private interruptTransition(): void {
     const pending = this.pending;
     if (!pending) return;
@@ -1725,7 +2085,14 @@ export class PresentationPlayer {
     this.pageGeneration += 1;
     this.transitions?.interrupt();
     if (this.world) this.world.interactiveChildren = true;
-    this.current = pending.next;
+    // 待激活页尚未进入过，丢弃时不触发 pageLeave，直接移除并销毁场景
+    try {
+      if (pending.next.root.parent) pending.next.root.parent.removeChild(pending.next.root);
+      pending.next.scene.destroy();
+    } catch {
+      // 待激活页场景可能已释放
+    }
+    this.current = null;
   }
 
   /** 转场完成或被跳过：调度器已释放旧页，此处复位门控并激活新页 */
@@ -1747,13 +2114,20 @@ export class PresentationPlayer {
     this.finishActivation(next);
   }
 
-  /** 上一页 / 下一页，尊重循环播放设置 */
+  /** 上一页 / 下一页，尊重循环播放设置与继续门禁（门禁只拦默认前进） */
   private step(direction: 1 | -1): void {
     if (this.destroyed) return;
-    if (this.pending) this.interruptTransition();
+    // 教师主持台暂停期间禁止翻页
+    if (this.hostPaused) return;
+    // hard 检查点暂停作答期间禁止翻页（按钮、键盘、滑动与自动翻页均生效）
+    if (this.checkpointHard) return;
+    // 转场进行中忽略翻页，与键盘和画布按钮保持一致，避免跳过正在进入的页面
+    if (this.pending || this.transitionLocked) return;
     const total = this.project.pages.length;
     if (total <= 1) return;
     if (direction > 0) {
+      // 向前翻页前先通过继续门禁（prev / 目录 / 显式 pageId / restart / 演讲者不经过此处）
+      if ((this.pageIndex < total - 1 || this.bootOptions.loopPages) && !this.checkGate()) return;
       if (this.pageIndex < total - 1) {
         this.gotoPage(this.pageIndex + 1);
       } else if (this.bootOptions.loopPages) {
@@ -1771,6 +2145,11 @@ export class PresentationPlayer {
     if (this.destroyed) return;
     this.pageGeneration += 1;
     this.hideInputLayer();
+    // 重新开始：清空分支情景路径、已访问页与结局收集
+    this.scenarioPath = [];
+    this.scenarioVisited.clear();
+    this.scenarioEndings.clear();
+    this.pendingScenarioReplay = null;
     this.resetVariables();
     // 游戏化：重开会话清空全部状态、关闭结算、清理反馈并复位 HUD 与庆祝标记
     if (this.game && this.gameSettings) {
@@ -1849,6 +2228,48 @@ export class PresentationPlayer {
 
     const game = new GameSession(this.project, settings);
     this.game = game;
+    // 挑战关：团队棋盘浮层（3×3 / 4×4 + Boss 血条 + 奖励卡），计分由 GameSession 统一记账
+    const challenge = settings.challenge;
+    if (challenge) {
+      this.teamBoard?.destroy();
+      this.teamBoard = new TeamBoardOverlay(this.ui.root, {
+        size: challenge.boardSize,
+        teams: [...challenge.teams],
+        rewardCards: [...challenge.rewardCards],
+        getTeamIndex: () => this.game?.snapshot().teamIndex ?? 0,
+        getTeamScores: () => this.game?.snapshot().teamScores ?? [],
+        getBossHp: () => this.game?.snapshot().bossHp ?? 100,
+        getRewardCards: () => this.game?.snapshot().rewardCards ?? [],
+        claimCell: (cellIndex, teamName) => {
+          void teamName;
+          this.game?.submitOutcome({
+            nodeId: `team-board-${cellIndex}`,
+            pageId: this.currentPageId(),
+            nodeType: 'quizChoice',
+            correct: true,
+            attempt: 1,
+            firstTry: true,
+            hintsUsed: 0,
+            revealed: false,
+            source: 'game',
+            label: `team-board-${cellIndex}`,
+            scoreWeight: 1,
+          });
+          this.wakeTicker();
+        },
+        announce: (text) => this.announceSr(text),
+      });
+    }
+    // 学习会话续存与错题回炉：仅当项目配置了 session 时启用；localStorage 不可用时自动降级内存
+    const session = settings.session;
+    if (session) {
+      this.reviewScheduler = new ReviewScheduler({ max: session.reviewQueueMax, threshold: session.reviewWrongThreshold });
+      if (session.persist) {
+        this.sessionStore = new SessionStore();
+        const saved = this.sessionStore.load(this.project.id, session.studentId);
+        if (saved && saved.game && saved.pageIndex >= 0) this.showResumeBanner(saved);
+      }
+    }
 
     const hud = new ProgressHUD({
       host: this.ui.root,
@@ -1899,6 +2320,7 @@ export class PresentationPlayer {
           this.syncAutoAdvance();
           this.updateAccessiblePageSummary();
         },
+        onWrongJump: (nodeId) => this.handleWrongJump(nodeId),
         announce: (text) => this.announceHud(text),
       },
       audio,
@@ -2043,13 +2465,95 @@ export class PresentationPlayer {
     };
   }
 
-  /** 视图上报判题结果：转交 GameSession，并唤醒渲染循环 */
+  /** 视图上报判题结果：记入探索完成度，转交 GameSession，并唤醒渲染循环 */
   private handleOutcomeReport(report: OutcomeReport): void {
+    // 判题答对或揭示答案均视为本节点互动完成（未启用游戏化时同样计入探索完成度 / 继续门禁）
+    if (report.correct || report.revealed) this.markActivityDone(report.nodeId);
     if (!this.game) return;
     const pageId = report.pageId ?? this.currentPageId();
     const nodeType = report.nodeType ?? this.nodeTypeOf(report.nodeId);
     this.game.submitOutcome({ ...report, pageId, nodeType });
+    // 错题回炉与自适应样本：题目类上报才进入错题队列（玩法上报只参与自适应样本）
+    const session = this.gameSettings?.session;
+    const isQuestionReport = report.source === undefined || report.source === 'question';
+    this.recentOutcomes.push(!!report.correct && !report.revealed);
+    if (this.recentOutcomes.length > 8) this.recentOutcomes = this.recentOutcomes.slice(-8);
+    if (this.reviewScheduler) {
+      if (isQuestionReport && report.correct) {
+        this.reviewScheduler.recordCorrect(report.nodeId);
+      } else if (isQuestionReport && !report.correct && !report.revealed) {
+        const desc = this.game.describeOutcome(report.nodeId);
+        this.reviewScheduler.recordWrong(report.nodeId, pageId, Date.now(), {
+          ...(desc?.title ? { title: desc.title } : {}),
+          ...(desc?.answer ? { answer: desc.answer } : {}),
+          ...(desc?.explanation ? { explanation: desc.explanation } : {}),
+          ...(desc && 'cause' in desc && desc.cause ? { cause: String(desc.cause) } : {}),
+        });
+      }
+    }
+    if (session?.adaptive) {
+      // 80–85% 自适应：当前建议保存在会话上，供主持台 / 扩展入口读取
+      this.adaptiveAdvice = adaptiveAdjustment(this.recentOutcomes, session.adaptiveLow, session.adaptiveHigh);
+    }
+    this.persistSession();
     this.wakeTicker();
+  }
+
+  /** 最近一次自适应建议（仅 session.adaptive 开启且有作答样本时更新） */
+  private adaptiveAdvice: ReturnType<typeof adaptiveAdjustment> | null = null;
+
+  /** 保存学习会话快照：项目 + 学生隔离命名空间；未开启续存或未启用游戏化时跳过 */
+  private persistSession(): void {
+    const session = this.gameSettings?.session;
+    if (!this.sessionStore || !session?.persist || !this.game) return;
+    this.sessionStore.save({
+      projectId: this.project.id,
+      studentId: session.studentId,
+      pageIndex: this.pageIndex,
+      game: this.game.exportState(),
+      review: this.reviewScheduler?.serialize() ?? [],
+      recentOutcomes: this.recentOutcomes.slice(-8),
+    });
+  }
+
+  /** 显示「继续上次学习」提示条：恢复已答进度、错题回炉队列与所在页 */
+  private showResumeBanner(saved: PersistedSession): void {
+    if (this.resumeBanner) this.resumeBanner.remove();
+    const banner = document.createElement('div');
+    banner.className = 'plc-resume-banner';
+    banner.setAttribute('role', 'status');
+    const state = saved.game as { score?: number; perNode?: Record<string, unknown> } | null;
+    const answered = state && state.perNode ? Object.keys(state.perNode).length : 0;
+    const label = document.createElement('span');
+    label.className = 'plc-resume-text';
+    label.textContent = `检测到上次学习记录：第 ${Math.min(this.project.pages.length, saved.pageIndex + 1)} 页 · 已答 ${answered} 题 · 得分 ${Math.max(0, Math.round(state?.score ?? 0))}`;
+    const continueBtn = document.createElement('button');
+    continueBtn.type = 'button';
+    continueBtn.className = 'plc-resume-continue';
+    continueBtn.textContent = '继续上次';
+    continueBtn.addEventListener('click', () => {
+      if (this.game && saved.game) this.game.importState(saved.game);
+      this.reviewScheduler?.restore(saved.review);
+      this.recentOutcomes = saved.recentOutcomes.slice(-8);
+      banner.remove();
+      this.resumeBanner = null;
+      const index = Math.max(0, Math.min(this.project.pages.length - 1, saved.pageIndex));
+      if (index !== this.pageIndex) this.gotoPage(index);
+      this.announceSr('已恢复上次学习进度');
+      this.wakeTicker();
+    });
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'plc-resume-dismiss';
+    dismissBtn.textContent = '忽略';
+    dismissBtn.setAttribute('aria-label', '忽略上次学习记录');
+    dismissBtn.addEventListener('click', () => {
+      banner.remove();
+      this.resumeBanner = null;
+    });
+    banner.append(label, continueBtn, dismissBtn);
+    this.ui.root.appendChild(banner);
+    this.resumeBanner = banner;
   }
 
   /** 视图上报提示已揭示：累计提示次数并派发 questionHint，唤醒渲染循环 */
@@ -2064,6 +2568,210 @@ export class PresentationPlayer {
     if (!this.game) return;
     this.game.dispatch(event);
     this.wakeTicker();
+  }
+
+  /** 玩法上报动作：把 reportOutcome 动作转为一次玩法结果交给游戏会话（带槽位与来源标记） */
+  private handleActionOutcomeReport(action: Extract<Action, { type: 'reportOutcome' }>): void {
+    if (!this.game) return;
+    const nodeId = action.slotId || action.nodeId || action.label || action.id;
+    const report: OutcomeReport = {
+      nodeId,
+      pageId: this.currentPageId(),
+      correct: action.result === 'correct',
+      attempt: 1,
+      firstTry: true,
+      hintsUsed: 0,
+      revealed: action.result === 'reveal',
+      scoreWeight: action.scoreWeight,
+      scored: true,
+      source: action.source ?? 'game',
+      ...(action.label ? { label: action.label } : {}),
+      ...(action.slotId ? { slotId: action.slotId } : {}),
+    };
+    this.handleOutcomeReport(report);
+  }
+
+  /** 重置分支情景重走：清空路径与已访问页（保留已解锁结局收集）、复位业务变量；结局页按 replayToPageId 回到首个决策页 */
+  private handleResetScenario(resetVars?: string[]): void {
+    this.scenarioPath = [];
+    this.scenarioVisited.clear();
+    this.pendingScenarioReplay = null;
+    for (const name of resetVars ?? []) {
+      const defined = this.project.variables.find((variable) => variable.name === name);
+      this.writeVariable(name, defined ? defined.initial ?? '' : '', { watch: true });
+    }
+    // 结局页重走：取当前结局页 replayToPageId，缺省回退任一结局页配置的重走目标
+    const currentPage = this.current ? this.project.pages[this.current.index] : null;
+    if (currentPage?.scenario?.role === 'ending') {
+      const replayId =
+        currentPage.scenario.replayToPageId || this.project.pages.find((page) => page.scenario?.role === 'ending' && page.scenario.replayToPageId)?.scenario?.replayToPageId;
+      if (replayId && this.resolvePageIndexById(replayId) !== null) this.pendingScenarioReplay = replayId;
+    }
+    this.syncScenarioVariables();
+    this.scheduleViewRefresh();
+  }
+
+  /** 同步 scenario.* 只读变量：path（页面显示名）/ visited（页面 ID）/ endings / endingCount / endingTotal / unlocked */
+  private syncScenarioVariables(): void {
+    const endingIds = new Set<string>();
+    for (const page of this.project.pages) {
+      const id = page.scenario?.role === 'ending' ? page.scenario.endingId : '';
+      if (id) endingIds.add(id);
+    }
+    const pathNames = this.scenarioPath.map((id) => {
+      const page = this.project.pages.find((item) => item.id === id);
+      if (!page) return id;
+      const label = page.scenario?.endingTitle || page.name || id;
+      return label.length > 14 ? `${label.slice(0, 13)}…` : label;
+    });
+    this.writeVariable('scenario.path', pathNames.join(' → '), { internal: true });
+    this.writeVariable('scenario.visited', [...this.scenarioVisited].join(','), { internal: true });
+    this.writeVariable('scenario.endings', [...this.scenarioEndings].join(','), { internal: true });
+    this.writeVariable('scenario.endingCount', String(this.scenarioEndings.size), { internal: true });
+    this.writeVariable('scenario.endingTotal', String(endingIds.size), { internal: true });
+    this.writeVariable('scenario.unlocked', `${this.scenarioEndings.size}/${endingIds.size}`, { internal: true });
+  }
+
+  /** 写入对象状态 state.<节点 ID>，供同页反馈规则、条件与表达式读取 */
+  private handleSetState(nodeId: string, state: string): void {
+    if (!nodeId) return;
+    this.writeVariable(`state.${nodeId}`, state, { internal: true });
+  }
+
+  /** 打开段末小结浮层：汇总本段要点、答题正确率与错题数，Esc / 继续关闭 */
+  private openSectionSummary(sectionId?: string): void {
+    if (this.destroyed || !this.ui?.root) return;
+    const page = this.current ? this.project.pages[this.current.index] : null;
+    const currentSection = page?.section ?? null;
+    const id = sectionId || currentSection?.id || '';
+    const pagesInSection = id ? this.project.pages.filter((item) => item.section?.id === id) : page ? [page] : [];
+    const titled = pagesInSection.find((item) => item.section?.title)?.section;
+    const title = (currentSection && (!id || currentSection.id === id) ? currentSection.title : '') || titled?.title || '本段小结';
+    const points: string[] = [];
+    const seenPoints = new Set<string>();
+    for (const item of pagesInSection) {
+      const rawPoints = item.section && (!id || item.section.id === id) ? item.section.points ?? [] : [];
+      for (const point of rawPoints) {
+        if (points.length >= 6) break;
+        if (point && !seenPoints.has(point)) {
+          seenPoints.add(point);
+          points.push(point);
+        }
+      }
+    }
+    // 统计本段答题：首答正确数 / 已答数 / 错题标题
+    let answered = 0;
+    let firstTry = 0;
+    const wrongTitles: string[] = [];
+    const snap = this.game?.snapshot();
+    if (snap) {
+      const sectionNodeIds = new Set<string>();
+      for (const item of pagesInSection) {
+        for (const node of flattenNodes(item.nodes ?? [])) sectionNodeIds.add(node.id);
+      }
+      for (const [nodeId, rec] of Object.entries(snap.perNode)) {
+        if (!sectionNodeIds.has(nodeId)) continue;
+        if (!rec.completed) continue;
+        answered += 1;
+        if (rec.firstTryCorrect) firstTry += 1;
+        else wrongTitles.push(this.describeWrongNode(nodeId)?.title ?? nodeId);
+      }
+    }
+    this.closeSectionSummary();
+    const overlay = document.createElement('div');
+    overlay.className = 'plc-section-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', `段末小结：${title}`);
+    const card = document.createElement('div');
+    card.className = 'plc-section-card';
+    const head = document.createElement('div');
+    head.className = 'plc-section-head';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'plc-section-title';
+    titleEl.textContent = title;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'plc-section-close';
+    closeBtn.setAttribute('aria-label', '关闭小结');
+    closeBtn.innerHTML = playerIcon('close', 16);
+    closeBtn.addEventListener('click', () => this.closeSectionSummary());
+    head.append(titleEl, closeBtn);
+    card.appendChild(head);
+    const list = document.createElement('ul');
+    list.className = 'plc-section-points';
+    if (points.length > 0) {
+      for (const point of points) {
+        const li = document.createElement('li');
+        li.textContent = point;
+        list.appendChild(li);
+      }
+    } else {
+      const li = document.createElement('li');
+      li.textContent = '回顾本段要点，确认你已经掌握核心概念。';
+      list.appendChild(li);
+    }
+    card.appendChild(list);
+    if (answered > 0) {
+      const stats = document.createElement('div');
+      stats.className = 'plc-section-stats';
+      const rate = Math.round((firstTry / answered) * 100);
+      stats.textContent = `本段已答 ${answered} 题，首答正确率 ${rate}%，待复习 ${wrongTitles.length} 题`;
+      card.appendChild(stats);
+      if (wrongTitles.length > 0) {
+        const wrongList = document.createElement('div');
+        wrongList.className = 'plc-section-wrong';
+        wrongList.textContent = `需再巩固：${wrongTitles.slice(0, 3).join('；')}`;
+        card.appendChild(wrongList);
+      }
+    }
+    const footer = document.createElement('div');
+    footer.className = 'plc-section-footer';
+    const continueBtn = document.createElement('button');
+    continueBtn.type = 'button';
+    continueBtn.className = 'plc-section-continue';
+    continueBtn.textContent = '继续学习';
+    continueBtn.addEventListener('click', () => this.closeSectionSummary());
+    footer.appendChild(continueBtn);
+    card.appendChild(footer);
+    overlay.appendChild(card);
+    overlay.addEventListener('pointerdown', (event) => {
+      if (event.target === overlay) this.closeSectionSummary();
+    });
+    this.sectionOverlayPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.ui.root.appendChild(overlay);
+    this.sectionOverlay = overlay;
+    this.ui.root.classList.add('plc-modal-open');
+    if (this.ui.inputLayer) this.ui.inputLayer.style.pointerEvents = 'none';
+    try {
+      continueBtn.focus({ preventScroll: true });
+    } catch {
+      // 忽略聚焦失败
+    }
+    this.announceSr(`段末小结：${title}。${answered > 0 ? `已答 ${answered} 题，首答正确率 ${Math.round((firstTry / answered) * 100)}%。` : ''}`);
+  }
+
+  /** 关闭段末小结浮层并归还焦点 */
+  private closeSectionSummary(): void {
+    if (!this.sectionOverlay) return;
+    try {
+      this.sectionOverlay.remove();
+    } catch {
+      // 忽略移除异常
+    }
+    this.sectionOverlay = null;
+    if (this.ui?.root && this.modalStack.length === 0) {
+      this.ui.root.classList.remove('plc-modal-open');
+      if (this.ui.inputLayer) this.ui.inputLayer.style.pointerEvents = '';
+    }
+    const prev = this.sectionOverlayPrevFocus;
+    this.sectionOverlayPrevFocus = null;
+    try {
+      if (prev && prev.isConnected) prev.focus({ preventScroll: true });
+      else this.ui?.root?.focus({ preventScroll: true });
+    } catch {
+      // 忽略聚焦失败
+    }
   }
 
   /** 当前页 ID（无当前页时为空串） */
@@ -2100,12 +2808,1078 @@ export class PresentationPlayer {
     return undefined;
   }
 
-  /** 错题回顾：由节点配置生成题目标题与正确答案 */
-  private describeWrongNode(nodeId: string): { title: string; answer: string } | null {
+  /** 收集某页中所有 find 模式的目标热点（干扰项不计入） */
+  private collectFindTargets(page: Page): HotspotNode[] {
+    const targets: HotspotNode[] = [];
+    for (const node of flattenNodes(page.nodes)) {
+      if (node.type !== 'hotspot') continue;
+      if (node.mode !== 'find') continue;
+      if (node.isTarget === false) continue;
+      targets.push(node);
+    }
+    return targets;
+  }
+
+  /** 刷新「找一找」进度徽标：无目标页隐藏；有目标页显示已找到数量并在全部找到时切换完成态 */
+  private updateFindChip(index?: number, pulse = false): void {
+    const chip = this.ui?.findChip;
+    if (!chip) return;
+    const pageIndex = index ?? this.current?.index ?? this.pageIndex;
+    const page = this.project.pages[pageIndex];
+    const targets = page ? this.collectFindTargets(page) : [];
+    if (!page || targets.length === 0) {
+      chip.classList.add('plc-hidden');
+      chip.classList.remove('plc-find-complete', 'plc-find-pop');
+      chip.textContent = '';
+      return;
+    }
+    const found = this.hotspotFoundByPage.get(pageIndex) ?? new Set<string>();
+    const count = targets.filter((target) => found.has(target.id)).length;
+    const all = count >= targets.length;
+    const prevText = chip.textContent;
+    chip.classList.remove('plc-hidden');
+    chip.classList.toggle('plc-find-complete', all);
+    if (prevText !== `${all ? 'all' : 'progress'}:${count}:${targets.length}`) {
+      chip.dataset.state = `${all ? 'all' : 'progress'}:${count}:${targets.length}`;
+      chip.innerHTML = all
+        ? `<span class="plc-find-dot" aria-hidden="true">✓</span>全部找到 <b>${count}</b> / ${targets.length}`
+        : `<span class="plc-find-dot" aria-hidden="true">◎</span>找一找 <b>${count}</b> / ${targets.length}`;
+    }
+    if (pulse && !this.reducedMotion) {
+      chip.classList.remove('plc-find-pop');
+      // 强制回流以重启动画
+      void chip.offsetWidth;
+      chip.classList.add('plc-find-pop');
+    }
+  }
+
+  /** 「找一找」模式找到目标热点：登记进度、写入节点变量、刷新徽标并在全部找到时写完成变量与播放提示音 */
+  private handleHotspotFound(node: HotspotNode): void {
+    const index = this.current?.index ?? this.pageIndex;
+    const page = this.project.pages[index];
+    if (!page) return;
+    const targets = this.collectFindTargets(page);
+    if (!targets.some((target) => target.id === node.id)) return;
+    let found = this.hotspotFoundByPage.get(index);
+    if (!found) {
+      found = new Set<string>();
+      this.hotspotFoundByPage.set(index, found);
+    }
+    found.add(node.id);
+    // find 目标热点逐个计入探索完成度（干扰项在上方已过滤，不计入）
+    this.markActivityDone(node.id);
+    if (node.variableName) this.setVariableDirect(node.variableName, '1');
+    const count = targets.filter((target) => found!.has(target.id)).length;
+    const all = count >= targets.length;
+    this.updateFindChip(index, true);
+    if (all) {
+      for (const target of targets) {
+        if (target.allFoundVariable) this.setVariableDirect(target.allFoundVariable, '1');
+      }
+      if (this.gameSoundOn()) this.audioEngine?.play('unlock');
+    }
+    this.updateAccessiblePageSummary();
+  }
+
+  // ---------------- 渐进揭示与蒙层刮擦 ----------------
+
+  /** 当前页初始化渐进揭示序列：按模式隐藏节点或锁定交互，并启动计数器 */
+  private initRevealSequence(page: Page): void {
+    this.clearRevealSequence();
+    const config = page.revealSequence;
+    if (!config || !config.enabled || config.nodeIds.length === 0 || !this.current) return;
+    const nodeIds = config.nodeIds.filter((id) => this.current!.scene.views.has(id));
+    if (nodeIds.length === 0) return;
+    const mode = config.mode;
+    this.revealSeq = {
+      nodeIds,
+      index: 0,
+      mode,
+      effect: config.effect ?? 'fade',
+      showCounter: config.showCounter !== false,
+      label: mode === 'interactOnly' ? '已解锁' : '已揭示',
+    };
+    // showThenInteract / showOnly 初始隐藏序列节点；interactOnly 节点保持可见但按序解锁交互
+    if (mode !== 'interactOnly') {
+      for (const id of nodeIds) this.applyRevealVisibility(id, false, true);
+    }
+    this.revealCounterLastAt = -1e9;
+    this.updateRevealCounter();
+  }
+
+  /** 设置揭示节点的显隐：隐藏立即生效，显示按序列特效播放入场 */
+  private applyRevealVisibility(nodeId: string, show: boolean, silentHide = false): void {
+    if (!this.current) return;
+    const view = this.current.scene.views.get(nodeId);
+    if (!view) return;
+    this.visibilityOverrides.set(nodeId, show);
+    this.current.animator.showNode(nodeId, show ? this.revealSeq?.effect ?? 'fade' : 'none', show);
+    view.setVisible?.(show);
+    if (show) {
+      if (view.node.type === 'effect') view.restart?.();
+    } else if (!silentHide) {
+      view.onLeave?.();
+    }
+    // 揭示序列改变了可见节点范围：同步探索完成度与门禁按钮
+    this.syncActivityState();
+    this.wakeTicker();
+  }
+
+  /** 清除当前页渐进揭示状态与计数器定时器 */
+  private clearRevealSequence(): void {
+    this.revealSeq = null;
+    if (this.revealCounterTimer !== null) {
+      window.clearTimeout(this.revealCounterTimer);
+      this.revealCounterTimer = null;
+    }
+    this.revealCounterPending = null;
+    this.renderRevealCounter(null);
+  }
+
+  /** 写入揭示计数器文本（null 隐藏） */
+  private renderRevealCounter(text: string | null): void {
+    const el = this.ui?.revealCounter;
+    if (!el) return;
+    if (text === null) {
+      el.classList.add('plc-hidden');
+      el.textContent = '';
+      return;
+    }
+    el.classList.remove('plc-hidden');
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  /** 更新揭示计数器：400ms 节流写入「已揭示 x/n」，全部完成后隐藏 */
+  private updateRevealCounter(): void {
+    const seq = this.revealSeq;
+    if (!seq || !seq.showCounter) {
+      this.renderRevealCounter(null);
+      return;
+    }
+    const total = seq.nodeIds.length;
+    if (seq.index >= total) {
+      if (this.revealCounterTimer !== null) {
+        window.clearTimeout(this.revealCounterTimer);
+        this.revealCounterTimer = null;
+      }
+      this.revealCounterPending = null;
+      this.renderRevealCounter(null);
+      return;
+    }
+    const text = `${seq.label} ${seq.index}/${total}`;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.revealCounterLastAt >= 400) {
+      this.revealCounterLastAt = now;
+      this.renderRevealCounter(text);
+      return;
+    }
+    this.revealCounterPending = text;
+    if (this.revealCounterTimer === null) {
+      const wait = Math.max(0, 400 - (now - this.revealCounterLastAt));
+      this.revealCounterTimer = window.setTimeout(() => {
+        this.revealCounterTimer = null;
+        const pending = this.revealCounterPending;
+        this.revealCounterPending = null;
+        if (!pending || !this.revealSeq || this.revealSeq.index >= this.revealSeq.nodeIds.length) return;
+        this.revealCounterLastAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        this.renderRevealCounter(pending);
+      }, wait);
+    }
+  }
+
+  /** 推进渐进揭示：揭示下一项并更新计数器；返回是否消费了本次推进（Host Dock 等外部入口复用） */
+  /** 暂停播放：冻结帧循环、动画、计时器、自动翻页、检查点时钟与游戏会话用时 */
+  pause(): void {
+    if (this.destroyed || this.hostPaused) return;
+    this.hostPaused = true;
+    this.ui?.root.classList.add('plc-host-paused');
+    this.game?.pause();
+    this.pauseAutoAdvanceClock();
+    this.pauseTickerForIdle();
+  }
+
+  /** 恢复播放：解除暂停并唤醒渲染循环与自动翻页倒计时 */
+  resume(): void {
+    if (this.destroyed || !this.hostPaused) return;
+    this.hostPaused = false;
+    this.ui?.root.classList.remove('plc-host-paused');
+    this.game?.resume();
+    this.syncAutoAdvance();
+    this.wakeTicker();
+  }
+
+  /** 当前是否处于主持台暂停状态 */
+  isPaused(): boolean {
+    return this.hostPaused;
+  }
+
+  /** 揭晓答案入口：启用游戏化时打开结算面板；否则在读屏状态区提示无结算内容 */
+  hostReveal(): void {
+    if (this.destroyed) return;
+    if (this.game && this.gameSettings?.enabled) {
+      this.openResults('manual');
+      return;
+    }
+    this.announceSr('当前课件未启用游戏化结算，暂无可揭晓的答案');
+  }
+
+  advanceReveal(): boolean {
+    const seq = this.revealSeq;
+    if (!seq || !this.current || this.destroyed || this.pending || this.transitionLocked) return false;
+    if (seq.index >= seq.nodeIds.length) return false;
+    const nodeId = seq.nodeIds[seq.index];
+    seq.index += 1;
+    if (seq.mode !== 'interactOnly') this.applyRevealVisibility(nodeId, true);
+    this.updateRevealCounter();
+    if (seq.index >= seq.nodeIds.length && seq.showCounter) {
+      this.announceSr(seq.mode === 'interactOnly' ? '全部交互已解锁' : '已全部揭示');
+    }
+    return true;
+  }
+
+  /** 序列尚未揭示完（点击空白与默认翻页需先推进揭示） */
+  private revealAdvanceBlocking(): boolean {
+    const seq = this.revealSeq;
+    if (!seq) return false;
+    if (seq.index >= seq.nodeIds.length) return false;
+    return seq.mode !== 'interactOnly';
+  }
+
+  /** 判断节点交互是否被渐进揭示拦截：showThenInteract 未揭示完拦截全部；showOnly 永久拦截序列节点；interactOnly 拦截未解锁节点 */
+  private isRevealBlocked(nodeId: string): boolean {
+    const seq = this.revealSeq;
+    if (!seq) return false;
+    if (seq.mode === 'showThenInteract' && seq.index < seq.nodeIds.length) return true;
+    const position = seq.nodeIds.indexOf(nodeId);
+    if (position < 0) return false;
+    if (seq.mode === 'showOnly') return true;
+    if (seq.mode === 'interactOnly') return position >= seq.index;
+    return false;
+  }
+
+  /** 为当前页启用蒙层的节点创建刮擦叠加层（减少动效时直接全揭并写变量） */
+  private setupRevealMasks(page: Page): void {
+    this.clearRevealMasks();
+    const host = this.hooks.getOverlayHost?.();
+    if (!host) return;
+    for (const node of flattenNodes(page.nodes)) {
+      const config = node.revealMask;
+      if (!config || !config.enabled) continue;
+      const controller = new RevealMaskController({
+        nodeId: node.id,
+        config,
+        rect: { x: node.x, y: node.y, width: node.width, height: node.height },
+        host,
+        getStageTransform: () => ({ ...this.stageTransform }),
+        reducedMotion: () => this.reducedMotion,
+        onRevealed: (variableName, value) => {
+          this.writeVariable(variableName, value, { watch: true, immediate: true });
+          this.announceSr(config.label || '已揭开');
+        },
+        onWake: () => this.wakeTicker(),
+      });
+      if (this.reducedMotion) controller.revealAllImmediate();
+      else this.revealMasks.push(controller);
+    }
+  }
+
+  /** 销毁当前页全部蒙层控制器 */
+  private clearRevealMasks(): void {
+    for (const controller of this.revealMasks) {
+      try {
+        controller.destroy();
+      } catch {
+        // 忽略单个销毁异常
+      }
+    }
+    this.revealMasks = [];
+  }
+
+  /** 重新定位当前页全部蒙层（舞台缩放变化时调用） */
+  private refreshRevealMaskLayout(): void {
+    for (const controller of this.revealMasks) {
+      try {
+        controller.refreshLayout();
+      } catch {
+        // 忽略单个定位异常
+      }
+    }
+  }
+
+  // ---------------- 探索完成度与继续门禁 ----------------
+
+  /** 进入页面时重置探索完成度并写入初始 explore.* 只读变量 */
+  private resetActivityProgress(page: Page): void {
+    this.activityProgress.reset();
+    this.syncExploreVariables(page);
+    this.lastGateEvaluation = null;
+  }
+
+  /** 计算当前页不可见节点集合（自身不可见或任一祖先分组不可见均视为隐藏） */
+  private collectHiddenNodeIds(page: Page): Set<string> {
+    const hidden = new Set<string>();
+    const walk = (nodes: SceneNode[], parentHidden: boolean): void => {
+      for (const node of nodes) {
+        const override = this.visibilityOverrides.get(node.id);
+        const visible = override !== undefined ? override : node.visible !== false;
+        const hiddenHere = parentHidden || !visible;
+        if (hiddenHere) hidden.add(node.id);
+        if (node.type === 'group') walk(node.children ?? [], hiddenHere);
+      }
+    };
+    walk(page.nodes ?? [], false);
+    return hidden;
+  }
+
+  /** 写入当前页探索完成度只读变量：explore.count / total / all 与 explore.<nodeId> */
+  private syncExploreVariables(page: Page): void {
+    const hidden = this.collectHiddenNodeIds(page);
+    const vars = buildExploreVariables(
+      page.nodes ?? [],
+      (nodeId) => this.activityProgress.isDone(nodeId),
+      (node) => !hidden.has(node.id),
+    );
+    for (const [name, value] of Object.entries(vars)) {
+      this.writeVariable(name, value, { internal: true, watch: true });
+    }
+    this.refreshVariableViews();
+  }
+
+  /** 同步探索完成度变量与门禁按钮状态（显隐变化 / 完成节点后调用） */
+  private syncActivityState(): void {
+    const index = this.current?.index ?? this.pageIndex;
+    const page = this.project.pages[index];
+    if (!page) return;
+    this.syncExploreVariables(page);
+    this.updateControls();
+  }
+
+  /** 标记当前页某个互动节点已完成（重复标记幂等）；刷新 explore.* 与门禁按钮状态 */
+  private markActivityDone(nodeId: string): void {
+    if (this.destroyed || !nodeId) return;
+    if (!this.activityProgress.markDone(nodeId)) return;
+    const index = this.current?.index ?? this.pageIndex;
+    const page = this.project.pages[index];
+    if (!page) return;
+    this.syncExploreVariables(page);
+    this.updateControls();
+  }
+
+  /** 评估指定页面的继续门禁（只统计当前可见节点；score 模式读取游戏化首次正确率） */
+  private evaluatePageGate(page: Page): GateEvaluation {
+    const hidden = this.collectHiddenNodeIds(page);
+    const gameReady = !!(this.game && this.gameSettings?.enabled);
+    const accuracy = gameReady && this.game ? this.game.snapshot().firstTryAccuracy * 100 : null;
+    return evaluateGate({
+      gate: page.gate,
+      nodes: page.nodes ?? [],
+      isVisible: (node) => !hidden.has(node.id),
+      isDone: (nodeId) => this.activityProgress.isDone(nodeId),
+      accuracy,
+      gameEnabled: gameReady,
+      labelOf: (node) => this.describeGateNodeLabel(node),
+    });
+  }
+
+  /** 门禁差项名称：判题节点用题干标题，其余互动节点用标题 / 提示语 / 名称 */
+  private describeGateNodeLabel(node: SceneNode): string {
+    if (isQuestionNodeType(node.type)) {
+      try {
+        const info = describeQuestion(node);
+        if (info.title) return info.title.slice(0, 24);
+      } catch {
+        // 题目解析失败时回退通用名称
+      }
+    }
+    return defaultActivityLabel(node);
+  }
+
+  /** 刷新下一页按钮的门禁状态（使用 aria-disabled 而非原生 disabled，点击后仍可弹出差项清单） */
+  private applyGateButtonState(): void {
+    const btn = this.ui?.nextBtn;
+    if (!btn) return;
+    const page = this.project.pages[this.current?.index ?? this.pageIndex];
+    let locked = false;
+    let missingCount = 0;
+    if (!this.gateOff && page?.gate && page.gate.mode !== 'none') {
+      const evaluation = this.evaluatePageGate(page);
+      this.lastGateEvaluation = evaluation;
+      locked = !evaluation.passed;
+      missingCount = evaluation.missing.length;
+    } else {
+      this.lastGateEvaluation = null;
+    }
+    if (locked) {
+      btn.setAttribute('aria-disabled', 'true');
+      btn.classList.add('plc-gate-locked');
+      btn.dataset.gateLocked = '1';
+      btn.title = missingCount > 0 ? `下一页（还差 ${missingCount} 项未完成）` : '下一页（尚未完成本页任务）';
+    } else {
+      btn.removeAttribute('aria-disabled');
+      btn.classList.remove('plc-gate-locked');
+      delete btn.dataset.gateLocked;
+      btn.title = '下一页 (→)';
+    }
+    this.ui?.root.classList.toggle('plc-has-gate-lock', locked);
+  }
+
+  /** 继续门禁检查：通过返回 true；未通过时显示差项清单并播报（不震屏、不改变当前页） */
+  private checkGate(): boolean {
+    if (this.gateOff) return true;
+    const page = this.project.pages[this.current?.index ?? this.pageIndex];
+    if (!page?.gate || page.gate.mode === 'none') return true;
+    const evaluation = this.evaluatePageGate(page);
+    this.lastGateEvaluation = evaluation;
+    if (evaluation.passed) {
+      this.hideGateHint();
+      this.applyGateButtonState();
+      return true;
+    }
+    this.showGateHint(evaluation);
+    this.announceSr(this.gateAnnouncement(evaluation));
+    return false;
+  }
+
+  /** 门禁未通过时的读屏播报文案（补充说明 + 差项摘要） */
+  private gateAnnouncement(evaluation: GateEvaluation): string {
+    const parts: string[] = ['还不能进入下一页'];
+    if (evaluation.hint) parts.push(evaluation.hint);
+    if (evaluation.summary) parts.push(evaluation.summary);
+    return parts.join('，');
+  }
+
+  /** 显示继续门禁差项清单（最多列出 3 项 + 共 N 项，约 4 秒后自动隐藏） */
+  private showGateHint(evaluation: GateEvaluation): void {
+    const el = this.ui?.gateHint;
+    if (!el) return;
+    if (this.gateHintTimer !== null) {
+      window.clearTimeout(this.gateHintTimer);
+      this.gateHintTimer = null;
+    }
+    el.innerHTML = '';
+    const title = document.createElement('div');
+    title.className = 'plc-gate-title';
+    title.textContent = '完成本页任务后才能继续';
+    el.appendChild(title);
+    if (evaluation.hint) {
+      const hint = document.createElement('div');
+      hint.className = 'plc-gate-hint-text';
+      hint.textContent = evaluation.hint;
+      el.appendChild(hint);
+    }
+    const list = document.createElement('ul');
+    list.className = 'plc-gate-list';
+    const shown = evaluation.missing.slice(0, 3);
+    for (const item of shown) {
+      const li = document.createElement('li');
+      li.textContent = item.label;
+      list.appendChild(li);
+    }
+    if (evaluation.missing.length > shown.length) {
+      const more = document.createElement('li');
+      more.className = 'plc-gate-more';
+      more.textContent = `…共 ${evaluation.missing.length} 项`;
+      list.appendChild(more);
+    }
+    el.appendChild(list);
+    el.classList.remove('plc-hidden');
+    if (!this.reducedMotion) {
+      el.classList.remove('plc-gate-pop');
+      void el.offsetWidth;
+      el.classList.add('plc-gate-pop');
+    }
+    this.gateHintTimer = window.setTimeout(() => {
+      this.gateHintTimer = null;
+      el.classList.add('plc-hidden');
+    }, 4200);
+  }
+
+  /** 隐藏继续门禁差项清单并清理定时器 */
+  private hideGateHint(): void {
+    if (this.gateHintTimer !== null) {
+      window.clearTimeout(this.gateHintTimer);
+      this.gateHintTimer = null;
+    }
+    this.ui?.gateHint?.classList.add('plc-hidden');
+  }
+
+  // ---------------- 自动暂停检查点 ----------------
+
+  /** 进入页面时创建检查点计划与状态，并启动预脉冲 / 触发时钟 */
+  private initCheckpoints(page: Page, active: ActivePage): void {
+    this.clearCheckpoints();
+    if (!page.checkpoints || page.checkpoints.length === 0) return;
+    let schedule: { nodeId: string; nodeName?: string; clip: { id: string }; start?: number; end: number }[] = [];
+    try {
+      schedule = active.animator.scheduleItems.map((item) => ({
+        nodeId: item.nodeId,
+        nodeName: item.nodeName,
+        clip: { id: item.clip.id },
+        start: item.start,
+        end: item.end,
+      }));
+    } catch {
+      schedule = [];
+    }
+    let enterTotal = 0;
+    try {
+      enterTotal = active.animator.enterTotal;
+    } catch {
+      enterTotal = 0;
+    }
+    this.checkpointPlan = createCheckpointPlan(page, schedule, enterTotal);
+    this.checkpointStates = createCheckpointStates(this.checkpointPlan);
+    this.checkpointElapsedMs = 0;
+    if (this.checkpointPlan.length > 0) this.wakeTicker();
+  }
+
+  /** 清理当前页检查点状态、定时器与浮层（切页 / 重置 / 销毁时调用） */
+  private clearCheckpoints(): void {
+    this.checkpointPlan = [];
+    this.checkpointStates = [];
+    this.checkpointElapsedMs = 0;
+    this.checkpointHard = null;
+    this.checkpointCard = null;
+    this.checkpointPending = [];
+    if (this.checkpointPreCueTimer !== null) {
+      window.clearTimeout(this.checkpointPreCueTimer);
+      this.checkpointPreCueTimer = null;
+    }
+    if (this.checkpointCloseTimer !== null) {
+      window.clearTimeout(this.checkpointCloseTimer);
+      this.checkpointCloseTimer = null;
+    }
+    const precue = this.ui?.checkpointPrecue;
+    if (precue) {
+      precue.classList.add('plc-hidden');
+      precue.classList.remove('plc-precue-alert');
+      precue.textContent = '';
+    }
+    const overlay = this.ui?.checkpointOverlay;
+    if (overlay) {
+      overlay.classList.add('plc-hidden');
+      overlay.classList.remove('plc-checkpoint-soft');
+      overlay.removeAttribute('aria-modal');
+      overlay.innerHTML = '';
+    }
+    this.checkpointPrevFocus = null;
+  }
+
+  /** 是否仍有未触发的检查点（用于保持渲染循环运行以推进检查点时钟） */
+  private hasPendingCheckpoints(): boolean {
+    return countPendingCheckpoints(this.checkpointStates) > 0;
+  }
+
+  /** 推进检查点时钟：处理预脉冲与触发事件（由 handleTick 驱动） */
+  private advanceCheckpoints(): void {
+    if (this.checkpointPlan.length === 0) return;
+    const result = tickCheckpoints(this.checkpointStates, this.checkpointPlan, this.checkpointElapsedMs);
+    for (const item of result.preCue) this.showCheckpointPreCue(item);
+    for (const item of result.trigger) this.handleCheckpointTrigger(item);
+  }
+
+  /** 查找检查点运行状态 */
+  private checkpointStateOf(id: string): CheckpointState | undefined {
+    return this.checkpointStates.find((state) => state.id === id);
+  }
+
+  /** 显示检查点预脉冲提示（顶部胶囊，进入触发窗口后自动隐藏） */
+  private showCheckpointPreCue(item: CheckpointPlanItem): void {
+    const el = this.ui?.checkpointPrecue;
+    if (!el) return;
+    const label =
+      item.pauseMode === 'hard'
+        ? '即将暂停：准备回答检查点问题'
+        : item.pauseMode === 'soft'
+          ? '即将到达检查点：可以随手作答'
+          : '即将到达本页检查点';
+    if (this.checkpointPreCueTimer !== null) window.clearTimeout(this.checkpointPreCueTimer);
+    el.classList.add('plc-precue-alert');
+    el.textContent = label;
+    el.classList.remove('plc-hidden');
+    this.checkpointPreCueTimer = window.setTimeout(() => {
+      this.checkpointPreCueTimer = null;
+      el.classList.add('plc-hidden');
+      el.classList.remove('plc-precue-alert');
+    }, Math.max(800, item.preCueMs));
+  }
+
+  /** 显示非阻塞检查点轻提示（optional 模式 / 任意提醒） */
+  private showCheckpointToast(text: string): void {
+    const el = this.ui?.checkpointPrecue;
+    if (!el) return;
+    if (this.checkpointPreCueTimer !== null) {
+      window.clearTimeout(this.checkpointPreCueTimer);
+      this.checkpointPreCueTimer = null;
+    }
+    el.classList.remove('plc-precue-alert');
+    el.textContent = text;
+    el.classList.remove('plc-hidden');
+    this.announceSr(text);
+    this.checkpointPreCueTimer = window.setTimeout(() => {
+      this.checkpointPreCueTimer = null;
+      el.classList.add('plc-hidden');
+    }, 3200);
+  }
+
+  /** 根据检查点 id 取出绑定的预置题节点（缺失时返回 null） */
+  private resolveCheckpointQuestion(item: CheckpointPlanItem): SceneNode | null {
+    const nodeId = item.config.nodeId;
+    if (!nodeId) return null;
+    const index = this.current?.index ?? this.pageIndex;
+    const page = this.project.pages[index];
+    if (!page) return null;
+    return flattenNodes(page.nodes ?? []).find((node) => node.id === nodeId) ?? null;
+  }
+
+  /** 触发检查点：hard 暂停弹题 / soft 浮层可作答可继续 / optional 仅轻提示 */
+  private handleCheckpointTrigger(item: CheckpointPlanItem): void {
+    const state = this.checkpointStateOf(item.id);
+    if (!state) return;
+    if (this.checkpointHard || this.checkpointCard) {
+      this.checkpointPending.push(item);
+      return;
+    }
+    const question = this.resolveCheckpointQuestion(item);
+    if (item.pauseMode === 'hard' && question && this.isAnswerableCheckpointQuestion(question)) {
+      this.checkpointHard = { item, state };
+      this.checkpointPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.syncAutoAdvance();
+      this.wakeTicker();
+      this.renderCheckpointOverlay(item, state, question, 'hard');
+      return;
+    }
+    if (item.pauseMode === 'soft' || item.pauseMode === 'hard') {
+      // soft 可翻页继续；hard 缺少可作答题目时降级为 soft 浮层避免无法继续
+      this.checkpointCard = { item, state };
+      this.renderCheckpointOverlay(item, state, question, 'soft');
+      return;
+    }
+    // optional：仅浮层提示，不暂停也不阻断翻页
+    skipCheckpoint(state);
+    const titleText = question ? this.checkpointQuestionTitle(question) : '';
+    this.showCheckpointToast(`检查点提醒：${titleText || '请回顾本页要点'}（不会暂停）`);
+    this.drainCheckpointPending();
+  }
+
+  /** 检查点绑定题是否支持浮层 DOM 作答（选择题 / 填空题） */
+  private isAnswerableCheckpointQuestion(node: SceneNode): boolean {
+    if (node.type === 'quizChoice') {
+      return (node.options ?? []).length > 0 && node.options.some((option) => option.correct);
+    }
+    if (node.type === 'fillBlank') return (node.blanks ?? []).length > 0;
+    return false;
+  }
+
+  /** 提取检查点题干标题 */
+  private checkpointQuestionTitle(node: SceneNode): string {
+    if (node.type === 'quizChoice' || node.type === 'fillBlank') {
+      const question = (node.question || node.name || '').trim();
+      const prefix = (node.prefix || '').trim();
+      return prefix && question ? `${prefix} ${question}` : question || prefix;
+    }
+    return node.name?.trim() || '';
+  }
+
+  /** 填空题答案归一化：去首尾空白、转小写、去全部空白 */
+  private normalizeCheckpointAnswer(value: string): string {
+    return value.trim().toLowerCase().replace(/\s+/g, '');
+  }
+
+  /** 判定检查点作答是否正确（选择题多选需全选对且不选错；填空逐空匹配任一可接受答案） */
+  private checkpointAnswerIsCorrect(node: SceneNode, response: { optionIds?: string[]; blanks?: string[] }): boolean {
+    if (node.type === 'quizChoice') {
+      const selected = new Set(response.optionIds ?? []);
+      const correctIds = node.options.filter((option) => option.correct).map((option) => option.id);
+      if (correctIds.length === 0) return false;
+      if (node.options.some((option) => !option.correct && selected.has(option.id))) return false;
+      return correctIds.every((id) => selected.has(id));
+    }
+    if (node.type === 'fillBlank') {
+      const values = response.blanks ?? [];
+      return node.blanks.every((blank, index) => {
+        const input = this.normalizeCheckpointAnswer(values[index] ?? '');
+        const answers = (blank.answers ?? []).map((answer) => this.normalizeCheckpointAnswer(answer)).filter(Boolean);
+        return input !== '' && answers.includes(input);
+      });
+    }
+    return false;
+  }
+
+  /** 写入检查点结果变量 cp_<id>：答对 '1'，答错 / 未答 '0' */
+  private writeCheckpointResult(id: string, correct: boolean): void {
+    this.writeVariable(`cp_${id}`, correct ? '1' : '0', { watch: true });
+  }
+
+  /** 提交检查点答案：处理重试 / 通过 / 失败并渲染反馈 */
+  private handleCheckpointAnswer(
+    item: CheckpointPlanItem,
+    state: CheckpointState,
+    question: SceneNode | null,
+    mode: 'hard' | 'soft',
+    correct: boolean,
+  ): void {
+    const verdict = answerCheckpoint(state, correct, item.config.retries ?? 0);
+    if (verdict === 'retry') {
+      const remaining = Math.max(1, (item.config.retries ?? 0) + 1 - state.retriesUsed);
+      const text = `回答错误，还可以再试 ${remaining} 次。`;
+      this.announceSr(text);
+      this.renderCheckpointOverlay(item, state, question, mode, { kind: 'wrong', text });
+      return;
+    }
+    if (verdict === 'passed') {
+      this.writeCheckpointResult(item.id, true);
+      this.announceSr('检查点回答正确');
+      const detail = question ? describeQuestion(question).explanation : '';
+      this.renderCheckpointOverlay(item, state, question, mode, { kind: 'correct', text: '回答正确！', detail });
+    } else {
+      this.writeCheckpointResult(item.id, false);
+      const info = question ? describeQuestion(question) : { answer: '', explanation: '' };
+      const text = info.answer ? `检查点未通过，参考答案：${info.answer}` : '检查点未通过。';
+      this.announceSr(text);
+      this.renderCheckpointOverlay(item, state, question, mode, { kind: 'failed', text, detail: info.explanation });
+    }
+    this.scheduleCheckpointAutoClose(item, state);
+  }
+
+  /** 安排答完后的自动收起（1.4 秒后继续播放；仅当仍为同一页面代际与同一检查点时生效） */
+  private scheduleCheckpointAutoClose(item: CheckpointPlanItem, state: CheckpointState): void {
+    if (this.checkpointCloseTimer !== null) {
+      window.clearTimeout(this.checkpointCloseTimer);
+      this.checkpointCloseTimer = null;
+    }
+    const generation = this.pageGeneration;
+    this.checkpointCloseTimer = window.setTimeout(() => {
+      this.checkpointCloseTimer = null;
+      if (this.destroyed || this.pageGeneration !== generation) return;
+      if (this.checkpointHard?.item.id !== item.id && this.checkpointCard?.item.id !== item.id) return;
+      this.closeCheckpoint(item, state);
+    }, 1400);
+  }
+
+  /** 渲染检查点浮层（hard 阻断答题 / soft 非阻断可作答可继续；带 notice 时为答题后的反馈态） */
+  private renderCheckpointOverlay(
+    item: CheckpointPlanItem,
+    state: CheckpointState,
+    question: SceneNode | null,
+    mode: 'hard' | 'soft',
+    notice?: { kind: 'wrong' | 'correct' | 'failed'; text: string; detail?: string },
+  ): void {
+    const overlay = this.ui?.checkpointOverlay;
+    if (!overlay) return;
+    if (this.checkpointCloseTimer !== null) {
+      window.clearTimeout(this.checkpointCloseTimer);
+      this.checkpointCloseTimer = null;
+    }
+    overlay.innerHTML = '';
+    overlay.classList.remove('plc-hidden');
+    overlay.classList.toggle('plc-checkpoint-soft', mode === 'soft');
+    if (mode === 'hard') overlay.setAttribute('aria-modal', 'true');
+    else overlay.removeAttribute('aria-modal');
+    overlay.setAttribute('aria-label', mode === 'hard' ? '检查点：暂停答题' : '检查点提示');
+
+    const card = document.createElement('div');
+    card.className = `plc-checkpoint-card is-${mode}${notice ? ` is-${notice.kind}` : ''}`;
+    const head = document.createElement('div');
+    head.className = 'plc-checkpoint-head';
+    const badge = document.createElement('span');
+    badge.className = 'plc-checkpoint-badge';
+    badge.textContent = '检查点';
+    const modeText = document.createElement('span');
+    modeText.className = 'plc-checkpoint-mode-text';
+    modeText.textContent = mode === 'hard' ? '暂停作答' : '可作答，也可继续';
+    head.append(badge, modeText);
+    card.appendChild(head);
+
+    const titleText = question ? this.checkpointQuestionTitle(question) : '';
+    const questionEl = document.createElement('div');
+    questionEl.className = 'plc-checkpoint-question';
+    questionEl.textContent = titleText || '请回顾本页要点';
+    card.appendChild(questionEl);
+
+    const buildNotice = (): HTMLElement | null => {
+      if (!notice) return null;
+      const box = document.createElement('div');
+      box.className = `plc-checkpoint-feedback is-${notice.kind}`;
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+      const line = document.createElement('div');
+      line.className = 'plc-checkpoint-feedback-text';
+      line.textContent = notice.text;
+      box.appendChild(line);
+      if (notice.detail) {
+        const detail = document.createElement('div');
+        detail.className = 'plc-checkpoint-feedback-detail';
+        detail.textContent = notice.detail;
+        box.appendChild(detail);
+      }
+      return box;
+    };
+
+    // 答题后的反馈态：不再提供选项，只展示结果与继续 / 去复习按钮
+    if (state.phase !== 'paused') {
+      const box = buildNotice();
+      if (box) card.appendChild(box);
+      const actions = document.createElement('div');
+      actions.className = 'plc-checkpoint-actions';
+      const reviewIndex = state.correct === false ? this.resolvePageIndexById(item.config.reviewPageId) : null;
+      const continueBtn = document.createElement('button');
+      continueBtn.type = 'button';
+      continueBtn.className = 'plc-checkpoint-btn plc-checkpoint-continue';
+      continueBtn.textContent = reviewIndex !== null ? `去复习（第 ${reviewIndex + 1} 页）` : '继续';
+      continueBtn.addEventListener('click', () => this.closeCheckpoint(item, state));
+      actions.appendChild(continueBtn);
+      card.appendChild(actions);
+      overlay.appendChild(card);
+      continueBtn.focus();
+      return;
+    }
+
+    const answerable = !!question && this.isAnswerableCheckpointQuestion(question);
+    if (!answerable) {
+      const tip = document.createElement('div');
+      tip.className = 'plc-checkpoint-feedback is-info';
+      tip.textContent = '回顾本页要点后继续。';
+      card.appendChild(tip);
+    }
+    const retryBox = buildNotice();
+    if (retryBox) card.appendChild(retryBox);
+    const inlineFeedback = document.createElement('div');
+    inlineFeedback.className = 'plc-checkpoint-inline-feedback';
+    inlineFeedback.setAttribute('role', 'status');
+    inlineFeedback.setAttribute('aria-live', 'polite');
+    card.appendChild(inlineFeedback);
+
+    const actions = document.createElement('div');
+    actions.className = 'plc-checkpoint-actions';
+    let firstFocus: HTMLElement | null = null;
+
+    if (answerable && question?.type === 'quizChoice') {
+      const multi = question.multi === true;
+      const selected = new Set<string>();
+      const optionsWrap = document.createElement('div');
+      optionsWrap.className = 'plc-checkpoint-options';
+      const judge = (ids: string[]): void => {
+        const correct = this.checkpointAnswerIsCorrect(question, { optionIds: ids });
+        this.handleCheckpointAnswer(item, state, question, mode, correct);
+      };
+      for (const option of question.options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'plc-checkpoint-option';
+        btn.dataset.optionId = option.id;
+        btn.setAttribute('aria-pressed', 'false');
+        btn.textContent = option.text;
+        btn.addEventListener('click', () => {
+          if (state.phase !== 'paused') return;
+          if (multi) {
+            if (selected.has(option.id)) selected.delete(option.id);
+            else selected.add(option.id);
+            btn.classList.toggle('is-selected', selected.has(option.id));
+            btn.setAttribute('aria-pressed', String(selected.has(option.id)));
+          } else {
+            judge([option.id]);
+          }
+        });
+        optionsWrap.appendChild(btn);
+        if (!firstFocus) firstFocus = btn;
+      }
+      card.appendChild(optionsWrap);
+      if (multi) {
+        const submitBtn = document.createElement('button');
+        submitBtn.type = 'button';
+        submitBtn.className = 'plc-checkpoint-btn plc-checkpoint-submit';
+        submitBtn.textContent = '提交';
+        submitBtn.addEventListener('click', () => {
+          if (state.phase !== 'paused') return;
+          if (selected.size === 0) {
+            inlineFeedback.textContent = '请至少选择一项。';
+            return;
+          }
+          judge([...selected]);
+        });
+        actions.appendChild(submitBtn);
+      }
+    } else if (answerable && question?.type === 'fillBlank') {
+      const blanksWrap = document.createElement('div');
+      blanksWrap.className = 'plc-checkpoint-blanks';
+      const inputs: HTMLInputElement[] = [];
+      let submitBtn: HTMLButtonElement | null = null;
+      question.blanks.forEach((blank, index) => {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'plc-checkpoint-input';
+        input.placeholder = blank.placeholder || blank.label || `第 ${index + 1} 空`;
+        input.setAttribute('aria-label', blank.label || `第 ${index + 1} 空`);
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            submitBtn?.click();
+          }
+        });
+        inputs.push(input);
+        blanksWrap.appendChild(input);
+        if (!firstFocus) firstFocus = input;
+      });
+      card.appendChild(blanksWrap);
+      submitBtn = document.createElement('button');
+      submitBtn.type = 'button';
+      submitBtn.className = 'plc-checkpoint-btn plc-checkpoint-submit';
+      submitBtn.textContent = '提交';
+      submitBtn.addEventListener('click', () => {
+        if (state.phase !== 'paused') return;
+        const values = inputs.map((input) => input.value);
+        if (values.some((value) => !value.trim())) {
+          inlineFeedback.textContent = '请先填完所有空。';
+          return;
+        }
+        const correct = this.checkpointAnswerIsCorrect(question, { blanks: values });
+        this.handleCheckpointAnswer(item, state, question, mode, correct);
+      });
+      actions.appendChild(submitBtn);
+    }
+
+    // soft 模式：允许不答直接继续，记为未答
+    if (mode === 'soft') {
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.className = 'plc-checkpoint-btn plc-checkpoint-skip';
+      skipBtn.textContent = answerable ? '继续（记为未答）' : '继续';
+      skipBtn.addEventListener('click', () => this.closeCheckpoint(item, state));
+      actions.appendChild(skipBtn);
+    }
+    if (actions.childElementCount > 0) card.appendChild(actions);
+    overlay.appendChild(card);
+    const focusTarget = firstFocus ?? card.querySelector<HTMLButtonElement>('button');
+    focusTarget?.focus();
+  }
+
+  /** 关闭检查点浮层并恢复播放（失败且配置复习页时跳转到复习页） */
+  private closeCheckpoint(item: CheckpointPlanItem, state: CheckpointState): void {
+    if (this.checkpointCloseTimer !== null) {
+      window.clearTimeout(this.checkpointCloseTimer);
+      this.checkpointCloseTimer = null;
+    }
+    const failedAnswer = state.phase === 'answered' && state.correct === false;
+    const isHard = this.checkpointHard?.item.id === item.id;
+    const isCard = this.checkpointCard?.item.id === item.id;
+    if (isHard) {
+      resumeCheckpoint(state);
+      this.checkpointHard = null;
+    } else if (isCard) {
+      if (state.phase === 'paused') {
+        // soft 未答继续：记为未答并写入 cp_<id>=0
+        skipCheckpoint(state);
+        this.writeCheckpointResult(item.id, false);
+      } else {
+        resumeCheckpoint(state);
+      }
+      this.checkpointCard = null;
+    }
+    const overlay = this.ui?.checkpointOverlay;
+    if (overlay) {
+      overlay.classList.add('plc-hidden');
+      overlay.classList.remove('plc-checkpoint-soft');
+      overlay.removeAttribute('aria-modal');
+      overlay.innerHTML = '';
+    }
+    this.restoreCheckpointFocus();
+    this.syncAutoAdvance();
+    this.wakeTicker();
+    this.updateControls();
+    const reviewIndex = failedAnswer ? this.resolvePageIndexById(item.config.reviewPageId) : null;
+    if (reviewIndex !== null) {
+      const generation = this.pageGeneration;
+      window.setTimeout(() => {
+        if (this.destroyed || this.pageGeneration !== generation) return;
+        this.gotoPage(reviewIndex);
+      }, 0);
+    }
+    this.drainCheckpointPending();
+  }
+
+  /** 归还检查点浮层打开前的焦点（已移除时回到播放器根节点） */
+  private restoreCheckpointFocus(): void {
+    const prev = this.checkpointPrevFocus;
+    this.checkpointPrevFocus = null;
+    if (prev && prev.isConnected) {
+      try {
+        prev.focus();
+        return;
+      } catch {
+        // 忽略聚焦失败
+      }
+    }
+    try {
+      this.ui?.root?.focus();
+    } catch {
+      // 忽略聚焦失败
+    }
+  }
+
+  /** 依次处理排队等待中的检查点（前一个浮层关闭后调用） */
+  private drainCheckpointPending(): void {
+    if (this.checkpointHard || this.checkpointCard) return;
+    const next = this.checkpointPending.shift();
+    if (next) this.handleCheckpointTrigger(next);
+  }
+
+  /** 按页面 ID 查找页码（不存在返回 null） */
+  private resolvePageIndexById(pageId?: string): number | null {
+    if (!pageId) return null;
+    const index = this.project.pages.findIndex((page) => page.id === pageId);
+    return index >= 0 ? index : null;
+  }
+
+  /** 错题回顾：由节点配置或玩法槽位元信息生成题目标题、正确答案、错因与解析 */
+  private describeWrongNode(nodeId: string): { title: string; answer: string; cause?: string; explanation?: string } | null {
     const node = this.findSceneNode(nodeId);
-    if (!node) return null;
-    const info = describeQuestion(node);
-    return { title: info.title, answer: info.answer };
+    if (node) {
+      const info = describeQuestion(node);
+      if (info.title || info.answer) {
+        const behavior = (node as SceneNode & { behavior?: { wrongCauseTag?: string } }).behavior;
+        const cause = this.game?.describeOutcome(nodeId)?.cause ?? behavior?.wrongCauseTag;
+        return {
+          title: info.title,
+          answer: info.answer,
+          ...(cause ? { cause } : {}),
+          ...(info.explanation ? { explanation: info.explanation } : {}),
+        };
+      }
+    }
+    // 玩法槽位（outcomeSlots）等虚拟节点：回退读取游戏会话登记的元信息
+    const fallback = this.game?.describeOutcome(nodeId);
+    if (fallback && (fallback.title || fallback.answer)) {
+      return {
+        title: fallback.title,
+        answer: fallback.answer,
+        ...(fallback.cause ? { cause: fallback.cause } : {}),
+        ...(fallback.explanation ? { explanation: fallback.explanation } : {}),
+      };
+    }
+    return null;
+  }
+
+  /** 按节点 ID 查找其所在页码（找不到返回 null） */
+  private findPageIndexOfNode(nodeId: string): number | null {
+    for (let i = 0; i < this.project.pages.length; i += 1) {
+      const page = this.project.pages[i];
+      if (flattenNodes(page.nodes ?? []).some((node) => node.id === nodeId)) return i;
+    }
+    return null;
+  }
+
+  /** 结算错题点击回跳：关闭结算并跳到原题所在页重新作答（未完成题再次作答仍计分） */
+  private handleWrongJump(nodeId: string): void {
+    if (this.destroyed || !nodeId) return;
+    const nodeIndex = this.findPageIndexOfNode(nodeId);
+    const meta = this.game?.describeOutcome(nodeId);
+    const pageIndex = nodeIndex ?? this.resolvePageIndexById(meta?.pageId);
+    if (pageIndex === null) return;
+    this.results?.close();
+    this.gotoPage(pageIndex);
+    this.announceSr('已回到原题所在页面，可以重新作答');
   }
 
   /** HUD 订阅：按事件刷新数值、进度、连击与 Toast */
@@ -2377,37 +4151,33 @@ export class PresentationPlayer {
 
   // ---------------- 交互与动作 ----------------
 
+  /** 条件求值：expression 非空时优先安全表达式求值（失败静默按假并告警一次），否则按变量运算符比较 */
   private evaluateCondition(condition: Condition | null | undefined): boolean {
     if (!condition) return true;
-    const current = this.getVariableValue(condition.variable);
-    const expected = condition.value ?? '';
-    switch (condition.operator) {
-      case 'eq':
-        return current === expected;
-      case 'neq':
-        return current !== expected;
-      case 'gt':
-        return Number(current) > Number(expected);
-      case 'lt':
-        return Number(current) < Number(expected);
-      case 'gte':
-        return Number(current) >= Number(expected);
-      case 'lte':
-        return Number(current) <= Number(expected);
-      case 'truthy':
-        return isTruthyVariable(current);
-      case 'falsy':
-        return !isTruthyVariable(current);
-      default:
-        return true;
+    const read = (name: string) => this.getVariableValue(name);
+    if ((condition.expression ?? '').trim()) {
+      const result = evaluateConditionResult(condition, read);
+      if (result.expressionError) {
+        this.warnExpressionOnce((condition.expression ?? '').trim(), result.expressionError);
+        return false;
+      }
+      return result.value;
+    }
+    return compareCondition(condition, read);
+  }
+
+  /** 执行一组交互：条件为真跑 actions，条件为假且带 elseActions 时跑 elseActions */
+  private runInteractionList(list: Interaction[]): void {
+    for (const interaction of list) {
+      const conditionOk = this.evaluateCondition(interaction.condition);
+      const actions = conditionOk ? interaction.actions : interaction.elseActions ?? [];
+      if (actions.length > 0) this.runActions(actions);
     }
   }
 
   private runNodeInteractions(node: SceneNode, event: InteractionEvent): void {
-    const list = (node.interactions ?? []).filter(
-      (interaction) => interaction.enabled && interaction.event === event && this.evaluateCondition(interaction.condition),
-    );
-    this.runInteractionActions(list);
+    const list = (node.interactions ?? []).filter((interaction) => interaction.enabled && interaction.event === event);
+    this.runInteractionList(list);
   }
 
   private runPageInteractions(event: InteractionEvent, key?: string): void {
@@ -2426,18 +4196,12 @@ export class PresentationPlayer {
           }
         }
       }
-      return this.evaluateCondition(interaction.condition);
+      return true;
     });
-    this.runInteractionActions(list);
+    this.runInteractionList(list);
   }
 
-  private runInteractionActions(list: Interaction[]): void {
-    for (const interaction of list) {
-      this.runActions(interaction.actions);
-    }
-  }
-
-  private executeShowAction(type: 'show' | 'hide' | 'toggle', nodeId: string, effect: ShowEffect): void {
+  private executeShowAction(type: 'show' | 'hide' | 'toggle', nodeId: string, effect: ShowEffect, modal = false): void {
     if (!this.current) return;
     const view = this.current.scene.views.get(nodeId);
     if (!view) return;
@@ -2455,7 +4219,80 @@ export class PresentationPlayer {
     } else {
       view.onLeave?.();
     }
+    // 模态层：显示时入栈并拦截底层点击，隐藏时出栈并把焦点归还播放器
+    if (modal || this.modalStack.includes(nodeId)) {
+      if (show) {
+        if (!this.modalStack.includes(nodeId)) this.modalStack.push(nodeId);
+      } else {
+        this.modalStack = this.modalStack.filter((id) => id !== nodeId);
+        if (this.modalStack.length === 0) this.returnFocusToPlayer();
+      }
+      this.syncModalState();
+    }
+    // 显隐变化会改变门禁统计的可见节点范围（wait→show 后隐藏题才生效）
+    this.syncActivityState();
     this.updateAccessiblePageSummary();
+  }
+
+  /** 当前是否有模态节点拦截底层点击（返回栈顶节点 ID） */
+  private activeModalId(): string | null {
+    return this.modalStack.length > 0 ? this.modalStack[this.modalStack.length - 1] : null;
+  }
+
+  /** 判断视图槽位及其祖先容器是否全部可见：隐藏节点不参与键盘作答 */
+  private isViewSlotVisible(slot: Container): boolean {
+    let current: Container | null = slot;
+    while (current) {
+      if (!current.visible) return false;
+      current = current.parent;
+    }
+    return true;
+  }
+
+  /** 判断目标节点是否被模态层拦截：模态打开时只允许栈顶模态节点自身响应 */
+  private isPointerBlocked(nodeId: string): boolean {
+    const top = this.activeModalId();
+    if (!top) return false;
+    if (top === nodeId) return false;
+    // 模态节点内部的分组子节点允许响应
+    const modalView = this.current?.scene.views.get(top);
+    if (modalView && this.isDescendantNode(modalView.node, nodeId)) return false;
+    return true;
+  }
+
+  /** 判断 targetId 是否为父节点（含分组）的后代节点 */
+  private isDescendantNode(parent: SceneNode, targetId: string): boolean {
+    if (parent.type !== 'group') return false;
+    for (const child of parent.children) {
+      if (child.id === targetId || this.isDescendantNode(child, targetId)) return true;
+    }
+    return false;
+  }
+
+  /** 关闭栈顶模态节点（Esc 或点击遮罩） */
+  private closeTopModal(): boolean {
+    const top = this.activeModalId();
+    if (!top) return false;
+    this.executeShowAction('hide', top, 'none');
+    return true;
+  }
+
+  /** 同步模态遮罩状态：输入层禁用指针事件、根元素标记 */
+  private syncModalState(): void {
+    if (!this.ui?.root) return;
+    this.ui.root.classList.toggle('plc-modal-open', this.modalStack.length > 0);
+    if (this.ui.inputLayer) {
+      this.ui.inputLayer.style.pointerEvents = this.modalStack.length > 0 ? 'none' : '';
+    }
+  }
+
+  /** 关闭模态后把焦点归还播放器根元素，保证键盘操作连续 */
+  private returnFocusToPlayer(): void {
+    try {
+      this.ui?.root?.focus({ preventScroll: true });
+    } catch {
+      // 忽略聚焦失败
+    }
   }
 
   /** 触发一条动作链；无等待时同步执行，遇到等待后转为异步顺序执行 */
@@ -2541,8 +4378,15 @@ export class PresentationPlayer {
 
       switch (action.type) {
         case 'gotoPage': {
+          // 默认前进（next / last 动作）同样经过继续门禁；显式 pageId / prev / first 不拦
+          const gated = action.mode === 'next' || action.mode === 'last';
           const resolved = this.resolveGotoTarget(action.mode, action.pageId);
-          if (resolved !== null) deferredPageAction = () => this.gotoPage(resolved);
+          if (resolved !== null) {
+            deferredPageAction = () => {
+              if (gated && !this.checkGate()) return;
+              this.gotoPage(resolved);
+            };
+          }
           break;
         }
         case 'restart':
@@ -2560,24 +4404,34 @@ export class PresentationPlayer {
         case 'show':
         case 'hide':
         case 'toggle':
-          this.executeShowAction(action.type, action.nodeId, action.effect);
+          this.executeShowAction(action.type, action.nodeId, action.effect, action.modal === true);
           break;
         case 'setVariable': {
-          // game.* 为只读状态变量，写入动作直接跳过
-          if (action.name.startsWith('game.')) break;
+          // 只读命名空间（game. / explore. / scenario. / state. / visited.）的写入动作直接跳过
+          if (isReadonlyVariable(action.name)) break;
           const current = this.getVariableValue(action.name);
-          if (action.op === 'set') this.variables.set(action.name, action.value);
-          else if (action.op === 'add') {
-            const base = Number(current);
-            const delta = Number(action.value);
-            const result = (Number.isFinite(base) ? base : 0) + (Number.isFinite(delta) ? delta : 0);
-            this.variables.set(action.name, String(result));
-          } else {
-            this.variables.set(action.name, isTruthyVariable(current) ? 'false' : 'true');
+          const computed = computeSetVariableValue(action.op, current, action.value, (name) => this.getVariableValue(name));
+          if (computed.value === null) {
+            // eval 表达式失败：保持原值并告警一次
+            if (computed.error) this.warnExpressionOnce(action.value, computed.error);
+            break;
           }
-          this.refreshVariableViews();
+          // 统一走 writeVariable：值未变化不刷新，变化后排队变量监听并合并刷新视图
+          this.writeVariable(action.name, computed.value, { watch: true });
           break;
         }
+        case 'reportOutcome':
+          this.handleActionOutcomeReport(action);
+          break;
+        case 'resetScenario':
+          this.handleResetScenario(action.resetVars);
+          break;
+        case 'setState':
+          this.handleSetState(action.nodeId, action.state);
+          break;
+        case 'showSummary':
+          this.openSectionSummary(action.sectionId);
+          break;
         case 'playAudio':
           void this.playEffectAudio(action.assetId, action.loop);
           break;
@@ -2606,7 +4460,15 @@ export class PresentationPlayer {
       }
     }
     if (!this.isChainAlive(generation)) return null;
-    if (deferredPageAction) deferredPageAction();
+    if (deferredPageAction) {
+      deferredPageAction();
+    } else if (this.pendingScenarioReplay) {
+      // 分支情景重走：动作链无显式跳页时按 replayToPageId 回到首个决策页（显式跳转，不经过继续门禁）
+      const replayId = this.pendingScenarioReplay;
+      this.pendingScenarioReplay = null;
+      const replayIndex = this.resolvePageIndexById(replayId);
+      if (replayIndex !== null) this.gotoPage(replayIndex);
+    }
     return null;
   }
 
@@ -2635,7 +4497,7 @@ export class PresentationPlayer {
 
   // ---------------- 热点提示气泡 ----------------
 
-  private showHotspotTip(node: HotspotNode, view: NodeView): void {
+  private showHotspotTip(node: HotspotNode, view: NodeView, textOverride?: string): void {
     if (!this.tipLayer || !this.world || !this.app) return;
     if (this.activeTipNodeId === node.id) {
       this.hideHotspotTip();
@@ -2644,7 +4506,8 @@ export class PresentationPlayer {
     this.hideHotspotTip();
     const { width: canvasW, height: canvasH } = this.project.canvas;
     const tipWidth = Math.max(160, Math.min(node.tipWidth || 280, canvasW - 60));
-    const text = createText(node.tip || '在这里填写说明文字', {
+    const tipContent = (textOverride ?? node.tip ?? '').trim() || '在这里填写说明文字';
+    const text = createText(tipContent, {
       color: '#1B2A28',
       fontSize: 20,
       fontWeight: 500,
@@ -2722,6 +4585,8 @@ export class PresentationPlayer {
     if (this.hud?.isBusy()) return false;
     if (this.results?.isOpen()) return false;
     if (this.guide?.isBusy()) return false;
+    // 仍有未触发的检查点：保持渲染循环运行以推进检查点时钟
+    if (this.hasPendingCheckpoints()) return false;
     const active = this.current;
     if (!active) return true;
     if (active.animator.isBusy) return false;
@@ -2766,6 +4631,8 @@ export class PresentationPlayer {
 
   private handleTick = (): void => {
     if (this.destroyed || this.contextLost || !this.app) return;
+    // 主持台暂停：冻结全部帧推进（动画、计时器、检查点、自动翻页与会话用时已在 pause() 中同步暂停）
+    if (this.hostPaused) return;
     const rawDelta = Math.min(100, Math.max(0, this.app.ticker.deltaMS || 16.67));
     // 性能档位切换时可进一步压缩帧间隔上限（降至 30fps 等），并更新性能快照
     const dt = this.perf ? this.perf.sample(rawDelta, rawDelta) : rawDelta;
@@ -2781,6 +4648,11 @@ export class PresentationPlayer {
     this.hud?.advance(dt);
     this.results?.advance(dt);
     this.updateTipAnim(dt);
+    // 检查点时钟：仅在页面正常播放（未被目录/备注/标注/结算/后台标签页或 hard 检查点暂停）时推进
+    if (!this.pending && this.current && !this.autoAdvanceBlocked()) {
+      this.checkpointElapsedMs += rawDelta;
+      this.advanceCheckpoints();
+    }
     // 画面连续静止两帧后暂停循环，避免静止页面持续 60fps 渲染
     if (this.isRenderIdle()) {
       this.idleFrames += 1;
@@ -2813,6 +4685,8 @@ export class PresentationPlayer {
         this.tipLayer.position.set(offsetX, offsetY);
       }
       this.stageTransform = { scale, offsetX, offsetY };
+      // 蒙层刮擦叠加层随舞台缩放重新定位
+      this.refreshRevealMaskLayout();
       // HUD 可按舞台缩放做有限幅度的视觉缩放
       this.hud?.setScale(scale);
       // 通知需要按设计坐标重定位的 DOM 叠加视图（如填空题输入层）同步最新缩放
@@ -2840,6 +4714,15 @@ export class PresentationPlayer {
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (this.destroyed) return;
     if (isTextInputTarget(event.target)) return;
+    // 主持台暂停期间屏蔽播放器快捷键（主持台自身面板内的按键不受影响）
+    if (this.hostPaused) return;
+    // 团队题板打开时 Esc 仅关闭题板
+    if (this.teamBoard?.isOpen()) {
+      if (this.teamBoard.handleKey(event)) {
+        event.preventDefault();
+        return;
+      }
+    }
 
     // 空白屏状态：任意键（忽略单独修饰键）或 Esc 返回演示
     if (this.blankMode) {
@@ -2849,14 +4732,29 @@ export class PresentationPlayer {
       return;
     }
 
-    // 焦点位于按钮 / 链接上时，空格与回车交还原生激活行为；其余快捷键仍正常生效
-    if (isNativeActivationTarget(event.target) && (event.key === ' ' || event.key === 'Enter')) return;
+    // hard 检查点暂停作答：屏蔽播放器快捷键（翻页/目录/标注等），仅保留浮层内部的原生交互
+    if (this.checkpointHard) {
+      if (event.key === 'Escape') event.preventDefault();
+      return;
+    }
+
+    // 焦点位于按钮 / 链接上时，空格与回车交还原生激活行为；模态节点打开时由栈顶模态接管键盘
+    if (!this.activeModalId() && isNativeActivationTarget(event.target) && (event.key === ' ' || event.key === 'Enter')) return;
 
     // 结算覆盖层打开时接管键盘：Esc / 空格 / 回车用于跳过当前幕或确认末幕按钮，其余按键不触发翻页
     if (this.results?.isOpen()) {
       if (event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') {
         event.preventDefault();
         this.results.handleKey(event.key);
+      }
+      return;
+    }
+
+    // 段末小结浮层打开时接管键盘：Esc / 回车 / 空格关闭浮层并归还焦点
+    if (this.sectionOverlay) {
+      if (event.key === 'Escape' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        this.closeSectionSummary();
       }
       return;
     }
@@ -2899,6 +4797,13 @@ export class PresentationPlayer {
     }
     if (hasPrimaryModifier || event.altKey) return;
 
+    // 模态节点打开时 Esc 优先关闭栈顶模态并把焦点归还播放器
+    if (event.key === 'Escape' && this.activeModalId()) {
+      event.preventDefault();
+      this.closeTopModal();
+      return;
+    }
+
     if (event.key === 'Escape') {
       // 标注工具条处于最上层：打开时 Esc 优先关闭工具条，其次关闭目标卡
       if (this.annotations?.isOpen) {
@@ -2933,9 +4838,9 @@ export class PresentationPlayer {
     if (!this.bootOptions.enableKeyboard) return;
     if (this.pending) return;
 
-    // 页面级按键交互优先于默认翻页与快捷键
+    // 页面级按键交互优先于默认翻页与快捷键；模态节点打开时由栈顶模态接管键盘，页面级按键不响应
     const page = this.current ? this.project.pages[this.current.index] : null;
-    if (page) {
+    if (page && !this.activeModalId()) {
       const matched = (page.interactions ?? []).filter((interaction) => {
         if (!interaction.enabled || interaction.event !== 'keyDown') return false;
         const expected = (interaction.key ?? '').trim();
@@ -2946,8 +4851,8 @@ export class PresentationPlayer {
             return false;
           }
         }
-        // 条件为假的按键交互不应拦截默认翻页与快捷键
-        return this.evaluateCondition(interaction.condition);
+        // 条件为假但带 elseActions 的按键规则仍拦截该按键并执行兜底动作；否则不拦截默认翻页与快捷键
+        return this.evaluateCondition(interaction.condition) || (interaction.elseActions?.length ?? 0) > 0;
       });
       if (matched.length > 0) {
         event.preventDefault();
@@ -2956,11 +4861,20 @@ export class PresentationPlayer {
       }
     }
 
-    // 判题视图键盘作答（数字键选择、回车提交）：按视图顺序交给 handleKey，消费后不再触发默认翻页
-    const currentViews = this.current?.scene.views.values();
+    // 判题视图键盘作答（数字键选择、回车提交）：仅交给可见视图；模态打开时只交给栈顶模态及其子节点，按视图顺序消费后不再触发默认翻页
+    const activeModalViewId = this.activeModalId();
+    const activeModalView = activeModalViewId ? this.current?.scene.views.get(activeModalViewId) : null;
+    const currentViews = this.current?.scene.views.entries();
     if (currentViews) {
-      for (const view of currentViews) {
+      for (const [viewId, view] of currentViews) {
         if (!view.handleKey) continue;
+        if (activeModalViewId) {
+          const isTopModal = viewId === activeModalViewId;
+          const isModalChild = !!activeModalView && this.isDescendantNode(activeModalView.node, viewId);
+          if (!isTopModal && !isModalChild) continue;
+        } else if (!this.isViewSlotVisible(view.slot)) {
+          continue;
+        }
         let consumed = false;
         try {
           consumed = view.handleKey(event.key);
@@ -2973,6 +4887,19 @@ export class PresentationPlayer {
           return;
         }
       }
+    }
+    // 模态节点仍然打开：未消费的按键不触发背后的翻页、揭示推进与快捷键
+    if (this.activeModalId()) return;
+
+    // 渐进揭示推进：页面 keyDown 与视图键盘作答应优先消费；其后空格 / 右方向 / PageDown / 回车推进下一项，不触发默认翻页
+    if (
+      this.revealSeq &&
+      this.revealSeq.index < this.revealSeq.nodeIds.length &&
+      (event.key === ' ' || event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === 'Enter')
+    ) {
+      event.preventDefault();
+      this.advanceReveal();
+      return;
     }
 
     // 游戏化：配置了非 R 的单字符重开结算快捷键时，优先在快捷键分派前匹配
@@ -3089,10 +5016,26 @@ export class PresentationPlayer {
     this.destroyed = true;
     this.pageGeneration += 1;
     this.clearAutoAdvance();
+    // 清理渐进揭示、蒙层、段末小结浮层与检查点状态
+    this.clearRevealSequence();
+    this.clearRevealMasks();
+    this.closeSectionSummary();
+    this.clearCheckpoints();
+    this.hideGateHint();
     // 关闭演讲者窗口并清理标注、减少动效监听、空白屏与预览缓存
     this.hidePresenterHint();
     this.presenter?.destroy();
     this.presenter = null;
+    this.hostDock?.destroy();
+    this.hostDock = null;
+    this.teamBoard?.destroy();
+    this.teamBoard = null;
+    this.hostPaused = false;
+    this.persistSession();
+    this.resumeBanner?.remove();
+    this.resumeBanner = null;
+    this.reviewScheduler = null;
+    this.sessionStore = null;
     this.annotations?.destroy();
     this.annotations = null;
     this.unwatchReducedMotion?.();
@@ -3218,14 +5161,8 @@ export class PresentationPlayer {
       } catch {
         // 忽略 ticker 停止异常
       }
-      try {
-        // 先清空全局纹理池，避免渲染器销毁时触发废弃滤镜系统响应 evict 而中断释放
-        TexturePool.clear(true);
-        app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true, context: true });
-      } catch {
-        // 忽略应用销毁异常
-      }
-      releaseSharedPixiPools();
+      // 先清空全局纹理池再销毁应用，最后清理共享对象池
+      disposePixiApplication(app);
     }
     try {
       this.ui?.root?.remove();

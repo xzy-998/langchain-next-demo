@@ -777,7 +777,10 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     pressIndex = null;
     activePointerId = null;
     const correct = statusByOrder.every((status) => status === 'correct');
-    question.submit(correct);
+    // 分量判定：逐位对错与部分分（仅 behavior.partialCredit 开启时随上报写入）
+    const parts = statusByOrder.map((status) => status === 'correct');
+    const partialScore = parts.length > 0 ? parts.filter(Boolean).length / parts.length : 0;
+    question.submitDetailed(correct, parts, partialScore);
   };
 
   /** 请求下一级提示 */
@@ -951,10 +954,11 @@ export function createSortableView(node: SortableNode, ctx: SceneBuildContext): 
     };
     /** 推进限时倒计时（配置了 timeLimitSec 时生效） */
     view.tick = (dtMs: number): void => {
-      if (question.behavior.timeLimitSec > 0) question.tick(dtMs);
+      // 提示冷却倒计时始终推进；思考窗 / 限时倒计时按需推进（思考窗结束由 onChange 通知视图解锁）
+      question.tick(dtMs);
     };
-    /** 限时计时中需要逐帧推进倒计时 */
-    view.isBusy = () => question.behavior.timeLimitSec > 0 && question.isTiming();
+    /** 提示冷却、思考窗或限时计时中需要逐帧推进 */
+    view.isBusy = () => question.isHintCooling() || question.isThinking() || (question.behavior.timeLimitSec > 0 && question.isTiming());
     view.onEnter = resetFull;
     view.onLeave = () => {
       detachWindowListeners();

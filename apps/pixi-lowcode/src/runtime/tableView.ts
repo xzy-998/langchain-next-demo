@@ -4,6 +4,8 @@
 
 import { Container, Graphics, Text } from 'pixi.js';
 import type { TableNode } from '@/shared/types';
+import type { ComposedNodeState } from '@/shared/animation';
+import { resolveTableNode } from '@/shared/expressionBindings';
 import { createText } from './draw';
 import { createBlockShadow, createShell } from './viewUtils';
 import type { NodeView, SceneBuildContext } from './types';
@@ -56,7 +58,19 @@ export function createTableView(node: TableNode, ctx: SceneBuildContext): NodeVi
   const graphics = new Graphics();
   wrap.addChild(graphics);
 
-  const columns = node.columns.length > 0 ? node.columns : ['列 1'];
+  // 运行时读取变量表并解析表格文本：首帧即按变量渲染，变量变化后 refresh 重排单元格
+  const readVars = (): Record<string, string> | null => {
+    if (ctx.editorMode || typeof ctx.hooks?.getVariables !== 'function') return null;
+    try {
+      return ctx.hooks.getVariables() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const initialVars = readVars();
+  const initialColumns = initialVars ? resolveTableNode(node, initialVars).columns : node.columns;
+  const initialRows = initialVars ? resolveTableNode(node, initialVars).rows : node.rows;
+  const columns = initialColumns.length > 0 ? initialColumns : ['列 1'];
   const weights = columns.map((_, index) => {
     const weight = node.columnWeights?.[index];
     return typeof weight === 'number' && Number.isFinite(weight) && weight > 0 ? weight : 1;
@@ -71,7 +85,7 @@ export function createTableView(node: TableNode, ctx: SceneBuildContext): NodeVi
   }
 
   const headerHeight = Math.min(style.headerHeight, Math.max(24, H * 0.4));
-  const rowCount = node.rows.length;
+  const rowCount = initialRows.length;
   const availableRowsHeight = Math.max(0, H - headerHeight);
   const rowHeight = rowCount > 0 ? Math.max(26, Math.min(style.rowHeight > 0 ? availableRowsHeight / rowCount : availableRowsHeight / rowCount, availableRowsHeight / rowCount)) : style.rowHeight;
 
@@ -141,11 +155,12 @@ export function createTableView(node: TableNode, ctx: SceneBuildContext): NodeVi
     headerTexts.push(text);
   }
 
-  // 数据行
+  // 数据行：记录每个单元格的文字对象与位置，供变量刷新时原地更新
+  const cellEntries: { text: Text; rowIndex: number; colIndex: number; rowY: number }[] = [];
   for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
     const rowY = headerHeight + rowIndex * rowHeight;
     if (rowY >= H) break;
-    const row = node.rows[rowIndex] ?? [];
+    const row = initialRows[rowIndex] ?? [];
     for (let colIndex = 0; colIndex < columns.length; colIndex += 1) {
       const text = createText(' ', {
         color: style.textColor,
@@ -155,8 +170,28 @@ export function createTableView(node: TableNode, ctx: SceneBuildContext): NodeVi
       });
       placeCell(text, row[colIndex] ?? '', colIndex, rowY, rowHeight, style.textColor, style.align);
       wrap.addChild(text);
+      cellEntries.push({ text, rowIndex, colIndex, rowY });
     }
   }
+
+  // 变量刷新：重新解析表头与单元格文本，文本未变化时跳过重排
+  let lastSignature = JSON.stringify([columns, initialRows]);
+  view.refresh = () => {
+    const vars = readVars();
+    if (!vars) return;
+    const resolved = resolveTableNode(node, vars);
+    const nextColumns = resolved.columns.length > 0 ? resolved.columns : ['列 1'];
+    const signature = JSON.stringify([nextColumns, resolved.rows]);
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    for (let colIndex = 0; colIndex < headerTexts.length; colIndex += 1) {
+      placeCell(headerTexts[colIndex], nextColumns[colIndex] ?? '', colIndex, 0, headerHeight, style.headerColor, style.align);
+    }
+    for (const entry of cellEntries) {
+      const row = resolved.rows[entry.rowIndex] ?? [];
+      placeCell(entry.text, row[entry.colIndex] ?? '', entry.colIndex, entry.rowY, rowHeight, style.textColor, style.align);
+    }
+  };
 
   return view;
 }

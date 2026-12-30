@@ -14,6 +14,8 @@ export interface ResultsCallbacks {
   onNextPage: () => void;
   onClose: () => void;
   announce: (text: string) => void;
+  /** 点击错题项：跳回原题所在页面重新作答（未完成题再次作答仍计分） */
+  onWrongJump?: (nodeId: string) => void;
 }
 
 export interface ResultsOverlayDeps {
@@ -24,8 +26,8 @@ export interface ResultsOverlayDeps {
   celebrateOnce: () => boolean;
   /** 经验滚动参数（缺省按 0.8 秒线性） */
   xpSettings?: GameSettings['xp'];
-  /** 错题回顾的题目标题描述 */
-  describeWrong?: (nodeId: string) => { title: string; answer: string } | null;
+  /** 错题回顾的题目标题描述（含错因标签与解析） */
+  describeWrong?: (nodeId: string) => { title: string; answer: string; cause?: string; explanation?: string } | null;
   /** 徽章名称与说明描述 */
   describeBadge?: (badgeId: string) => { name: string; description: string } | null;
 }
@@ -242,12 +244,18 @@ export class ResultsOverlay {
       stats.push(`<div class="plc-results-stat"><span class="plc-stat-num">${summary.score}</span><span class="plc-stat-label">得分</span></div>`);
     }
     let wrongHtml = '';
+    const canJump = typeof this.deps.callbacks.onWrongJump === 'function';
     if (settings.showWrongList) {
       const items = summary.wrongNodeIds.map((nodeId, index) => {
         const info = this.deps.describeWrong?.(nodeId);
         const title = info?.title || `第 ${index + 1} 题`;
+        const cause = info?.cause ? `<span class="plc-wrong-cause">错因：${escapeHtml(info.cause)}</span>` : '';
         const answer = info?.answer ? `<span class="plc-wrong-answer">正确答案：${escapeHtml(info.answer)}</span>` : '';
-        return `<li class="plc-results-wrong-item"><span class="plc-wrong-title">${escapeHtml(title)}</span>${answer}</li>`;
+        const explanation = info?.explanation ? `<span class="plc-wrong-explanation">${escapeHtml(info.explanation)}</span>` : '';
+        const inner = `<span class="plc-wrong-title">${escapeHtml(title)}</span>${cause}${answer}${explanation}`;
+        // 错题项为可点击按钮：跳回原页重新作答（无回调时保持静态展示）
+        if (!canJump) return `<li class="plc-results-wrong-item">${inner}</li>`;
+        return `<li class="plc-results-wrong-item plc-results-wrong-jumpable"><button type="button" class="plc-wrong-jump" data-node-id="${escapeHtml(nodeId)}" aria-label="回到原题：${escapeHtml(title)}">${inner}<span class="plc-wrong-jump-hint">回到原题 ›</span></button></li>`;
       });
       if (items.length === 0) {
         wrongHtml = '<div class="plc-results-wrong-empty">全部首次答对，没有错题。</div>';
@@ -266,6 +274,14 @@ export class ResultsOverlay {
       const list = this.reportEl.querySelector('.plc-results-wrong');
       const expanded = list?.classList.toggle('plc-results-wrong-expanded') ?? false;
       moreBtn.textContent = expanded ? '收起错题' : `展开全部 ${summary.wrongNodeIds.length} 题`;
+    });
+    // 错题项点击回跳：停止冒泡避免触发遮罩跳过
+    this.reportEl.querySelectorAll<HTMLButtonElement>('.plc-wrong-jump').forEach((btn) => {
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const nodeId = btn.dataset.nodeId;
+        if (nodeId) this.deps.callbacks.onWrongJump?.(nodeId);
+      });
     });
 
     // ② 星级与徽章

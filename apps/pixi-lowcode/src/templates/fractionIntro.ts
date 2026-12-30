@@ -10,7 +10,7 @@
  * 07 生活中的分数：月饼热点、食物 / 时间 / 测量标签页、填空小测与计时器；
  * 08 闯关练习：两道选择题、填空、连线配对、90 秒倒计时与条件结果反馈；
  * 09 互动演示台：圆形 / 长方形 / 条形模具切换、滑块、判断按钮、提示音与重置；
- * 10 第 5 章 · 分数游乐场：章节过场、打地鼠算术（两关）、披萨等分工坊、三把锁闯关、分数排队赛；
+ * 10 第 5 章 · 分数游乐场：章节过场、打地鼠算术（两关）、披萨等分工坊、三把锁闯关、分数排队赛（分类）；
  * 11–15 玩法页：打地鼠计数、切片涂色计数、闯关解锁与排序计时；
  * 16 第 6 章 · 分数实验站：章节过场与实验任务入口；
  * 17–22 练习页：翻牌比大小、同分母加减填空、分数图形连线、滑块探究、生活三站小测、分数与整体；
@@ -3918,7 +3918,7 @@ function buildLabPage(): Page {
   );
 
   const prev = navPrev('frac-lab-prev');
-  const next = navNext('frac-lab-next', '课堂小结', 1600, 200, [act.goto('frac-summary')]);
+  const next = navNext('frac-lab-next', '进入分数游乐场', 1540, 260, [act.goto('frac-ext-ch5')]);
   const hint = footerHint('frac-lab-footer-hint', '点形状按钮切换模具、拖滑块改变份数；双击按钮听提示音，点击空白处收起所有提示');
 
   add(p, kick, num, title, lead, labStage, controlCard, resetLabBtn, resetNote, tipsCard, prev, next, hint);
@@ -3939,7 +3939,7 @@ function buildLabPage(): Page {
   ]);
   interact(p, 'keyDown', [act.fullscreen(false)], { key: 'f' });
   interact(p, 'keyDown', [act.resetPage()], { key: 'r' });
-  interact(p, 'keyDown', [act.goto('frac-summary')], { key: 'Enter' });
+  interact(p, 'keyDown', [act.goto('frac-ext-ch5')], { key: 'Enter' });
   interact(p, 'backgroundClick', [
     act.hide('frac-lab-help', 'fade'),
     act.hide('frac-lab-welcome', 'fade'),
@@ -3975,8 +3975,8 @@ function buildLabPage(): Page {
     question: '把同一个整体分别平均分成 4 份和平均分成 10 份，哪一份更大？换成不同形状会改变答案吗？',
     answer: '平均分成 4 份的每份更大，因为分的份数少。换成圆形、长方形或条形都不会改变答案，只要整体同样大、平均分，结论就一样。',
     operation:
-      '点击「圆形」「长方形」「条形」按钮切换模具并累加操作次数；把鼠标停在按钮上查看提示，双击按钮播放提示音，按住按钮看回弹；拖动滑块改变份数，点击「判断几分之一」查看分支提示；点击「播放提示音」「停止声音」试听与停止音效；点击「显示 / 隐藏演示提示」或按 R 重置；点击空白处收起提示；点击「重置演示台」或按 R 键恢复初始状态。',
-    transition: '玩得开心吗？最后我们一起来回顾今天学到的分数知识，并挑一份适合自己的作业。',
+      '点击「圆形」「长方形」「条形」按钮切换模具并累加操作次数；把鼠标停在按钮上查看提示，双击按钮播放提示音，按住按钮看回弹；拖动滑块改变份数，点击「判断几分之一」查看分支提示；点击「播放提示音」「停止声音」试听与停止音效；点击「显示 / 隐藏演示提示」或按 R 重置；点击空白处收起提示；点击「重置演示台」或按 R 键恢复初始状态；点击「进入分数游乐场」进入第 5 章拓展关卡。',
+    transition: '演示台玩明白了，接下来走进第 5 章「分数游乐场」，用四个小游戏练一练平均分和分子分母。',
   });
   return p;
 }
@@ -4482,7 +4482,7 @@ function buildExtCh5Page(): Page {
       { id: 'ext10-step1', title: '打地鼠算术', desc: '先算同分母加减，得数的分子是几就敲几只（第 11～12 页）', icon: 'zap' },
       { id: 'ext10-step2', title: '披萨等分工坊', desc: '在 8 块披萨里按订单涂出 5 块（第 13 页）', icon: 'shapes' },
       { id: 'ext10-step3', title: '三把锁闯关', desc: '答对三把锁上的问题，打开宝箱（第 14 页）', icon: 'lock' },
-      { id: 'ext10-step4', title: '分数排队赛', desc: '把分子都是 1 的分数从小到大排好队（第 15 页）', icon: 'list' },
+      { id: 'ext10-step4', title: '分数排队赛', desc: '和 1/4 比一比，把分子都是 1 的分数分进三队（第 15 页）', icon: 'list' },
     ],
     style: {
       accent: C.tealDeep,
@@ -4507,7 +4507,7 @@ function buildExtCh5Page(): Page {
       t({ id: 'ext10-mission-title', name: '本章目标标题', x: 80, y: 14, width: 560, height: 48, text: '本章通关小目标', style: { fontSize: 26, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
       t({ id: 'ext10-goal1', name: '目标 1', x: 40, y: 84, width: 510, height: 108, text: '① 会算同分母分数加减，得数的分子是几就敲几只地鼠。', background: { type: 'solid', color: C.orangePale }, radius: 18, padding: 12, style: { fontSize: 21, fontWeight: 700, color: '#8A4A0A', valign: 'middle', wrap: true, lineHeight: 1.45 } }),
       t({ id: 'ext10-goal2', name: '目标 2', x: 580, y: 84, width: 510, height: 108, text: '② 能按订单在 8 块披萨里涂出 5 块，说出 5/8 的意思。', background: { type: 'solid', color: C.tealPale }, radius: 18, padding: 12, style: { fontSize: 21, fontWeight: 700, color: C.tealDeep, valign: 'middle', wrap: true, lineHeight: 1.45 } }),
-      t({ id: 'ext10-goal3', name: '目标 3', x: 1120, y: 84, width: 510, height: 108, text: '③ 会把 1/2、1/3、1/4、1/6、1/8 从小到大排好队。', background: { type: 'solid', color: C.berryPale }, radius: 18, padding: 12, style: { fontSize: 21, fontWeight: 700, color: C.berryDeep, valign: 'middle', wrap: true, lineHeight: 1.45 } }),
+      t({ id: 'ext10-goal3', name: '目标 3', x: 1120, y: 84, width: 510, height: 108, text: '③ 会以 1/4 为标准，把 1/2、1/3、1/4、1/6、1/8 分进三队。', background: { type: 'solid', color: C.berryPale }, radius: 18, padding: 12, style: { fontSize: 21, fontWeight: 700, color: C.berryDeep, valign: 'middle', wrap: true, lineHeight: 1.45 } }),
     ],
     { id: 'ext10-mission', name: '本章目标卡片', x: 120, y: 700, width: 1680, height: 222 },
   );
@@ -4552,13 +4552,13 @@ function buildExtCh5Page(): Page {
   richNotes(p, {
     minutes: 2,
     script:
-      '欢迎来到第 5 章「分数游乐场」！进入游戏之前，先看清本章的四站路线：第一站打地鼠算术，先用同分母分数加减法算出得数，得数的分子是几，就敲几只地鼠；第二站披萨等分工坊，披萨已经平均分成 8 块，要按订单涂出 5 块；第三站三把锁闯关，答对三把锁上的问题才能打开宝箱；第四站分数排队赛，把分子都是 1 的分数从小到大排好队。请同学们先点击右侧路线上的任意一站看看，再点「进入第一关，开玩！」出发。',
+      '欢迎来到第 5 章「分数游乐场」！进入游戏之前，先看清本章的四站路线：第一站打地鼠算术，先用同分母分数加减法算出得数，得数的分子是几，就敲几只地鼠；第二站披萨等分工坊，披萨已经平均分成 8 块，要按订单涂出 5 块；第三站三把锁闯关，答对三把锁上的问题才能打开宝箱；第四站分数排队赛，以 1/4 为标准把分子都是 1 的分数分进三队：小于 1/4、等于 1/4、大于 1/4。请同学们先点击右侧路线上的任意一站看看，再点「进入第一关，开玩！」出发。',
     goal: '用游戏化路线明确第 5 章四站玩法与通关目标，激发参与兴趣，复习同分母分数加减、几分之几、平均分与分数比大小。',
     points: [
       '第 5 章四站：打地鼠算术、披萨等分工坊、三把锁闯关、分数排队赛。',
       '打地鼠算术要用同分母分数加减法：分母不变，只把分子相加减。',
       '披萨平均分成 8 块，涂 5 块就是 5/8；三把锁闯关考「平均分」与分子分母。',
-      '分数排队赛比较分子相同的分数：分母越大，每份越小，分数越小。',
+      '分数排队赛比较分子相同的分数：分母越大，每份越小；以 1/4 为标准把分数分进小于、等于、大于三队。',
     ],
     question: '这四站游戏里，哪些地方会用到「平均分」？',
     answer:
@@ -5593,29 +5593,31 @@ function buildExtUnlockPage(): Page {
     answer: '只有平均分成 4 份，每一份才一样大，每份才是它的 1/4；如果 4 份大小不一样，就不能用 1/4 表示其中的一份。',
     operation:
       '在每张锁卡片上点击「对」或「错」查看反馈（答对会显示已解锁图标并写入变量）；三把锁都答对后，点击「三锁齐开 · 开宝箱」弹出成功卡并放彩带；点击「重新开始」或按 R 键清空所有选择；点击宝箱右上角「提示」光点可看三把锁的考点；按 F 键全屏。',
-    transition: '宝箱打开了！最后一站「分数排队赛」，请把 1/2、1/3、1/4、1/6、1/8 从小到大排好队。',
+    transition: '宝箱打开了！最后一站「分数排队赛」，请以 1/4 为标准，把 1/2、1/3、1/4、1/6、1/8 分进小于、等于、大于 1/4 三队。',
   });
   return p;
 }
 
-// ---------------------------------------------------------------- 15 分数排队赛（拖拽排序 + 计时）
+// ---------------------------------------------------------------- 15 分数排队赛（拖拽分类 + 计时）
 function buildExtSortPage(): Page {
   const p = page('frac-ext-sort', '分数排队赛', { type: 'gradient', color: '#FFF9EE', color2: '#FFE7C3', angle: 150 });
 
   const kick = pageKicker('ext15-kicker', '第 5 章 · 分数排队赛', C.berryDeep);
   const num = pageNum('ext15-num', '15 / 30');
-  const title = pageTitle('ext15-title', '分数排队赛：把 1/2、1/3、1/4、1/6、1/8 排好队');
-  const lead = pageLead('ext15-lead', '这些分数的分子都是 1。同样大的整体，平均分的份数越多，每份越小。请把 5 个分数从小到大排好队，再点「检查排序」看看对不对！');
+  const title = pageTitle('ext15-title', '分数排队赛：和 1/4 比一比，分数分三队');
+  const lead = pageLead('ext15-lead', '这些分数的分子都是 1。同样大的整体，平均分的份数越多，每份越小。请把 5 个分数分进「小于 1/4」「等于 1/4」「大于 1/4」三个框，看看谁该站哪一队！');
 
-  // 左侧：拖拽排序
+  // 左侧：拖拽分类（和 1/4 比大小）
   const sortNode = sortable({
     id: 'ext15-sort',
-    name: '分数从小到大拖拽排序',
+    name: '分数与 1/4 比较拖拽分类',
     x: 120,
     y: 210,
     width: 860,
     height: 560,
-    prompt: '拖拽排序：把下面五个分数从小到大排好队',
+    mode: 'classify',
+    instantCheck: true,
+    prompt: '拖拽分类：把分数放进对应分类框（和 1/4 比一比）',
     items: [
       { id: 'ext15-i1', text: '1/2' },
       { id: 'ext15-i2', text: '1/3' },
@@ -5623,13 +5625,16 @@ function buildExtSortPage(): Page {
       { id: 'ext15-i4', text: '1/6' },
       { id: 'ext15-i5', text: '1/8' },
     ],
-    correctOrder: ['ext15-i5', 'ext15-i4', 'ext15-i3', 'ext15-i2', 'ext15-i1'],
-    orientation: 'vertical',
+    categories: [
+      { id: 'ext15-cat-lt', label: '小于 1/4', accepts: ['ext15-i4', 'ext15-i5'], color: C.teal },
+      { id: 'ext15-cat-eq', label: '等于 1/4', accepts: ['ext15-i3'], color: C.orangeDeep },
+      { id: 'ext15-cat-gt', label: '大于 1/4', accepts: ['ext15-i1', 'ext15-i2'], color: C.berry },
+    ],
     shuffle: true,
     variableName: 'frac_ext_sort',
-    explanation: '分子都是 1，分母越大，平均分成的份数越多，每份越小：1/8 < 1/6 < 1/4 < 1/3 < 1/2。',
-    correctText: '排队正确！分母越大，每份越小，分数越小。',
-    wrongText: '再想想：分子都是 1 时，比一比每份的大小。',
+    explanation: '分子都是 1 时，分母越大分数越小：1/8、1/6 的分母大于 4，都小于 1/4；1/4 等于 1/4；1/3、1/2 的分母小于 4，都大于 1/4。',
+    correctText: '分队正确！分母比 4 大就小于 1/4，分母比 4 小就大于 1/4。',
+    wrongText: '再想想：分子都是 1，分母比 4 大还是小？分母越大，分数反而越小。',
     style: {
       promptColor: C.ink,
       itemBg: '#FFF8EA',
@@ -5650,7 +5655,7 @@ function buildExtSortPage(): Page {
   const clockIcon = icon({ id: 'ext15-clock-icon', name: '计时图标', x: 24, y: 18, width: 44, height: 44, icon: 'clock', color: C.orangeDeep, strokeWidth: 2, background: { type: 'solid', color: C.orangePale }, radius: 12 });
   const timerNode = timer({
     id: 'ext15-timer-node',
-    name: '60 秒排队挑战倒计时',
+    name: '60 秒站队挑战倒计时',
     x: 396,
     y: 44,
     width: 320,
@@ -5667,11 +5672,11 @@ function buildExtSortPage(): Page {
     [
       panelBg('ext15-timer-bg', '计时挑战底板', 740, 180, 28),
       clockIcon,
-      t({ id: 'ext15-timer-title', name: '计时挑战标题', x: 80, y: 16, width: 300, height: 46, text: '60 秒排队挑战', style: { fontSize: 25, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
-      t({ id: 'ext15-timer-note', name: '计时挑战说明', x: 24, y: 72, width: 340, height: 84, text: '点计时器上的「开始」，60 秒内把 5 个分数排好队，再点「检查排序」。', style: { fontSize: 19, fontWeight: 500, color: C.body, lineHeight: 1.5, valign: 'middle', wrap: true } }),
+      t({ id: 'ext15-timer-title', name: '计时挑战标题', x: 80, y: 16, width: 300, height: 46, text: '60 秒站队挑战', style: { fontSize: 25, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ id: 'ext15-timer-note', name: '计时挑战说明', x: 24, y: 72, width: 340, height: 84, text: '点计时器上的「开始」，60 秒内把 5 个分数放进正确的分类框。', style: { fontSize: 19, fontWeight: 500, color: C.body, lineHeight: 1.5, valign: 'middle', wrap: true } }),
       timerNode,
     ],
-    { id: 'ext15-timer', name: '60 秒排队挑战卡', x: 1020, y: 210, width: 740, height: 180 },
+    { id: 'ext15-timer', name: '60 秒站队挑战卡', x: 1020, y: 210, width: 740, height: 180 },
   );
 
   // 右中：翻转卡
@@ -5687,18 +5692,18 @@ function buildExtSortPage(): Page {
     bodySize: 18,
     hint: '点击翻面',
     shadow: cardShadow,
-    front: { title: '1/8 为什么最小？', body: '分子都是 1，比一比每份的大小。\n先自己说一说，再点击翻面。', background: '#FFFFFF', color: C.ink, accent: C.berry },
-    back: { title: '分母越大，每份越小', body: '同样大的整体，平均分成 8 份的\n每份比分成 6 份的更小，\n所以 1/8 < 1/6。', background: C.berryDeep, color: '#FFFFFF', accent: '#FFE39B' },
+    front: { title: '1/8 为什么小于 1/4？', body: '分子都是 1，比一比每份的大小。\n先自己说一说，再点击翻面。', background: '#FFFFFF', color: C.ink, accent: C.berry },
+    back: { title: '分母越大，每份越小', body: '同样大的整体，平均分成 8 份的\n每份比分成 4 份的更小，\n所以 1/8 < 1/4。', background: C.berryDeep, color: '#FFFFFF', accent: '#FFE39B' },
   });
   animate(flipCard, 'hoverLift');
   interact(flipCard, 'click', [act.audio('frac-audio-click', false)]);
 
-  // 右下：排队小窍门卡
+  // 右下：站队小窍门卡
   const tipCard = group(
     [
       panelBg('ext15-tip-bg', '排队小窍门底板', 360, 240, 24, C.paper, '#BFE7DA'),
       icon({ id: 'ext15-tip-icon', name: '小窍门图标', x: 20, y: 14, width: 40, height: 40, icon: 'lightbulb', color: C.tealDeep, strokeWidth: 2, background: { type: 'solid', color: C.tealPale }, radius: 12 }),
-      t({ id: 'ext15-tip-title', name: '小窍门标题', x: 70, y: 12, width: 180, height: 44, text: '排队小窍门', style: { fontSize: 23, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
+      t({ id: 'ext15-tip-title', name: '小窍门标题', x: 70, y: 12, width: 180, height: 44, text: '站队小窍门', style: { fontSize: 23, fontWeight: 800, color: C.ink, valign: 'middle', wrap: false, lineHeight: 1.3 } }),
       t({
         id: 'ext15-tip-body',
         name: '小窍门要点',
@@ -5706,7 +5711,7 @@ function buildExtSortPage(): Page {
         y: 62,
         width: 320,
         height: 150,
-        text: '① 分子都是 1，看分母；\n② 分母越大，每份越小；\n③ 每份小的排前面。',
+        text: '① 分子都是 1，看分母；\n② 分母越大，每份越小；\n③ 分母比 4 大，分数小于 1/4；\n   分母比 4 小，分数大于 1/4。',
         style: { fontSize: 19, fontWeight: 600, color: C.body, lineHeight: 1.7, valign: 'middle', wrap: true },
       }),
       hotspot({
@@ -5717,7 +5722,7 @@ function buildExtSortPage(): Page {
         width: 44,
         height: 44,
         label: '口诀',
-        tip: '分子相同的分数：分母越大，每份越小，分数越小；分母越小，每份越大，分数越大。例如 1/8 < 1/6 < 1/4 < 1/3 < 1/2。',
+        tip: '分子相同的分数：分母越大，分数越小。和 1/4 比较时，分母大于 4 的分数小于 1/4，分母小于 4 的分数大于 1/4；分母等于 4 就等于 1/4。',
         color: C.teal,
         labelColor: C.ink,
         labelPosition: 'left',
@@ -5725,10 +5730,10 @@ function buildExtSortPage(): Page {
         tipWidth: 320,
       }),
     ],
-    { id: 'ext15-tip', name: '排队小窍门卡片', x: 1400, y: 410, width: 360, height: 240 },
+    { id: 'ext15-tip', name: '站队小窍门卡片', x: 1400, y: 410, width: 360, height: 240 },
   );
 
-  const foot = extFooter('ext15', '翻牌比大小', 'frac-ext-flip', '拖拽或点击排序后点「检查排序」；也可以点计时器开始 60 秒挑战；右下方还可翻卡和看点口诀', 700);
+  const foot = extFooter('ext15', '下一站：分数实验站', 'frac-ext-ch6', '把卡片拖进对应分类框（也可先点卡片再点分类框）；也可以点计时器开始 60 秒挑战；右下方还可翻卡和看点口诀', 700);
 
   add(p, kick, num, title, lead, sortNode, timerCard, flipCard, tipCard, foot.prev, foot.next, foot.hint);
 
@@ -5749,18 +5754,18 @@ function buildExtSortPage(): Page {
   richNotes(p, {
     minutes: 2,
     script:
-      '最后一站「分数排队赛」！请同学们看这五个分数：1/2、1/3、1/4、1/6、1/8。它们的分子都是 1，那谁大谁小呢？想一想：同样大的整体，平均分成 2 份、3 份、4 份、6 份、8 份，分的份数越多，每一份就越小。所以最小的是 1/8，接着是 1/6、1/4、1/3，最大的是 1/2。请大家把下面 5 个分数拖成从小到大的顺序，再点「检查排序」。如果答对了，右边的小窍门会告诉你：分子相同，分母越大，分数越小。也可以点计时器上的开始，挑战 60 秒内完成。',
-    goal: '掌握分子相同的分数比大小的方法，能在拖拽排序与限时挑战中熟练运用，并能说出判断理由。',
+      '最后一站「分数排队赛」！请同学们看这五个分数：1/2、1/3、1/4、1/6、1/8。它们的分子都是 1，现在要和 1/4 比一比，把它们分进「小于 1/4」「等于 1/4」「大于 1/4」三个分类框。想一想：同样大的整体，平均分成 4 份得到 1/4；平均分成 8 份、6 份，份数比 4 多，每份就比 1/4 小，所以 1/8、1/6 放进「小于 1/4」；平均分成 3 份、2 份，份数比 4 少，每份比 1/4 大，所以 1/3、1/2 放进「大于 1/4」；1/4 自己放进「等于 1/4」。请大家拖动卡片或先点卡片再点分类框完成分类。如果全部分对，右边的小窍门会告诉你：分子相同，分母越大，分数越小。也可以点计时器上的开始，挑战 60 秒内完成。',
+    goal: '掌握分子相同的分数比大小的方法，能以 1/4 为标准把分数分类，并在限时挑战中熟练运用。',
     points: [
       '分子相同时，看分母：分母越大，平均分的份数越多，每份越小。',
-      '从小到大排序：1/8 < 1/6 < 1/4 < 1/3 < 1/2。',
-      '分子都是 1 时，分母越小，分数反而越大。',
-      '排序完成后要检查：是不是每一个都小于它后面的分数。',
+      '以 1/4 为标准：分母大于 4 的分数小于 1/4，分母小于 4 的分数大于 1/4。',
+      '分类结果：1/8、1/6 小于 1/4；1/4 等于 1/4；1/3、1/2 大于 1/4。',
+      '分类完成后要检查：每个框里的分数是否都符合与 1/4 的大小关系。',
     ],
     question: '为什么 1/8 比 1/6 小？你能用分月饼的例子说一说吗？',
     answer: '同样一个月饼，平均分成 8 份时每份比平均分成 6 份时更小，所以 1/8 小于 1/6。',
     operation:
-      '拖动或点击卡片调整 5 个分数的顺序，再点「检查排序」查看对错与解析；点计时器上的开始可进行 60 秒挑战；点击右边的翻转卡看「1/8 为什么最小」；点击「口诀」光点看同分子比大小规则；按 1 键回到第 5 章章节页，按 F 键全屏。',
+      '把 5 个分数拖进对应分类框，或先点卡片再点分类框完成分类，查看对错与解析；点计时器上的开始可进行 60 秒挑战；点击右边的翻转卡看「1/8 为什么小于 1/4」；点击「口诀」光点看同分子比大小规则；按 1 键回到第 5 章章节页，按 F 键全屏。',
     transition: '第 5 章「分数游乐场」四站全部玩通关啦！下一章，我们带着游乐场里的收获走进「分数实验站」，动手做更细致的探究。',
   });
   return p;
@@ -9058,7 +9063,7 @@ export function createFractionIntroTemplate(): Project {
 
   // 游戏化后处理：分数王国公平分披萨玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
-    theme: 'playful',
+    matchingDrag: true,    theme: 'playful',
     badges: [
       badge('badge-frac-fair', '公平小助手', '连续 2 题首次作答正确', 'users', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-frac-half', '平均分达人', '3 题以上首答正确率 80%', 'target', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),

@@ -117,10 +117,10 @@ test('makeProject 支持传入素材并复制数组避免外部修改', () => {
   assert.deepEqual(projectWithoutAssets.assets, []);
 });
 
-test('内置页面版式扩充至 16 套且节点不越界、首段入场为 delay', () => {
-  assert.equal(PAGE_LAYOUTS.length, 16);
+test('内置页面版式扩充至 19 套且节点不越界、首段入场为 delay', () => {
+  assert.equal(PAGE_LAYOUTS.length, 19);
   const ids = new Set(PAGE_LAYOUTS.map((item) => item.id));
-  for (const id of ['case', 'quote', 'activity', 'poll', 'speaker', 'divider', 'sources', 'discussion']) {
+  for (const id of ['case', 'quote', 'activity', 'poll', 'speaker', 'divider', 'sources', 'discussion', 'poe', 'votePair', 'exitTicket']) {
     assert.ok(ids.has(id), `缺少新版式 ${id}`);
     assert.ok(getPageLayoutMeta(id), `getPageLayoutMeta(${id}) 返回空`);
   }

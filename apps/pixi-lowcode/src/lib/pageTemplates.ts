@@ -1,11 +1,12 @@
 /**
- * 内置页面版式（16 套）：封面、议程目录、双栏对比、三步时间线、随堂测验、数据看板、课堂小结、结束页，
- * 以及图文案例、金句引用、活动任务、现场投票、讲师介绍、章节过渡、数据来源、互动讨论。
+ * 内置页面版式（19 套）：封面、议程目录、双栏对比、三步时间线、随堂测验、数据看板、课堂小结、结束页，
+ * 以及图文案例、金句引用、活动任务、现场投票、讲师介绍、章节过渡、数据来源、互动讨论、
+ * 先承诺后揭示（POE）、两轮投票（Vote–Pair–Revote）与出口条（exitTicket）。
  * 版式节点按 1920×1080 设计，再按目标画布宽高比例缩放，适配 1280×720 等不同尺寸且不超出画布。
  */
 
 import { createClipFromPreset } from '@/shared/animationPresets';
-import { createNode, createShapeNode } from '@/shared/defaults';
+import { DEFAULT_QUIZ_BEHAVIOR, createNode, createShapeNode } from '@/shared/defaults';
 import type { OverrideOf } from '@/shared/defaults';
 import { createId } from '@/shared/ids';
 import { CHART_PALETTE, SERIF_FONT } from '@/shared/palette';
@@ -125,6 +126,24 @@ export const PAGE_LAYOUTS: PageLayoutMeta[] = [
     id: 'discussion',
     name: '互动讨论',
     description: '中央讨论问题卡配正反观点双栏、讨论规则与开始按钮，适合课堂辩论',
+    category: '教学',
+  },
+  {
+    id: 'poe',
+    name: '先承诺后揭示',
+    description: '预测锁选择题 + 观察对照卡：先写下预测并提交锁定，再揭示现象对照',
+    category: '互动',
+  },
+  {
+    id: 'votePair',
+    name: '两轮投票',
+    description: '第一轮投票隐藏分布 → 讨论倒计时 → 第二轮对比双系列柱状图',
+    category: '互动',
+  },
+  {
+    id: 'exitTicket',
+    name: '出口条',
+    description: '2 道不计分小题 + 信心自评 1–3 + 课后结果卡，适合章末快速反馈',
     category: '教学',
   },
 ];
@@ -2020,6 +2039,188 @@ function buildDiscussion(frame: LayoutFrame): SceneNode[] {
   return nodes;
 }
 
+// ---------------------------------------------------------------- 先承诺后揭示（POE）
+function buildPoe(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 900, h: 76 }, '页面标题', '先预测，再观察', 54, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(frame, { x: 122, y: 150, w: 1200, h: 40 }, '页面副标题', '先写下你的预测并提交锁定，再动手验证规律', 25, '#5B6B67', { fontWeight: 400 });
+  const predictor = createNode('quizChoice', {
+    name: '预测锁选择题',
+    ...placeBox(frame, { x: 120, y: 220, w: 820, h: 500 }),
+    prefix: '先预测',
+    question: '你认为改变条件后，结果会怎样变化？',
+    options: [
+      { id: createId('opt'), text: '预测 A：写出你的第一个预测', correct: false },
+      { id: createId('opt'), text: '预测 B：写出你的第二个预测', correct: false },
+      { id: createId('opt'), text: '预测 C：写出你的第三个预测', correct: false },
+    ],
+    multi: false,
+    checkMode: 'submit',
+    explanation: '提交后预测锁定，完成观察并回到本页对照实际结果。',
+    correctText: '预测已锁定',
+    wrongText: '预测已锁定',
+    variableName: 'pred',
+    behavior: { ...DEFAULT_QUIZ_BEHAVIOR, scored: false, mode: 'predict', required: false, attempts: 1, hints: [], allowRetry: false },
+  });
+  const observeCard = makeShape(
+    frame,
+    'roundRect',
+    { x: 1000, y: 220, w: 800, h: 500 },
+    '观察对照卡',
+    { type: 'linear', color: '#1D5C54', color2: '#2B8475', angle: 120, opacity: 1 },
+    { radius: 26 },
+  );
+  const observeTitle = makeText(frame, { x: 1040, y: 250, w: 700, h: 50 }, '对照卡标题', '观察与对照', 32, '#F4B740', { fontWeight: 700 });
+  const observeBody = makeText(
+    frame,
+    { x: 1040, y: 320, w: 720, h: 340 },
+    '对照卡正文',
+    '① 写下你的预测并提交（锁定）\n② 完成左侧实验或操作，记录现象\n③ 回到本页对照：你的预测与结果一致吗？\n\n提示：可用 {{pred}} 变量在后续页面展示你的预测。',
+    25,
+    '#F7FAF8',
+    { fontWeight: 500, lineHeight: 1.8 },
+  );
+  const hint = makeText(
+    frame,
+    { x: 120, y: 760, w: 1680, h: 48 },
+    '操作提示',
+    '预测不计分、不进错题回顾：先承诺后揭示能让观察更有方向。',
+    23,
+    '#7A8A86',
+    { fontWeight: 400, valign: 'middle' },
+  );
+  const nodes: SceneNode[] = [title, subtitle, predictor, observeCard, observeTitle, observeBody, hint];
+  appendEnterAnimations(nodes, ['riseIn', 'fadeIn', 'riseIn', null, 'fadeIn', 'fadeIn', 'fadeIn']);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 两轮投票（Vote–Pair–Revote）
+function buildVotePair(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 72, w: 1000, h: 76 }, '页面标题', '两轮投票：先投、讨论、再投', 52, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(frame, { x: 122, y: 150, w: 1300, h: 40 }, '页面副标题', '第一轮独立投票（隐藏分布）→ 小组讨论 → 第二轮重新投票对比', 25, '#5B6B67', { fontWeight: 400 });
+  const poll = createNode('quizChoice', {
+    name: '两轮投票选择题',
+    ...placeBox(frame, { x: 120, y: 230, w: 1680, h: 520 }),
+    prefix: '第一轮投票',
+    question: '请选择你的观点（匿名，第一轮结果在讨论前隐藏）',
+    options: [
+      { id: createId('opt'), text: '选项 A：支持该方案', correct: false },
+      { id: createId('opt'), text: '选项 B：需要补充条件后支持', correct: false },
+      { id: createId('opt'), text: '选项 C：不支持，存在明显风险', correct: false },
+      { id: createId('opt'), text: '选项 D：暂时无法判断', correct: false },
+    ],
+    multi: false,
+    checkMode: 'submit',
+    explanation: '投票不计对错：讨论后请再投一次，对比两轮变化。',
+    correctText: '已记录你的选择',
+    wrongText: '已记录你的选择',
+    variableName: '',
+    poll: { source: 'preset', counts: [6, 4, 3, 2], anonymous: true, revealMode: 'afterSubmit', resetOnEnter: true },
+    behavior: { ...DEFAULT_QUIZ_BEHAVIOR, scored: false, required: false, attempts: 1, hints: [], allowRetry: false },
+  });
+  const ruleCard = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 790, w: 1680, h: 150 },
+    '投票规则卡',
+    { type: 'solid', color: '#F1F7F4', color2: '#F1F7F4', angle: 0, opacity: 1 },
+    { radius: 22, stroke: { color: '#D8E6E0', width: 1.5, opacity: 1 } },
+  );
+  const ruleText = makeText(
+    frame,
+    { x: 160, y: 812, w: 1600, h: 110 },
+    '投票规则说明',
+    '第一轮投完进入讨论倒计时；第二轮使用同一问题，读取第一轮票数做双系列对比。\n票数写入 poll_<前缀>_round1_<选项> 等变量，可用「两轮投票」属性配置前缀与讨论秒数。',
+    23,
+    '#3D5551',
+    { fontWeight: 500, lineHeight: 1.7, valign: 'middle' },
+  );
+  const nodes: SceneNode[] = [title, subtitle, poll, ruleCard, ruleText];
+  appendEnterAnimations(nodes, ['riseIn', 'fadeIn', 'riseIn', null, 'fadeIn']);
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 出口条（exitTicket）
+function buildExitTicket(frame: LayoutFrame): SceneNode[] {
+  const title = makeText(frame, { x: 120, y: 64, w: 900, h: 72 }, '页面标题', '出口条：30 秒回顾', 52, '#16211F', { fontWeight: 700 });
+  const subtitle = makeText(frame, { x: 122, y: 140, w: 1300, h: 40 }, '页面副标题', '完成 2 道不计分小题并选择你的信心等级，帮老师了解掌握情况', 24, '#5B6B67', { fontWeight: 400 });
+  const q1 = createNode('quizChoice', {
+    name: '出口条题 1',
+    ...placeBox(frame, { x: 120, y: 210, w: 800, h: 360 }),
+    prefix: '出口条 1',
+    question: '今天最重要的一个概念是什么？',
+    options: [
+      { id: createId('opt'), text: '选项 A：填写核心概念', correct: true },
+      { id: createId('opt'), text: '选项 B：填写易混概念', correct: false },
+      { id: createId('opt'), text: '选项 C：填写无关概念', correct: false },
+    ],
+    multi: false,
+    checkMode: 'submit',
+    explanation: '回顾今天的关键概念与适用条件。',
+    correctText: '答对了！',
+    wrongText: '再看看笔记里的概念吧。',
+    variableName: '',
+    behavior: { ...DEFAULT_QUIZ_BEHAVIOR, scored: false, required: false, attempts: 2, hints: ['想一想本节课的开场问题'] },
+  });
+  const q2 = createNode('quizChoice', {
+    name: '出口条题 2',
+    ...placeBox(frame, { x: 1000, y: 210, w: 800, h: 360 }),
+    prefix: '出口条 2',
+    question: '下面哪一步是你仍然不太确定的？',
+    options: [
+      { id: createId('opt'), text: '选项 A：写出第一步', correct: true },
+      { id: createId('opt'), text: '选项 B：写出第二步', correct: false },
+      { id: createId('opt'), text: '选项 C：写出第三步', correct: false },
+    ],
+    multi: false,
+    checkMode: 'submit',
+    explanation: '把不确定的步骤记下来，课后重点回看。',
+    correctText: '已经记录你的选择。',
+    wrongText: '已经记录你的选择。',
+    variableName: '',
+    behavior: { ...DEFAULT_QUIZ_BEHAVIOR, scored: false, required: false, attempts: 2, hints: ['回忆刚才的步骤顺序'] },
+  });
+  const confidenceLabel = makeText(frame, { x: 120, y: 610, w: 900, h: 44 }, '信心自评标题', '信心自评：今天的内容你有几分把握？', 27, '#16211F', { fontWeight: 600 });
+  const levels = [
+    { key: '1', text: '1 分 · 还需要帮助', bg: '#FFE9E2', color: '#C2452D' },
+    { key: '2', text: '2 分 · 基本理解', bg: '#FDF3D9', color: '#B7791F' },
+    { key: '3', text: '3 分 · 能讲给别人', bg: '#EAF2EF', color: '#1D5C54' },
+  ];
+  const nodes: SceneNode[] = [title, subtitle, q1, q2, confidenceLabel];
+  levels.forEach((level, index) => {
+    const x = 120 + index * 580;
+    const pill = makeShape(
+      frame,
+      'roundRect',
+      { x, y: 680, w: 520, h: 96 },
+      `信心等级 ${level.key}`,
+      { type: 'solid', color: level.bg, color2: level.bg, angle: 0, opacity: 1 },
+      { radius: 24, stroke: { color: '#DCE8E2', width: 1.5, opacity: 1 } },
+    );
+    const label = makeText(frame, { x: x + 24, y: 680, w: 472, h: 96 }, `信心等级文字 ${level.key}`, level.text, 27, level.color, { fontWeight: 700, align: 'center', valign: 'middle' });
+    nodes.push(pill, label);
+  });
+  const resultCard = makeShape(
+    frame,
+    'roundRect',
+    { x: 120, y: 812, w: 1680, h: 170 },
+    '出口条结果卡',
+    { type: 'linear', color: '#1D5C54', color2: '#2B8475', angle: 120, opacity: 1 },
+    { radius: 24 },
+  );
+  const resultText = makeText(
+    frame,
+    { x: 160, y: 832, w: 1600, h: 130 },
+    '出口条结果提示',
+    '课后行动：根据两道小题的反馈，整理一条今天最想记住的结论；\n把信心 1 分的知识点写进错题本，下一节课前用 2 分钟回看。',
+    24,
+    '#F7FAF8',
+    { fontWeight: 500, lineHeight: 1.7, valign: 'middle' },
+  );
+  nodes.push(resultCard, resultText);
+  appendEnterAnimations(nodes, ['riseIn', 'fadeIn', 'riseIn', 'riseIn', 'fadeIn', null, 'fadeIn', null, 'fadeIn', null, 'fadeIn', 'fadeIn']);
+  return nodes;
+}
+
 const LAYOUT_BUILDERS: Record<string, (frame: LayoutFrame) => SceneNode[]> = {
   cover: buildCover,
   agenda: buildAgenda,
@@ -2037,6 +2238,9 @@ const LAYOUT_BUILDERS: Record<string, (frame: LayoutFrame) => SceneNode[]> = {
   divider: buildDivider,
   sources: buildSources,
   discussion: buildDiscussion,
+  poe: buildPoe,
+  votePair: buildVotePair,
+  exitTicket: buildExitTicket,
 };
 
 /** 按版式 ID 与画布尺寸生成整套版式节点；未知 ID 返回空数组 */

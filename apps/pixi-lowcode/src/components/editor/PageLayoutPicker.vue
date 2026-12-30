@@ -56,6 +56,9 @@ const LAYOUT_ICONS: Record<string, string> = {
   divider: 'bookmark',
   sources: 'database',
   discussion: 'message',
+  poe: 'lightbulb',
+  votePair: 'thumbsUp',
+  exitTicket: 'flag',
 };
 
 /** 版式分类对应的主题色，用于色块图标与强调 */

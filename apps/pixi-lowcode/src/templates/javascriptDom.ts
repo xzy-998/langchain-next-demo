@@ -5473,6 +5473,7 @@ export function createJavascriptDomTemplate(): Project {
 
   applyTemplateGameFeel(project, {
     theme: 'tech',
+    findPages: ['js30-debug'],
     badges: [
       badge('js30-badge-select', '选择器猎手', '连续 2 题首次作答正确', 'search', { kind: 'firstTryStreak', count: 2 }),
       badge('js30-badge-retry', '排错能手', '答错后在本题重试答对', 'refresh', { kind: 'retryRecovery', count: 1 }),

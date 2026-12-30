@@ -315,7 +315,7 @@ function collectReferencedIds(page: Page): Set<string> {
       if (node.type === 'group') walkNodes(node.children);
       for (const interaction of node.interactions) {
         walkActions(interaction.actions, (action) => {
-          if ('nodeId' in action) ids.add(action.nodeId);
+          if ('nodeId' in action && typeof action.nodeId === 'string') ids.add(action.nodeId);
         });
       }
     }

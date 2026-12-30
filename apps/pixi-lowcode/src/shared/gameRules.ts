@@ -10,6 +10,8 @@ import type {
   MotionLevel,
   MotionSettings,
   ScoringSettings,
+  ScoreMode,
+  RunMode,
   StarsSettings,
   XpSettings,
 } from './types';
@@ -25,9 +27,34 @@ export function attemptScoreFactor(attempt: number, scoring: ScoringSettings): n
   return list[index];
 }
 
+/** 计分三态的置信倍率：1 分保守 0.7 倍、2 分常规 1 倍、3 分押注 1.4 倍；缺省 1 倍 */
+export function confidenceMultiplier(confidence?: number): number {
+  if (confidence === 1) return 0.7;
+  if (confidence === 2) return 1;
+  if (confidence === 3) return 1.4;
+  return 1;
+}
+
+/** 速度优先模式的时间系数：剩余时间越多倍率越高（0.6–1.0）；未限时或缺少用时返回 1 */
+export function speedFactor(timeLimitSec?: number, elapsedMs?: number): number {
+  if (!timeLimitSec || timeLimitSec <= 0) return 1;
+  if (elapsedMs === undefined || !Number.isFinite(elapsedMs)) return 1;
+  const remain = clampNum(1 - Math.max(0, elapsedMs) / (timeLimitSec * 1000), 0, 1);
+  return 0.6 + 0.4 * remain;
+}
+
+/** 信心押注答错扣分：1 分不扣，2 分扣 0.25×基础分，3 分扣 0.5×基础分（下限 0） */
+export function confidenceWrongPenalty(basePoints: number, confidence?: number): number {
+  if (!confidence || confidence <= 1) return 0;
+  const rate = confidence === 2 ? 0.25 : 0.5;
+  return Math.max(0, Math.round(Math.max(0, basePoints) * rate));
+}
+
 /**
- * 本题最终积分 = round(basePoints × 尝试阶梯/100 × 连击倍率 × 权重 × 提示扣减)，下限 0。
+ * 本题最终积分 = round(basePoints × 尝试阶梯/100 × 连击倍率 × 权重 × 提示扣减 × 计分模式倍率)，下限 0。
  * 提示扣减系数 hintPenalty 默认 0（用提示不扣分），大于 0 时按 (1 − hintPenalty × hintsUsed) 乘在阶梯之后。
+ * 计分三态（scoreMode）：accuracy 正确率（缺省，倍率 1）；speed 速度优先（按剩余时间 0.6–1.0）；
+ * confidence 信心押注（1/2/3 分对应 0.7/1/1.4，答错扣分另由 confidenceWrongPenalty 计算）。
  */
 export function questionPoints(input: {
   attempt: number;
@@ -36,6 +63,10 @@ export function questionPoints(input: {
   scoreWeight: number;
   scoring: ScoringSettings;
   behaviorHintPenalty?: number;
+  scoreMode?: ScoreMode;
+  timeLimitSec?: number;
+  elapsedMs?: number;
+  confidence?: 1 | 2 | 3;
 }): number {
   const factor = attemptScoreFactor(input.attempt, input.scoring) / 100;
   const penaltyRate = input.behaviorHintPenalty ?? input.scoring.hintPenalty;
@@ -43,7 +74,14 @@ export function questionPoints(input: {
   const penalty = Math.max(0, 1 - Math.max(0, penaltyRate) * hints);
   const weight = Math.max(0, input.scoreWeight);
   const mult = Math.max(0, input.comboMult);
-  const raw = input.scoring.basePoints * factor * mult * weight * penalty;
+  const mode = input.scoreMode ?? input.scoring.scoreMode ?? 'accuracy';
+  const modeMult =
+    mode === 'speed'
+      ? speedFactor(input.timeLimitSec, input.elapsedMs)
+      : mode === 'confidence'
+        ? confidenceMultiplier(input.confidence)
+        : 1;
+  const raw = input.scoring.basePoints * factor * mult * weight * penalty * modeMult;
   return Math.max(0, Math.round(raw));
 }
 
@@ -337,4 +375,58 @@ export function advanceCombo(
   const next = Math.max(0, prevCombo) + 1;
   const milestoneHit = combo.xpMilestones.some((item) => item.threshold === next);
   return { combo: next, milestone: milestoneHit ? next : null, multiplier: comboMultiplier(next, combo) };
+}
+
+/** 运行模式策略：控制提示可用性、解析时机、团队轮换与是否记录错题回炉 */
+export interface RunModePolicy {
+  mode: RunMode;
+  /** 是否允许点击提示按钮与自动提示 */
+  hintsEnabled: boolean;
+  /** 是否在作答后立即展示解析（测验模式延迟到结算） */
+  showExplanationsOnAnswer: boolean;
+  /** 答对后是否轮换到下一支队伍（团队模式） */
+  rotateTeams: boolean;
+  /** 是否把错题写入错题回炉队列（练习模式只给即时反馈） */
+  trackWrongReview: boolean;
+  /** 是否启用信心押注入口（confidence 计分模式配合使用） */
+  showConfidenceBet: boolean;
+}
+
+/** 由运行模式推导策略；缺省 classic 与旧项目语义完全一致 */
+export function runModePolicy(mode: RunMode | undefined): RunModePolicy {
+  switch (mode ?? 'classic') {
+    case 'paced':
+      return { mode: 'paced', hintsEnabled: true, showExplanationsOnAnswer: true, rotateTeams: false, trackWrongReview: true, showConfidenceBet: false };
+    case 'team':
+      return { mode: 'team', hintsEnabled: true, showExplanationsOnAnswer: true, rotateTeams: true, trackWrongReview: true, showConfidenceBet: false };
+    case 'test':
+      return { mode: 'test', hintsEnabled: false, showExplanationsOnAnswer: false, rotateTeams: false, trackWrongReview: true, showConfidenceBet: false };
+    case 'practice':
+      return { mode: 'practice', hintsEnabled: true, showExplanationsOnAnswer: true, rotateTeams: false, trackWrongReview: false, showConfidenceBet: false };
+    case 'classic':
+    default:
+      return { mode: 'classic', hintsEnabled: true, showExplanationsOnAnswer: true, rotateTeams: false, trackWrongReview: true, showConfidenceBet: false };
+  }
+}
+
+/** 团队轮换：下一队索引（total ≤ 1 时始终为 0） */
+export function nextTeamIndex(current: number, total: number): number {
+  if (total <= 1) return 0;
+  return (Math.max(0, current) + 1) % total;
+}
+
+/** Boss 血条扣血：按命中次数 × 每次伤害从 100 扣至 0，返回剩余血量与是否击破 */
+export function bossHpAfterHits(hits: number, perHit: number, maxHp = 100): { hp: number; defeated: boolean; defeatedNow: boolean } {
+  const safeHits = Math.max(0, Math.round(hits));
+  const damage = Math.max(0, perHit) * safeHits;
+  const hp = Math.max(0, Math.min(maxHp, maxHp - damage));
+  const defeated = hp <= 0;
+  const defeatedNow = defeated && safeHits > 0 && maxHp - Math.max(0, perHit) * (safeHits - 1) > 0;
+  return { hp, defeated, defeatedNow };
+}
+
+/** 连胜奖励卡判定：连胜达到 every 的整数倍时发放一张（every ≤ 0 表示关闭） */
+export function shouldIssueRewardCard(streak: number, every: number): boolean {
+  if (!every || every <= 0) return false;
+  return streak > 0 && streak % Math.round(every) === 0;
 }

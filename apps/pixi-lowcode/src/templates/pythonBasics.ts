@@ -12752,6 +12752,7 @@ export function createPythonBasicsTemplate(): Project {
   // 游戏化后处理：代码训练营小机的一天玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
     theme: 'tech',
+    findPages: ['py-x16'],
     badges: [
       badge('badge-py-trainee', '见习训练师', '连续 2 题首次作答正确', 'cpu', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-py-cond', '条件达人', '4 题以上首答正确率 80%', 'zap', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 4 }),

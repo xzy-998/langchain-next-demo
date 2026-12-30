@@ -2061,8 +2061,8 @@ function buildTeachingPage(): Page {
   interact(replay, 'click', [act.restart()]);
   const coverBtn = ghostBtn({ id: 'photo-teach-cover', name: '返回封面按钮', label: '返回封面', x: 500, y: 912, width: 180, height: 58, icon: 'home', iconPosition: 'left', fontSize: 22 });
   interact(coverBtn, 'click', [act.goto('bio-cover')]);
-  const cta = primaryBtn({ id: 'photo-teach-cta', name: '继续：课堂小结按钮', label: '继续：课堂小结', x: 696, y: 912, width: 360, height: 58, icon: 'arrowRight', iconPosition: 'right', fontSize: 25 });
-  interact(cta, 'click', [act.goto('bio-summary')]);
+  const cta = primaryBtn({ id: 'photo-teach-cta', name: '继续：分子探秘按钮', label: '继续：分子探秘', x: 696, y: 912, width: 360, height: 58, icon: 'arrowRight', iconPosition: 'right', fontSize: 25 });
+  interact(cta, 'click', [act.goto('photo-ch5')]);
   const toggleBtn = ghostBtn({ id: 'photo-teach-toggle', name: '作业说明切换按钮', label: '作业说明', x: 1076, y: 912, width: 200, height: 58, icon: 'info', iconPosition: 'left', fontSize: 21 });
   interact(toggleBtn, 'click', [act.toggle('photo-teach-hw-tip', 'rise')]);
   const hint = t({
@@ -2101,7 +2101,7 @@ function buildTeachingPage(): Page {
 
   richNotes(p, {
     minutes: 3,
-    script: '先带学生回顾顶部五步课堂流程：情境导入、反应拆解、过程对比、因素探究、应用检测。可以点击步骤条任意环节，右上角的“当前流程索引”会同步变化，方便老师强调每个环节对应的页面。接着说明三档分层作业：基础巩固为必做，能力提升为选做，拓展探究为挑战，同学们可以按掌握程度选择；把鼠标停在作业卡上会出现说明条，也可以点击底部「作业说明」切换显示。然后完成右侧小测：下列关于大棚增产措施的解释，正确的是——增施 CO₂ 气肥可提高暗反应速率；夜间升温会加快呼吸消耗、减少有机物积累，合理密植过密还会遮阴不通风。最后可以点「播放提示音」播放课堂铃声，双击播放答对反馈音；按 R 键重播整课，按 F 键切换全屏，或点击「返回封面」「继续：课堂小结」。',
+    script: '先带学生回顾顶部五步课堂流程：情境导入、反应拆解、过程对比、因素探究、应用检测。可以点击步骤条任意环节，右上角的“当前流程索引”会同步变化，方便老师强调每个环节对应的页面。接着说明三档分层作业：基础巩固为必做，能力提升为选做，拓展探究为挑战，同学们可以按掌握程度选择；把鼠标停在作业卡上会出现说明条，也可以点击底部「作业说明」切换显示。然后完成右侧小测：下列关于大棚增产措施的解释，正确的是——增施 CO₂ 气肥可提高暗反应速率；夜间升温会加快呼吸消耗、减少有机物积累，合理密植过密还会遮阴不通风。最后可以点「播放提示音」播放课堂铃声，双击播放答对反馈音；按 R 键重播整课，按 F 键切换全屏，或点击「返回封面」「继续：分子探秘」进入第五站拓展关卡。',
     goal: '梳理本课五步教学流程，明确三档分层作业的选做要求，并用一道小测检验农业措施与光合原理的对应关系。',
     points: [
       '课堂流程五步：情境导入 → 反应拆解 → 过程对比 → 因素探究 → 应用检测。',
@@ -2112,7 +2112,7 @@ function buildTeachingPage(): Page {
     question: '如果只能选一项作业，你会选哪一档？为什么？',
     answer: '根据自己掌握程度选择：基础薄弱先做基础巩固，把反应式和阶段联系写扎实；能读懂曲线就选能力提升；想继续探究实验设计就挑战拓展探究。',
     operation: '点击步骤条切换课堂环节，右上角动态显示流程索引；把鼠标停在作业卡上查看说明，点击底部「作业说明」可切换说明条；点击「播放提示音」或双击播放反馈音，按住可看缩放反馈；按 R 重播整课，按 F 切换全屏；点击空白处收起说明并停止音频。',
-    transition: '流程和作业都清楚了，最后用四条课堂小结收束全课。',
+    transition: '流程和作业都清楚了，接下来进入第五站「分子探秘」，用三个小挑战把微观过程玩明白。',
   });
   return p;
 }
@@ -5036,6 +5036,7 @@ function buildCrossPage(): Page {
     id: 'p28-slider-temp', name: '温度滑块', x: 24, y: 72, width: 470, height: 108,
     label: '温度', min: 0, max: 50, step: 5, value: 25, unit: ' ℃', decimals: 0,
     showValue: true, variableName: 'photo_temp', syncFromVariable: true,
+    targetMin: 10, targetMax: 35, targetLabel: '适宜温度',
     trackColor: C.track, fillColor: C.coral, thumbColor: C.marigold, textColor: C.forest, fontSize: 20,
   });
   const tempCard = group(

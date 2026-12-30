@@ -6,9 +6,11 @@
 import { computed, ref } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
 import NumberInput from '@/components/ui/NumberInput.vue';
+import SegInput from '@/components/ui/SegInput.vue';
 import TextInput from '@/components/ui/TextInput.vue';
 import ToggleInput from '@/components/ui/ToggleInput.vue';
 import { DEFAULT_QUIZ_BEHAVIOR } from '@/shared/defaults';
+import { flattenNodes } from '@/shared/animation';
 import type { QuizBehavior, SceneNode } from '@/shared/types';
 import { useEditorStore } from '@/stores/editor';
 
@@ -27,11 +29,56 @@ const behavior = computed<QuizBehavior>(() => {
 /** 提示文案列表（最多 3 条） */
 const hints = computed<string[]>(() => behavior.value.hints ?? []);
 
+/** 三级提示的默认类型映射：第 1 条思路、第 2 条步骤、第 3 条示例 */
+const DEFAULT_HINT_KINDS: ('orient' | 'step' | 'example')[] = ['orient', 'step', 'example'];
+
+/** 提示类型选项 */
+const hintKindOptions = [
+  { value: 'orient', label: '思路提示（orient）' },
+  { value: 'step', label: '步骤提示（step）' },
+  { value: 'example', label: '示例提示（example）' },
+];
+
+/** 作答模式选项 */
+const modeOptions = [
+  { value: 'knowledge', label: '判对错' },
+  { value: 'opinion', label: '观点投票' },
+  { value: 'predict', label: '先承诺后揭示' },
+];
+
+/** 揭示时机选项 */
+const revealModeOptions = [
+  { value: 'immediate', label: '即时揭示' },
+  { value: 'afterSubmit', label: '提交后揭示' },
+  { value: 'end', label: '本页完成后揭示' },
+];
+
+/** 全部页面选项（用于回看讲解页选择） */
+const pageOptions = computed(() => (store.project?.pages ?? []).map((pg, index) => ({ value: pg.id, label: `${index + 1}. ${pg.name}` })));
+
+/** 读取第 index 条提示的类型（缺省按 orient/step/example 映射） */
+function hintKindAt(index: number): 'orient' | 'step' | 'example' {
+  return behavior.value.hintKinds?.[index] ?? DEFAULT_HINT_KINDS[index] ?? 'orient';
+}
+
+/** 设置第 index 条提示的类型：写入完整 3 项映射数组以保持与提示顺序一致 */
+function setHintKind(index: number, kind: string): void {
+  patch('修改提示类型', (b) => {
+    const kinds = ([0, 1, 2] as const).map((i) => (b.hintKinds && b.hintKinds[i]) || DEFAULT_HINT_KINDS[i]);
+    kinds[index] = kind as 'orient' | 'step' | 'example';
+    b.hintKinds = kinds;
+  }, false);
+}
+
 /** 标题行摘要：尝试次数、提示条数、计分状态、限时 */
 const summary = computed(() => {
   const b = behavior.value;
   const parts = [`${b.attempts} 次尝试`, `${hints.value.length} 条提示`, b.scored ? '计分' : '练习不计分'];
   if (b.timeLimitSec > 0) parts.push(`限时 ${b.timeLimitSec} 秒`);
+  if (b.thinkSec && b.thinkSec > 0) parts.push(`思考 ${b.thinkSec} 秒`);
+  if (b.mode === 'predict') parts.push('预测锁');
+  else if (b.mode === 'opinion') parts.push('观点投票');
+  if (b.partialCredit) parts.push('分量判定');
   return parts.join(' · ');
 });
 
@@ -45,6 +92,11 @@ const behaviorFlags = computed<{ label: string; tone: 'on' | 'warn' | 'off' }[]>
   if (b.autoHintAfterWrong) flags.push({ label: '自动提示', tone: 'on' });
   if (b.revealAnswer) flags.push({ label: '揭示答案', tone: 'on' });
   if (b.timeLimitSec > 0) flags.push({ label: `限时 ${b.timeLimitSec}s`, tone: 'on' });
+  if (b.thinkSec && b.thinkSec > 0) flags.push({ label: `思考 ${b.thinkSec}s`, tone: 'on' });
+  if (b.mode === 'predict') flags.push({ label: '预测锁', tone: 'warn' });
+  if (b.mode === 'opinion') flags.push({ label: '观点投票', tone: 'warn' });
+  if (b.partialCredit) flags.push({ label: '分量判定', tone: 'on' });
+  if (b.hintCooldownMs && b.hintCooldownMs !== 3000) flags.push({ label: `冷却 ${Math.round(b.hintCooldownMs / 100) / 10}s`, tone: 'on' });
   return flags;
 });
 
@@ -133,6 +185,39 @@ function setOverride(key: 'correctText' | 'wrongText' | 'explanation', value: st
           <div class="field-label"><span>限时秒数</span><em>{{ behavior.timeLimitSec > 0 ? '开启倒计时' : '不限时' }}</em></div>
           <NumberInput :model-value="behavior.timeLimitSec" :min="0" :max="600" :step="5" suffix="秒" @update:model-value="(v) => patch('修改限时秒数', (b) => { b.timeLimitSec = Math.max(0, Math.min(600, Math.round(v))); })" />
         </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>思考窗秒数</span><em>{{ (behavior.thinkSec ?? 0) > 0 ? '先思考再作答' : '关闭' }}</em></div>
+          <NumberInput :model-value="behavior.thinkSec ?? 0" :min="0" :max="60" :step="1" suffix="秒" @update:model-value="(v) => patch('修改思考窗秒数', (b) => { b.thinkSec = Math.max(0, Math.min(60, Math.round(v))); })" />
+          <div class="field-hint">题目出现后先倒计时并置灰选项，可点「我准备好了」提前解锁；建议 5–12 秒且不超过限时。</div>
+        </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>作答模式</span></div>
+          <SegInput :model-value="behavior.mode ?? 'knowledge'" :options="modeOptions" @update:model-value="(v) => patch('修改作答模式', (b) => { b.mode = v as QuizBehavior['mode']; }, false)" />
+          <div class="field-hint">预测 / 观点模式提交即锁定并写入结果变量，不判对错、不计正确率、不进错题回顾。</div>
+        </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>揭示时机</span></div>
+          <SegInput :model-value="behavior.revealMode ?? 'immediate'" :options="revealModeOptions" @update:model-value="(v) => patch('修改揭示时机', (b) => { b.revealMode = v as QuizBehavior['revealMode']; }, false)" />
+        </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>提示冷却</span><em>{{ behavior.hintCooldownMs ?? 3000 }} ms</em></div>
+          <NumberInput :model-value="behavior.hintCooldownMs ?? 3000" :min="0" :max="30000" :step="500" suffix="ms" @update:model-value="(v) => patch('修改提示冷却', (b) => { b.hintCooldownMs = Math.max(0, Math.min(30000, Math.round(v))); })" />
+          <div class="field-hint">手动点击「提示」后的冷却时间（答错自动升级提示不受冷却限制）。</div>
+        </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>回看讲解页</span></div>
+          <SelectInput :model-value="behavior.reviewPageId ?? ''" :options="[{ value: '', label: '不提供回看入口' }, ...pageOptions]" @update:model-value="(v: string | number) => patch('修改回看讲解页', (b) => { const id = String(v); if (id) b.reviewPageId = id; else delete b.reviewPageId; }, false)" />
+          <div class="field-hint">答错或揭示后显示「回看第 X 页」入口，点击跳转到该讲解页。</div>
+        </div>
+        <div class="field insp-row-space">
+          <div class="field-label"><span>错因标签</span></div>
+          <TextInput :model-value="behavior.wrongCauseTag ?? ''" placeholder="如 概念混淆 / 单位换算" :maxlength="16" @update:model-value="(v) => patch('修改错因标签', (b) => { const tag = v.trim(); if (tag) b.wrongCauseTag = tag; else delete b.wrongCauseTag; })" />
+          <div class="field-hint">写入错题回顾，用于按错因归类复盘。</div>
+        </div>
+        <div class="toggle-row insp-row-space">
+          <span>分量判定（按空 / 选项 / 步骤给部分分）</span>
+          <ToggleInput :model-value="behavior.partialCredit ?? false" label="切换分量判定" @update:model-value="(v) => patch('切换分量判定', (b) => { if (v) b.partialCredit = true; else delete b.partialCredit; }, false)" />
+        </div>
         <div class="toggle-row insp-row-space">
           <span>计分（关闭后为练习/投票题）</span>
           <ToggleInput :model-value="behavior.scored" label="切换计分" @update:model-value="(v) => patch('切换计分', (b) => { b.scored = v; }, false)" />
@@ -176,6 +261,12 @@ function setOverride(key: 'correctText' | 'wrongText' | 'explanation', value: st
             :maxlength="60"
             @update:model-value="(v) => setHint(index, v)"
           />
+          <div class="hint-kind-row">
+            <span>提示类型</span>
+            <div class="hint-kind-select">
+              <SelectInput :model-value="hintKindAt(index)" :options="hintKindOptions" @update:model-value="(v: string | number) => setHintKind(index, String(v))" />
+            </div>
+          </div>
         </div>
 
         <!-- 文案覆盖 -->
@@ -369,5 +460,17 @@ function setOverride(key: 'correctText' | 'wrongText' | 'explanation', value: st
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+.hint-kind-row {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.hint-kind-select {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
 }
 </style>

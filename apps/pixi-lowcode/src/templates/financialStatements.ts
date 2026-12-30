@@ -6,7 +6,7 @@
  * 米白账纸承托内容；衬线大标题与数字、细金线账簿格、印章圆环与「结论—证据—建议」的汇报语气。
  * 页面结构（6 个章节、30 页）：
  *   01 封面 → 02 学习目标（第 01 章）→ 03 财报全景 → 04 勾稽关系 → 05 会计恒等式实验室
- *   → 06 第 02 章 利润表 → 07 利润阶梯闯关 → 08 毛利与净利率测算 → 09 利润表归类与排序
+ *   → 06 第 02 章 利润表 → 07 利润阶梯闯关 → 08 毛利与净利率测算 → 09 利润表科目归类与分层
  *   → 10 第 03 章 资产负债表 → 11 资产负债表快照 → 12 资产与负债归类 → 13 流动比率实验室 → 14 财务术语记忆翻牌
  *   → 15 第 04 章 现金流量表 → 16 三类现金流 → 17 现金流归类 → 18 情景决策 → 19 现金流限时抢答
  *   → 20 第 05 章 财务指标 → 21 指标仪表盘 → 22 杜邦分析 → 23 比率快问快答 → 24 打地鼠算术
@@ -1540,7 +1540,7 @@ function buildChapter2Page(): Page {
   const tasks = [
     { iconName: 'chartLine', title: '认清五级阶梯', body: '营业收入 → 毛利 → 营业利润 → 利润总额 → 净利润' },
     { iconName: 'target', title: '闯关点亮阶梯', body: '按正确顺序点亮五个工位，错一步会摇晃提醒' },
-    { iconName: 'edit', title: '测算与归类', body: '用滑块测算毛利率，完成科目配对与排序' },
+    { iconName: 'edit', title: '测算与归类', body: '用滑块测算毛利率，完成科目配对与分类' },
   ];
   const missionChildren: SceneNode[] = [
     shape('roundRect', { id: 'fin-ch2-mission-bg', name: '章节任务卡底板', x: 0, y: 0, width: 940, height: 340, radius: 30, fill: { type: 'solid', color: C.darkCard }, stroke: { color: C.darkLine, width: 2 }, shadow: darkShadow }),
@@ -1617,13 +1617,13 @@ function buildChapter2Page(): Page {
 
   richNotes(p, {
     minutes: 2,
-    script: '同学们，欢迎来到第 2 章「利润表：算清赚钱账」。先看右侧任务卡：这一章有三件事——第一，认清利润表的五级阶梯；第二，通过「利润阶梯闯关」按顺序点亮五个工位；第三，用滑块测算毛利率，并完成利润表科目的配对与排序。先点开两个热点看一眼：核心公式是“收入减成本费用得营业利润，加减营业外收支得利润总额，再减所得税得净利润”；易错点是营业外收支不影响营业利润，所得税只能在利润总额之后扣。看完后点击「进入：利润阶梯闯关」开始闯关；想直接练计算的，也可以点「直接做：毛利测算」。',
+    script: '同学们，欢迎来到第 2 章「利润表：算清赚钱账」。先看右侧任务卡：这一章有三件事——第一，认清利润表的五级阶梯；第二，通过「利润阶梯闯关」按顺序点亮五个工位；第三，用滑块测算毛利率，并完成利润表科目的配对与分类。先点开两个热点看一眼：核心公式是“收入减成本费用得营业利润，加减营业外收支得利润总额，再减所得税得净利润”；易错点是营业外收支不影响营业利润，所得税只能在利润总额之后扣。看完后点击「进入：利润阶梯闯关」开始闯关；想直接练计算的，也可以点「直接做：毛利测算」。',
     goal: '明确第 2 章的三个学习任务，提前记住利润表的核心逻辑与两个易错点。',
     points: [
       '五级阶梯：营业收入 → 毛利 → 营业利润 → 利润总额 → 净利润。',
       '核心公式：收入 − 成本 − 税费 = 营业利润；± 营业外收支 = 利润总额；− 所得税 = 净利润。',
       '易错点：营业外收支影响利润总额但不影响营业利润；所得税在最后扣除。',
-      '本章路线：利润阶梯闯关 → 毛利率测算 → 科目归类与排序。',
+      '本章路线：利润阶梯闯关 → 毛利率测算 → 科目归类与分层。',
     ],
     question: '为什么说“营业利润”比“净利润”更能代表主业经营能力？',
     answer: '营业利润只包含与主营业务相关的收入、成本与期间费用，不掺杂营业外收支和所得税；净利润会受到政府补助、资产处置、税率等非经营因素影响，所以看主业能力要先看营业利润。',
@@ -1962,25 +1962,25 @@ function buildMarginPage(): Page {
     question: '毛利率 40% 一定比毛利率 20% 的公司更值得投资吗？',
     answer: '不一定。还要看费用率、周转速度与现金流：高毛利可能被高销售费用吃掉；低毛利公司若周转极快（如零售），靠规模也能赚到不错的 ROE。',
     operation: '拖动两个滑块改变营业收入与营业成本，观察实时毛利、毛利率与诊断提示的变化；在右侧填空题填写两个数字后提交；按 R 重置本页；点击「继续：利润表科目归类」进入第 9 页；按 F 切换全屏。',
-    transition: '公式记住了，我们用两道练兵题检验：科目别放错位置，五步顺序别排乱。',
+    transition: '公式记住了，我们用两道练兵题检验：科目别放错位置，别归错利润层次。',
   });
   return p;
 }
 
-// ================================================================ 09 利润表科目归类与排序
+// ================================================================ 09 利润表科目归类与分层
 
 function buildIsPracticePage(): Page {
   const p = page(
     'fin-is-practice',
-    '利润表科目归类与排序',
+    '利润表科目归类与分层',
     { type: 'gradient', color: '#F6F1E4', color2: '#EEE7D3', angle: 160 },
     { type: 'slideLeft', duration: 300, easing: 'easeOutCubic' },
   );
 
-  const kicker = kickerText('fin-is-kicker', '02 · 利润表 · 归类与排序练兵');
+  const kicker = kickerText('fin-is-kicker', '02 · 利润表 · 归类与分层练兵');
   const num = pageNumBadge('fin-is-num', 9);
   const title = headingText('fin-is-title', '利润表练兵：科目别放错位置');
-  const sub = leadText('fin-is-sub', '左边做「项目 ↔ 报表位置」连线配对，右边把利润表的五步计算从上到下排好；两题都计分。');
+  const sub = leadText('fin-is-sub', '左边做「项目 ↔ 报表位置」连线配对，右边按科目参与的利润层次拖拽分类；两题都计分。');
 
   // 左：连线配对（计分题）
   const isMatch = matching({
@@ -2005,22 +2005,28 @@ function buildIsPracticePage(): Page {
     shadow: cardShadow,
   });
 
-  // 右：拖拽排序（计分题）
+  // 右：拖拽分类（计分题）
   const isSort = sortable({
-    id: 'fin-is-sort', name: '利润表五步排序', x: 980, y: 280, width: 820, height: 528,
-    prompt: '排序：把利润表的计算步骤从上到下排好',
+    id: 'fin-is-sort', name: '利润表科目层次拖拽分类', x: 980, y: 280, width: 820, height: 528,
+    mode: 'classify', instantCheck: true,
+    prompt: '拖拽分类：把科目放进它参与计算的那一层利润',
     items: [
-      { id: 'fin-is-sort-1', text: '营业收入（第一行）' },
-      { id: 'fin-is-sort-2', text: '减：营业成本 → 毛利' },
-      { id: 'fin-is-sort-3', text: '减：税金及附加、期间费用 → 营业利润' },
-      { id: 'fin-is-sort-4', text: '加：营业外收支 → 利润总额' },
-      { id: 'fin-is-sort-5', text: '减：所得税费用 → 净利润' },
+      { id: 'fin-is-sort-1', text: '营业成本' },
+      { id: 'fin-is-sort-2', text: '管理费用' },
+      { id: 'fin-is-sort-3', text: '财务费用' },
+      { id: 'fin-is-sort-4', text: '营业外收入' },
+      { id: 'fin-is-sort-5', text: '营业外支出' },
+      { id: 'fin-is-sort-6', text: '所得税费用' },
     ],
-    correctOrder: ['fin-is-sort-1', 'fin-is-sort-2', 'fin-is-sort-3', 'fin-is-sort-4', 'fin-is-sort-5'],
-    orientation: 'vertical', shuffle: true, variableName: 'fin_is_sort',
-    explanation: '利润表从上到下：营业收入 → 减营业成本得毛利 → 减税金及附加与期间费用得营业利润 → 加减营业外收支得利润总额 → 减所得税费用得净利润。',
-    correctText: '顺序正确！收入 → 毛利 → 营业利润 → 利润总额 → 净利润。',
-    wrongText: '顺序还不对：先算毛利，再算营业利润，最后才是净利润。',
+    categories: [
+      { id: 'fin-is-cat-op', label: '计算营业利润时涉及', accepts: ['fin-is-sort-1', 'fin-is-sort-2', 'fin-is-sort-3'], color: C.mint },
+      { id: 'fin-is-cat-total', label: '调整利润总额时涉及', accepts: ['fin-is-sort-4', 'fin-is-sort-5'], color: C.gold },
+      { id: 'fin-is-cat-net', label: '计算净利润时扣除', accepts: ['fin-is-sort-6'], color: C.pine },
+    ],
+    shuffle: true, variableName: 'fin_is_sort',
+    explanation: '营业成本、管理费用、财务费用都在计算营业利润时扣除；营业外收入与营业外支出在营业利润之下加减，用来算利润总额；所得税费用在利润总额之后扣除，最终得到净利润。',
+    correctText: '分类正确！营业利润、利润总额、净利润三层的扣减项分得清清楚楚。',
+    wrongText: '再想想每层利润的算法：先算营业利润，再加营业外收支得利润总额，最后扣所得税。',
     style: {
       promptColor: C.pine, itemBg: C.cream, itemBorder: '#CDBF9C', itemTextColor: C.ink,
       activeBg: '#FBF0D2', activeBorder: C.gold, correctColor: '#1F8A63', wrongColor: C.red, accent: C.mint, fontSize: 17, radius: 16,
@@ -2038,10 +2044,10 @@ function buildIsPracticePage(): Page {
   const { prev, cta } = navPair('fin-is', '继续：第 03 章 资产负债表', 'fin-ch3', { ctaWidth: 420, y: 916 });
   const hint = t({
     id: 'fin-is-hint', name: '本页操作提示', x: 740, y: 928, width: 820, height: 34,
-    text: '配对与排序均为计分题，答错可重试，看提示会扣分；按 F 切换全屏。',
+    text: '配对与分类均为计分题，答错可重试，看提示会扣分；按 F 切换全屏。',
     style: { fontSize: 19, fontWeight: 400, color: C.muted, valign: 'middle' },
   });
-  const footer = footerText('fin-is-footer', 9, '利润表科目归类与排序');
+  const footer = footerText('fin-is-footer', 9, '利润表科目归类与分层');
 
   add(p, kicker, num, title, sub, isMatch, isSort, mnemonic, prev, cta, hint, footer);
 
@@ -2061,8 +2067,8 @@ function buildIsPracticePage(): Page {
 
   richNotes(p, {
     minutes: 2,
-    script: '两题练兵检验大家对利润表的熟悉程度。左边连线配对：营业收入是利润表第一行；营业成本紧随其后，用来算毛利；管理费用属于期间费用，在算营业利润时扣除；营业外收入在营业利润之下，影响利润总额；所得税费用在利润总额之后，用来算净利润。右边排序题：把五个计算步骤从上到下排好，正确的顺序是营业收入 → 减营业成本得毛利 → 减税金及附加与期间费用得营业利润 → 加减营业外收支得利润总额 → 减所得税费用得净利润。每题都可以重试三次，答错会自动出现提示；做完后带全班齐读下方口诀。',
-    goal: '通过配对与排序两道练兵题，巩固利润表各科目的位置与五步计算顺序。',
+    script: '两题练兵检验大家对利润表的熟悉程度。左边连线配对：营业收入是利润表第一行；营业成本紧随其后，用来算毛利；管理费用属于期间费用，在算营业利润时扣除；营业外收入在营业利润之下，影响利润总额；所得税费用在利润总额之后，用来算净利润。右边拖拽分类：把六个科目放进它们参与计算的利润层次——营业成本、管理费用、财务费用都在计算营业利润时扣除；营业外收入、营业外支出只调整利润总额；所得税费用在利润总额之后扣除，用来计算净利润。每题都可以重试三次，答错会自动出现提示；做完后带全班齐读下方口诀。',
+    goal: '通过配对与分类两道练兵题，巩固利润表各科目的位置与营业利润、利润总额、净利润三层扣减关系。',
     points: [
       '利润表从营业收入开始，营业成本紧随其后用于计算毛利。',
       '销售、管理、研发、财务费用属于期间费用，在计算营业利润时扣除。',
@@ -2071,7 +2077,7 @@ function buildIsPracticePage(): Page {
     ],
     question: '“营业外收入”会让公司的营业利润增加吗？',
     answer: '不会。营业利润只计算与主营经营相关的收入、成本与期间费用；营业外收入在营业利润之下单独列示，只影响利润总额和净利润。',
-    operation: '在左侧连线配对题中点击左右两项完成配对并提交；在右侧拖拽排序题中调整五项顺序并提交；两题都可重试并查看提示；点击「继续：第 03 章 资产负债表」进入第 10 页；按 F 切换全屏。',
+    operation: '在左侧连线配对题中点击左右两项完成配对并提交；在右侧拖拽分类题中把科目放进对应的利润层次框（也可先点卡片再点分类框）；两题都可重试并查看提示；点击「继续：第 03 章 资产负债表」进入第 10 页；按 F 切换全屏。',
     transition: '利润表的三层利润都算清了，接下来翻到资产负债表，看看公司的家底。',
   });
   return p;
@@ -5487,9 +5493,9 @@ export function createFinancialStatementsTemplate(): Project {
         '提示：所得税费用在利润总额之后，用来算净利润。',
       ],
       'fin-is-sort': [
-        '先找第一行：利润表从营业收入开始。',
-        '第二步减营业成本得到毛利；第三步减税金及附加与期间费用得到营业利润。',
-        '提示：营业外收支排在营业利润之后，所得税费用放在最后。',
+        '先分层：营业利润 = 收入 − 营业成本 − 税金及附加 − 期间费用，管理费用和财务费用都在这一层扣。',
+        '营业外收入、营业外支出不参与营业利润，它们只影响利润总额。',
+        '所得税费用在利润总额之后才扣除，单独归入「计算净利润时扣除」。',
       ],
       'fin-asset-match': [
         '先分清三大类：资产、负债、所有者权益。',

@@ -4841,6 +4841,7 @@ export function createLeanManufacturingTemplate(): Project {
   });
   applyTemplateGameFeel(project, {
     theme: 'tech',
+    findPages: ['lean-waste'],
     badges: [
       badge('lean-badge-starter', '精益新兵', '连续 2 题首次作答正确', 'flag', { kind: 'firstTryStreak', count: 2 }),
       badge('lean-badge-observe', '现场观察员', '3 题以上首答正确率 80%', 'eye', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),

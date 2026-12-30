@@ -10,8 +10,10 @@ import type { HotspotNode, OutcomeReport, Page, Project, SceneNode, ScoringSetti
 import type { TextureStore } from './textures';
 
 export interface RuntimeHooks {
-  /** 点击热点时显示提示气泡 */
-  showHotspotTip: (node: HotspotNode, view: NodeView) => void;
+  /** 点击热点时显示提示气泡（可选覆盖文案用于「找一找」模式的找到 / 干扰反馈） */
+  showHotspotTip: (node: HotspotNode, view: NodeView, text?: string) => void;
+  /** 「找一找」模式找到目标点时登记发现进度（由播放器更新计数、写变量并判定全部找到） */
+  hotspotFound?: (node: HotspotNode) => void;
   /** 写入项目变量（用于选择题等内置交互） */
   setVariable: (name: string, value: string) => void;
   /** 将项目变量恢复为初始值（选择题“再做一次”等重置场景使用） */
@@ -32,6 +34,10 @@ export interface RuntimeHooks {
   getGameScoring?: () => ScoringSettings | null;
   /** 视图产生的交互事件（buttonPress / reveal / timerTick / timerEnd）派发到游戏会话 */
   dispatchEvent?: (event: GameEvent) => void;
+  /** 标记当前页某个互动节点已完成（探索完成度 explore.* 与继续门禁共用） */
+  markActivityDone?: (nodeId: string) => void;
+  /** 按页面 ID 显式跳转（回看讲解页 / 检查点复习页 / 两轮投票进入下一轮使用，不经过继续门禁） */
+  gotoPage?: (pageId: string) => boolean;
 }
 
 export interface SceneBuildContext {
@@ -80,6 +86,8 @@ export interface NodeView {
   visuals?: NodeViewVisualState;
   /** 游戏化弹性缩放系数（由 JuiceFx 写入；applyNodeState 与 root.scale 相乘，缺省 1） */
   fxScale?: number;
+  /** 导出视图内部快照（学生画板笔画、游戏壳进度等，用于复盘存档与测试） */
+  exportSnapshot?: () => unknown;
   /** 释放该视图持有的额外资源 */
   dispose?: () => void;
 }

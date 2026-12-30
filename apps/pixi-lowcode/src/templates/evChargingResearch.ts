@@ -8110,6 +8110,7 @@ export function createEvChargingResearchTemplate(): Project {
 
   return applyTemplateGameFeel(project, {
     theme: 'calm',
+    findPages: ['ev-heat'],
     badges: [
       badge('ev-badge-first', '调研新星', '连续 2 题首次作答正确', 'star', { kind: 'firstTryStreak', count: 2 }),
       badge('ev-badge-acc', '样本质检员', '4 题以上首答正确率达到 80%', 'check', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 4 }),

@@ -1964,7 +1964,7 @@ function buildWelcomePage(): Page {
   );
 
   const deco = decoIcon('wel-deco', 'flag');
-  const nav = navRow('wel', '下一站：讲解四法与语速', 'tour-speak', '先看欢迎词模板并补全填空，再翻牌看禁忌；按 R 重置本页 · 按 F 全屏');
+  const nav = navRow('wel', '下一站：讲解艺术', 'tour-ch2', '先看欢迎词模板并补全填空，再翻牌看禁忌；按 R 重置本页 · 按 F 全屏');
   const footer = pageFooter('wel-footer', 6, '第一章 · 接站与欢迎词');
 
   add(
@@ -2091,6 +2091,9 @@ function buildSpeakPage(): Page {
     showValue: true,
     variableName: 'tour_speed',
     syncFromVariable: false,
+    targetMin: 150,
+    targetMax: 210,
+    targetLabel: '舒适语速',
     trackColor: C.track,
     fillColor: C.teal,
     thumbColor: C.gold,

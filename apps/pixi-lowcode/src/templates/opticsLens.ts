@@ -21,7 +21,7 @@
  * 17 实验室找错 · 误差排查：6 个热点排查，找出 3 处操作错误（标记 + 计数 + 通关）；
  * 18 光学仪器长廊：显微镜 / 望远镜 / 手机 / 投影仪标签页与望远镜光路热点；
  * 19 光学的时空之旅：可点击时间轴 + 三元表达式动态里程碑 + 四张年代拓展卡；
- * 20 成像规律大归类：按物距拖拽排序 + 物距区间与像的特点连线配对；
+ * 20 成像规律大归类：成像情况拖拽分类 + 物距区间与像的特点连线配对；
  * 21 情境任务 · 选对镜头：三个生活场景揭晓答案 + 放大镜情境选择题；
  * 22 像距变化曲线：像距随物距变化的折线图 + 三张关键发现翻卡；
  * 23 章节 · 复盘与挑战：六张复盘任务卡直达知识地图、易错、闯关、摄影、探究、盘点；
@@ -3613,7 +3613,7 @@ function buildOpsChapterPage(): Page {
     { key: 'ext16-t1', icon: 'search', accent: C.amber, tag: '任务 01', title: '实验室找错', desc: '在实验现场找出 3 处操作错误，练就火眼金睛', pageId: 'opt-finderr', btnId: 'ext16-go-finderr' },
     { key: 'ext16-t2', icon: 'layers', accent: C.cyan, tag: '任务 02', title: '光学仪器长廊', desc: '显微镜、望远镜、手机镜头与投影仪的成像秘密', pageId: 'opt-instruments', btnId: 'ext16-go-instruments' },
     { key: 'ext16-t3', icon: 'clock', accent: C.flameSoft, tag: '任务 03', title: '光学的时空之旅', desc: '沿着时间轴，看透镜如何改变世界', pageId: 'opt-history', btnId: 'ext16-go-history' },
-    { key: 'ext16-t4', icon: 'grid', accent: C.cyanLight, tag: '任务 04', title: '成像规律大归类', desc: '排序 + 配对，把成像情况和规律一一对上号', pageId: 'opt-sortgame', btnId: 'ext16-go-sortgame' },
+    { key: 'ext16-t4', icon: 'grid', accent: C.cyanLight, tag: '任务 04', title: '成像规律大归类', desc: '分类 + 配对，把成像情况和规律一一对上号', pageId: 'opt-sortgame', btnId: 'ext16-go-sortgame' },
     { key: 'ext16-t5', icon: 'target', accent: C.green, tag: '任务 05', title: '情境任务', desc: '三个生活场景，选对镜头与成像条件', pageId: 'opt-scenes', btnId: 'ext16-go-scenes' },
     { key: 'ext16-t6', icon: 'chartLine', accent: C.amberLight, tag: '任务 06', title: '像距变化曲线', desc: '读折线图，发现像距随物距的变化规律', pageId: 'opt-curve', btnId: 'ext16-go-curve' },
   ];
@@ -4183,30 +4183,35 @@ function buildHistoryPage(): Page {
 function buildSortGamePage(): Page {
   const p = page('opt-sortgame', '成像规律大归类', { type: 'gradient', color: '#0B1527', color2: '#101C30', angle: 150 });
 
-  const kick = kicker('ext20-kicker', '生活与工程 · 任务 4 · SORT & MATCH', C.amber);
+  const kick = kicker('ext20-kicker', '生活与工程 · 任务 4 · CLASSIFY & MATCH', C.amber);
   const num = pageNum('ext20-num', '20 / 30');
-  const title = pageTitle('ext20-title', '成像规律大归类：排一排，连一连', 1400);
+  const title = pageTitle('ext20-title', '成像规律大归类：分一分，连一连', 1400);
   const lead = t({
     id: 'ext20-lead', name: '页面引导语', x: 122, y: 196, width: 960, height: 34,
-    text: '先按物距 u 由大到小拖拽排序，再把物距区间与像的特点连起来，两题都做对就过关',
+    text: '先把 5 种成像情况拖进对应的分类框，再把物距区间与像的特点连起来，两题都做对就过关',
     style: { fontSize: 21, fontWeight: 500, color: C.textMuted, valign: 'middle', wrap: false },
   });
 
   const sortNode = sortable({
-    id: 'ext20-sort', name: '成像情况按物距排序', x: 120, y: 250, width: 760, height: 660,
-    prompt: '拖拽排序：按物距 u 由大到小（从远到近）排列',
+    id: 'ext20-sort', name: '成像情况拖拽分类', x: 120, y: 250, width: 760, height: 660,
+    mode: 'classify', instantCheck: true,
+    prompt: '拖拽分类：把下面 5 种情况放进对应的分类框',
     items: [
-      { id: 'ext20-sort-1', text: '放大镜：u < f，正立、放大的虚像' },
-      { id: 'ext20-sort-2', text: '照相机：u > 2f，倒立、缩小的实像' },
-      { id: 'ext20-sort-3', text: '投影仪：f < u < 2f，倒立、放大的实像' },
-      { id: 'ext20-sort-4', text: '分界点：u = 2f，倒立、等大的实像' },
-      { id: 'ext20-sort-5', text: '不成像：u = f，折射光平行射出' },
+      { id: 'ext20-sort-1', text: '放大镜观察邮票：u < f' },
+      { id: 'ext20-sort-2', text: '照相机拍照：u > 2f' },
+      { id: 'ext20-sort-3', text: '投影仪放画面：f < u < 2f' },
+      { id: 'ext20-sort-4', text: '二倍焦距分界点：u = 2f' },
+      { id: 'ext20-sort-5', text: '物体放在焦点上：u = f' },
     ],
-    correctOrder: ['ext20-sort-2', 'ext20-sort-4', 'ext20-sort-3', 'ext20-sort-5', 'ext20-sort-1'],
-    orientation: 'vertical', shuffle: true, variableName: 'ext20_sort',
-    explanation: '按物距由大到小：u > 2f 照相机（倒立缩小实像）→ u = 2f 分界点（倒立等大实像）→ f < u < 2f 投影仪（倒立放大实像）→ u = f 不成像 → u < f 放大镜（正立放大虚像）。',
-    correctText: '排序正确！物距由大到小，成像情况一目了然。',
-    wrongText: '顺序还不对，想想每个情况和 2f、f 的大小关系。',
+    categories: [
+      { id: 'ext20-cat-real', label: '成倒立的实像', accepts: ['ext20-sort-2', 'ext20-sort-3', 'ext20-sort-4'], color: C.cyan },
+      { id: 'ext20-cat-virtual', label: '成正立的虚像', accepts: ['ext20-sort-1'], color: C.amber },
+      { id: 'ext20-cat-none', label: '不成像', accepts: ['ext20-sort-5'], color: C.flame },
+    ],
+    shuffle: true, variableName: 'ext20_sort',
+    explanation: 'u > 2f 的照相机、f < u < 2f 的投影仪和 u = 2f 的分界点都成倒立的实像；u < f 的放大镜成正立的虚像；u = f 时折射光线平行射出，不成像。',
+    correctText: '分类正确！倒立实像、正立虚像与不成像分得清清楚楚。',
+    wrongText: '放错了，先想清楚这种物距成的是实像、虚像，还是根本不成像。',
     style: {
       promptColor: C.text, itemBg: '#142640', itemBorder: '#3B5B86', itemTextColor: C.text,
       activeBg: '#1E3A5E', activeBorder: C.amber, correctColor: C.green, wrongColor: C.red,
@@ -4255,8 +4260,8 @@ function buildSortGamePage(): Page {
     style: { ...btnGhost, fontSize: 22 },
   });
   interact(resetBtn, 'click', [act.setVar('ext20_sort', '0'), act.setVar('ext20_match', '0'), act.resetPage()]);
-  const hint = navHint('ext20-navhint', 620, 800, '排序题拖动卡片后点「检查顺序」，配对题先点左边再点右边，最后点「检查配对」');
-  const tip = extTip('ext20-tip', '排序先找最大物距「u > 2f」，配对时想想每个区间的像距范围', C.amber, 'grid');
+  const hint = navHint('ext20-navhint', 620, 800, '分类题把卡片拖进对应分类框，配对题先点左边再点右边，最后点「检查配对」');
+  const tip = extTip('ext20-tip', '分类先想 u 与 f 的关系：成倒立实像、成正立虚像还是不成像，再连线配对', C.amber, 'grid');
 
   add(p, kick, num, title, lead, sortNode, matchNode, mnemonic, prev, next, resetBtn, hint, tip);
 
@@ -4279,17 +4284,17 @@ function buildSortGamePage(): Page {
 
   richNotes(p, {
     minutes: 2,
-    script: '任务 4「成像规律大归类」有两道题。左边是拖拽排序：把 5 张卡片按物距 u 由大到小（从远到近）排好——u > 2f 照相机成倒立、缩小实像；u = 2f 分界点成倒立、等大实像；f < u < 2f 投影仪成倒立、放大实像；u = f 不成像；u < f 放大镜成正立、放大虚像。排好后点「检查顺序」，全部正确会显示绿色反馈。右边是连线配对：把左侧 4 个物距区间与右侧像的特点连起来，先点左边再点右边，连好后点「检查配对」。两题都做对后，可以齐读下方口诀：一倍焦距分虚实，二倍焦距分大小；物近像远像变大；实像异侧可承接，虚像同侧承接不到。点「重置本页」可重新作答。',
-    goal: '通过排序与配对两种方式，系统巩固物距区间、像距范围、像的性质与生活应用之间的一一对应关系。',
+    script: '任务 4「成像规律大归类」有两道题。左边是拖拽分类：把 5 种成像情况放进对应分类框——照相机（u > 2f）、投影仪（f < u < 2f）和 u = 2f 的分界点都成倒立的实像；放大镜（u < f）成正立的虚像；物体正好在焦点上（u = f）不成像。每放对一张卡片会立即反馈，全部放对显示绿色反馈。右边是连线配对：把左侧 4 个物距区间与右侧像的特点连起来，先点左边再点右边，连好后点「检查配对」。两题都做对后，可以齐读下方口诀：一倍焦距分虚实，二倍焦距分大小；物近像远像变大；实像异侧可承接，虚像同侧承接不到。点「重置本页」可重新作答。',
+    goal: '通过分类与配对两种方式，系统巩固物距区间、像距范围、像的性质与生活应用之间的一一对应关系。',
     points: [
-      '按物距由大到小：u > 2f 照相机 → u = 2f 等大分界 → f < u < 2f 投影仪 → u = f 不成像 → u < f 放大镜。',
+      '按成像性质分类：u > 2f、f < u < 2f 与 u = 2f 成倒立实像；u < f 成正立虚像；u = f 不成像。',
       '连线配对：u > 2f 倒立缩小实像（照相机）；u = 2f 倒立等大实像；f < u < 2f 倒立放大实像（投影仪）；u < f 正立放大虚像（放大镜）。',
       '口诀：一倍焦距分虚实，二倍焦距分大小；物近像远像变大；实像异侧可承接，虚像同侧承接不到。',
-      '排序题拖动卡片后点「检查顺序」，配对题先点左再点右后点「检查配对」。',
+      '分类题把卡片拖进对应分类框（也可先点卡片再点分类框），配对题先点左再点右后点「检查配对」。',
     ],
     question: '为什么说「u = 2f」是放大与缩小的分界点？',
     answer: 'u = 2f 时 v = 2f，像与物等大；u 从大于 2f 减小到小于 2f（仍大于 f）时，像由缩小变为放大，所以 u = 2f 是放大与缩小的分界点。',
-    operation: '在「成像情况按物距排序」中拖动卡片排好顺序后点「检查顺序」写入 ext20_sort；在「物距区间与像的特点连线」中点击左右卡片完成 4 组配对后点「检查配对」写入 ext20_match；点击「重置本页」清空两题变量并重建页面；点击「上一页 / 下一页」翻页；按 H 显示 / 隐藏提示，按 F 进入全屏，点击空白处收起提示并停止音频。',
+    operation: '在「成像情况拖拽分类」中把卡片拖进对应分类框（也可先点卡片再点分类框）写入 ext20_sort；在「物距区间与像的特点连线」中点击左右卡片完成 4 组配对后点「检查配对」写入 ext20_match；点击「重置本页」清空两题变量并重建页面；点击「上一页 / 下一页」翻页；按 H 显示 / 隐藏提示，按 F 进入全屏，点击空白处收起提示并停止音频。',
     transition: '归类清楚了，接下来把规律用进生活场景里——看看你能不能在三个场景里选对答案。',
     board: '一倍焦距分虚实，二倍焦距分大小；物近像远像变大',
   });

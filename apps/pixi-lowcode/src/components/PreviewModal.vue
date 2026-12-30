@@ -3,7 +3,7 @@
  * 演示预览弹窗：使用与导出 HTML 完全一致的播放运行时，全屏预览项目。
  * 默认预览编辑器当前项目；也可通过 project 属性直接试看指定项目（如首页模板试看，不写入项目列表）。
  */
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import UiIcon from '@/components/UiIcon.vue';
 import { vModalFocus } from '@/lib/modalFocus';
 import { mountPlayer, type PresentationPlayer } from '@/runtime';
@@ -25,7 +25,8 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'action'): void }>();
 const store = useEditorStore();
 
 const hostEl = ref<HTMLDivElement | null>(null);
-const player = ref<PresentationPlayer | null>(null);
+// 播放器实例保存原始对象，避免被 Vue 响应式代理包裹后销毁时把代理传给 Pixi 内部系统
+const player = shallowRef<PresentationPlayer | null>(null);
 const pageInfo = ref('');
 const loading = ref(true);
 const error = ref('');

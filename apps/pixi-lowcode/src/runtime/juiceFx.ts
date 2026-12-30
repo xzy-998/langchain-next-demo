@@ -444,7 +444,9 @@ export class JuiceFx {
       for (let i = this.elasticItems.length - 1; i >= 0; i -= 1) {
         const item = this.elasticItems[i];
         const view = item.view;
-        if (!view) {
+        const scalePoint = view?.root?.scale;
+        // 页面切换或视图销毁后 root.scale 可能失效，直接移除失效的弹性项
+        if (!view || !scalePoint) {
           this.elasticItems.splice(i, 1);
           continue;
         }
@@ -452,8 +454,8 @@ export class JuiceFx {
         const t = Math.min(1, item.elapsed / item.durationMs);
         const factor = t >= 1 ? 1 : 1 + (item.scale - 1) * ease('easeOutBack', t);
         const ratio = item.lastFx !== 0 ? factor / item.lastFx : 1;
-        view.root.scale.x *= ratio;
-        view.root.scale.y *= ratio;
+        scalePoint.x *= ratio;
+        scalePoint.y *= ratio;
         view.fxScale = factor;
         item.lastFx = factor;
         if (t >= 1) {
@@ -523,10 +525,11 @@ export class JuiceFx {
     this.floatActive = [];
     for (const item of this.elasticItems) {
       const view = item.view;
-      if (!view) continue;
+      const scalePoint = view?.root?.scale;
+      if (!view || !scalePoint) continue;
       if (item.lastFx !== 0) {
-        view.root.scale.x /= item.lastFx;
-        view.root.scale.y /= item.lastFx;
+        scalePoint.x /= item.lastFx;
+        scalePoint.y /= item.lastFx;
       }
       view.fxScale = 1;
     }

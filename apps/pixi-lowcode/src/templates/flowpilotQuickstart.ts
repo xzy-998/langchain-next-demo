@@ -11941,6 +11941,7 @@ export function createFlowpilotQuickstartTemplate(): Project {
   // 游戏化后处理：FlowPilot 30 分钟上线训练营玩法（主题、徽章、学习路径、按拍入场、语义转场与题目行为）
   applyTemplateGameFeel(project, {
     theme: 'classroom',
+    findPages: ['fpq-page-hunt'],
     badges: [
       badge('badge-fpq-intern', '实习工程师', '连续 2 题首次作答正确', 'cpu', { kind: 'firstTryStreak', count: 2 }),
       badge('badge-fpq-project', '建项目', '3 题以上首答正确率 80%', 'folder', { kind: 'firstTryAccuracy', min: 0.8, minQuestions: 3 }),

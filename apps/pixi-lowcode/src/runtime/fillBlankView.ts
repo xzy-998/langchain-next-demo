@@ -1,12 +1,14 @@
 /**
  * 填空题节点视图：Pixi 绘制卡片、题干、空位底板与反馈区；
  * 运行时通过叠加在舞台上的 DOM 输入框与按钮提供真实输入与提交检查。
+ * 配置 wordBank 词库时切换为词卡填空：隐藏键盘输入，改为点选词卡填入空位、点空位取回词卡。
  */
 
 import { Container, Graphics, Text } from 'pixi.js';
 import { hexToRgba } from '@/shared/palette';
 import type { QuestionOutput } from '@/shared/questionSession';
 import type { FillBlankNode } from '@/shared/types';
+import { resolveFillBlankNode } from '@/shared/expressionBindings';
 import { createText, roundRectPath } from './draw';
 import type { TextBuildOptions } from './draw';
 import { createQuestionController } from './questionUi';
@@ -52,6 +54,40 @@ function fitTextToWidth(content: string, options: TextBuildOptions, maxWidth: nu
   return createText(`${content.slice(0, kept)}…`, options);
 }
 
+/** 基于字符串种子生成确定性洗牌索引（运行时按节点 ID 打乱词卡顺序，编辑器保持原顺序） */
+function shuffledBankOrder(count: number, seedText: string): number[] {
+  let state = 2166136261;
+  for (let i = 0; i < seedText.length; i += 1) {
+    state ^= seedText.charCodeAt(i);
+    state = Math.imul(state, 16777619);
+  }
+  const rng = (): number => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const order = Array.from({ length: count }, (_, index) => index);
+  for (let i = count - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  return order;
+}
+
+/** 词卡区布局结果：footer 停靠按钮行右侧，stack 位于按钮上方独立一行 */
+interface BankBoxLayout {
+  mode: 'none' | 'footer' | 'stack';
+  font: number;
+  chipH: number;
+  padX: number;
+  margin: number;
+  scroll: boolean;
+  rect: { x: number; y: number; w: number; h: number };
+}
+
 export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext): NodeView {
   const view = createShell(node, ctx.editorMode);
   const { content } = view;
@@ -59,6 +95,20 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
   const hooks = (ctx.hooks ?? null) as ExtendedHooks | null;
   const pad = Math.max(18, Math.min(30, Math.round(Math.min(W, H) * 0.055)));
   const innerW = Math.max(40, W - pad * 2);
+  // 词库配置：非空时启用词卡填空，运行时按节点 ID 确定性洗牌，避免词卡顺序直接泄露答案
+  const bankWords = (Array.isArray(node.wordBank) ? node.wordBank : [])
+    .map((word) => (typeof word === 'string' ? word.trim() : ''))
+    .filter(Boolean)
+    .slice(0, 24);
+  const bankEnabled = bankWords.length > 0;
+  const bankReuse = node.wordBankReuse === true;
+  const bankOrder = bankEnabled
+    ? ctx.editorMode
+      ? bankWords.map((_, index) => index)
+      : shuffledBankOrder(bankWords.length, node.id)
+    : [];
+  const bankFontBase = Math.max(13, Math.min(Math.round(style.fontSize * 0.88), 18));
+  const bankChipHBase = Math.max(30, Math.min(46, Math.round(bankFontBase * 2.1)));
 
   const question = createQuestionController({
     nodeId: node.id,
@@ -110,8 +160,18 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     top = pad + pillH + 12;
   }
 
-  const hasQuestion = node.question.trim().length > 0;
-  const questionText = createText(node.question || ' ', {
+  // 变量绑定：题干支持 {{ }} 插值，变量变化后刷新题干文本
+  const readFillVars = (): Record<string, string> | null => {
+    if (ctx.editorMode || typeof ctx.hooks?.getVariables !== 'function') return null;
+    try {
+      return ctx.hooks.getVariables() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  let boundFillNode = readFillVars() ? resolveFillBlankNode(node, readFillVars() as Record<string, string>) : node;
+  const hasQuestion = boundFillNode.question.trim().length > 0;
+  const questionText = createText(boundFillNode.question || ' ', {
     color: style.questionColor,
     fontSize: style.questionSize,
     fontWeight: 700,
@@ -254,7 +314,94 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
   const blanks = node.blanks;
   const count = blanks.length;
   const blanksTop = top;
-  const blanksBottom = Math.max(blanksTop + 20, footerTop - 12);
+  const rawAvailable = Math.max(20, footerTop - 12 - blanksTop);
+
+  // ---------- 词卡区布局：优先停靠按钮行右侧，其次在按钮上方单独预留词卡条 ----------
+  const bankLayout: BankBoxLayout = {
+    mode: 'none', font: bankFontBase, chipH: bankChipHBase, padX: 12, margin: 8, scroll: false,
+    rect: { x: pad, y: buttonsY, w: 0, h: 0 },
+  };
+  if (bankEnabled) {
+    const buttonsRight = Math.max(submitRect.x + submitRect.w, redoRect.x + redoRect.w);
+    const bankGap = 10;
+    const footerW = Math.max(0, W - pad - buttonsRight - bankGap);
+    /** 按指定字号与内边距测量每张词卡的宽度（含边框与左右内边距） */
+    const measureChipWidths = (fontSize: number, padX: number, maxWidth: number): number[] =>
+      bankOrder.map((wordIndex) => {
+        const probe = createText(bankWords[wordIndex] ?? ' ', { color: style.textColor, fontSize, fontWeight: 600, resolution: 2 });
+        const width = Math.max(36, Math.min(maxWidth, Math.ceil(probe.width) + padX * 2 + 4));
+        probe.destroy();
+        return width;
+      });
+    /** 计算单行词卡总宽度（含词卡间距） */
+    const sumChipWidths = (widths: number[], margin: number): number =>
+      widths.reduce((sum, width) => sum + width, 0) + Math.max(0, widths.length - 1) * margin;
+    let footerFont = bankFontBase;
+    let footerPadX = 12;
+    const footerMargin = 8;
+    let footerOk = false;
+    if (footerW >= 70) {
+      // 逐步缩小字号与内边距，尽量让全部词卡停靠在按钮行右侧，避免挤压填空行
+      for (let size = bankFontBase; size >= 11 && !footerOk; size -= 1) {
+        for (const padX of [12, 9, 6]) {
+          const widths = measureChipWidths(size, padX, footerW);
+          if (sumChipWidths(widths, footerMargin) <= footerW) {
+            footerFont = size;
+            footerPadX = padX;
+            footerOk = true;
+            break;
+          }
+        }
+      }
+    }
+    const footerChipH = Math.max(24, Math.min(bankChipHBase, buttonH));
+    if (footerOk) {
+      bankLayout.mode = 'footer';
+      bankLayout.font = footerFont;
+      bankLayout.padX = footerPadX;
+      bankLayout.margin = footerMargin;
+      bankLayout.chipH = footerChipH;
+      bankLayout.rect = { x: buttonsRight + bankGap, y: buttonsY + (buttonH - footerChipH) / 2, w: footerW, h: footerChipH };
+    } else {
+      // 按钮行右侧放不下时，尝试在按钮上方预留至多两行词卡区，并保证填空行仍能完整显示
+      const naturalWidths = measureChipWidths(bankFontBase, 12, innerW);
+      let rows = 1;
+      let cursorX = 0;
+      for (const width of naturalWidths) {
+        if (cursorX > 0 && cursorX + width > innerW + 0.5) {
+          rows += 1;
+          cursorX = 0;
+        }
+        cursorX += width + 8;
+      }
+      const reservedRows = Math.min(rows, 2);
+      const chipH = bankChipHBase;
+      const reserve = reservedRows * chipH + (reservedRows - 1) * 6 + 4;
+      const blanksNeed = count * 20 + Math.max(0, count - 1) * 2;
+      if (rawAvailable - reserve - 8 >= blanksNeed) {
+        bankLayout.mode = 'stack';
+        bankLayout.chipH = chipH;
+        bankLayout.rect = { x: pad, y: footerTop - 12 - reserve, w: innerW, h: reserve };
+      } else {
+        // 兜底：按钮行右侧单行横向滚动（或贴底预留单行），词卡较多时也不会遮挡填空行
+        bankLayout.mode = 'footer';
+        bankLayout.font = 11;
+        bankLayout.padX = 6;
+        bankLayout.margin = 6;
+        bankLayout.chipH = footerChipH;
+        if (footerW >= 70) {
+          bankLayout.scroll = true;
+          bankLayout.rect = { x: buttonsRight + bankGap, y: buttonsY + (buttonH - footerChipH) / 2, w: footerW, h: footerChipH };
+        } else {
+          bankLayout.scroll = true;
+          bankLayout.rect = { x: pad, y: footerTop - 12 - footerChipH, w: innerW, h: footerChipH };
+        }
+      }
+    }
+  }
+  const bankRect = bankLayout.rect;
+  const stackReserve = bankLayout.mode === 'stack' ? bankRect.h + 8 : 0;
+  const blanksBottom = bankLayout.mode === 'stack' ? Math.max(blanksTop + 20, bankRect.y - 8) : Math.max(blanksTop + 20, footerTop - 12);
   const available = Math.max(20, blanksBottom - blanksTop);
   const rowGapBase = count > 1 ? Math.min(12, Math.max(4, Math.round(available * 0.03))) : 0;
   let rowH = count > 0 ? (available - rowGapBase * (count - 1)) / count : Math.max(24, Math.min(56, available));
@@ -335,6 +482,40 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     }
   });
 
+  // 编辑器模式：按与运行时一致的停靠位置静态绘制词卡外观（运行时由 DOM 词卡按钮覆盖）
+  if (ctx.editorMode && bankEnabled && bankLayout.mode !== 'none') {
+    const chipH = bankLayout.chipH;
+    let cursorX = bankRect.x;
+    let cursorY = bankRect.y;
+    for (const idx of bankOrder) {
+      const word = bankWords[idx];
+      const measureLabel = createText(word, { color: '#16211f', fontSize: bankLayout.font, fontWeight: 600, resolution: 2 });
+      const chipW = Math.max(36, Math.min(bankRect.w, Math.ceil(measureLabel.width) + bankLayout.padX * 2 + 4));
+      if (bankLayout.scroll) {
+        if (cursorX + chipW > bankRect.x + bankRect.w + 0.5) {
+          measureLabel.destroy();
+          break;
+        }
+      } else if (cursorX > bankRect.x && cursorX + chipW > bankRect.x + bankRect.w + 0.5) {
+        cursorX = bankRect.x;
+        cursorY += chipH + 6;
+      }
+      if (cursorY + chipH > bankRect.y + bankRect.h + 0.5) {
+        measureLabel.destroy();
+        break;
+      }
+      const chipBg = new Graphics();
+      roundRectPath(chipBg, cursorX, cursorY, chipW, chipH, Math.min(style.radius, chipH / 2, 12));
+      chipBg.fill({ color: '#ffffff' });
+      chipBg.stroke({ color: '#6f8f88', width: 1.5, alignment: 0.5 });
+      content.addChild(chipBg);
+      measureLabel.anchor.set(0.5);
+      measureLabel.position.set(cursorX + chipW / 2, cursorY + chipH / 2);
+      content.addChild(measureLabel);
+      cursorX += chipW + bankLayout.margin;
+    }
+  }
+
   // ---------- 运行时状态与 DOM 叠加层 ----------
   let wrongFlags: boolean[] = blanks.map(() => false);
   let touchedFlags: boolean[] = blanks.map(() => false);
@@ -346,6 +527,12 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
   let hintBtn: HTMLButtonElement | null = null;
   let redoBtn: HTMLButtonElement | null = null;
   let attached = false;
+  // 词卡填空状态：词卡容器 / 按钮、已使用标记、每空对应词卡索引与当前激活空位
+  let bankBoxEl: HTMLDivElement | null = null;
+  let bankChipEls: HTMLButtonElement[] = [];
+  let bankUsed: boolean[] = bankWords.map(() => false);
+  let blankChip: (number | null)[] = blanks.map(() => null);
+  let activeBlank = 0;
 
   /** 按当前判定状态刷新反馈主行与第二行（答错/作答中显示提示，答对/揭示后显示解析） */
   function renderFeedback(): void {
@@ -443,7 +630,10 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
 
   const applyAllInputStyles = (): void => {
     const transform = readTransform();
-    for (let i = 0; i < domInputs.length; i += 1) applyInputStyle(i, transform);
+    for (let i = 0; i < domInputs.length; i += 1) {
+      if (bankEnabled) applyBankBlankStyle(i, transform);
+      else applyInputStyle(i, transform);
+    }
   };
 
   const positionOverlay = (): void => {
@@ -467,6 +657,29 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
       applyRect(redoBtn, { x: redoRect.x, y: redoRect.y, w: redoRect.w, h: redoRect.h }, buttonFont, buttonRadius, transform);
       redoBtn.style.borderWidth = `${Math.max(1, 1.5 * transform.scale)}px`;
     }
+    if (bankBoxEl) {
+      const chipH = bankLayout.chipH;
+      applyRect(bankBoxEl, bankRect, bankLayout.font, 0, transform);
+      // 词卡容器布局：底部停靠单行不换行；独立词卡区允许换行并在超长时滚动
+      const inFooter = bankLayout.mode === 'footer';
+      bankBoxEl.style.flexWrap = inFooter ? 'nowrap' : 'wrap';
+      bankBoxEl.style.justifyContent = 'flex-start';
+      bankBoxEl.style.alignItems = inFooter ? 'center' : 'flex-start';
+      bankBoxEl.style.alignContent = inFooter ? 'center' : 'flex-start';
+      bankBoxEl.style.overflowX = bankLayout.scroll ? 'auto' : 'hidden';
+      bankBoxEl.style.overflowY = inFooter ? 'hidden' : 'auto';
+      bankBoxEl.style.pointerEvents = bankLayout.scroll ? 'auto' : 'none';
+      bankChipEls.forEach((chipEl) => {
+        chipEl.style.fontSize = `${bankLayout.font * transform.scale}px`;
+        chipEl.style.height = `${chipH * transform.scale}px`;
+        chipEl.style.paddingLeft = `${Math.round(bankLayout.padX * transform.scale)}px`;
+        chipEl.style.paddingRight = `${Math.round(bankLayout.padX * transform.scale)}px`;
+        chipEl.style.marginRight = `${Math.round(bankLayout.margin * transform.scale)}px`;
+        chipEl.style.marginBottom = `${Math.round((inFooter ? 0 : 6) * transform.scale)}px`;
+        chipEl.style.borderRadius = `${Math.max(4, Math.min(style.radius, chipH / 2, 14) * transform.scale)}px`;
+        chipEl.style.borderWidth = `${Math.max(1, 1.5 * transform.scale)}px`;
+      });
+    }
   };
 
   const writeVariable = (value: '0' | '1'): void => {
@@ -480,19 +693,123 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     else if (phase === 'wrong' || phase === 'revealed') writeVariable('0');
   };
 
+  /** 按空位是否已填、是否激活与是否锁定刷新 DOM 空位的边框色（词卡模式与键盘模式共用重点色） */
+  const applyBankBlankStyle = (index: number, transform?: { scale: number; offsetX: number; offsetY: number }): void => {
+    const input = domInputs[index];
+    if (!input || !bankEnabled) return;
+    const t = transform ?? readTransform();
+    const phase = question.state().phase;
+    const locked = phase === 'correct' || phase === 'revealed';
+    const active = index === activeBlank && !locked;
+    if (phase === 'wrong' && wrongFlags[index]) {
+      input.style.borderColor = style.wrongColor;
+      input.style.boxShadow = 'none';
+    } else if (locked || (phase === 'wrong' && !wrongFlags[index])) {
+      input.style.borderColor = style.correctColor;
+      input.style.boxShadow = 'none';
+    } else if (active) {
+      input.style.borderColor = style.focusColor;
+      input.style.boxShadow = `0 0 0 ${Math.max(2, 3 * t.scale)}px ${hexToRgba(style.focusColor, 0.16)}`;
+    } else {
+      input.style.borderColor = style.inputBorder;
+      input.style.boxShadow = 'none';
+    }
+  };
+
+  /** 刷新词卡按钮的禁用 / 已用 / 当前激活态，并同步读屏文本 */
+  function updateBankChips(): void {
+    if (!bankEnabled) return;
+    const locked = question.isLocked();
+    bankChipEls.forEach((chipEl, chipIndex) => {
+      const used = !bankReuse && bankUsed[chipIndex];
+      const disabled = locked || used;
+      chipEl.disabled = disabled;
+      chipEl.classList.toggle('is-used', used);
+      chipEl.classList.toggle('is-active', blankChip[activeBlank] === chipIndex && !locked);
+      chipEl.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    });
+    blankChip.forEach((chipIndex, blankIndex) => {
+      const input = domInputs[blankIndex];
+      if (input) input.readOnly = true;
+      applyBankBlankStyle(blankIndex);
+    });
+  }
+
+  /** 点选词卡：填入当前激活空位（已有词卡则先退回），未重复使用时标记已用并跳到下一个空位 */
+  const pickBankChip = (chipIndex: number): void => {
+    if (!bankEnabled || ctx.editorMode || question.isLocked()) return;
+    if (!bankReuse && bankUsed[chipIndex]) return;
+    if (blanks.length === 0) return;
+    let target = activeBlank;
+    if (target < 0 || target >= blanks.length) target = 0;
+    const previousChip = blankChip[target];
+    if (previousChip !== null) {
+      if (!bankReuse) bankUsed[previousChip] = false;
+      blankChip[target] = null;
+    }
+    const word = bankWords[bankOrder[chipIndex]] ?? '';
+    const input = domInputs[target];
+    if (input) input.value = word;
+    blankChip[target] = chipIndex;
+    if (!bankReuse) bankUsed[chipIndex] = true;
+    wrongFlags[target] = false;
+    touchedFlags[target] = true;
+    // 自动跳到下一个空位；没有空位时停留在当前空位方便替换
+    let nextBlank = -1;
+    for (let offset = 1; offset <= blanks.length; offset += 1) {
+      const candidate = (target + offset) % blanks.length;
+      if (!domInputs[candidate]?.value.trim()) {
+        nextBlank = candidate;
+        break;
+      }
+    }
+    activeBlank = nextBlank >= 0 ? nextBlank : target;
+    updateBankChips();
+    ctx.hooks?.requestAccessibleRefresh?.();
+  };
+
+  /** 点已填的空位取回词卡（或按退格键清空当前空位） */
+  const clearBlank = (index: number): void => {
+    if (!bankEnabled || ctx.editorMode || question.isLocked() || index < 0 || index >= blanks.length) return;
+    const chipIndex = blankChip[index];
+    if (chipIndex !== null) {
+      if (!bankReuse) bankUsed[chipIndex] = false;
+      blankChip[index] = null;
+    }
+    const input = domInputs[index];
+    if (input) input.value = '';
+    wrongFlags[index] = false;
+    touchedFlags[index] = false;
+    activeBlank = index;
+    updateBankChips();
+    ctx.hooks?.requestAccessibleRefresh?.();
+  };
+
+  /** 清空全部词卡状态（重做 / 重置时调用） */
+  const resetBankState = (): void => {
+    if (!bankEnabled) return;
+    bankUsed = bankWords.map(() => false);
+    blankChip = blanks.map(() => null);
+    activeBlank = 0;
+  };
+
   /** 同步输入框只读状态；揭示答案时把正确选项文本填入对应输入框 */
   function syncInputLock(): void {
     const state = question.state();
     const locked = state.phase === 'correct' || state.phase === 'revealed';
     domInputs.forEach((input, index) => {
       if (locked && document.activeElement === input) input.blur();
-      input.readOnly = locked;
-      input.style.cursor = locked ? 'default' : 'text';
+      input.readOnly = bankEnabled ? true : locked;
+      input.style.cursor = locked ? 'default' : bankEnabled ? 'pointer' : 'text';
       if (state.phase === 'revealed') {
         const value = blanks[index]?.answers?.[0] ?? '';
         if (input.value !== value) input.value = value;
       }
     });
+    if (bankEnabled && state.phase === 'revealed') {
+      // 揭示答案后标记所有词卡为不可用，防止通过取回词卡继续修改
+      blankChip = blanks.map(() => null);
+    }
   }
 
   /** 按当前状态刷新 DOM 按钮文案与可用性（提交 / 提示 / 再做一次） */
@@ -524,7 +841,8 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     if (output !== null) writeOutcomeVariable();
     syncInputLock();
     renderFeedback();
-    applyAllInputStyles();
+    if (bankEnabled) updateBankChips();
+    else applyAllInputStyles();
     updateButtons();
     ctx.hooks?.requestAccessibleRefresh?.();
     ctx.requestRender();
@@ -541,7 +859,10 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     });
     touchedFlags = blanks.map(() => false);
     const allCorrect = wrongFlags.every((flag) => !flag);
-    question.submit(allCorrect);
+    // 分量判定：逐空对错与部分分（仅 behavior.partialCredit 开启时随上报写入）
+    const parts = wrongFlags.map((flag) => !flag);
+    const partialScore = blanks.length > 0 ? parts.filter(Boolean).length / blanks.length : 0;
+    question.submitDetailed(allCorrect, parts, partialScore);
   };
 
   /** 请求下一级提示 */
@@ -559,8 +880,11 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     });
     wrongFlags = blanks.map(() => false);
     touchedFlags = blanks.map(() => false);
+    resetBankState();
     writeVariable('0');
     question.retry();
+    if (bankEnabled) updateBankChips();
+    else applyAllInputStyles();
   };
 
   const styleInput = (input: HTMLInputElement, blankIndex: number): void => {
@@ -593,9 +917,21 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     });
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.key !== 'Enter') return;
       // 输入法组合确认阶段不触发提交
       if (event.isComposing || event.keyCode === 229) return;
+      if (bankEnabled) {
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          event.preventDefault();
+          clearBlank(blankIndex);
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          submit();
+        }
+        return;
+      }
+      if (event.key !== 'Enter') return;
       event.preventDefault();
       submit();
     });
@@ -663,12 +999,53 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
       input.spellcheck = false;
       input.placeholder = blank.placeholder || '';
       const labelText = blank.label.trim() || `第 ${index + 1} 空`;
-      input.setAttribute('aria-label', labelText);
+      input.setAttribute('aria-label', bankEnabled ? `${labelText}，点击词卡填入` : labelText);
       styleInput(input, index);
+      if (bankEnabled) {
+        // 词卡模式：空位只读，点击空位激活（已填则取回词卡），由词卡按钮负责填入
+        input.readOnly = true;
+        input.style.cursor = 'pointer';
+        input.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (ctx.editorMode || question.isLocked()) return;
+          if (input.value.trim()) {
+            clearBlank(index);
+            return;
+          }
+          activeBlank = index;
+          updateBankChips();
+          ctx.hooks?.requestAccessibleRefresh?.();
+        });
+      }
       if (inputVisible[index] === false) input.style.display = 'none';
       wrapper?.appendChild(input);
       domInputs.push(input);
     });
+
+    if (bankEnabled && bankLayout.mode !== 'none') {
+      bankBoxEl = document.createElement('div');
+      bankBoxEl.className = 'plc-word-bank';
+      bankBoxEl.setAttribute('role', 'group');
+      bankBoxEl.setAttribute('aria-label', '词卡');
+      wrapper.appendChild(bankBoxEl);
+      bankOrder.forEach((wordIndex, chipIndex) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'plc-word-chip';
+        const word = bankWords[wordIndex] ?? '';
+        chip.textContent = word;
+        chip.setAttribute('aria-label', `词卡：${word}`);
+        chip.addEventListener('click', (event) => {
+          event.stopPropagation();
+          pickBankChip(chipIndex);
+        });
+        bankBoxEl?.appendChild(chip);
+        bankChipEls.push(chip);
+      });
+      // 进入页面时默认激活第一个空位
+      domInputs[0]?.blur();
+      updateBankChips();
+    }
 
     submitBtn = document.createElement('button');
     submitBtn.textContent = '提交检查';
@@ -739,9 +1116,11 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     });
     wrongFlags = blanks.map(() => false);
     touchedFlags = blanks.map(() => false);
+    resetBankState();
     question.reset(true);
     renderFeedback();
-    applyAllInputStyles();
+    if (bankEnabled) updateBankChips();
+    else applyAllInputStyles();
     updateButtons();
     if (writeZero) writeVariable('0');
     ctx.requestRender();
@@ -774,11 +1153,20 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
       });
       const active = !question.isLocked();
       if (active) {
-        texts.push(
-          hasHints
-            ? '在输入框中填写答案，按回车或点击提交检查；可点击提示获取帮助'
-            : '在输入框中填写答案，按回车或点击提交检查',
-        );
+        if (bankEnabled) {
+          texts.push(
+            hasHints
+              ? '先点词卡再点空位填入答案，点已填的空位可取回词卡，填好后点击提交检查；可点击提示获取帮助'
+              : '先点词卡再点空位填入答案，点已填的空位可取回词卡，填好后点击提交检查',
+          );
+          texts.push(`词卡：${bankOrder.map((wordIndex) => bankWords[wordIndex]).join('、')}`);
+        } else {
+          texts.push(
+            hasHints
+              ? '在输入框中填写答案，按回车或点击提交检查；可点击提示获取帮助'
+              : '在输入框中填写答案，按回车或点击提交检查',
+          );
+        }
         if (question.behavior.timeLimitSec > 0) {
           texts.push(`限时 ${question.behavior.timeLimitSec} 秒，剩余 ${Math.ceil(question.remainingMs() / 1000)} 秒`);
         }
@@ -788,10 +1176,11 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     };
     /** 推进限时倒计时（配置了 timeLimitSec 时生效） */
     view.tick = (dtMs: number): void => {
-      if (question.behavior.timeLimitSec > 0) question.tick(dtMs);
+      // 提示冷却倒计时始终推进；思考窗 / 限时倒计时按需推进（思考窗结束由 onChange 通知视图解锁）
+      question.tick(dtMs);
     };
-    /** 限时计时中需要逐帧推进倒计时 */
-    view.isBusy = () => question.behavior.timeLimitSec > 0 && question.isTiming();
+    /** 提示冷却、思考窗或限时计时中需要逐帧推进 */
+    view.isBusy = () => question.isHintCooling() || question.isThinking() || (question.behavior.timeLimitSec > 0 && question.isTiming());
     view.onEnter = () => {
       ensureOverlay();
       attachOverlay();
@@ -819,6 +1208,8 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
       submitBtn = null;
       hintBtn = null;
       redoBtn = null;
+      bankBoxEl = null;
+      bankChipEls = [];
       wrapper?.remove();
       wrapper = null;
       host = null;
@@ -829,6 +1220,17 @@ export function createFillBlankView(node: FillBlankNode, ctx: SceneBuildContext)
     view.onLeave = () => {};
     view.dispose = () => {};
   }
+
+  // 变量刷新：题干插值结果变化时更新文本
+  view.refresh = () => {
+    const vars = readFillVars();
+    if (!vars) return;
+    const next = resolveFillBlankNode(node, vars);
+    if (next.question === boundFillNode.question) return;
+    boundFillNode = next;
+    const label = next.question || ' ';
+    if (questionText.text !== label) questionText.text = label;
+  };
 
   return view;
 }

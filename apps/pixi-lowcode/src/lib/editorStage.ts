@@ -3,8 +3,8 @@
  * 选择框、手柄与文本编辑等交互界面由 CanvasStage.vue 以 DOM 覆盖层实现。
  */
 
-import { Application, BlurFilter, Container, Graphics, TexturePool } from 'pixi.js';
-import { releaseSharedPixiPools } from '@/runtime/pixiPools';
+import { Application, BlurFilter, Container, Graphics } from 'pixi.js';
+import { disposePixiApplication } from '@/runtime/pixiPools';
 import { baseVisualOf, composeNodeState, evaluateClip, flattenNodes } from '@/shared/animation';
 import type { AnimationClip, Page, Project, SceneNode } from '@/shared/types';
 import { PageAnimator } from '@/runtime/animator';
@@ -119,19 +119,13 @@ export class EditorStage {
         sharedTicker: false,
       });
     } catch (error) {
-      try {
-        app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true, context: true });
-      } catch {
-        // 忽略半初始化应用的释放失败
-      }
+      // 释放半初始化应用并清理共享纹理池
+      disposePixiApplication(app);
       throw error;
     }
     if (this.destroyed) {
-      try {
-        app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true, context: true });
-      } catch {
-        // 初始化期间已销毁
-      }
+      // 初始化期间已销毁：释放应用并清理共享纹理池
+      disposePixiApplication(app);
       return;
     }
     this.app = app;
@@ -431,14 +425,8 @@ export class EditorStage {
       } catch {
         // 忽略监听解绑异常
       }
-      try {
-        // 先清空全局纹理池，避免渲染器销毁时触发废弃滤镜系统响应 evict 而中断释放
-        TexturePool.clear(true);
-        app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true, context: true });
-      } catch {
-        // 忽略应用销毁异常
-      }
-      releaseSharedPixiPools();
+      // 先清空全局纹理池再销毁应用，最后清理共享对象池
+      disposePixiApplication(app);
     }
     this.onContextLost = null;
     this.onContextRestored = null;
