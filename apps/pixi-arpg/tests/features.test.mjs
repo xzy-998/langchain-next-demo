@@ -126,6 +126,7 @@ test('规则预设保留作品内容并按要求缩放数值', () => {
   base.rules.combatStyle = 'frost';
   base.rules.obstacleCount = 6;
   base.rules.killStreakEnabled = false;
+  base.rules.autoEquipEnabled = false;
   const contentSnapshot = JSON.stringify({
     meta: base.meta,
     theme: base.theme,
@@ -140,6 +141,7 @@ test('规则预设保留作品内容并按要求缩放数值', () => {
   assert.equal(balanced.rules.combatStyle, 'frost');
   assert.equal(balanced.rules.obstacleCount, 6);
   assert.equal(balanced.rules.killStreakEnabled, false);
+  assert.equal(balanced.rules.autoEquipEnabled, false);
   assert.equal(balanced.player.baseHp, createDefaultGameConfig().player.baseHp);
   assert.equal(
     JSON.stringify({
@@ -163,6 +165,8 @@ test('规则预设保留作品内容并按要求缩放数值', () => {
   assert.ok(hardcore.scaling.enemyHpPerWave > balanced.scaling.enemyHpPerWave);
   assert.equal(hardcore.rules.combatStyle, 'frost');
   assert.equal(hardcore.rules.obstacleCount, 6);
+  assert.equal(relaxed.rules.autoEquipEnabled, false);
+  assert.equal(hardcore.rules.autoEquipEnabled, false);
   for (const preset of [relaxed, hardcore]) {
     for (const item of COMBAT_STYLES) {
       assert.ok(getCombatStyle(item.id).name.length > 0);

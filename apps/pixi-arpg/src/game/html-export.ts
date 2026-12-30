@@ -157,6 +157,8 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
   const towerModeOn = rules.mode === 'defense' && rules.tower.enabled && isTowerBuildPath(rules.tower.path);
   // 牌组规则组开启时走回合制牌组玩法；关闭后退化为普通波次，波次事件、祭坛与通用精英词缀照常生效。
   const deckGroupOn = rules.mode === 'deck' && rules.deck.enabled;
+  // 赌坊规则组开启时整局以牌桌与筹码推进，不产生背包装备流程。
+  const gambleGroupOn = rules.mode === 'gamble' && rules.gamble.enabled;
   if (rules.mode === 'bossrush') {
     lines.push(`共 ${normalized.waves.length} 波首领连战，连续击败全部首领即可通关。`);
     // 连战祝福以规则组开关优先，规则组关闭时回退旧的平铺开关。
@@ -633,6 +635,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
     }
   }
   if (rules.legendaryAffixEnabled) lines.push('史诗与传说装备可附带传奇词缀与套装，套装 2 / 3 / 5 件逐档激活。');
+  if (rules.autoEquipEnabled === false && !towerModeOn && !deckGroupOn && !gambleGroupOn) lines.push('自动穿戴已关闭：拾取装备会先收入背包，可手动穿戴或按 F 一键最优。');
   if (waveMode && rules.waveEventsEnabled) lines.push('部分波次会随机触发血月来袭、金雨之夜、猎杀令或疾风之夜。');
   if (rules.killStreakEnabled) lines.push(`${killStep}，额外获得金币奖励。`);
   return lines;

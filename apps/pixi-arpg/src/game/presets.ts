@@ -67,6 +67,7 @@ const PRESERVED_RULE_SWITCHES: Array<
     | 'altarEnabled'
     | 'eliteAffixEnabled'
     | 'legendaryAffixEnabled'
+    | 'autoEquipEnabled'
     | 'waveEventsEnabled'
     | 'gateCurseEnabled'
     | 'endlessBossEnabled'
@@ -84,6 +85,7 @@ const PRESERVED_RULE_SWITCHES: Array<
   'altarEnabled',
   'eliteAffixEnabled',
   'legendaryAffixEnabled',
+  'autoEquipEnabled',
   'waveEventsEnabled',
   'gateCurseEnabled',
   'endlessBossEnabled',

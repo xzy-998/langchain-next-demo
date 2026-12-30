@@ -385,6 +385,8 @@ export interface InventoryView {
   autoSalvageBelow: number;
   filterRarity: number;
   filterSlot: SlotId | 'all';
+  /** 当前生效的自动穿戴开关：跟随作品配置或玩家在背包顶部的切换。 */
+  autoEquipEnabled: boolean;
   /** 铁匠重铸费用：按当前波次计算，仅掉落强化开启时有效。 */
   reforgeCost: number;
   /** 本局剩余可重铸次数。 */
@@ -541,6 +543,8 @@ export interface UIActions {
   onSalvageSelected(): void;
   onReforgeSelected(): void;
   onEquipBest(): void;
+  /** 背包顶部切换自动穿戴开关：关闭后拾取装备先收入背包。 */
+  onToggleAutoEquip(): void;
   onCycleAutoSalvage(): void;
   onCycleFilterRarity(): void;
   onCycleFilterSlot(): void;
@@ -805,6 +809,7 @@ export class GameUI {
   private skillKeyTexts: Array<ReturnType<typeof makeText>> = [];
   private hudBagBtn!: MiniButton;
   private inventoryCloseBtn!: MiniButton;
+  private inventorySubtitle!: ReturnType<typeof makeText>;
   private titleHintsRoot = new Container();
   private buffTip!: ReturnType<typeof makeText>;
   private bossObjectiveText!: ReturnType<typeof makeText>;
@@ -851,14 +856,16 @@ export class GameUI {
     this.workspace = Boolean(options.workspace);
     this.previewMode = Boolean(options.preview);
     this.root = new Container();
+    // 暂停面板必须位于牌组、赌桌与背包等全屏面板之上，否则在牌组战斗中按 Esc 会被牌组遮罩盖住而看不见菜单；
+    // 同时保留在结算、标题、图鉴与开场面板之下，确保从暂停打开的图鉴仍显示在暂停面板上层。
     this.root.addChild(
       this.hudRoot,
-      this.pauseRoot,
       this.levelupRoot,
       this.choiceRoot,
       this.gambleRoot,
       this.deckRoot,
       this.inventoryRoot,
+      this.pauseRoot,
       this.endRoot,
       this.titleRoot,
       this.codexRoot,
@@ -1799,7 +1806,7 @@ export class GameUI {
         ['升', '升级觉醒', `每级三选一 · ${this.config.boons.length} 种恩赐`, COLORS.emberBright],
         ['刃', '刷怪爆装', `${SLOT_ORDER.length} 部位 · ${this.config.loot.rarities.length} 档稀有度`, COLORS.ember],
         ['王', `${waveCount} 波试炼`, `${enemyKinds} 类怪物${rules.killStreakEnabled ? ` · 每 ${rules.killStreakStep} 杀连杀赏金` : ''}`, COLORS.emberBright],
-        ['烬', '极限挑战', '自动拾取换装与战绩存档', COLORS.teal],
+        ['烬', '极限挑战', rules.autoEquipEnabled === false ? '战利品整理与战绩存档' : '自动拾取换装与战绩存档', COLORS.teal],
       ];
     }
     // 特性区按模板列数、列宽与列间距排布，文字宽度随单项宽度收缩。
@@ -4041,9 +4048,10 @@ export class GameUI {
 
     const title = makeText('行囊与装备', { size: 32, font: 'display', color: COLORS.goldBright, weight: 'bold', letterSpacing: 3, shadow: true });
     title.position.set(34, 14);
-    const subtitle = makeText('拾取更高战力的装备会自动换上；也可拖拽背包装备到装备栏直接穿戴，或在此对比、手动更换与分解换取金币。', { size: 13, color: COLORS.muted });
-    subtitle.position.set(34, 52);
-    panel.addChild(title, subtitle);
+    // 副标题随自动穿戴状态动态刷新，说明当前掉落装备的去向与手动操作入口。
+    this.inventorySubtitle = makeText('', { size: 13, color: COLORS.muted });
+    this.inventorySubtitle.position.set(34, 52);
+    panel.addChild(title, this.inventorySubtitle);
 
     const bestBtn = makeMiniButton('一键最优  F', 120, 34, () => this.actions.onEquipBest(), { fontSize: 13 });
     bestBtn.view.position.set(1064, 34);
@@ -4167,6 +4175,9 @@ export class GameUI {
     // 重绘前先撤销未完成的拖拽，避免幽灵引用被销毁后仍被指针事件访问。
     this.cancelInventoryDrag();
     this.inventorySlotRects = [];
+    this.inventorySubtitle.text = view.autoEquipEnabled
+      ? '自动穿戴已开启：拾取更高战力装备会自动换上；也可拖拽穿戴、对比或手动更换。'
+      : '自动穿戴已关闭：拾取装备先收入背包；可拖拽或按 Enter 手动穿戴，或按 F 一键最优。';
     const body = this.inventoryBody;
     body.removeChildren().forEach((child) => child.destroy({ children: true }));
 
@@ -4204,10 +4215,16 @@ export class GameUI {
     const slotFilterBtn = makeMiniButton(`部位:${filterSlotText}`, 92, 24, () => this.actions.onCycleFilterSlot(), { fontSize: 10 });
     slotFilterBtn.view.position.set(statsX + 249, statsY + 506);
     body.addChild(autoBtn.view, rarityFilterBtn.view, slotFilterBtn.view);
+    // 自动穿戴开关与定向套装并列放在属性列底部；未启用定向套装时居中显示。
+    const autoEquipBtn = makeMiniButton(`自动穿戴:${view.autoEquipEnabled ? '开' : '关'}`, view.targetFarmEnabled ? 100 : 130, 24, () => this.actions.onToggleAutoEquip(), { fontSize: 10 });
     if (view.targetFarmEnabled) {
-      const targetBtn = makeMiniButton(`定向套装:${view.targetSetLabel}  T`, 204, 24, () => this.actions.onCycleTargetSet(), { fontSize: 10 });
-      targetBtn.view.position.set(statsX + 150, statsY + 476);
-      body.addChild(targetBtn.view);
+      const targetBtn = makeMiniButton(`定向套装:${view.targetSetLabel}  T`, 164, 24, () => this.actions.onCycleTargetSet(), { fontSize: 10 });
+      targetBtn.view.position.set(statsX + 96, statsY + 476);
+      autoEquipBtn.view.position.set(statsX + 234, statsY + 476);
+      body.addChild(targetBtn.view, autoEquipBtn.view);
+    } else {
+      autoEquipBtn.view.position.set(statsX + 150, statsY + 476);
+      body.addChild(autoEquipBtn.view);
     }
 
     // 中列：当前装备
@@ -4482,7 +4499,7 @@ export class GameUI {
       salvageBtn.view.position.set(856, 51);
       body.addChild(equipBtn.view, reforgeBtn.view, salvageBtn.view);
     } else {
-      const hint = makeText('选择一件背包装备即可查看当前装备对比与属性差；按 F 一键换上各部位最高战力，左侧可设置自动分解与掉落筛选。', {
+      const hint = makeText('选择一件背包装备即可查看当前装备对比与属性差；按 F 一键换上各部位最高战力，左下角可切换自动穿戴、自动分解与掉落筛选。', {
         size: 12,
         color: COLORS.muted,
         wrap: 500,

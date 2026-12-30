@@ -526,7 +526,7 @@ function standardTips(config: GameConfig): CoachTip[] {
   return [
     tip('standard-1', boss ? '逐波清空敌人推进，最后一波击败首领即可通关。' : '逐波清空敌人推进，清空全部波次即可通关。', { at: 2 }),
     tip('standard-2', `升级时从三项恩赐中选一项；${altar}`, { at: 13 }),
-    tip('standard-3', '精英与首领掉落的装备更稀有，记得打开背包装备更强的战利品。', { at: 28 }),
+    tip('standard-3', '精英与首领掉落的装备更稀有，打开背包可对比、拖拽或一键换装更强的战利品。', { at: 28 }),
     // 与运行期 activePacingRules 和 earlyCallQuote 一致：牌组等非节奏适用玩法或奖励比例为 0 时，不承诺额外金币。
     tip('standard-4', isRuleGroupActive(rules, 'pacing') && rules.pacing.earlyCallEnabled && rules.pacing.earlyCallBonus > 0 ? '休整期按 N 可提前开波拿额外金币，也能整理装备迎接下一波。' : '波次间隙可以调整走位与装备，准备迎接下一波。', { intermission: true }),
   ];

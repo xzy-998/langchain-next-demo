@@ -122,6 +122,7 @@ async function runScenario(win, scenario) {
     return api.getState();
   });
   check(started.state === 'playing', '开局后应进入 playing，实际 ' + started.state);
+  check(started.autoEquipEnabled === scenario.autoEquipEnabled, '自动穿戴默认值应由配置决定，实际 ' + started.autoEquipEnabled);
   check(started.obstacles.length === scenario.obstacleCount, '障碍物数量应为 ' + scenario.obstacleCount + '，实际 ' + started.obstacles.length);
   check(started.obstacles.every(function (o) { return o.hp > 0 && o.maxHp >= o.hp && o.kind; }), '障碍物状态无效');
   if (scenario.mode === 'defense') {
@@ -227,6 +228,84 @@ async function runScenario(win, scenario) {
     check(features.altarOpen === 'altar' && features.altarChoices === 3 && features.altarChosen === 1 && features.altarAfter === 'playing' && features.altarsTaken === 1, '余烬祭坛三选一异常：' + JSON.stringify(features));
     check(features.gateOpen === 'gate' && features.gateChoices === 3 && features.gateAfter === 'playing', '命运之门三选一异常：' + JSON.stringify(features));
     check(features.event === 'bloodmoon', '波次事件未写入状态：' + features.event);
+  }
+
+  if (scenario.mode === 'standard') {
+    const autoEquip = await exec(win, function () {
+      var api = window.__EMBER_RIFT__;
+      api.startWithSeed(9090);
+      api.setLootPrefs({ autoEquip: null });
+      var starter = api.getState().equipped.weapon;
+      var base = api.getState().autoEquipEnabled;
+      var firstItem = api.generateItem(4, 'weapon');
+      api.acquireItem(firstItem);
+      var afterFirst = api.getState();
+      api.setLootPrefs({ autoEquip: false });
+      var offEnabled = api.getState().autoEquipEnabled;
+      api.acquireItem(api.generateItem(4, 'armor'));
+      api.acquireItem(api.generateItem(4, 'weapon'));
+      var whileOff = api.getState();
+      api.openInventory();
+      var invState = api.getState().state;
+      var toggledOn = api.toggleAutoEquip();
+      var afterToggleOn = api.getState();
+      var toggledOff = api.toggleAutoEquip();
+      var afterToggleOff = api.getState();
+      var reset = api.setLootPrefs({ autoEquip: null });
+      var finalEnabled = api.getState().autoEquipEnabled;
+      api.closeInventory();
+      api.start();
+      return {
+        base: base,
+        starter: starter,
+        firstItemName: firstItem.name,
+        firstEquipped: afterFirst.equipped.weapon,
+        firstBag: afterFirst.bag.length,
+        offEnabled: offEnabled,
+        whileOffEquippedWeapon: whileOff.equipped.weapon,
+        whileOffEquippedArmor: whileOff.equipped.armor || null,
+        whileOffBag: whileOff.bag.length,
+        invState: invState,
+        toggledOn: toggledOn,
+        afterToggleOnState: afterToggleOn.state,
+        afterToggleOnEquippedArmor: afterToggleOn.equipped.armor,
+        afterToggleOnBag: afterToggleOn.bag.length,
+        toggledOff: toggledOff,
+        afterToggleOffState: afterToggleOff.state,
+        afterToggleOffEnabled: afterToggleOff.autoEquipEnabled,
+        reset: reset,
+        finalEnabled: finalEnabled,
+      };
+    });
+    check(autoEquip.base === scenario.autoEquipEnabled, '自动穿戴初始状态应跟随作品配置：' + JSON.stringify(autoEquip));
+    if (scenario.autoEquipEnabled) {
+      check(autoEquip.firstEquipped.indexOf(autoEquip.firstItemName) === 0 && autoEquip.firstBag === 1, '默认开启时拾取更高战力装备应自动换上并换下旧装备：' + JSON.stringify(autoEquip));
+    } else {
+      check(autoEquip.firstEquipped === autoEquip.starter && autoEquip.firstBag === 1, '配置关闭自动穿戴时装备应先进入背包：' + JSON.stringify(autoEquip));
+    }
+    check(
+      autoEquip.offEnabled === false &&
+        autoEquip.whileOffEquippedWeapon === autoEquip.firstEquipped &&
+        autoEquip.whileOffEquippedArmor === null &&
+        autoEquip.whileOffBag === autoEquip.firstBag + 2,
+      '关闭自动穿戴后新装备应收入背包且不替换当前装备：' + JSON.stringify(autoEquip),
+    );
+    check(
+      autoEquip.toggledOn.autoEquip === true &&
+        autoEquip.toggledOn.enabled === true &&
+        autoEquip.invState === 'inventory' &&
+        autoEquip.afterToggleOnState === 'inventory' &&
+        Boolean(autoEquip.afterToggleOnEquippedArmor) &&
+        autoEquip.afterToggleOnBag < autoEquip.whileOffBag,
+      '背包界面切换开启自动穿戴后应立即换穿并留在背包界面：' + JSON.stringify(autoEquip),
+    );
+    check(
+      autoEquip.toggledOff.autoEquip === false &&
+        autoEquip.afterToggleOffState === 'inventory' &&
+        autoEquip.afterToggleOffEnabled === false,
+      '背包界面再次切换应关闭自动穿戴：' + JSON.stringify(autoEquip),
+    );
+    check(autoEquip.reset.autoEquip === null && autoEquip.finalEnabled === scenario.autoEquipEnabled, '恢复跟随配置后自动穿戴应回到作品默认值：' + JSON.stringify(autoEquip));
   }
 
   const acted = await exec(win, function (towerMode) {
@@ -649,12 +728,13 @@ test('独立导出 HTML 可在 Electron 离线运行并完成十种玩法完整�
       { template: 'gate', mode: 'gate', style: 'ember', obstacleCount: 3 },
       { template: 'challenge', mode: 'challenge', style: 'storm', obstacleCount: 2 },
       { template: 'endless', mode: 'endless', style: 'ember', obstacleCount: 3 },
-      { template: 'standard', mode: 'standard', style: 'ember', obstacleCount: 2, lite: true },
+      { template: 'standard', mode: 'standard', style: 'ember', obstacleCount: 2, lite: true, autoEquipEnabled: false },
     ];
     const scenarios = plans.map((plan, planIndex) => {
       const config = buildGameFromTemplate(plan.template, { id: `smoke-${plan.mode}-${planIndex}`, title: `冒烟测试 ${plan.mode}${plan.lite ? ' 轻量' : ''}` });
       config.rules.combatStyle = plan.style;
       config.rules.obstacleCount = plan.obstacleCount;
+      if (plan.autoEquipEnabled === false) config.rules.autoEquipEnabled = false;
       const file = path.join(temp, `${plan.mode}-${planIndex}.html`);
       const html = buildStandaloneHtml(
         config,
@@ -675,6 +755,7 @@ test('独立导出 HTML 可在 Electron 离线运行并完成十种玩法完整�
         endlessWaves: config.waves.length,
         title: config.meta.title,
         lite: Boolean(plan.lite),
+        autoEquipEnabled: config.rules.autoEquipEnabled,
         file,
       };
     });

@@ -239,6 +239,7 @@ function defaultModeRules(): ModeRules {
     altarInterval: 4,
     eliteAffixEnabled: true,
     legendaryAffixEnabled: true,
+    autoEquipEnabled: true,
     waveEventsEnabled: true,
     escortDuration: 75,
     escortFlameHp: 1000,

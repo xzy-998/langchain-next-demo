@@ -1,4 +1,4 @@
-// 全模板可玩性回归：17 个内置示例逐个打包为独立 HTML，在静音 Electron 窗口中按真实通关流程完成，
+// 全模板可玩性回归：18 个内置示例逐个打包为独立 HTML，在静音 Electron 窗口中按真实通关流程完成，
 // 不使用 forceVictory，覆盖余烬援助自动启用与清零、余烬印记通关提升、牌组失败重试自动通关等防卡关路径。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -387,7 +387,7 @@ function runElectron(executable, args, cwd) {
   });
 }
 
-test('17 个内置示例静音离线导出后按真实流程全部可通关并验证余烬援助与印记', { skip: SKIP, timeout: 360000 }, async () => {
+test('18 个内置示例静音离线导出后按真实流程全部可通关并验证余烬援助与印记', { skip: SKIP, timeout: 360000 }, async () => {
   const electronPath = require('electron');
   assert.equal(typeof electronPath, 'string', 'Electron 未安装');
   assert.ok(fs.existsSync(electronPath), `未找到 Electron 可执行文件：${electronPath}`);
@@ -422,7 +422,7 @@ test('17 个内置示例静音离线导出后按真实流程全部可通关并�
         file,
       };
     });
-    assert.equal(scenarios.length, 17, '应覆盖 17 个内置示例');
+    assert.equal(scenarios.length, 18, '应覆盖 18 个内置示例');
 
     const manifest = {
       userData: path.join(temp, 'user-data'),

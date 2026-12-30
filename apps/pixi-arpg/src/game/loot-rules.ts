@@ -14,6 +14,15 @@ export function activeLootRules(rules: ModeRules): LootRules | null {
 }
 
 /**
+ * 解析当前是否启用自动穿戴：塔防建造模式不开放背包，固定自动穿戴；
+ * 其他模式由玩家手动覆盖值优先，缺省跟随作品配置的默认开关。
+ */
+export function resolveAutoEquipEnabled(configDefault: boolean, playerOverride: boolean | null, towerMode: boolean): boolean {
+  if (towerMode) return true;
+  return playerOverride ?? configDefault;
+}
+
+/**
  * 幸运软上限：有效幸运 = 第一软上限内的部分全额生效，超出部分按 `luckSoftCapRate` 折算；
  * 折算后若仍超过第二软上限，超出部分再按 `luckSecondCapRate` 折算。
  */

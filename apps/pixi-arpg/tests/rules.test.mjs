@@ -41,6 +41,7 @@ const FEATURE_FLAGS = [
   'altarEnabled',
   'eliteAffixEnabled',
   'legendaryAffixEnabled',
+  'autoEquipEnabled',
   'waveEventsEnabled',
   'gateCurseEnabled',
   'endlessBossEnabled',
@@ -103,6 +104,7 @@ test('v1、v2、v3、v4 旧配置逐级迁移到 v5 并补齐流派、障碍物�
   assert.equal(migratedV1.rules.altarInterval, 4);
   assert.equal(migratedV1.rules.eliteAffixEnabled, true);
   assert.equal(migratedV1.rules.legendaryAffixEnabled, true);
+  assert.equal(migratedV1.rules.autoEquipEnabled, true, '旧配置缺省应开启自动穿戴');
   assert.equal(migratedV1.rules.waveEventsEnabled, true);
   assert.equal(migratedV1.rules.escortDuration, 75);
   assert.equal(migratedV1.rules.escortFlameHp, 1000);
@@ -152,6 +154,11 @@ test('v1、v2、v3、v4 旧配置逐级迁移到 v5 并补齐流派、障碍物�
   assert.equal(explicitV4.rules.endlessExtraPerCycle, 2);
   assert.equal(explicitV4.rules.endlessElitePerCycle, 1);
   assert.equal(explicitV4.rules.endlessBossEnabled, true);
+  const explicitV6Disabled = normalizeGameConfig({
+    version: 6,
+    rules: { mode: 'standard', autoEquipEnabled: false },
+  });
+  assert.equal(explicitV6Disabled.rules.autoEquipEnabled, false, 'v6 旧配置显式关闭自动穿戴应保留');
 });
 
 test('归一化会裁剪越界参数并校验枚举', () => {

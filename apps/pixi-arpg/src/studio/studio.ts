@@ -408,7 +408,7 @@ class GameStudio {
     const exampleTitles = el('div', 'st-section-titles');
     exampleTitles.append(
       el('h2', 'st-section-title', '内置示例作品'),
-      el('p', 'st-section-caption', '无需创建即可直接游玩的完整示例：覆盖 17 个主题模板的标准玩法、专属规则与构筑路线，也可作为创作时的配置参考。'),
+      el('p', 'st-section-caption', `无需创建即可直接游玩的完整示例：覆盖全部 ${GAME_TEMPLATES.length} 套内置模板（${GAME_TEMPLATES.length - 1} 套主题模板与空白骨架）的玩法、专属规则与构筑路线，也可作为创作时的配置参考。`),
     );
     exampleHead.append(exampleTitles);
     const exampleGrid = el('div', 'st-template-grid');
@@ -534,8 +534,9 @@ class GameStudio {
     const titles = el('div', 'st-template-titles');
     titles.append(el('h3', 'st-template-name', example.title), el('div', 'st-template-tagline', example.tagline));
     head.append(glyph, titles);
-    // 示例卡片沿用对应模板的玩法类型标注，便于与模板库区分玩法归属。
-    const modeChip = el('div', 'st-template-mode', template && template.mode !== 'any' ? `${modeLabel(template.mode)} · 内置示例` : '内置示例 · 可直接游玩');
+    // 示例卡片沿用对应模板的玩法类型标注；空白骨架示例标注其声明的演示玩法，便于与模板库区分玩法归属。
+    const exampleMode = example.mode ?? (template && template.mode !== 'any' ? template.mode : null);
+    const modeChip = el('div', 'st-template-mode', exampleMode ? `${modeLabel(exampleMode)} · 内置示例` : '内置示例 · 可直接游玩');
     const desc = el('p', 'st-template-desc', example.description);
     const chips = el('div', 'st-template-chips');
     for (const highlight of template?.highlights.slice(0, 4) ?? []) chips.append(el('span', 'st-chip', highlight));
@@ -619,7 +620,11 @@ class GameStudio {
         this.openWizard(template.id);
       },
     );
-    createBtn.title = example ? `以「${template.name}」为骨架新建一部作品，可继续配置规则与内容` : '新建空白作品并任选玩法类型';
+    createBtn.title = template.id === 'blank'
+      ? '新建空白作品并任选玩法类型'
+      : example
+        ? `以「${template.name}」为骨架新建一部作品，可继续配置规则与内容`
+        : '新建空白作品并任选玩法类型';
     actions.append(createBtn);
     append(card, head, metaRow, signature, desc, featureRow, chips, actions);
     return card;

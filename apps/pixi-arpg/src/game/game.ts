@@ -56,6 +56,7 @@ import {
   bossMinRarity,
   canReforge,
   reforgeCost,
+  resolveAutoEquipEnabled,
   waveDropPlan,
 } from './loot-rules.ts';
 import {
@@ -1130,9 +1131,13 @@ interface LootPrefs {
   autoSalvageBelow: number;
   filterRarity: number;
   filterSlot: SlotId | 'all';
+  // 自动穿戴的玩家覆盖值：null 表示跟随作品配置中的 autoEquipEnabled 默认开关。
+  autoEquip: boolean | null;
 }
 
 const LOOT_PREFS_KEY = 'ember-rift-loot-prefs-v1';
+// 默认掉落偏好：不自动分解、不筛选掉落，自动穿戴跟随作品配置的默认开关。
+const DEFAULT_LOOT_PREFS: LootPrefs = { autoSalvageBelow: -1, filterRarity: -1, filterSlot: 'all', autoEquip: null };
 
 // 余烬裂隙主控制器：管理战斗循环、波次、首领、掉落、背包与界面状态。
 
@@ -1500,7 +1505,7 @@ export class Game {
 
   private inventorySelected = -1;
   private inventoryPage = 0;
-  private lootPrefs: LootPrefs = { autoSalvageBelow: -1, filterRarity: -1, filterSlot: 'all' };
+  private lootPrefs: LootPrefs = { ...DEFAULT_LOOT_PREFS };
 
   private record: RecordData;
   private muted = false;
@@ -1711,6 +1716,9 @@ export class Game {
       },
       onEquipBest: () => {
         this.equipBest();
+      },
+      onToggleAutoEquip: () => {
+        this.toggleAutoEquip();
       },
       onCycleAutoSalvage: () => {
         this.cycleLootSetting('autoSalvage');
@@ -10759,31 +10767,89 @@ export class Game {
     this.inventoryPage = Math.floor(this.inventorySelected / ITEMS_PER_PAGE);
   }
 
-  // 读取掉落实例筛选与自动分解偏好，非法值回退为关闭。
+  // 读取掉落实例筛选与自动分解偏好，非法值回退为关闭；自动穿戴缺省跟随作品配置，预览沙盒不读取本地偏好。
   private loadLootPrefs(): LootPrefs {
+    if (this.previewMode) return { ...DEFAULT_LOOT_PREFS };
     try {
       const raw = appStorage.getItem(LOOT_PREFS_KEY);
-      if (!raw) return { autoSalvageBelow: -1, filterRarity: -1, filterSlot: 'all' };
-      const data = JSON.parse(raw) as Partial<LootPrefs>;
+      if (!raw) return { ...DEFAULT_LOOT_PREFS };
+      const data = JSON.parse(raw) as Partial<LootPrefs> & { autoEquipByWork?: unknown };
       const maxRarity = Math.max(0, this.config.loot.rarities.length - 1);
       const auto = Number(data.autoSalvageBelow);
       const filter = Number(data.filterRarity);
+      // 自动穿戴覆盖值按作品 id 保存，避免一个作品的游玩切换覆盖其他作品的默认开关。
+      const overrides = data.autoEquipByWork && typeof data.autoEquipByWork === 'object' ? data.autoEquipByWork as Record<string, unknown> : {};
+      const autoEquipOverride = overrides[this.baseRecordKey];
       return {
         autoSalvageBelow: Number.isInteger(auto) && auto >= -1 && auto <= maxRarity ? auto : -1,
         filterRarity: Number.isInteger(filter) && filter >= -1 && filter <= maxRarity ? filter : -1,
         filterSlot: data.filterSlot && (data.filterSlot === 'all' || SLOT_ORDER.includes(data.filterSlot)) ? data.filterSlot : 'all',
+        autoEquip: typeof autoEquipOverride === 'boolean' ? autoEquipOverride : null,
       };
     } catch {
-      return { autoSalvageBelow: -1, filterRarity: -1, filterSlot: 'all' };
+      return { ...DEFAULT_LOOT_PREFS };
     }
   }
 
-  // 保存掉落筛选与自动分解偏好。
+  // 保存掉落筛选与自动分解偏好；自动穿戴覆盖值按作品 id 存入覆盖表，编辑器预览不写入本地。
   private saveLootPrefs(): void {
+    if (this.previewMode) return;
     try {
-      appStorage.setItem(LOOT_PREFS_KEY, JSON.stringify(this.lootPrefs));
+      let overrides: Record<string, boolean> = {};
+      const raw = appStorage.getItem(LOOT_PREFS_KEY);
+      if (raw) {
+        try {
+          const prev = JSON.parse(raw) as { autoEquipByWork?: unknown };
+          if (prev.autoEquipByWork && typeof prev.autoEquipByWork === 'object') {
+            for (const [key, value] of Object.entries(prev.autoEquipByWork as Record<string, unknown>)) {
+              if (typeof value === 'boolean') overrides[key] = value;
+            }
+          }
+        } catch {
+          // 旧存储内容损坏时按空覆盖表重建。
+        }
+      }
+      if (typeof this.lootPrefs.autoEquip === 'boolean') overrides[this.baseRecordKey] = this.lootPrefs.autoEquip;
+      else delete overrides[this.baseRecordKey];
+      appStorage.setItem(
+        LOOT_PREFS_KEY,
+        JSON.stringify({
+          autoSalvageBelow: this.lootPrefs.autoSalvageBelow,
+          filterRarity: this.lootPrefs.filterRarity,
+          filterSlot: this.lootPrefs.filterSlot,
+          autoEquipByWork: overrides,
+        }),
+      );
     } catch {
       // 存储不可用时仅在本次对局生效。
+    }
+  }
+
+  // 判断当前是否自动穿戴：塔防建造模式固定开启，其他模式由玩家手动覆盖优先于作品配置默认值。
+  private isAutoEquipEnabled(): boolean {
+    return resolveAutoEquipEnabled(this.config.rules.autoEquipEnabled !== false, this.lootPrefs.autoEquip, this.isTowerMode());
+  }
+
+  // 切换自动穿戴开关并写入掉落偏好：开启时立即换上背包中各部位战力最高的装备；塔防模式固定自动穿戴，不写入覆盖值。
+  private toggleAutoEquip(): void {
+    if (this.isTowerMode()) return;
+    const next = !this.isAutoEquipEnabled();
+    this.lootPrefs.autoEquip = next;
+    this.saveLootPrefs();
+    const changed = next ? this.equipBestFromBag() : 0;
+    if (changed > 0) {
+      this.refreshStats();
+      if (this.state === 'inventory') {
+        this.inventorySelected = this.bag.length > 0 ? 0 : -1;
+        this.inventoryPage = 0;
+      }
+      this.normalizeInventory();
+    }
+    this.audio.play('select');
+    if (this.state === 'inventory') {
+      this.ui.updateInventory(this.buildInventoryView());
+    } else if (this.state === 'playing') {
+      this.ui.pushFeed(next ? '自动穿戴已开启：拾取更高战力装备会自动换上' : '自动穿戴已关闭：拾取装备将先收入背包', next ? COLORS.green : COLORS.muted);
     }
   }
 
@@ -10825,6 +10891,7 @@ export class Game {
       autoSalvageBelow: this.lootPrefs.autoSalvageBelow,
       filterRarity: this.lootPrefs.filterRarity,
       filterSlot: this.lootPrefs.filterSlot,
+      autoEquipEnabled: this.isAutoEquipEnabled(),
       reforgeCost: currentReforgeCost,
       reforgeLeft,
       reforgeEnabled,
@@ -10977,9 +11044,8 @@ export class Game {
     this.ui.updateInventory(this.buildInventoryView());
   }
 
-  // 一键将背包中每个部位战力更高的装备换上。
-  private equipBest(): void {
-    if (this.state !== 'inventory') return;
+  // 将背包中每个部位战力高于当前装备的物品换上，返回实际换装件数。
+  private equipBestFromBag(): number {
     let changed = 0;
     for (const slot of SLOT_ORDER) {
       let bestIndex = -1;
@@ -10998,6 +11064,13 @@ export class Game {
       else this.bag.splice(bestIndex, 1);
       changed += 1;
     }
+    return changed;
+  }
+
+  // 一键将背包中每个部位战力更高的装备换上。
+  private equipBest(): void {
+    if (this.state !== 'inventory') return;
+    const changed = this.equipBestFromBag();
     if (changed === 0) {
       this.audio.play('click');
       this.ui.pushFeed('背包中没有战力更高的装备', COLORS.muted);
@@ -17992,7 +18065,7 @@ export class Game {
     return null;
   }
 
-  // 获得装备：命中筛选或自动分解规则时直接折算金币，否则比当前装备战力更高时自动换上。
+  // 获得装备：命中筛选或自动分解规则时直接折算金币；开启自动穿戴且新装备战力更高时自动换上，否则收入背包。
   private acquireItem(item: Item): void {
     if (!this.previewMode && item.rarity >= 4) this.metaProgress.legendFound += 1;
     const current = this.equipped[item.slot];
@@ -18009,7 +18082,9 @@ export class Game {
       this.checkAchievements();
       return;
     }
-    if (!current || item.score > current.score) {
+    const autoEquip = this.isAutoEquipEnabled();
+    const isUpgrade = !current || item.score > current.score;
+    if (autoEquip && isUpgrade) {
       this.equipped[item.slot] = item;
       this.refreshStats();
       if (current) this.pushToBag(current);
@@ -18019,26 +18094,31 @@ export class Game {
         rarity.color,
       );
       this.audio.play(item.rarity >= 2 ? 'rare' : 'pickup');
-      if (item.rarity >= 3) {
-        this.ui.showAnnounce(
-          item.rarity >= 4 ? `${rarity.name}装备现世` : `${rarity.name}装备现世`,
-          `${item.name}  ·  战力 ${item.score}`,
-          rarity.color,
-          2.0,
-          false,
-        );
-      }
+      this.announceRareDrop(item, rarity);
       this.pushAffixNotice(item);
     } else {
       const stored = this.pushToBag(item);
       if (stored) {
-        this.ui.pushFeed(`获得 [${rarityLabel(item.rarity, this.config)}] ${item.name} · 战力 ${item.score}`, rarity.color);
+        const pending = !autoEquip && isUpgrade ? ' · 自动穿戴已关闭，待穿戴' : '';
+        this.ui.pushFeed(`获得 [${rarityLabel(item.rarity, this.config)}] ${item.name} · 战力 ${item.score}${pending}`, rarity.color);
       }
       this.audio.play('pickup');
       this.pushAffixNotice(item);
     }
     this.syncEquipmentProgress();
     this.checkAchievements();
+  }
+
+  // 史诗以上装备获得时弹出全屏公告，提示装备名称与战力。
+  private announceRareDrop(item: Item, rarity: { name: string; color: number }): void {
+    if (item.rarity < 3) return;
+    this.ui.showAnnounce(
+      `${rarity.name}装备现世`,
+      `${item.name}  ·  战力 ${item.score}`,
+      rarity.color,
+      2.0,
+      false,
+    );
   }
 
   // 史诗以上装备附带传奇词缀或套装时，推送一条简短提示并检查新激活的套装档位。
@@ -19225,6 +19305,7 @@ export class Game {
           assistClears: this.metaProgress.assistClears,
         },
         lootPrefs: { ...this.lootPrefs },
+        autoEquipEnabled: this.isAutoEquipEnabled(),
         perf: {
           fps: Number(this.perfFps.toFixed(1)),
           frameMs: Number(this.perfFrameMs.toFixed(2)),
@@ -19502,11 +19583,20 @@ export class Game {
           autoSalvageBelow: patch.autoSalvageBelow ?? this.lootPrefs.autoSalvageBelow,
           filterRarity: patch.filterRarity ?? this.lootPrefs.filterRarity,
           filterSlot: patch.filterSlot ?? this.lootPrefs.filterSlot,
+          autoEquip: patch.autoEquip === undefined
+            ? this.lootPrefs.autoEquip
+            : typeof patch.autoEquip === 'boolean'
+              ? patch.autoEquip
+              : null,
         };
         this.saveLootPrefs();
-        this.lootPrefs = this.loadLootPrefs();
+        if (!this.previewMode) this.lootPrefs = this.loadLootPrefs();
         if (this.state === 'inventory') this.ui.updateInventory(this.buildInventoryView());
         return { ...this.lootPrefs };
+      },
+      toggleAutoEquip: () => {
+        this.toggleAutoEquip();
+        return { ...this.lootPrefs, enabled: this.isAutoEquipEnabled() };
       },
       acquireItem: (item: Item) => {
         this.acquireItem(item);

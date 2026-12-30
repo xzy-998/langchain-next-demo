@@ -1711,7 +1711,7 @@ class EditorStudio {
     wrap.append(this.buildRuleGroupsSection(rules));
 
     const featureGrid = el('div', 'lc-feature-grid');
-    for (const def of this.ruleFeatureDefs(rules.mode)) {
+    for (const def of this.ruleFeatureDefs(rules)) {
       featureGrid.append(this.buildFeatureSwitch(def, rules));
     }
     wrap.append(
@@ -1831,6 +1831,8 @@ class EditorStudio {
     const setValue = (value: unknown): void => {
       groupValue[meta.path] = value;
       this.touch();
+      // 塔防出怪路径会改变自动穿戴关闭项是否可用，重绘规则分区保持面板与运行期一致。
+      if (groupId === 'tower' && meta.path === 'path') this.renderSection(true);
     };
     // 诅咒池、首条诅咒与无尽轮换词缀池使用运行期定义名称，其余字段沿用共享选项标签。
     const optionLabel = (value: string, fallback?: string): string => {
@@ -2092,8 +2094,26 @@ class EditorStudio {
     );
   }
 
-  // 按玩法列出可开关的特色功能项：连杀赏金通用，祭坛、精英词缀、传奇词缀与波次事件按玩法启用。
-  private ruleFeatureDefs(mode: GameplayMode): FeatureToggleDef[] {
+  // 返回当前玩法的全部特色开关：末尾追加通用的自动穿戴开关；塔防建造与独立牌组、赌坊玩法不开放背包装备流程，不提供关闭项。
+  private ruleFeatureDefs(rules: ModeRules): FeatureToggleDef[] {
+    const defs = this.modeFeatureDefs(rules.mode);
+    const noGearFlow =
+      (isRuleGroupActive(rules, 'tower') && isTowerBuildPath(rules.tower.path)) ||
+      isRuleGroupActive(rules, 'deck') ||
+      isRuleGroupActive(rules, 'gamble');
+    if (noGearFlow) return defs;
+    return [
+      ...defs,
+      {
+        key: 'autoEquipEnabled',
+        label: '自动穿戴装备',
+        desc: '默认在拾取到更高战力装备时自动换上；关闭后装备先进入背包，由玩家手动穿戴或按 F 一键最优，游玩时仍可在背包界面切换。',
+      },
+    ];
+  }
+
+  // 按玩法列出各自特有的特色功能项：连杀赏金通用，祭坛、精英词缀、传奇词缀与波次事件按玩法启用。
+  private modeFeatureDefs(mode: GameplayMode): FeatureToggleDef[] {
     const killStreak: FeatureToggleDef = {
       key: 'killStreakEnabled',
       label: '连杀赏金',

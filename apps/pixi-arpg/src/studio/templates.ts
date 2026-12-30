@@ -96,7 +96,7 @@ export interface GameTemplate {
   pillar: TemplatePillar;
   signature: string;
   features: TemplateFeatureId[];
-  /** 绑定示例的 BuiltinExample 编号（空白模板为空字符串）。 */
+  /** 绑定示例的 BuiltinExample 编号（每个模板均配有内置示例）。 */
   example: string;
   recommendedPreset: 'balanced' | 'relaxed' | 'hardcore';
   build(options: TemplateBuildOptions): GameConfig;
@@ -2771,7 +2771,7 @@ export const GAME_TEMPLATES: GameTemplate[] = [
     pillar: 'sandbox',
     signature: '自由创作：任选玩法从零编排',
     features: [],
-    example: '',
+    example: 'blank',
     recommendedPreset: 'balanced',
     build: branded('blank', 1, buildBlank),
   },

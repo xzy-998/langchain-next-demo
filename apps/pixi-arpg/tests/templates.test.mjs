@@ -8,6 +8,7 @@ import {
   buildBossRushWaveDefs,
 } from '../src/studio/templates.ts';
 import { BUILTIN_EXAMPLES, getBuiltinExample, buildExampleConfig } from '../src/studio/examples.ts';
+import { GAMEPLAY_MODES } from '../src/game/modes.ts';
 import { validateGameConfig } from '../src/game/validate.ts';
 import { RULE_GROUP_IDS } from '../src/game/rule-groups.ts';
 import { RULE_GROUPS, isRuleGroupActive } from '../src/game/rule-meta.ts';
@@ -22,7 +23,7 @@ import { RESONANCE_BOONS } from '../src/game/resonance.ts';
 import { DECK_RELICS } from '../src/game/deck.ts';
 import { BOUNTY_RELICS, GAMBLE_RELICS, TOWER_RELICS } from '../src/game/relics.ts';
 
-// 17 个主题模板的定稿元数据表：编号、名称、玩法、支柱、版本、示例绑定。
+// 18 套内置模板（17 个主题模板 + 空白模板）的定稿元数据表：编号、名称、玩法、支柱、版本、示例绑定。
 const TEMPLATE_META = {
   standard: { name: '余烬远征', mode: 'standard', pillar: 'standard', version: 2, example: 'standard' },
   endless: { name: '无尽回廊', mode: 'endless', pillar: 'endless', version: 2, example: 'endless' },
@@ -41,7 +42,7 @@ const TEMPLATE_META = {
   siege: { name: '攻城塔防', mode: 'defense', pillar: 'towerSiege', version: 2, example: 'siege' },
   gamble: { name: '命运赌坊', mode: 'gamble', pillar: 'gamble', version: 1, example: 'gamble' },
   deck: { name: '尖塔牌组', mode: 'deck', pillar: 'deck', version: 1, example: 'deck' },
-  blank: { name: '空白项目', mode: 'any', pillar: 'sandbox', version: 1, example: '' },
+  blank: { name: '空白项目', mode: 'any', pillar: 'sandbox', version: 1, example: 'blank' },
 };
 
 // 各模板期望启用的规则组（与 features 中的规则组编号必须一致）。
@@ -88,7 +89,7 @@ const EXPECTED_EXCLUSIVE_IDS = {
   blank: [],
 };
 
-// 17 个内置示例的定稿元数据表。
+// 18 个内置示例的定稿元数据表。
 const EXAMPLE_META = {
   standard: { title: '余烬远征 · 初火', glyph: '烬', template: 'standard', themeIndex: 0, combatStyle: 'ember' },
   endless: { title: '回廊无尽', glyph: '尽', template: 'endless', themeIndex: 3, combatStyle: 'ember' },
@@ -107,6 +108,7 @@ const EXAMPLE_META = {
   siege: { title: '王城攻防', glyph: '城', template: 'siege', themeIndex: 2, combatStyle: 'bow' },
   gamble: { title: '千金一掷', glyph: '赌', template: 'gamble', themeIndex: 3, combatStyle: 'ember' },
   deck: { title: '尖塔攀登', glyph: '塔', template: 'deck', themeIndex: 4, combatStyle: 'storm' },
+  blank: { title: '自由骨架 · 初试锋芒', glyph: '始', template: 'blank', themeIndex: 3, combatStyle: 'ember', mode: 'standard' },
 };
 
 // 新增 16 种普通怪与 7 位首领（用于推导 newEnemies 能力标记）。
@@ -225,14 +227,10 @@ test('模板总表：17 个主题模板 + 空白模板，元数据与定稿表�
     assert.ok(template.description.length >= 30, `${template.id} 应有描述`);
     assert.ok(template.highlights.length >= 3, `${template.id} 至少有 3 条亮点`);
     assert.ok(['balanced', 'relaxed', 'hardcore'].includes(template.recommendedPreset), `${template.id} 推荐预设合法`);
-    if (template.id === 'blank') {
-      assert.deepEqual(template.features, []);
-      assert.equal(template.example, '');
-    } else {
-      const example = getBuiltinExample(template.example);
-      assert.ok(example, `${template.id} 示例应存在`);
-      assert.equal(example.template, template.id, `${template.id} 示例应绑定同一模板`);
-    }
+    if (template.id === 'blank') assert.deepEqual(template.features, []);
+    const example = getBuiltinExample(template.example);
+    assert.ok(example, `${template.id} 示例应存在`);
+    assert.equal(example.template, template.id, `${template.id} 示例应绑定同一模板`);
   }
 });
 
@@ -1298,8 +1296,8 @@ test('空白模板：全部 18 个规则组默认关闭、最小 3 波骨架与�
   assert.equal(defaultTitleForTemplate('standard'), '余烬远征');
 });
 
-test('17 个内置示例：元数据、模板绑定、主题流派与配置校验全部一致', () => {
-  assert.equal(BUILTIN_EXAMPLES.length, 17);
+test('18 个内置示例：元数据、模板绑定、主题流派与配置校验全部一致', () => {
+  assert.equal(BUILTIN_EXAMPLES.length, 18);
   assert.deepEqual(BUILTIN_EXAMPLES.map((item) => item.id).sort(), Object.keys(EXAMPLE_META).sort());
   for (const key of ['id', 'title', 'glyph']) {
     const values = BUILTIN_EXAMPLES.map((item) => item[key]);
@@ -1312,6 +1310,10 @@ test('17 个内置示例：元数据、模板绑定、主题流派与配置校�
     assert.equal(example.glyph, meta.glyph, `${example.id} 字形`);
     assert.equal(example.template, meta.template, `${example.id} 绑定模板`);
     assert.equal(example.themeIndex, meta.themeIndex, `${example.id} 主题下标`);
+    if (meta.mode) {
+      assert.equal(example.mode, meta.mode, `${example.id} 演示玩法`);
+      assert.equal(buildExampleConfig(example.id).rules.mode, meta.mode, `${example.id} 配置玩法`);
+    }
     assert.ok(example.themeIndex >= 0 && example.themeIndex < THEME_PRESETS.length, `${example.id} 主题下标在预设范围内`);
     assert.ok(example.tagline.length > 0 && example.description.length >= 40, `${example.id} 应有文案`);
     const template = getGameTemplate(example.template);
@@ -1330,6 +1332,9 @@ test('17 个内置示例：元数据、模板绑定、主题流派与配置校�
     assert.equal(config.meta.tagline, example.tagline, `${example.id} tagline 应保留`);
   }
   assert.equal(buildExampleConfig('not-exist'), null, '不存在的示例返回 null');
+  // 12 种内置玩法均至少有一个可试玩的内置示例（空白骨架示例按声明的演示玩法计入），保证玩法库全覆盖。
+  const exampleModes = new Set(BUILTIN_EXAMPLES.map((example) => buildExampleConfig(example.id).rules.mode));
+  for (const mode of GAMEPLAY_MODES) assert.ok(exampleModes.has(mode.id), `玩法 ${mode.id} 应有内置示例`);
   // 旧 5 个示例编号与标题保持不变且可构建。
   const legacy = { escort: '余烬护送', twinboss: '双王轮影', gate: '命门行者', challenge: '沙漏试炼', endless: '回廊无尽' };
   for (const [id, title] of Object.entries(legacy)) {

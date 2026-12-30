@@ -1,4 +1,4 @@
-import type { CombatStyle, GameConfig } from '../game/types.ts';
+import type { CombatStyle, GameConfig, GameplayMode } from '../game/types.ts';
 import { THEME_PRESETS } from '../game/themes.ts';
 import { GAME_TEMPLATES, buildGameFromTemplate } from './templates.ts';
 import type { TemplateId } from './templates.ts';
@@ -14,6 +14,8 @@ export interface BuiltinExample {
   themeIndex: number;
   // 示例可覆盖模板默认流派，让示例与介绍文案保持一致。
   combatStyle?: CombatStyle;
+  // 空白骨架模板不限定玩法，示例可声明自身演示的玩法类型，供卡片标注与配置构建使用。
+  mode?: GameplayMode;
 }
 
 export const BUILTIN_EXAMPLES: BuiltinExample[] = [
@@ -187,6 +189,17 @@ export const BUILTIN_EXAMPLES: BuiltinExample[] = [
     themeIndex: 4,
     combatStyle: 'storm',
   },
+  {
+    id: 'blank',
+    title: '自由骨架 · 初试锋芒',
+    glyph: '始',
+    tagline: '3 波最小骨架 · 烬刃流派',
+    description: '由「空白项目」生成的最小可玩示例：选用波次远征玩法，三波骨架（初试身手、敌潮渐起、首战强敌）与 24 项基础恩赐，不启用额外规则组与专属恩赐；可直接试玩，也可在创作器里以此骨架任选 12 种玩法，自由编排规则、波次、首领、恩赐与主题。',
+    template: 'blank',
+    themeIndex: 3,
+    combatStyle: 'ember',
+    mode: 'standard',
+  },
 ];
 
 // 按编号获取内置示例定义。
@@ -194,7 +207,7 @@ export function getBuiltinExample(id: string): BuiltinExample | undefined {
   return BUILTIN_EXAMPLES.find((item) => item.id === id);
 }
 
-// 按编号构建内置示例的完整配置：套用绑定模板后覆盖标题、主题与可选流派。
+// 按编号构建内置示例的完整配置：套用绑定模板后覆盖标题、主题、可选流派与空白骨架的玩法类型。
 export function buildExampleConfig(id: string): GameConfig | null {
   const example = getBuiltinExample(id);
   if (!example) return null;
@@ -206,7 +219,7 @@ export function buildExampleConfig(id: string): GameConfig | null {
     title: example.title,
     tagline: example.tagline,
     theme: preset.theme,
-    mode: template.mode === 'any' ? undefined : template.mode,
+    mode: example.mode ?? (template.mode === 'any' ? undefined : template.mode),
   });
   if (example.combatStyle) config.rules.combatStyle = example.combatStyle;
   return config;

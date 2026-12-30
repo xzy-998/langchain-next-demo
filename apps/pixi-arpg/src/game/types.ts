@@ -1150,6 +1150,8 @@ export interface ModeRules extends RuleGroups {
   eliteAffixEnabled: boolean;
   /** 史诗与传说装备附带传奇词缀与套装的开关。 */
   legendaryAffixEnabled: boolean;
+  /** 默认是否自动穿戴战力更高的掉落装备；关闭后装备先进入背包，可在背包界面由玩家手动开关覆盖。 */
+  autoEquipEnabled: boolean;
   /** 波次事件随机触发开关。 */
   waveEventsEnabled: boolean;
   /** 护送灵火目标时长（秒）。 */

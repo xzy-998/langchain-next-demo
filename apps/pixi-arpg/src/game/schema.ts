@@ -2404,6 +2404,7 @@ export function normalizeGameConfig(raw: unknown, fallbackId?: string): GameConf
     altarInterval: readInt(rawRules.altarInterval, base.rules.altarInterval, 2, 10),
     eliteAffixEnabled: readBool(rawRules.eliteAffixEnabled, base.rules.eliteAffixEnabled),
     legendaryAffixEnabled: readBool(rawRules.legendaryAffixEnabled, base.rules.legendaryAffixEnabled),
+    autoEquipEnabled: readBool(rawRules.autoEquipEnabled, base.rules.autoEquipEnabled),
     waveEventsEnabled: readBool(rawRules.waveEventsEnabled, base.rules.waveEventsEnabled),
     escortDuration: readNumber(rawRules.escortDuration, base.rules.escortDuration, 15, 600),
     escortFlameHp: readNumber(rawRules.escortFlameHp, base.rules.escortFlameHp, 50, 200000),
