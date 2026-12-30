@@ -275,6 +275,10 @@ test('内容库：塔种数值、升级费用与出售返还', () => {
   assert.ok(Math.abs(polylineLength(TOWER_PATHS.snake) - 2383.44) < 0.05);
   assert.ok(TOWER_PATHS.lane.length >= 2 && TOWER_PATHS.snake.length >= 2);
   assert.ok(polylineLength(TOWER_PATHS.snake) > polylineLength(TOWER_PATHS.lane) * 2, '蛇形路应显著长于折线走廊');
+  assert.equal(polylineLength(TOWER_PATHS.spiral), 3700);
+  assert.equal(polylineLength(TOWER_PATHS.fortress), 4336);
+  assert.ok(TOWER_PATHS.spiral.length >= 2 && TOWER_PATHS.fortress.length >= 2);
+  assert.ok(polylineLength(TOWER_PATHS.fortress) > polylineLength(TOWER_PATHS.spiral), '要塞环廊应长于回环迷径');
 });
 
 test('内容库：赌坊 8 符号与稀有度覆盖', () => {

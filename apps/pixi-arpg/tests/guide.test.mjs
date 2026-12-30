@@ -17,8 +17,8 @@ function expectIncludes(html, templateId, keywords) {
 }
 
 test('导出操作说明覆盖全部 18 组规则组与 17 个模板的专属机制', () => {
-  expectIncludes(guideHtml('defense'), 'defense', ['建塔点', '折线道路', '首座基础箭塔', '切换索敌', '波次节奏', '掉落强化']);
-  expectIncludes(guideHtml('siege'), 'siege', ['蛇形长路', '攻城机制', '爆破工', '双王同场', '波次节奏']);
+  expectIncludes(guideHtml('defense'), 'defense', ['建塔点', '回环迷径', '首座基础箭塔', '切换索敌', '波次节奏', '掉落强化']);
+  expectIncludes(guideHtml('siege'), 'siege', ['要塞环廊', '攻城机制', '爆破工', '双王同场', '波次节奏']);
   expectIncludes(guideHtml('bounty'), 'bounty', ['搜打撤突袭', '搜刮点共', '安全箱', '撤离后可在营地休整', '猎场主（犬王）']);
   expectIncludes(guideHtml('escort'), 'escort', ['推车规则', '回滚至最近检查点', '检查点', '拦截首领', '超时若玩家守在灵火旁']);
   expectIncludes(guideHtml('capture'), 'capture', ['同时占领至少 2 个据点', '双阵', '持旗手', '加时赛', '首领']);

@@ -6,6 +6,7 @@ import { FIELD } from '../src/game/config.ts';
 import {
   TOWER_KINDS,
   TOWER_PATHS,
+  TOWER_SPOT_BONUS_DEFS,
   getTowerKind,
   polylineLength,
   towerUpgradeCost,
@@ -14,10 +15,13 @@ import {
 import {
   BOSS_SIEGE_INTERVAL,
   DEFAULT_SIM_HERO_DPS,
+  FORTRESS_TOWER_SPOTS,
   LANE_TOWER_SPOTS,
   SAPPER_FUSE_SECONDS,
   SAPPER_TRIGGER_RADIUS,
   SNAKE_TOWER_SPOTS,
+  SPIRAL_TOWER_SPOTS,
+  TOWER_SPOT_BONUS_POINTS,
   TOWER_SPOT_POINTS,
   advanceTrack,
   bossShouldSiege,
@@ -33,7 +37,15 @@ import {
   sapperExplodeDamage,
   selectTowerTarget,
   simulateTowerPressure,
+  TOWER_ORDER_BLOCK_PCT,
+  TOWER_ORDER_CORE_HEAL_PCT,
+  TOWER_ORDER_GUARD_MULT,
+  TOWER_ORDER_HASTE_MULT,
+  TOWER_ORDER_THUNDER_BASE,
+  TOWER_ORDER_THUNDER_PER_WAVE,
   towerBuildCost,
+  towerOrderDamage,
+  towerOrderDefs,
   towerRebuildCost,
   towerShotProfile,
   towerTrack,
@@ -552,4 +564,83 @@ test('攻城模拟：12 波蛇形路与六塔种可通关，结果无 NaN', () =
   const defense = makeDefenseConfig();
   const poisonPlan = [{ wave: 1, action: 'build', spot: 0, kind: 'poison' }];
   assert.equal(simulateTowerPressure(defense, poisonPlan, { waves: 1 }).towers, 0, '未启用塔种不被建造');
+});
+
+test('回环迷径与要塞环廊：路径更长、16 个预置塔位与特殊塔位加成生效', () => {
+  const arrow = kind('arrow');
+  const cases = [
+    { path: 'spiral', spots: SPIRAL_TOWER_SPOTS, length: 3700, bonusCount: 7 },
+    { path: 'fortress', spots: FORTRESS_TOWER_SPOTS, length: 4336, bonusCount: 7 },
+  ];
+  for (const item of cases) {
+    const track = towerTrack(item.path);
+    assert.equal(track.id, item.path);
+    assert.ok(Math.abs(track.total - item.length) < 0.01, `${item.path} 长度 ${track.total}`);
+    const rules = { ...DEFAULT_RULE_GROUPS.tower, path: item.path, spotCount: 16 };
+    const generated = generateTowerSpots(item.path, rules);
+    assert.equal(generated.length, 16);
+    assert.deepEqual(generated.map((spot) => ({ x: spot.x, y: spot.y })), item.spots.map((point) => ({ x: point.x, y: point.y })));
+    const validation = validateTowerSpots(generated, track, { pathHalfWidth: rules.pathHalfWidth, coverageMin: rules.spotCoverageMin });
+    assert.equal(validation.ok, true, validation.issues.join('; '));
+    assert.ok(validation.minSpacing >= 64);
+    assert.ok(validation.minCoverage >= rules.spotCoverageMin);
+    assert.ok(validation.totalCoverageRatio >= 0.99, `覆盖率 ${validation.totalCoverageRatio}`);
+    assert.equal(generated.filter((spot) => spot.bonus).length, item.bonusCount);
+    for (const [index, bonus] of Object.entries(TOWER_SPOT_BONUS_POINTS[item.path] ?? {})) {
+      assert.equal(generated[Number(index)].bonus, bonus);
+    }
+    // 抽稀到 6 点：按覆盖度取前 6 个预置点，仍保留落在其中的特殊塔位
+    const sparse = generateTowerSpots(item.path, { ...rules, spotCount: 6 });
+    assert.equal(sparse.length, 6);
+    assert.ok(sparse.some((spot) => spot.bonus), `${item.path} 6 点配置仍含特殊塔位`);
+  }
+
+  // 富矿造价 −15%、高地射程 +15%、超载伤害 +15%；其余塔位保持基础数值
+  const rules = DEFAULT_RULE_GROUPS.tower;
+  assert.equal(towerBuildCost(arrow, rules, false, 'gilded'), Math.round(arrow.cost * 0.85));
+  assert.equal(towerBuildCost(arrow, rules, false, 'highland'), arrow.cost);
+  assert.equal(towerBuildCost(arrow, rules, true, 'gilded'), Math.round(towerBuildCost(arrow, rules, true) * 0.85));
+  const base = towerShotProfile(arrow, rules, 2);
+  const high = towerShotProfile(arrow, rules, 2, 0, 'highland');
+  const over = towerShotProfile(arrow, rules, 2, 0, 'overcharge');
+  assert.ok(Math.abs(high.range - base.range * 1.15) < 0.02, `高地射程 ${high.range} 应为 ${base.range * 1.15}`);
+  assert.equal(high.damage, base.damage);
+  assert.ok(Math.abs(over.damage - base.damage * 1.15) < 0.02, `超载伤害 ${over.damage} 应为 ${base.damage * 1.15}`);
+  assert.equal(over.range, base.range);
+  assert.equal(towerShotProfile(arrow, rules, 2, 0, 'gilded').damage, base.damage);
+  const gildedCost = towerBuildCost(arrow, rules, false, 'gilded');
+  assert.equal(canPlaceTower(arrow, rules, { inBuildRange: true, occupied: false, blocksPath: false, gold: gildedCost - 1, bonus: 'gilded' }).reason, '金币不足');
+  assert.equal(canPlaceTower(arrow, rules, { inBuildRange: true, occupied: false, blocksPath: false, gold: gildedCost, bonus: 'gilded' }).ok, true);
+  for (const id of ['highland', 'overcharge', 'gilded']) {
+    const def = TOWER_SPOT_BONUS_DEFS[id];
+    assert.ok(def.name.length > 0 && def.desc.length > 0);
+  }
+  // 自动补点（20 点）不带特殊塔位，避免随机加成
+  const extended = generateTowerSpots('spiral', { ...DEFAULT_RULE_GROUPS.tower, path: 'spiral', spotCount: 20 });
+  assert.equal(extended.length, 20);
+  assert.equal(extended.filter((spot) => spot.bonus).length, 7);
+  assert.ok(extended.slice(16).every((spot) => !spot.bonus && !spot.preset));
+});
+
+test('塔防指挥官号令：核心守卫落雷/禁行符，攻城战鼓/加固，伤害随波次成长', () => {
+  const defense = towerOrderDefs(false);
+  assert.equal(defense.q.name, '落雷令');
+  assert.equal(defense.e.name, '禁行符');
+  assert.ok(defense.q.desc.includes('落雷') && defense.e.desc.includes('禁行符'));
+  assert.ok(defense.q.cooldown > 0 && defense.e.cooldown > 0);
+  assert.ok(defense.q.desc.includes('减速') && defense.e.desc.includes(`${Math.round(TOWER_ORDER_BLOCK_PCT * 100)}%`));
+
+  const siege = towerOrderDefs(true);
+  assert.equal(siege.q.name, '战鼓令');
+  assert.equal(siege.e.name, '加固令');
+  assert.ok(siege.q.desc.includes(`+${Math.round((TOWER_ORDER_HASTE_MULT - 1) * 100)}%`));
+  assert.ok(siege.e.desc.includes(`回复 ${Math.round(TOWER_ORDER_CORE_HEAL_PCT * 100)}%`));
+  assert.ok(siege.e.desc.includes(`减伤 ${Math.round((1 - TOWER_ORDER_GUARD_MULT) * 100)}%`));
+  assert.ok(siege.q.cooldown >= 10 && siege.e.cooldown >= 10);
+
+  assert.equal(towerOrderDamage(1, 1), TOWER_ORDER_THUNDER_BASE);
+  assert.equal(towerOrderDamage(5, 1), TOWER_ORDER_THUNDER_BASE + 4 * TOWER_ORDER_THUNDER_PER_WAVE);
+  assert.equal(towerOrderDamage(5, 1.5), Math.round((TOWER_ORDER_THUNDER_BASE + 4 * TOWER_ORDER_THUNDER_PER_WAVE) * 1.5));
+  assert.ok(towerOrderDamage(99, 1) > towerOrderDamage(10, 1), '落雷伤害随波次递增');
+  assert.ok(towerOrderDamage(1, 0) >= 1, '增伤系数下限保证伤害至少为 1');
 });

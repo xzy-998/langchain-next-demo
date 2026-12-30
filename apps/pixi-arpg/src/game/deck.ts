@@ -107,10 +107,13 @@ function clampInt(value: number, min: number, max: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// 专属遗物（6 枚，均为规则恩赐，exclusive：只随牌组模式携带/掉落）
+// 专属遗物（10 枚，均为规则恩赐，exclusive：只随牌组模式携带/掉落；relic：按圣遗物展示）
 // ---------------------------------------------------------------------------
 
-/** 尖塔牌组 6 枚专属遗物（规则效果与 progression 的 ruleBonus 同键）。 */
+/** 黄金神像每层的牌组专属战斗金币加成（battleGoldPct 不是通用 RuleBoonKey，只进牌组自己的加成表）。 */
+export const DECK_GOLD_IDOL_BATTLE_GOLD_PCT = 0.2;
+
+/** 尖塔牌组 10 枚专属遗物：6 枚基础遗物 + 4 枚幸运系遗物（规则效果与 progression 的 ruleBonus 同键）。 */
 export const DECK_RELICS: BoonDef[] = [
   {
     id: 'thornPendant',
@@ -121,6 +124,7 @@ export const DECK_RELICS: BoonDef[] = [
     flavor: '吊坠上的刺朝内长着，挡刀的人自己也会疼。',
     maxStacks: 2,
     exclusive: true,
+    relic: true,
     effect: { kind: 'rule', key: 'thornOnHit', value: 3 },
   },
   {
@@ -132,6 +136,7 @@ export const DECK_RELICS: BoonDef[] = [
     flavor: '塔里的旧炉心，烧的是时间，不是柴。',
     maxStacks: 1,
     exclusive: true,
+    relic: true,
     effect: { kind: 'rule', key: 'refundEnergyOnBigCard', value: 1 },
   },
   {
@@ -143,6 +148,7 @@ export const DECK_RELICS: BoonDef[] = [
     flavor: '书页烧掉了大半，剩下的字还在发烫。',
     maxStacks: 3,
     exclusive: true,
+    relic: true,
     effect: { kind: 'rule', key: 'healAfterBattlePct', value: 0.05 },
   },
   {
@@ -154,6 +160,7 @@ export const DECK_RELICS: BoonDef[] = [
     flavor: '挂在颈间的护符，总在你伸手之前多递一张牌。',
     maxStacks: 1,
     exclusive: true,
+    relic: true,
     effect: { kind: 'rule', key: 'extraDrawPerTurn', value: 1 },
   },
   {
@@ -165,6 +172,7 @@ export const DECK_RELICS: BoonDef[] = [
     flavor: '真正的守势从不清零，只会在下一次呼吸里继续叠加。',
     maxStacks: 2,
     exclusive: true,
+    relic: true,
     effect: { kind: 'rule', key: 'blockRetainPct', value: 0.25 },
   },
   {
@@ -176,11 +184,63 @@ export const DECK_RELICS: BoonDef[] = [
     flavor: '牌堆里寄宿着某个老赌徒的魂，偏爱稀有的那几张。',
     maxStacks: 2,
     exclusive: true,
+    relic: true,
     effect: { kind: 'rule', key: 'rareWeightPct', value: 0.1 },
+  },
+  {
+    id: 'fortuneCoin',
+    name: '幸运古币',
+    glyph: '运',
+    color: 0xffd166,
+    desc: '幸运 +8：提高稀有牌出现率、战斗金币与精英/首领额外圣遗物掉落几率',
+    flavor: '古币的两面刻着同一个字，掷出去的时候从不会输。',
+    maxStacks: 2,
+    exclusive: true,
+    relic: true,
+    effect: { kind: 'rule', key: 'luck', value: 8 },
+  },
+  {
+    id: 'gamblerDice',
+    name: '命运骰子',
+    glyph: '骰',
+    color: 0xff9f5a,
+    desc: '幸运 +5 · 稀有牌权重 +5%',
+    flavor: '老赌徒临终前把它塞进你手里：点数由你来掷，运气由它来给。',
+    maxStacks: 2,
+    exclusive: true,
+    relic: true,
+    effect: { kind: 'rule', key: 'luck', value: 5 },
+    extraEffects: [{ kind: 'rule', key: 'rareWeightPct', value: 0.05 }],
+  },
+  {
+    id: 'goldIdol',
+    name: '黄金神像',
+    glyph: '金',
+    color: 0xf6c56a,
+    desc: '幸运 +2 · 战斗金币 +20%',
+    flavor: '金像的笑脸在火光里晃了一下，你兜里的硬币也跟着响了一声。',
+    maxStacks: 3,
+    exclusive: true,
+    relic: true,
+    // 主效果只能使用合法 RuleBoonKey（battleGoldPct 不是通用键）：战斗金币加成由 collectDeckBonus 按牌组专属规则单独累加。
+    effect: { kind: 'rule', key: 'luck', value: 2 },
+  },
+  {
+    id: 'sageStone',
+    name: '贤者之石',
+    glyph: '贤',
+    color: 0x8fdcff,
+    desc: '幸运 +6 · 战斗胜利回复 5% 最大生命',
+    flavor: '据说贤者用它把石头点成金子，却只用它来止血。',
+    maxStacks: 1,
+    exclusive: true,
+    relic: true,
+    effect: { kind: 'rule', key: 'luck', value: 6 },
+    extraEffects: [{ kind: 'rule', key: 'healAfterBattlePct', value: 0.05 }],
   },
 ];
 
-/** 6 枚牌组专属遗物的编号列表。 */
+/** 10 枚牌组专属遗物的编号列表。 */
 export const DECK_EXCLUSIVE_IDS: readonly string[] = DECK_RELICS.map((relic) => relic.id);
 
 /** 按编号查找牌组专属遗物定义。 */
@@ -193,7 +253,7 @@ export function getDeckRelic(id: string | undefined): BoonDef | undefined {
 // 牌组战斗读取的规则加成（由遗物或 progression.ruleBonus 汇总）
 // ---------------------------------------------------------------------------
 
-/** 牌组系统读取的 6 项规则加成。 */
+/** 牌组系统读取的 8 项规则加成（6 项通用规则键 + 幸运 + 牌组专属金币加成）。 */
 export interface DeckRuleBonus {
   /** 每回合首次受击反伤（点）。 */
   thornOnHit: number;
@@ -207,9 +267,13 @@ export interface DeckRuleBonus {
   blockRetainPct: number;
   /** 稀有牌权重提升比例。 */
   rareWeightPct: number;
+  /** 综合幸运（通用规则键 luck）：提高稀有/史诗牌权重、战斗金币与精英/首领额外圣遗物掉落几率。 */
+  luck: number;
+  /** 战斗金币加成比例（牌组专属键，不是通用 RuleBoonKey，主要由 collectDeckBonus 按黄金神像层数汇总）。 */
+  battleGoldPct: number;
 }
 
-/** 6 项规则加成的零值表。 */
+/** 8 项规则加成的零值表。 */
 export const EMPTY_DECK_BONUS: DeckRuleBonus = {
   thornOnHit: 0,
   refundEnergyOnBigCard: 0,
@@ -217,9 +281,11 @@ export const EMPTY_DECK_BONUS: DeckRuleBonus = {
   extraDrawPerTurn: 0,
   blockRetainPct: 0,
   rareWeightPct: 0,
+  luck: 0,
+  battleGoldPct: 0,
 };
 
-// 从外部规则加成表读取 6 项牌组键（缺省按 0 处理，忽略非数值）。
+// 从外部规则加成表读取 8 项牌组键（缺省按 0 处理，忽略非数值）；battleGoldPct 主要来自 collectDeckBonus。
 export function pickDeckBonus(ruleBonus: Partial<Record<RuleBoonKey, number>> | Record<string, number> | undefined): DeckRuleBonus {
   const src = ruleBonus ?? {};
   const read = (key: keyof DeckRuleBonus): number => {
@@ -233,19 +299,33 @@ export function pickDeckBonus(ruleBonus: Partial<Record<RuleBoonKey, number>> | 
     extraDrawPerTurn: read('extraDrawPerTurn'),
     blockRetainPct: read('blockRetainPct'),
     rareWeightPct: read('rareWeightPct'),
+    luck: read('luck'),
+    battleGoldPct: read('battleGoldPct'),
   };
 }
 
-/** 按整局已拥有遗物（id → 层数）汇总 6 项规则加成：效果值 × 层数累加。 */
+// 保留 6 位小数，避免浮点累加误差（如 0.05 × 3）。
+function roundDeckBonus(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+/** 按整局已拥有遗物（id → 层数）汇总 8 项规则加成：主效果与附加效果均按效果值 × 层数累加。 */
 export function collectDeckBonus(relics: Record<string, number>): DeckRuleBonus {
   const bonus: DeckRuleBonus = { ...EMPTY_DECK_BONUS };
   for (const relic of DECK_RELICS) {
     const stacks = Math.max(0, Math.floor(relics[relic.id] ?? 0));
     if (stacks <= 0) continue;
-    if (relic.effect.kind !== 'rule') continue;
-    const key = relic.effect.key as keyof DeckRuleBonus;
-    if (!(key in bonus)) continue;
-    bonus[key] = Math.round((bonus[key] + relic.effect.value * stacks) * 1e6) / 1e6;
+    for (const effect of [relic.effect, ...(relic.extraEffects ?? [])]) {
+      if (effect.kind !== 'rule') continue;
+      const key = effect.key as keyof DeckRuleBonus;
+      if (!(key in bonus)) continue;
+      bonus[key] = roundDeckBonus(bonus[key] + effect.value * stacks);
+    }
+    // 黄金神像的牌组专属加成：战斗金币 +20%/层。battleGoldPct 不是通用 RuleBoonKey，
+    // 不进入 progression 的 ruleBonus，只由牌组自己的加成表按遗物层数单独累加。
+    if (relic.id === 'goldIdol') {
+      bonus.battleGoldPct = roundDeckBonus(bonus.battleGoldPct + DECK_GOLD_IDOL_BATTLE_GOLD_PCT * stacks);
+    }
   }
   return bonus;
 }
@@ -472,6 +552,8 @@ export interface DeckRewardState {
   skipGold: number;
   /** 精英/首领战掉落的遗物编号。 */
   relicId?: string;
+  /** 精英/首领战因幸运额外掉落的遗物编号（仅命中额外掉落时写入）。 */
+  extraRelicId?: string;
   /** 玩家已选择的卡牌编号。 */
   taken?: string;
   /** 玩家是否跳过了奖励。 */
@@ -514,7 +596,7 @@ export interface DeckRunState {
   reward?: DeckRewardState;
   camp?: DeckCampState;
   battle?: DeckBattleState;
-  /** 进入战斗时快照的 6 项规则加成。 */
+  /** 进入战斗时快照的 8 项规则加成。 */
   bonus: DeckRuleBonus;
   /** 规则加成是否由遗物自动推导（外部提供 bonus 时为 false，由宿主刷新）。 */
   bonusAuto: boolean;
@@ -1173,15 +1255,17 @@ function executeEnemyIntent(
       const dmg = deckIncomingHitValue(battle, enemy, intent);
       deckLog(battle, `${enemy.name} 攻击，造成 ${dmg} 点伤害`);
       dealDamageToPlayer(run, battle, dmg, enemy, content);
-      if (battle.result === 'ongoing') applyIntentStatusToPlayer(run, battle, enemy, intent, content);
+      // 荆棘反伤可能击杀行动者，已阵亡敌人不再附带减益或召唤状态牌。
+      if (battle.result === 'ongoing' && enemy.alive) applyIntentStatusToPlayer(run, battle, enemy, intent, content);
       break;
     }
     case 'attackMulti': {
       const times = Math.max(1, Math.round(intent.times ?? 1));
       const per = deckIncomingHitValue(battle, enemy, intent);
       deckLog(battle, `${enemy.name} 连击 ${times} 次，每次 ${per} 点`);
-      for (let i = 0; i < times && battle.result === 'ongoing'; i++) dealDamageToPlayer(run, battle, per, enemy, content);
-      if (battle.result === 'ongoing') applyIntentStatusToPlayer(run, battle, enemy, intent, content);
+      for (let i = 0; i < times && battle.result === 'ongoing' && enemy.alive; i++) dealDamageToPlayer(run, battle, per, enemy, content);
+      // 连击途中被反伤击杀时立即停手，并跳过后续减益结算。
+      if (battle.result === 'ongoing' && enemy.alive) applyIntentStatusToPlayer(run, battle, enemy, intent, content);
       break;
     }
     case 'block': {
@@ -1522,6 +1606,23 @@ export function deckEndTurn(run: DeckRunState, rules: DeckRules, content: DeckCo
 // 战斗结算、奖励与保底
 // ---------------------------------------------------------------------------
 
+/** 幸运对稀有牌权重的每点增幅：+1%。 */
+const DECK_LUCK_RARE_WEIGHT_PER_POINT = 0.01;
+/** 幸运对史诗牌权重的每点增幅：+0.4%。 */
+const DECK_LUCK_EPIC_WEIGHT_PER_POINT = 0.004;
+/** 幸运对战斗金币的每点增幅：+1%。 */
+const DECK_LUCK_GOLD_PER_POINT = 0.01;
+/** 幸运每点提供的精英/首领额外遗物掉落几率。 */
+const DECK_LUCK_EXTRA_RELIC_PER_POINT = 0.02;
+/** 幸运带来的精英/首领额外遗物掉落几率上限。 */
+const DECK_LUCK_EXTRA_RELIC_MAX_CHANCE = 0.5;
+
+// 读取整局加成表中的幸运值（缺失或非法按 0 处理）。
+function deckLuckOf(run: DeckRunState): number {
+  const value = run.bonus.luck;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
 // 从尚未满层的专属遗物中等概率抽取 1 枚；全部满层时返回 undefined。
 export function rollDeckRelic(run: DeckRunState): string | undefined {
   const eligible = DECK_RELICS.filter((relic) => (run.relics[relic.id] ?? 0) < Math.max(1, relic.maxStacks));
@@ -1534,6 +1635,7 @@ export function rollDeckRelic(run: DeckRunState): string | undefined {
  * 计算本次奖励的品质权重：
  * − 普通/精英用 rarityWeights / eliteRarityWeights，首领按 bossRarityPolicy（epic 必出史诗）；
  * − 牌魂（rareWeightPct）按比例放大稀有权重，增量从普通权重扣除；
+ * − 幸运（luck）：稀有档权重 ×(1 + luck×0.01)、史诗档权重 ×(1 + luck×0.004)，增量同样从普通权重扣除（普通不低于 0）；
  * − 稀有保底：连续未出稀有以上的次数达到阈值后，每多 1 次把 step×权重池 的普通权重挪给稀有，上限 rarePityMax（A18 放大上限）。
  */
 export function deckRewardWeights(run: DeckRunState, rules: DeckRules, kind: DeckEncounterKind): [number, number, number] {
@@ -1551,6 +1653,16 @@ export function deckRewardWeights(run: DeckRunState, rules: DeckRules, kind: Dec
     const nextRare = weights[1] * (1 + rarePct);
     const extra = nextRare - weights[1];
     weights[1] = nextRare;
+    weights[0] = Math.max(0, weights[0] - extra);
+  }
+  // 幸运：稀有牌与史诗牌权重随幸运提升，增量从普通权重扣除（普通权重不低于 0）。
+  const luck = deckLuckOf(run);
+  if (luck > 0) {
+    const nextRare = weights[1] * (1 + luck * DECK_LUCK_RARE_WEIGHT_PER_POINT);
+    const nextEpic = weights[2] * (1 + luck * DECK_LUCK_EPIC_WEIGHT_PER_POINT);
+    const extra = nextRare - weights[1] + (nextEpic - weights[2]);
+    weights[1] = nextRare;
+    weights[2] = nextEpic;
     weights[0] = Math.max(0, weights[0] - extra);
   }
   if (rules.rarePityEnabled && kind !== 'boss') {
@@ -1601,11 +1713,24 @@ function rollDeckCardRewards(run: DeckRunState, rules: DeckRules, content: DeckC
   return picked;
 }
 
+// 本场战斗结算时生效的战斗金币加成：优先取整局加成表；宿主外部提供 bonus（bonusAuto=false）时
+// battleGoldPct 不进入通用 ruleBonus，这里按 run.relics 补上黄金神像的牌组专属层数加成（取较大值避免重复累加）。
+function deckBattleGoldPct(run: DeckRunState): number {
+  const raw = run.bonus.battleGoldPct;
+  const fromBonus = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+  const rawStacks = run.relics.goldIdol;
+  const stacks = typeof rawStacks === 'number' && Number.isFinite(rawStacks) ? Math.max(0, Math.floor(rawStacks)) : 0;
+  const fromRelics = roundDeckBonus(DECK_GOLD_IDOL_BATTLE_GOLD_PCT * stacks);
+  return Math.max(fromBonus, fromRelics);
+}
+
 /**
  * 战斗结束结算：
  * − 失败：生命写回 0 并进入 defeat；
  * − 胜利：生命写回整局并结算「余烬之书」回复；最后一层首领直接 victory；
- *   普通战发放金币；精英/首领随机掉落 1 枚专属遗物；随后生成三选一牌奖励并进入 reward 阶段。
+ *   普通战按 goldPerFloor × goldMul × 幸运 × 黄金神像发放金币；精英/首领战在黄金神像加成 > 0 时额外结算金币；
+ *   精英/首领随机掉落 1 枚专属遗物，幸运 > 0 时再按 min(0.5, luck×0.02) 判定额外遗物掉落；
+ *   随后生成三选一牌奖励并进入 reward 阶段。
  */
 export function deckResolveBattle(run: DeckRunState, rules: DeckRules, content: DeckContent = DEFAULT_DECK_CONTENT): void {
   const battle = run.battle;
@@ -1637,26 +1762,48 @@ export function deckResolveBattle(run: DeckRunState, rules: DeckRules, content: 
     return;
   }
   const floor = run.floor;
+  // 幸运与黄金神像在遗物掉落前取快照：本场掉落的金币类遗物不追溯改写已结算的金币。
+  const luck = deckLuckOf(run);
+  const goldLuckMul = 1 + luck * DECK_LUCK_GOLD_PER_POINT;
+  const battleGoldPct = deckBattleGoldPct(run);
   let goldGained = 0;
   if (battle.kind === 'normal') {
-    // A16：战斗获得金币按 goldMul 比例下调（ascensionMods 是唯一来源，只取一份）。
+    // A16：战斗获得金币按 goldMul 比例下调（ascensionMods 是唯一来源，只取一份）；幸运与黄金神像同时放大普通战金币。
     const goldMult = 1 + (battle.ascensionMods.goldMul ?? 0);
-    goldGained = Math.max(0, Math.round(rules.goldPerFloor * goldMult));
+    goldGained = Math.max(0, Math.round(rules.goldPerFloor * goldMult * goldLuckMul * (1 + battleGoldPct)));
+    run.gold += goldGained;
+    run.stats.goldEarned += goldGained;
+  } else if (battleGoldPct > 0) {
+    // 精英/首领战默认不发金币；黄金神像让它们按 1.5 倍基数的比例额外结算金币。
+    goldGained = Math.max(0, Math.round(rules.goldPerFloor * 1.5 * battleGoldPct * goldLuckMul));
     run.gold += goldGained;
     run.stats.goldEarned += goldGained;
   }
   const skipGold = Math.max(0, Math.round(rules.skipRewardGoldBase + rules.skipRewardGoldPerFloor * floor));
-  // 精英/首领掉落 1 枚尚未满层的专属遗物。
+  // 精英/首领掉落 1 枚尚未满层的专属遗物；幸运 > 0 时再判定一次额外遗物掉落。
   let relicId: string | undefined;
+  let extraRelicId: string | undefined;
   if (battle.kind !== 'normal') {
     relicId = rollDeckRelic(run);
     if (relicId) {
       run.relics[relicId] = (run.relics[relicId] ?? 0) + 1;
       if (run.bonusAuto) run.bonus = collectDeckBonus(run.relics);
     }
+    // 幸运额外遗物：几率 = min(0.5, luck×0.02)。仅当 luck>0 时才额外消耗随机数，保证无幸运遗物时既有随机序列不变。
+    const dropLuck = deckLuckOf(run);
+    if (dropLuck > 0) {
+      const chance = Math.min(DECK_LUCK_EXTRA_RELIC_MAX_CHANCE, dropLuck * DECK_LUCK_EXTRA_RELIC_PER_POINT);
+      if (nextDeckRandom(run) < chance) {
+        extraRelicId = rollDeckRelic(run);
+        if (extraRelicId) {
+          run.relics[extraRelicId] = (run.relics[extraRelicId] ?? 0) + 1;
+          if (run.bonusAuto) run.bonus = collectDeckBonus(run.relics);
+        }
+      }
+    }
   }
   const choices = rollDeckCardRewards(run, rules, content, battle.kind);
-  run.reward = { source: battle.kind, floor, choices, goldGained, skipGold, relicId };
+  run.reward = { source: battle.kind, floor, choices, goldGained, skipGold, relicId, ...(extraRelicId ? { extraRelicId } : {}) };
   run.phase = 'reward';
 }
 

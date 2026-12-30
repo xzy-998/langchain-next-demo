@@ -130,14 +130,110 @@ export function isTowerKind(value: unknown): value is TowerKind {
   return typeof value === 'string' && TOWER_KINDS.some((kind) => kind.id === value);
 }
 
+/** 可启用自由建塔的路径编号：走廊、蛇形、回环迷径与要塞环廊。 */
+export type TowerPathChoice = 'lane' | 'snake' | 'spiral' | 'fortress';
+
+/** 全部可自由建塔路径的只读列表（规则校验、编辑器选项与标题页共用）。 */
+export const TOWER_BUILD_PATHS: readonly TowerPathChoice[] = ['lane', 'snake', 'spiral', 'fortress'];
+
+/** 四条可建塔路径的中文名称（标题卡、导出说明与编辑器共用）。 */
+export const TOWER_PATH_LABELS: Record<TowerPathChoice, string> = {
+  lane: '折线走廊',
+  snake: '蛇形长路',
+  spiral: '回环迷径',
+  fortress: '要塞环廊',
+};
+
+/** 判断任意值是否为可自由建塔的路径编号；direct 等旧值返回 false。 */
+export function isTowerBuildPath(value: unknown): value is TowerPathChoice {
+  return typeof value === 'string' && (TOWER_BUILD_PATHS as readonly string[]).includes(value);
+}
+
+/** 建塔点特殊加成编号：高地（射程）、超载（伤害）、富矿（造价）。 */
+export type TowerSpotBonus = 'highland' | 'overcharge' | 'gilded';
+
+/** 特殊建塔位加成的展示与数值定义。 */
+export interface TowerSpotBonusDef {
+  id: TowerSpotBonus;
+  name: string;
+  glyph: string;
+  color: number;
+  desc: string;
+  /** 射程倍率（高地 1.15，其余 1）。 */
+  rangePct: number;
+  /** 伤害倍率（超载 1.15，其余 1）。 */
+  damagePct: number;
+  /** 造价倍率（富矿 0.85，其余 1）。 */
+  costPct: number;
+}
+
+/** 三种特殊建塔位的完整定义：倍率均为在建塔/开火结算时直接相乘。 */
+export const TOWER_SPOT_BONUS_DEFS: Record<TowerSpotBonus, TowerSpotBonusDef> = {
+  highland: {
+    id: 'highland',
+    name: '高地塔位',
+    glyph: '高',
+    color: 0xffe066,
+    desc: '建在此处射程 +15%',
+    rangePct: 1.15,
+    damagePct: 1,
+    costPct: 1,
+  },
+  overcharge: {
+    id: 'overcharge',
+    name: '超载塔位',
+    glyph: '超',
+    color: 0xff8a3d,
+    desc: '建在此处伤害 +15%',
+    rangePct: 1,
+    damagePct: 1.15,
+    costPct: 1,
+  },
+  gilded: {
+    id: 'gilded',
+    name: '富矿塔位',
+    glyph: '富',
+    color: 0x6fe08a,
+    desc: '建在此处造价 −15%',
+    rangePct: 1,
+    damagePct: 1,
+    costPct: 0.85,
+  },
+};
+
+/** 按编号读取特殊塔位加成定义，未知或空值返回 undefined。 */
+export function getTowerSpotBonusDef(bonus: TowerSpotBonus | undefined): TowerSpotBonusDef | undefined {
+  return bonus ? TOWER_SPOT_BONUS_DEFS[bonus] : undefined;
+}
+
+/** 特殊塔位提供的射程倍率（无加成返回 1）。 */
+export function towerSpotRangeMul(bonus: TowerSpotBonus | undefined): number {
+  return getTowerSpotBonusDef(bonus)?.rangePct ?? 1;
+}
+
+/** 特殊塔位提供的伤害倍率（无加成返回 1）。 */
+export function towerSpotDamageMul(bonus: TowerSpotBonus | undefined): number {
+  return getTowerSpotBonusDef(bonus)?.damagePct ?? 1;
+}
+
+/** 特殊塔位提供的造价倍率（无加成返回 1）。 */
+export function towerSpotCostMul(bonus: TowerSpotBonus | undefined): number {
+  return getTowerSpotBonusDef(bonus)?.costPct ?? 1;
+}
+
 /** 路径坐标点（画布像素坐标）。 */
 export interface PathPoint {
   x: number;
   y: number;
 }
 
-/** 两条内置出怪路径：lane（折线走廊）与 snake（蛇形长路），坐标口径见 99 设计文档 4.1。 */
-export const TOWER_PATHS: Record<'lane' | 'snake', PathPoint[]> = {
+/**
+ * 四条内置出怪路径：
+ * - lane（折线走廊，1035.8px）与 snake（蛇形长路，2383.44px）为旧模板保留兼容；
+ * - spiral（回环迷径，3700px）：外圈回字折返后从右侧贴近核心，适合核心守卫；
+ * - fortress（要塞环廊，4336px）：沿外郭一圈后折入瓮城再绕核心入城，适合攻城塔防。
+ */
+export const TOWER_PATHS: Record<TowerPathChoice, PathPoint[]> = {
   lane: [
     { x: 86, y: 400 },
     { x: 300, y: 400 },
@@ -155,9 +251,33 @@ export const TOWER_PATHS: Record<'lane' | 'snake', PathPoint[]> = {
     { x: 640, y: 360 },
     { x: 720, y: 400 },
   ],
+  spiral: [
+    { x: 88, y: 400 },
+    { x: 120, y: 400 },
+    { x: 120, y: 176 },
+    { x: 1140, y: 176 },
+    { x: 1140, y: 264 },
+    { x: 240, y: 264 },
+    { x: 240, y: 490 },
+    { x: 1040, y: 490 },
+    { x: 1040, y: 400 },
+    { x: 720, y: 400 },
+  ],
+  fortress: [
+    { x: 88, y: 176 },
+    { x: 1300, y: 176 },
+    { x: 1300, y: 650 },
+    { x: 150, y: 650 },
+    { x: 150, y: 330 },
+    { x: 620, y: 330 },
+    { x: 620, y: 490 },
+    { x: 900, y: 490 },
+    { x: 900, y: 400 },
+    { x: 720, y: 400 },
+  ],
 };
 
-/** 计算折线路径总长度（像素）：lane 1035.8、snake 2383.4（保留两位小数）。 */
+/** 计算折线路径总长度（像素）：lane 1035.8、snake 2383.44、spiral 3700、fortress 4336（保留两位小数）。 */
 export function polylineLength(points: PathPoint[]): number {
   let total = 0;
   for (let index = 1; index < points.length; index += 1) {

@@ -8,6 +8,7 @@ import {
 } from './templates.ts';
 import type { GameTemplate, TemplateFeatureId, TemplateId, TemplatePillar } from './templates.ts';
 import { RULE_GROUPS, isRuleGroupActive } from '../game/rule-meta.ts';
+import { isTowerBuildPath } from '../game/towers.ts';
 import { THEME_PRESETS } from '../game/themes.ts';
 import { BUILTIN_EXAMPLES, type BuiltinExample } from './examples.ts';
 import { resolveAppQuery } from '../game/routes.ts';
@@ -191,8 +192,8 @@ function modeStats(config: GameConfig): Array<{ value: string; label: string }> 
     // 塔防建造规则组启用时以建塔点数量作为核心指标，旧配置回退防御塔座数。
     return [
       { value: String(config.waves.length), label: '波次' },
-      // 与运行期 isTowerMode 口径一致：仅走廊/蛇形路径展示建塔点，径直冲刺回退旧防御塔座数。
-      rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake')
+      // 与运行期 isTowerMode 口径一致：仅四条建塔路径展示建塔点，径直冲刺回退旧防御塔座数。
+      rules.tower.enabled && isTowerBuildPath(rules.tower.path)
         ? { value: String(rules.tower.spotCount), label: '建塔点' }
         : { value: String(rules.towerCount), label: '防御塔' },
       { value: compactNumber(rules.coreHp), label: '核心生命' },

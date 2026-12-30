@@ -20,6 +20,7 @@ import type {
 } from '../game/types.ts';
 import { SLOT_ORDER } from '../game/config.ts';
 import { COMBAT_STYLES, GAMEPLAY_MODES, getCombatStyle, getGameplayMode, modeLabel } from '../game/modes.ts';
+import { isTowerBuildPath } from '../game/towers.ts';
 import { RULE_PRESETS, applyRulePreset, randomizeGameplay, type RulePresetId } from '../game/presets.ts';
 import { RULE_FIELDS_BY_GROUP, RULE_GROUPS, enabledRuleGroupIds, isRuleGroupActive, normalizeRuleListValue, type RuleFieldMeta } from '../game/rule-meta.ts';
 import { autoFixGameConfig, summarizeIssues, validateGameConfig, type ConfigIssue } from '../game/validate.ts';
@@ -134,6 +135,8 @@ const RULE_OPTION_LABELS: Record<string, string> = {
   direct: '径直冲刺',
   lane: '折线道路',
   snake: '蛇形长路',
+  spiral: '回环迷径',
+  fortress: '要塞环廊',
   maze: '迷宫路径',
   arrow: '箭塔',
   rapid: '速射塔',
@@ -975,8 +978,8 @@ class EditorStudio {
         summary.textContent = `命运赌坊：每 ${rules.gamble.tableInterval} 波开桌 · 押注 ${rules.gamble.betMin}–${rules.gamble.betMax} 金币 · 庄家 ${rules.gamble.dealerStandsOn} 点停牌 · 每 ${rules.gamble.slotEveryKills} 击杀转老虎机 · 倍率 ${rules.gamble.multStart}–${rules.gamble.multMax} 倍${rules.gamble.bankruptProtection ? ' · 破产保护' : ''}`;
       } else if (rules.mode === 'bounty' && rules.extraction.enabled) {
         summary.textContent = `搜打撤：突袭时限 ${rules.extraction.raidSeconds} 秒 · 背包 ${rules.extraction.bagCap} 格 / 安全箱 ${rules.extraction.safeSlots} 格 · 搜刮点 ${rules.extraction.lootPoints} 个 · 撤离点 ${rules.extraction.points} 个（读条 ${rules.extraction.channelSeconds} 秒）· 累计撤离 ${rules.extraction.raidsToWin} 次通关${rules.extraction.campEnabled ? ' · 营地商店' : ''}`;
-      } else if (rules.mode === 'defense' && rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake')) {
-        // 与运行期 isTowerMode 一致：仅走廊/蛇形路径走自由建塔，径直冲刺沿用旧炮塔摘要。
+      } else if (rules.mode === 'defense' && rules.tower.enabled && isTowerBuildPath(rules.tower.path)) {
+        // 与运行期 isTowerMode 一致：四条建塔路径走自由建塔，径直冲刺沿用旧炮塔摘要。
         const kindNames = rules.tower.enabledKinds.map((kind) => ruleOptionLabel(kind)).join(' / ');
         const siegeOn = rules.siege.enabled;
         const finalBosses = this.config.waves[this.config.waves.length - 1]?.entries.filter((entry) => entry.type.startsWith('boss-')).length ?? 0;
@@ -2319,7 +2322,7 @@ class EditorStudio {
       }
       case 'defense': {
         // 塔防建造模式击杀首领永不修复核心，清波回复只看塔防清波回复与节奏规则清波回复的叠加；旧炮塔防御才受核心修复开关控制。
-        if (rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake')) {
+        if (rules.tower.enabled && isTowerBuildPath(rules.tower.path)) {
           const healOnClear =
             rules.tower.coreHealOnClearPct > 0 || (isRuleGroupActive(rules, 'pacing') && rules.pacing.clearHealPct > 0);
           // 按实际启用塔种动态列出可建防御塔，默认四种或自定义数量不再写死为六种。
@@ -4105,7 +4108,7 @@ class EditorStudio {
     const modeChip = modeLabel(rules.mode);
     const modeDetail =
       rules.mode === 'defense'
-        ? rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake')
+        ? rules.tower.enabled && isTowerBuildPath(rules.tower.path)
           ? `核心 ${rules.coreHp} · 建塔点 ${rules.tower.spotCount} 个`
           : `核心 ${rules.coreHp} · 防御塔 ${rules.towerCount} 座`
         : rules.mode === 'survival'

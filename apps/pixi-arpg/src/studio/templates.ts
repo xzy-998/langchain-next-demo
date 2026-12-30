@@ -29,6 +29,7 @@ import { describeRuleBoon } from '../game/rule-meta.ts';
 import { EXTRACTION_BOONS } from '../game/extraction.ts';
 import { GAMBLE_BOONS } from '../game/gamble.ts';
 import { DECK_RELICS } from '../game/deck.ts';
+import { BOUNTY_RELICS, GAMBLE_RELICS, TOWER_RELICS } from '../game/relics.ts';
 import { TWIN_BOSS_ENCOUNTERS } from '../game/run-modifiers.ts';
 
 export type TemplateId =
@@ -838,7 +839,8 @@ function buildEndless(options: TemplateBuildOptions): GameConfig {
     obstacleCount: 3,
   });
   withRules(config, 'endlessCycle');
-  withRules(config, 'pacing', { bossWave: 8 });
+  // 无尽轮回的成长由 endlessCycle 按轮次统一计算，pacing 不再叠加每波生命/伤害成长，避免双重指数膨胀。
+  withRules(config, 'pacing', { bossWave: 8, hpGrowthPerWave: 1, dmgGrowthPerWave: 1, speedGrowthPerWave: 0 });
   withRules(config, 'lootRules');
   ensureBoss(config, 'golem', 'warden', 'matriarch', 'arbiter', 'mirage', 'overlord');
   addExclusiveBoons(config, ENDLESS_EXCLUSIVE);
@@ -987,20 +989,22 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
     eSpeed: 720,
     dashCooldown: 1.4,
     dashDuration: 0.18,
-    xpBase: 22,
-    xpExponent: 1.3,
-    levelHealPct: 0.18,
-    waveHealPct: 0.1,
+    xpBase: 42,
+    xpExponent: 1.55,
+    // 千军割草强调正面割草与连杀维持：压低升级/清波回复，避免站桩靠回复拖过整局。
+    levelHealPct: 0.05,
+    waveHealPct: 0.02,
     comboWindow: 1.15,
     attackSpeedCap: 3.2,
     moveSpeedCap: 1.9,
   });
   tuneScaling(config, {
-    enemyHpPerWave: 0.1,
-    enemyDamagePerWave: 0.075,
-    enemyXpPerWave: 0.035,
-    eliteHpMult: 2.4,
-    eliteDamageMult: 1.35,
+    // 敌人随波次更明显地变硬变痛，配合中后期远程编成，让站桩不躲箭的玩法无法通关。
+    enemyHpPerWave: 0.26,
+    enemyDamagePerWave: 0.6,
+    enemyXpPerWave: 0.04,
+    eliteHpMult: 2.6,
+    eliteDamageMult: 1.5,
     eliteXpMult: 3.2,
     eliteSpeedMult: 1.06,
   });
@@ -1031,12 +1035,13 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
         enemy('brute', 2, 0.5, 0.8, true),
         enemy('assassin', 2, 1.4, 0.5, true),
         enemy('swarmling', 8, 2.4, 0.3),
+        enemy('archer', 4, 3, 0.55),
         enemy('leaper', 4, 3.6, 0.5),
       ],
     },
     {
       theme: '风隙小潮',
-      entries: [enemy('crawler', 8, 0.5, 0.4), enemy('archer', 3, 1.6, 0.6), enemy('flyer', 3, 2.8, 0.5)],
+      entries: [enemy('crawler', 8, 0.5, 0.4), enemy('archer', 5, 1.6, 0.55), enemy('flyer', 4, 2.8, 0.5)],
     },
     {
       theme: '跃影穿行',
@@ -1047,8 +1052,8 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
       entries: [
         enemy('swarmling', 12, 0.5, 0.28),
         enemy('leaper', 6, 2, 0.45),
-        enemy('shaman', 1, 3.4, 0.8),
-        enemy('flyer', 4, 4.2, 0.45),
+        enemy('shaman', 2, 3.4, 0.8),
+        enemy('flyer', 5, 4.2, 0.45),
       ],
     },
     {
@@ -1058,7 +1063,7 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
     },
     {
       theme: '狂潮再起',
-      entries: [enemy('leaper', 8, 0.5, 0.4), enemy('assassin', 5, 2, 0.45), enemy('flyer', 5, 3.4, 0.45)],
+      entries: [enemy('leaper', 8, 0.5, 0.4), enemy('assassin', 5, 2, 0.45), enemy('flyer', 6, 3.4, 0.45), enemy('archer', 4, 4.4, 0.5)],
     },
     {
       theme: '骨潮翻涌',
@@ -1066,7 +1071,7 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
     },
     {
       theme: '利爪风暴',
-      entries: [enemy('assassin', 6, 0.5, 0.42), enemy('leaper', 8, 2, 0.4), enemy('archer', 5, 3.6, 0.55)],
+      entries: [enemy('assassin', 7, 0.5, 0.42), enemy('leaper', 8, 2, 0.4), enemy('archer', 7, 3.6, 0.5)],
     },
     {
       theme: '精英割草',
@@ -1075,6 +1080,7 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
         enemy('brute', 3, 0.5, 0.75, true),
         enemy('assassin', 3, 1.4, 0.45, true),
         enemy('leaper', 6, 2.6, 0.4),
+        enemy('flyer', 5, 3.4, 0.45),
         enemy('swarmling', 10, 4, 0.28),
       ],
     },
@@ -1084,7 +1090,8 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
         enemy('swarmling', 16, 0.5, 0.24),
         enemy('bomber', 6, 2.2, 0.4),
         enemy('leaper', 6, 3.6, 0.4),
-        enemy('shaman', 2, 4.6, 0.8),
+        enemy('shaman', 3, 4.6, 0.8),
+        enemy('archer', 5, 5.2, 0.5),
       ],
     },
     {
@@ -1092,7 +1099,7 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
       entries: [
         enemy('leaper', 10, 0.5, 0.36),
         enemy('assassin', 6, 2, 0.42),
-        enemy('flyer', 6, 3.4, 0.42),
+        enemy('flyer', 8, 3.4, 0.42),
         enemy('brute', 3, 4.6, 0.75),
       ],
     },
@@ -1102,7 +1109,8 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
         enemy('swarmling', 18, 0.5, 0.22),
         enemy('leaper', 10, 2.2, 0.36),
         enemy('brute', 4, 3.8, 0.75, true),
-        enemy('shaman', 2, 5, 0.8),
+        enemy('shaman', 3, 5, 0.8),
+        enemy('flyer', 6, 5.4, 0.45),
       ],
     },
     {
@@ -1112,7 +1120,7 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
     },
   ]);
   applyRules(config, 'standard', {
-    combatStyle: 'bow',
+    combatStyle: 'ember',
     obstacleCount: 3,
     altarInterval: 4,
     eliteAffixEnabled: true,
@@ -1146,15 +1154,15 @@ function buildHorde(options: TemplateBuildOptions): GameConfig {
   return config;
 }
 
-// 守护核心模板：lane 路径 12 个建塔点、四塔种自由建塔，10 波定稿压力曲线与深渊终主。
+// 守护核心模板：回环迷径 16 个建塔点（含高地、超载与富矿特殊塔位）、四塔种自由建塔，10 波定稿压力曲线与深渊终主。
 function buildDefense(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '路径建塔 · 塔防指挥室',
+    tagline: '回环迷径 · 塔防指挥室',
     overline: '核心守卫 · 塔防试炼',
     heroName: '塔防指挥官',
     heroRole: '塔防指挥官',
-    subtitle: '坐镇指挥所，在旧路旁选位建塔、升级塔种，守住城邦中央的核。',
+    subtitle: '坐镇指挥所，沿回环迷径抢占高地、超载与富矿塔位，布置四系防御塔守住城邦中央的核。',
     victoryTitle: '核心无恙',
     victorySub: '全部来敌已被击退，核心的辉光依旧明亮。',
     defeatTitle: '核心崩毁',
@@ -1164,8 +1172,8 @@ function buildDefense(options: TemplateBuildOptions): GameConfig {
   });
   applyRules(config, 'defense', { coreHp: 1500, coreRegen: 0 });
   withRules(config, 'tower', {
-    path: 'lane',
-    spotCount: 12,
+    path: 'spiral',
+    spotCount: 16,
     startGold: 160,
     enabledKinds: ['arrow', 'rapid', 'cannon', 'frost'],
     previewEnabled: true,
@@ -1177,7 +1185,7 @@ function buildDefense(options: TemplateBuildOptions): GameConfig {
     clearBonusGrowth: 1,
   });
   withRules(config, 'pacing', {
-    enemyHpBaseMul: 1.8,
+    enemyHpBaseMul: 5,
     hpGrowthPerWave: 1.22,
     dmgGrowthPerWave: 1.08,
     speedGrowthPerWave: 0.015,
@@ -1196,8 +1204,8 @@ function buildDefense(options: TemplateBuildOptions): GameConfig {
     clearHealPct: 0,
   });
   withRules(config, 'lootRules');
-  // 塔防击杀金币基线：baseGoldMin 2 / baseGoldMax 4；在金币 2–4 基线下以 bossHpMult 0.5 让贪心基线终局压力 0.98 ≤1.0（WP4 0.7 对应金币 3–6 基线）。
-  tuneScaling(config, { enemyHpPerWave: 0, enemyDamagePerWave: 0, bossHpMult: 0.5 });
+  // 回环迷径 3700px（旧走廊 1035.8px 的 3.57 倍）带来更长暴露时间：enemyHpBaseMul 5（规则上限）、bossHpMult 1.2 让贪心基线 16 塔满核心通关且最大压力 ≤ 0.9；击杀金币基线 2–4。
+  tuneScaling(config, { enemyHpPerWave: 0, enemyDamagePerWave: 0, bossHpMult: 1.2 });
   tuneLoot(config, { baseGoldMin: 2, baseGoldMax: 4 });
   config.waves = pacedWaves([
     { theme: '旧路初潮', entries: [enemy('crawler', 10, 0.4, 0.62)] },
@@ -1220,6 +1228,8 @@ function buildDefense(options: TemplateBuildOptions): GameConfig {
   ensureEnemy(config, 'runner', 'shieldbearer');
   ensureBoss(config, 'golem', 'overlord');
   addExclusiveBoons(config, DEFENSE_EXCLUSIVE);
+  // 核心守卫圣遗物：开局携带幸运熔炉，其余四枚可在局内获取，规则加成经 ruleBonus 生效。
+  addExclusiveBoons(config, TOWER_RELICS);
   return config;
 }
 
@@ -1240,18 +1250,27 @@ function buildSurvival(options: TemplateBuildOptions): GameConfig {
   });
   applyRules(config, 'survival', {
     survivalSeconds: 90,
-    survivalInterval: 1.05,
-    survivalBatch: 3,
-    survivalEnemyCap: 44,
+    survivalInterval: 0.78,
+    survivalBatch: 5,
+    survivalEnemyCap: 60,
     survivalSupplyEnabled: true,
     survivalEliteSurgeEnabled: true,
     survivalBarrageEnabled: true,
-    combatStyle: 'ember',
+    combatStyle: 'bow',
     altarEnabled: false,
     waveEventsEnabled: false,
     eliteAffixEnabled: true,
   });
-  withRules(config, 'survivalTimeline');
+  withRules(config, 'survivalTimeline', {
+    // 永夜弹幕提前到 55% 进度开场并加密到 2.6 秒一轮，配合收拢式环形弹幕形成持续走位压力。
+    barrageStartPct: 0.55,
+    barrageInterval: 2.6,
+    barrageCount: 16,
+    barrageGapDeg: 50,
+    barrageBulletDamage: 24,
+    contactCap: 8,
+    supplyHealPct: 0.12,
+  });
   withRules(config, 'lootRules');
   config.waves = pacedWaves([
     { theme: '游魂试探', entries: [enemy('crawler', 4, 0.6, 0.4), enemy('archer', 2, 1.4, 0.6)] },
@@ -1260,15 +1279,23 @@ function buildSurvival(options: TemplateBuildOptions): GameConfig {
     { theme: '秽语终潮', entries: [enemy('shaman', 2, 0.8, 0.8), enemy('archer', 4, 2.2, 0.5), enemy('brute', 2, 4, 0.8)] },
   ]);
   tunePlayer(config, {
-    baseHp: 280,
-    baseAttack: 27,
-    attackInterval: 0.4,
+    baseHp: 260,
+    baseAttack: 25,
+    attackInterval: 0.44,
     moveSpeed: 290,
     dashCooldown: 1.7,
     dashDuration: 0.19,
-    levelHealPct: 0.2,
+    // 永夜求生依赖走位与闪避：升级只做小幅回复，主要续航来自空投补给与拾取。
+    levelHealPct: 0.05,
+    xpBase: 56,
+    xpExponent: 1.65,
     qCooldown: 4.4,
     eCooldown: 7,
+  });
+  // 敌人随进度波次更明显地成长：站桩吃满弓手齐射会被迅速击穿，走位与破晓闪避才是主要生存手段。
+  tuneScaling(config, {
+    enemyHpPerWave: 0.4,
+    enemyDamagePerWave: 1.8,
   });
   tuneLoot(config, {
     healthDropChance: 0.14,
@@ -1336,6 +1363,8 @@ function buildBounty(options: TemplateBuildOptions): GameConfig {
   ensureBoss(config, 'houndmaster');
   // 悬赏猎人专属恩赐：以专属贪婪替换基础贪婪（同编号原位替换），共 5 枚。
   addExclusiveBoons(config, EXTRACTION_BOONS);
+  // 悬赏猎人圣遗物：开局携带猎神像，其余三枚可在局内获取。
+  addExclusiveBoons(config, BOUNTY_RELICS);
   return config;
 }
 
@@ -2116,15 +2145,15 @@ function buildCurseTrial(options: TemplateBuildOptions): GameConfig {
   return config;
 }
 
-// 攻城塔防模板：蛇形长路、12 个建塔点与 6 塔全开，首领停步拆塔、爆破工自爆与半价重建全接入。
+// 攻城塔防模板：要塞环廊、16 个建塔点（含特殊塔位）与 6 塔全开，首领停步拆塔、爆破工自爆与半价重建全接入。
 function buildSiege(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
-    tagline: '蛇形长路 · 指挥官攻城塔防',
+    tagline: '要塞环廊 · 指挥官攻城塔防',
     overline: '攻城塔防 · 王城攻防',
     heroName: '守城指挥官',
     heroRole: '守城指挥官',
-    subtitle: '坐镇指挥台，在蛇形长路旁布置六种防御塔，守住王城核心直到围城号角沉默。',
+    subtitle: '坐镇指挥台，沿要塞环廊抢占高地、超载与富矿塔位，布置六种防御塔守住王城核心直到围城号角沉默。',
     victoryTitle: '围城告捷',
     victorySub: '双王倒在核心之前，六种塔的光彻夜长明。',
     defeatTitle: '城防陷落',
@@ -2140,8 +2169,8 @@ function buildSiege(options: TemplateBuildOptions): GameConfig {
     coreRepairEnabled: true,
   });
   withRules(config, 'tower', {
-    path: 'snake',
-    spotCount: 12,
+    path: 'fortress',
+    spotCount: 16,
     startGold: 200,
     enabledKinds: ['arrow', 'rapid', 'cannon', 'frost', 'poison', 'thunder'],
     maxLevel: 3,
@@ -2155,7 +2184,7 @@ function buildSiege(options: TemplateBuildOptions): GameConfig {
   });
   withRules(config, 'siege');
   withRules(config, 'pacing', {
-    enemyHpBaseMul: 2.2,
+    enemyHpBaseMul: 4.2,
     hpGrowthPerWave: 1.22,
     dmgGrowthPerWave: 1.08,
     speedGrowthPerWave: 0.015,
@@ -2174,7 +2203,7 @@ function buildSiege(options: TemplateBuildOptions): GameConfig {
     clearHealPct: 0,
   });
   withRules(config, 'lootRules');
-  // 在金币 2–4 基线下以 bossHpMult 1.1 让贪心基线最大压力 0.98 ≤1.0（WP4 1.5 对应金币 3–6 基线），击杀金币基线 2–4。
+  // 要塞环廊 4336px（旧蛇形路 2383.44px 的 1.82 倍）带来更长暴露时间：enemyHpBaseMul 4.2、bossHpMult 2.0 让贪心基线 16 塔满核心通关且最大压力 0.97 ≤1.0；击杀金币基线 2–4。
   tuneScaling(config, {
     enemyHpPerWave: 0,
     enemyDamagePerWave: 0,
@@ -2183,7 +2212,7 @@ function buildSiege(options: TemplateBuildOptions): GameConfig {
     eliteDamageMult: 1.38,
     eliteXpMult: 3.4,
     eliteSpeedMult: 1.05,
-    bossHpMult: 1.1,
+    bossHpMult: 2.0,
   });
   tuneLoot(config, { baseGoldMin: 2, baseGoldMax: 4 });
   config.waves = pacedWaves([
@@ -2238,6 +2267,8 @@ function buildSiege(options: TemplateBuildOptions): GameConfig {
   ensureEnemy(config, 'sapper', 'runner', 'shieldbearer');
   ensureBoss(config, 'ramking', 'golem', 'arbiter', 'overlord');
   addExclusiveBoons(config, SIEGE_EXCLUSIVE);
+  // 攻城塔防与核心守卫共用塔防圣遗物池，开局携带守望者徽章。
+  addExclusiveBoons(config, TOWER_RELICS);
   return config;
 }
 
@@ -2365,10 +2396,12 @@ function buildGamble(options: TemplateBuildOptions): GameConfig {
   ensureEnemy(config, 'chipImp', 'cardShark');
   ensureBoss(config, 'dealerking', 'overlord');
   addExclusiveBoons(config, GAMBLE_BOONS);
+  // 命运赌坊圣遗物：开局携带四叶圣草，其余三枚可在局内获取。
+  addExclusiveBoons(config, GAMBLE_RELICS);
   return config;
 }
 
-// 尖塔牌组模板：全新 deck 模式，12 层、3 位首领、营地与 6 枚专属遗物全接入。
+// 尖塔牌组模板：全新 deck 模式，12 层、3 位首领、营地与 10 枚专属圣遗物全接入。
 function buildDeck(options: TemplateBuildOptions): GameConfig {
   const config = createDefaultGameConfig();
   applyIdentity(config, options, {
@@ -2508,15 +2541,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'defense',
     name: '核心守卫',
-    tagline: '路径建塔 · 塔防指挥室',
+    tagline: '回环迷径 · 塔防指挥室',
     description:
-      '指挥官视角的路径塔防：主角退居幕后，无需走位、普攻或释放技能，只专注建塔与升级。单路线 12 个建塔点可自由选择箭塔、速射塔、重炮塔、冰霜塔并用金币升级或出售，首座箭塔半价，所有防御塔获得 25% 指挥官塔伤加成；10 波定稿压力曲线含第 4 波精英与第 10 波深渊君王，清波金币 8+波 独立结算。',
+      '指挥官视角的回环迷径塔防：主角退居幕后，无需走位、普攻或释放技能，只专注建塔与升级。单条回环迷径设有 16 个建塔点，其中包含高地（射程 +15%）、超载（伤害 +15%）与富矿（造价 -15%）特殊塔位，可自由选择箭塔、速射塔、重炮塔、冰霜塔并用金币升级或出售，首座箭塔半价，所有防御塔获得 25% 指挥官塔伤加成；10 波定稿压力曲线含第 4 波精英与第 10 波深渊君王，清波金币 8+波 独立结算。',
     glyph: '核',
-    highlights: ['10 波', '12 建塔点', '4 塔种', '指挥官加成'],
+    highlights: ['10 波', '16 建塔点', '4 塔种', '指挥官加成'],
     mode: 'defense',
     version: 2,
     pillar: 'tower',
-    signature: '以指挥官视角在出怪路线旁选位建塔、升级并决定索敌优先级，守住核心',
+    signature: '坐镇指挥所，在回环迷径的高地、超载与富矿塔位上布置并升级四系防御塔，守住核心',
     features: ['tower', 'pacing', 'lootRules', 'newEnemies', 'exclusiveBoons'],
     example: 'defense',
     recommendedPreset: 'balanced',
@@ -2678,15 +2711,15 @@ export const GAME_TEMPLATES: GameTemplate[] = [
   {
     id: 'siege',
     name: '攻城塔防',
-    tagline: '蛇形长路 · 指挥官攻城塔防',
+    tagline: '要塞环廊 · 指挥官攻城塔防',
     description:
-      '指挥官视角的蛇形长路塔防：主角退居幕后，无需走位或释放技能，12 个建塔点、6 种防御塔全部开放，防御塔获得 25% 指挥官塔伤加成；首领进入塔 90px 停步攻城，爆破工自爆摧毁塔（可半价重建）；12 波定稿压力曲线含熔核巨像、机关裁决者与终局破城之王 + 深渊君王同场。',
+      '指挥官视角的要塞环廊塔防：主角退居幕后，无需走位或释放技能，16 个建塔点（含高地、超载与富矿特殊塔位）、6 种防御塔全部开放，防御塔获得 25% 指挥官塔伤加成；首领进入塔 90px 停步攻城，爆破工自爆摧毁塔（可半价重建）；12 波定稿压力曲线含熔核巨像、机关裁决者与终局破城之王 + 深渊君王同场。',
     glyph: '城',
     highlights: ['12 波', '6 塔种', '拆塔与重建', '指挥官加成'],
     mode: 'defense',
     version: 2,
     pillar: 'towerSiege',
-    signature: '在蛇形长路上用 6 种塔对抗会拆塔的攻城首领，塔被毁可半价重建',
+    signature: '在要塞环廊上用 6 种塔对抗会拆塔的攻城首领，塔被毁可半价重建',
     features: ['tower', 'siege', 'pacing', 'lootRules', 'newEnemies', 'exclusiveBoons'],
     example: 'siege',
     recommendedPreset: 'balanced',

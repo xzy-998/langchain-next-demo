@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_DECK_RULES } from '../src/game/rule-groups.ts';
+import { isRuleBoonKey } from '../src/game/rule-meta.ts';
 import { DEFAULT_DECK_CONTENT } from '../src/game/deck-content.ts';
 import {
   DECK_ASCENSION,
@@ -9,6 +10,7 @@ import {
   DECK_CARDS,
   DECK_ENEMIES,
   DECK_EXCLUSIVE_IDS,
+  DECK_GOLD_IDOL_BATTLE_GOLD_PCT,
   DECK_RELICS,
   DECK_STARTING_RELIC,
   EMPTY_DECK_BONUS,
@@ -167,30 +169,97 @@ function assertClose(actual, expected, eps = 1e-6) {
   assert.ok(Math.abs(actual - expected) <= eps, `期望 ${expected}，实际 ${actual}`);
 }
 
+// 复刻 deck.ts 内置 xorshift32 随机数：用于挑选确定性的整局随机数状态，验证额外掉落判定与随机数消耗次数。
+function deckRandomStep(state) {
+  let s = state | 0;
+  if (s === 0) s = 0x9e3779b9;
+  s ^= s << 13;
+  s ^= s >>> 17;
+  s ^= s << 5;
+  return { state: s | 0, value: (s >>> 0) / 4294967296 };
+}
+
+// 找到初始随机数状态，使第 2 次随机数（第 1 次给必掉遗物判定）落在 [min, max)。
+function findRngStateSecond(min, max) {
+  for (let s = 1; s < 200000; s++) {
+    const first = deckRandomStep(s);
+    const second = deckRandomStep(first.state);
+    if (second.value >= min && second.value < max) return s;
+  }
+  throw new Error('未找到合适的随机数状态');
+}
+
+// 从初始状态推进 steps 次随机数后的状态（用于校验随机数消耗次数）。
+function rngAfter(state, steps) {
+  let cur = state;
+  for (let i = 0; i < steps; i++) cur = deckRandomStep(cur).state;
+  return cur;
+}
+
 // ---------------------------------------------------------------------------
 // 一、专属遗物与规则加成
 // ---------------------------------------------------------------------------
 
-test('牌组专属遗物：6 枚均为专属规则恩赐，编号、层数与规则键固定', () => {
-  assert.equal(DECK_RELICS.length, 6);
-  assert.deepEqual([...DECK_EXCLUSIVE_IDS], ['thornPendant', 'energyCore', 'emberTome', 'drawCharm', 'blockMaster', 'cardSoul']);
+test('牌组专属遗物：10 枚均为专属圣遗物，编号、层数、规则键与附加效果固定', () => {
+  assert.equal(DECK_RELICS.length, 10);
+  assert.deepEqual(
+    [...DECK_EXCLUSIVE_IDS],
+    ['thornPendant', 'energyCore', 'emberTome', 'drawCharm', 'blockMaster', 'cardSoul', 'fortuneCoin', 'gamblerDice', 'goldIdol', 'sageStone'],
+  );
   assert.deepEqual(
     DECK_RELICS.map((relic) => relic.effect.key).sort(),
-    ['blockRetainPct', 'extraDrawPerTurn', 'healAfterBattlePct', 'rareWeightPct', 'refundEnergyOnBigCard', 'thornOnHit'],
+    ['blockRetainPct', 'extraDrawPerTurn', 'healAfterBattlePct', 'luck', 'luck', 'luck', 'luck', 'rareWeightPct', 'refundEnergyOnBigCard', 'thornOnHit'],
   );
-  assert.deepEqual(DECK_RELICS.map((relic) => relic.maxStacks), [2, 1, 3, 1, 2, 2]);
+  // 主效果键与数值表（黄金神像主效果为 luck +2，战斗金币加成由 collectDeckBonus 单独汇总）。
+  assert.deepEqual(
+    Object.fromEntries(DECK_RELICS.map((relic) => [relic.id, [relic.effect.key, relic.effect.value]])),
+    {
+      thornPendant: ['thornOnHit', 3],
+      energyCore: ['refundEnergyOnBigCard', 1],
+      emberTome: ['healAfterBattlePct', 0.05],
+      drawCharm: ['extraDrawPerTurn', 1],
+      blockMaster: ['blockRetainPct', 0.25],
+      cardSoul: ['rareWeightPct', 0.1],
+      fortuneCoin: ['luck', 8],
+      gamblerDice: ['luck', 5],
+      goldIdol: ['luck', 2],
+      sageStone: ['luck', 6],
+    },
+  );
+  // 附加效果表：命运骰子 +5% 稀有牌权重，贤者之石 +5% 战后回复，其余遗物没有附加效果。
+  const extras = Object.fromEntries(
+    DECK_RELICS.filter((relic) => (relic.extraEffects ?? []).length > 0).map((relic) => [
+      relic.id,
+      relic.extraEffects.map((effect) => [effect.key, effect.value]),
+    ]),
+  );
+  assert.deepEqual(extras, {
+    gamblerDice: [['rareWeightPct', 0.05]],
+    sageStone: [['healAfterBattlePct', 0.05]],
+  });
+  assert.deepEqual(DECK_RELICS.map((relic) => relic.maxStacks), [2, 1, 3, 1, 2, 2, 2, 2, 3, 1]);
   for (const relic of DECK_RELICS) {
     assert.equal(relic.exclusive, true);
+    assert.equal(relic.relic, true, `${relic.id} 应带圣遗物标记`);
     assert.equal(relic.effect.kind, 'rule');
+    assert.ok(isRuleBoonKey(relic.effect.key), `${relic.id} 主效果键 ${relic.effect.key} 不是合法规则键`);
+    for (const extra of relic.extraEffects ?? []) {
+      assert.equal(extra.kind, 'rule');
+      assert.ok(isRuleBoonKey(extra.key), `${relic.id} 附加效果键 ${extra.key} 不是合法规则键`);
+    }
     assert.ok(relic.name && relic.glyph && relic.desc && relic.flavor);
+    assert.equal([...relic.glyph].length, 1, `${relic.id} 字形应为单字`);
+    assert.equal(typeof relic.color, 'number');
     assert.equal(getDeckRelic(relic.id), relic);
     assert.equal(getDeckRelic(relic.id)?.name, relic.name);
   }
+  assert.equal(new Set(DECK_EXCLUSIVE_IDS).size, 10, '遗物编号不应重复');
+  assert.equal(new Set(DECK_RELICS.map((relic) => relic.name)).size, 10, '遗物名称不应重复');
   assert.equal(getDeckRelic('not-a-relic'), undefined);
   assert.equal(DECK_STARTING_RELIC, 'thornPendant');
 });
 
-test('collectDeckBonus 按层数累加遗物效果，pickDeckBonus 读取外部规则表', () => {
+test('collectDeckBonus 按层数累加主效果与附加效果，pickDeckBonus 读取外部规则表', () => {
   const one = collectDeckBonus({ thornPendant: 1 });
   assert.deepEqual(one, { ...EMPTY_DECK_BONUS, thornOnHit: 3 });
   const all = collectDeckBonus({ thornPendant: 2, energyCore: 1, emberTome: 3, drawCharm: 1, blockMaster: 2, cardSoul: 2 });
@@ -200,9 +269,19 @@ test('collectDeckBonus 按层数累加遗物效果，pickDeckBonus 读取外部�
   assert.equal(all.extraDrawPerTurn, 1);
   assertClose(all.blockRetainPct, 0.5);
   assertClose(all.rareWeightPct, 0.2);
+  // 幸运系遗物：luck 走通用规则键，附加效果一并累加，黄金神像另计 battleGoldPct。
+  assert.deepEqual(collectDeckBonus({ fortuneCoin: 2 }), { ...EMPTY_DECK_BONUS, luck: 16 });
+  assert.deepEqual(collectDeckBonus({ gamblerDice: 2 }), { ...EMPTY_DECK_BONUS, luck: 10, rareWeightPct: 0.1 });
+  assert.deepEqual(collectDeckBonus({ goldIdol: 3 }), { ...EMPTY_DECK_BONUS, luck: 6, battleGoldPct: 0.6 });
+  assert.deepEqual(collectDeckBonus({ sageStone: 1 }), { ...EMPTY_DECK_BONUS, luck: 6, healAfterBattlePct: 0.05 });
+  const mixed = collectDeckBonus({ fortuneCoin: 2, gamblerDice: 2, goldIdol: 1, sageStone: 1 });
+  assert.equal(mixed.luck, 34, '16 + 10 + 2 + 6');
+  assertClose(mixed.rareWeightPct, 0.1);
+  assertClose(mixed.battleGoldPct, 0.2);
+  assertClose(mixed.healAfterBattlePct, 0.05);
   // 未知 id 与 0 层不计入。
   assert.deepEqual(collectDeckBonus({ unknownRelic: 3, thornPendant: 0 }), EMPTY_DECK_BONUS);
-  // pickDeckBonus：缺省与非法值按 0 处理。
+  // pickDeckBonus：缺省与非法值按 0 处理，luck 与 battleGoldPct 同样可读。
   assert.deepEqual(pickDeckBonus(undefined), EMPTY_DECK_BONUS);
   assert.deepEqual(pickDeckBonus({ thornOnHit: 6, extraDrawPerTurn: 1, blockRetainPct: Number.NaN }), {
     ...EMPTY_DECK_BONUS,
@@ -210,6 +289,12 @@ test('collectDeckBonus 按层数累加遗物效果，pickDeckBonus 读取外部�
     extraDrawPerTurn: 1,
   });
   assert.equal(pickDeckBonus({ rareWeightPct: 0.3 }).rareWeightPct, 0.3);
+  const picked = pickDeckBonus({ luck: 12, battleGoldPct: 0.4, rareWeightPct: 0.3 });
+  assert.equal(picked.luck, 12);
+  assert.equal(picked.battleGoldPct, 0.4);
+  assert.equal(picked.rareWeightPct, 0.3);
+  assert.equal(pickDeckBonus({ luck: Number.NaN, battleGoldPct: 0.4 }).luck, 0);
+  assert.equal(pickDeckBonus({ luck: Number.NaN, battleGoldPct: 0.4 }).battleGoldPct, 0.4);
 });
 
 // ---------------------------------------------------------------------------
@@ -1236,6 +1321,130 @@ test('遗物掉落：优先尚未满层的专属遗物，全部满层后不再�
   assert.ok(rolled);
 });
 
+test('幸运：稀有/史诗牌权重按 luck 提升，增量从普通权重扣除并先于稀有保底结算', () => {
+  const { rules, run } = makeRun({ seed: 81 });
+  const withBonus = (bonus) => deckRewardWeights({ ...run, bonus: { ...EMPTY_DECK_BONUS, ...bonus } }, rules, 'normal');
+  // luck 10：稀有 37×1.1 = 40.7，史诗 3×1.04 = 3.12，普通 60 − 3.7 − 0.12 = 56.18。
+  const w = withBonus({ luck: 10 });
+  assertClose(w[0], 56.18);
+  assertClose(w[1], 40.7);
+  assertClose(w[2], 3.12);
+  // 与牌魂叠加：先结算 rareWeightPct，再结算幸运。
+  const combo = withBonus({ luck: 10, rareWeightPct: 0.1 });
+  assertClose(combo[1], 44.77);
+  assertClose(combo[2], 3.12);
+  assertClose(combo[0], 52.11);
+  assertClose(combo[0] + combo[1] + combo[2], 100);
+  // 精英权重 [50, 40, 10] → [45.6, 44, 10.4]。
+  const elite = deckRewardWeights({ ...run, bonus: { ...EMPTY_DECK_BONUS, luck: 10 } }, rules, 'elite');
+  assertClose(elite[0], 45.6);
+  assertClose(elite[1], 44);
+  assertClose(elite[2], 10.4);
+  // 幸运在稀有保底之前生效：保底 2 层按幸运处理后的普通权重挪 5 点给稀有。
+  const pity = deckRewardWeights({ ...run, bonus: { ...EMPTY_DECK_BONUS, luck: 10 }, rarePity: 2 }, rules, 'normal');
+  assertClose(pity[0], 51.18);
+  assertClose(pity[1], 45.7);
+  assertClose(pity[2], 3.12);
+  // 普通权重扣到 0 为止：luck 200 时普通为 0，稀有 111，史诗 5.4。
+  const capped = withBonus({ luck: 200 });
+  assert.equal(capped[0], 0);
+  assertClose(capped[1], 111);
+  assertClose(capped[2], 5.4);
+  // 首领史诗政策仍必出史诗（普通/稀有均为 0）。
+  const boss = deckRewardWeights({ ...run, bonus: { ...EMPTY_DECK_BONUS, luck: 10 } }, rules, 'boss');
+  assert.equal(boss[0], 0);
+  assert.equal(boss[1], 0);
+  assert.ok(boss[2] > 0);
+  // 无幸运时维持原值（牌魂 1 层仍为 56.3 / 40.7 / 3）。
+  const soul = withBonus({ rareWeightPct: 0.1 });
+  assertClose(soul[0], 56.3);
+  assertClose(soul[1], 40.7);
+  assertClose(soul[2], 3);
+});
+
+test('幸运：精英/首领战额外遗物掉落几率 = min(0.5, luck×0.02)，命中写入 extraRelicId', () => {
+  // 非最终层的首领战：通关分支只落在最后一层。
+  const setup = (luck) => {
+    const { rules, run } = bossRun('archivist', { seed: 151, floors: 3, bossFloor: 2 });
+    run.relics = { fortuneCoin: 1 };
+    // 锁定外部加成表（bonusAuto=false）：本场掉落的遗物不改写幸运值，随机数消耗次数只由 luck 决定。
+    run.bonusAuto = false;
+    run.bonus = { ...EMPTY_DECK_BONUS, luck };
+    run.floor = 2;
+    run.battle = deckCreateBattle(run, rules);
+    assert.equal(run.battle.kind, 'boss');
+    return { rules, run };
+  };
+  const stacksOf = (relics) => Object.values(relics).reduce((sum, count) => sum + count, 0);
+  // luck 8 → 额外掉落几率 0.16：第 2 次随机数约 0.0157 命中 → 必掉 1 枚 + 额外 1 枚。
+  const hitSeed = findRngStateSecond(0, 0.15);
+  const hit = setup(8);
+  hit.run.rngState = hitSeed;
+  let reward = winReward(hit.run, hit.rules);
+  assert.ok(reward.relicId);
+  assert.ok(reward.extraRelicId, '命中额外掉落时应写入 extraRelicId');
+  assert.ok(DECK_EXCLUSIVE_IDS.includes(reward.extraRelicId));
+  assert.ok((hit.run.relics[reward.extraRelicId] ?? 0) >= 1);
+  assert.ok((hit.run.relics[reward.relicId] ?? 0) >= 1);
+  assert.equal(stacksOf(hit.run.relics), 3, '初始 1 枚 + 必掉 1 枚 + 额外 1 枚');
+  assert.equal(hit.run.rngState, rngAfter(hitSeed, 9), '必掉 + 判定 + 额外掉落 + 6 次选牌共消耗 9 次随机数');
+  // 第 2 次随机数约 0.2033 未命中 → 不写 extraRelicId 字段，只消耗 8 次随机数。
+  const missSeed = findRngStateSecond(0.2, 1);
+  const miss = setup(8);
+  miss.run.rngState = missSeed;
+  reward = winReward(miss.run, miss.rules);
+  assert.ok(reward.relicId);
+  assert.equal('extraRelicId' in reward, false);
+  assert.equal(stacksOf(miss.run.relics), 2);
+  assert.equal(miss.run.rngState, rngAfter(missSeed, 8), '未命中时只多消耗 1 次判定随机数');
+  // luck 40 → 名义几率 0.8，封顶 0.5：第 2 次随机数在 0.6–0.7 应未命中（不封顶会命中）。
+  const capMissSeed = findRngStateSecond(0.6, 0.7);
+  const capMiss = setup(40);
+  capMiss.run.rngState = capMissSeed;
+  reward = winReward(capMiss.run, capMiss.rules);
+  assert.equal('extraRelicId' in reward, false, '额外掉落几率应封顶 0.5');
+  assert.equal(stacksOf(capMiss.run.relics), 2);
+  // luck 40 且第 2 次随机数在 0.45–0.5 → 命中。
+  const capHitSeed = findRngStateSecond(0.45, 0.5);
+  const capHit = setup(40);
+  capHit.run.rngState = capHitSeed;
+  reward = winReward(capHit.run, capHit.rules);
+  assert.ok(reward.extraRelicId);
+  assert.equal(stacksOf(capHit.run.relics), 3);
+  // luck 0：不额外消耗随机数（必掉 1 次 + 选牌 6 次 = 7 次），也不写 extraRelicId。
+  const none = setup(0);
+  none.run.rngState = 12345;
+  reward = winReward(none.run, none.rules);
+  assert.equal('extraRelicId' in reward, false);
+  assert.equal(stacksOf(none.run.relics), 2);
+  assert.equal(none.run.rngState, rngAfter(12345, 7), '无幸运时不额外消耗随机数');
+  // 最后一层首领直接通关：不进入奖励阶段，也不会额外掉落。
+  const finalRun = bossRun('archivist', { seed: 152, floors: 1, bossFloor: 1 });
+  finalRun.run.relics = { fortuneCoin: 2 };
+  finalRun.run.bonus = collectDeckBonus(finalRun.run.relics);
+  finalRun.run.rngState = hitSeed;
+  winReward(finalRun.run, finalRun.rules);
+  assert.equal(finalRun.run.phase, 'victory');
+  assert.equal(finalRun.run.reward, undefined);
+  assert.deepEqual(finalRun.run.relics, { fortuneCoin: 2 });
+  // bonusAuto=true（遗物自动汇总）：开局携带幸运古币（luck 8），必掉遗物自动刷新加成后继续判定额外掉落。
+  const auto = makeRun({
+    seed: 153,
+    rules: { floors: 3, bossFloor: 2, eliteFloors: [], campFloors: [], bossPool: ['archivist'] },
+    options: { startRelic: 'fortuneCoin' },
+  });
+  assert.equal(auto.run.bonusAuto, true);
+  assert.equal(auto.run.bonus.luck, 8);
+  auto.run.floor = 2;
+  auto.run.battle = deckCreateBattle(auto.run, auto.rules);
+  auto.run.rngState = hitSeed;
+  reward = winReward(auto.run, auto.rules);
+  assert.ok(reward.extraRelicId);
+  assert.ok(DECK_EXCLUSIVE_IDS.includes(reward.extraRelicId));
+  assert.equal(stacksOf(auto.run.relics), 3, '开局 1 枚 + 必掉 1 枚 + 额外 1 枚');
+  assert.ok(auto.run.bonus.luck >= 8, '自动汇总后幸运仍生效');
+});
+
 // ---------------------------------------------------------------------------
 // 十一、营地
 // ---------------------------------------------------------------------------
@@ -1704,6 +1913,88 @@ test('抽牌护符、格挡大师、余烬之书：跨回合持续生效', () =>
   assert.equal(tome.run.hp, 50);
 });
 
+test('幸运与黄金神像：放大普通战金币，精英/首领战按比例额外结算金币', () => {
+  // 命运骰子 1 层（幸运 +5）：普通战金币 round(12 × 1.05) = 13。
+  const dice = makeRun({ seed: 141, options: { startRelic: 'gamblerDice' } });
+  assert.equal(dice.run.bonus.luck, 5);
+  let reward = winReward(dice.run, dice.rules);
+  assert.equal(reward.goldGained, 13);
+  assert.equal(dice.run.gold, 13);
+  assert.equal(dice.run.stats.goldEarned, 13);
+  assert.equal('extraRelicId' in reward, false, '普通战不触发额外遗物掉落');
+  assert.equal(reward.relicId, undefined, '普通战不掉落遗物');
+  // 黄金神像 1 层（幸运 +2 · 战斗金币 +20%）：round(12 × 1.02 × 1.2) = round(14.688) = 15。
+  const idol = makeRun({ seed: 142, options: { startRelic: 'goldIdol' } });
+  assert.equal(idol.run.bonus.luck, 2);
+  assertClose(idol.run.bonus.battleGoldPct, DECK_GOLD_IDOL_BATTLE_GOLD_PCT);
+  reward = winReward(idol.run, idol.rules);
+  assert.equal(reward.goldGained, 15);
+  assert.equal(idol.run.gold, 15);
+  assert.equal(idol.run.stats.goldEarned, 15);
+  // 幸运古币 1 层 + 黄金神像 1 层：幸运 8+2=10，round(12 × 1.1 × 1.2) = round(15.84) = 16。
+  const stack = makeRun({ seed: 143, options: { startRelic: 'fortuneCoin' } });
+  stack.run.relics.goldIdol = 1;
+  stack.run.bonus = collectDeckBonus(stack.run.relics);
+  assert.equal(stack.run.bonus.luck, 10);
+  reward = winReward(stack.run, stack.rules);
+  assert.equal(reward.goldGained, 16);
+  assert.equal(stack.run.stats.goldEarned, 16);
+  // A16 金币 −20% 与幸运、黄金神像叠乘：round(12 × 0.8 × 1.1 × 1.2) = round(12.672) = 13。
+  const hard = makeRun({ seed: 144, rules: { ascension: 16 }, options: { ascension: 16, startRelic: 'fortuneCoin' } });
+  hard.run.relics.goldIdol = 1;
+  hard.run.bonus = collectDeckBonus(hard.run.relics);
+  reward = winReward(hard.run, hard.rules);
+  assert.equal(reward.goldGained, 13);
+  // 精英/首领战：黄金神像加成 > 0 时额外金币 = round(12 × 1.5 × 0.2 × 1.02) = round(3.672) = 4。
+  const boss = bossRun('archivist', { seed: 145, floors: 3, bossFloor: 2 });
+  boss.run.relics.goldIdol = 1;
+  boss.run.bonus = collectDeckBonus(boss.run.relics);
+  boss.run.floor = 2;
+  boss.run.battle = deckCreateBattle(boss.run, boss.rules);
+  assert.equal(boss.run.battle.kind, 'boss');
+  reward = winReward(boss.run, boss.rules);
+  assert.equal(reward.goldGained, 4);
+  assert.equal(boss.run.gold, 4);
+  assert.equal(boss.run.stats.goldEarned, 4);
+  // 宿主外部提供 bonus（bonusAuto=false）时，battleGoldPct 不经过通用 ruleBonus，按遗物层数补算：round(12 × 1.02 × 1.2) = 15。
+  const host = makeRun({ seed: 146, options: { startRelic: 'goldIdol', bonus: { luck: 2 } } });
+  assert.equal(host.run.bonusAuto, false);
+  assert.equal(host.run.bonus.battleGoldPct, 0);
+  reward = winReward(host.run, host.rules);
+  assert.equal(reward.goldGained, 15);
+});
+
+test('幸运系遗物开局效果：幸运古币、命运骰子、贤者之石与黄金神像', () => {
+  const coin = makeRun({ seed: 161, options: { startRelic: 'fortuneCoin' } });
+  assert.deepEqual(coin.run.relics, { fortuneCoin: 1 });
+  assert.equal(coin.run.bonus.luck, 8);
+  assert.equal(coin.run.bonus.battleGoldPct, 0);
+  const dice = makeRun({ seed: 161, options: { startRelic: 'gamblerDice' } });
+  assert.equal(dice.run.bonus.luck, 5);
+  assertClose(dice.run.bonus.rareWeightPct, 0.05);
+  // 命运骰子 1 层：先 rareWeightPct 再幸运 → 稀有 37×1.05×1.05 = 40.7925，史诗 3×1.02 = 3.06，普通扣到 56.1475。
+  const w = deckRewardWeights(dice.run, dice.rules, 'normal');
+  assertClose(w[1], 40.7925);
+  assertClose(w[2], 3.06);
+  assertClose(w[0], 56.1475);
+  assertClose(w[0] + w[1] + w[2], 100);
+  // 贤者之石：幸运 +6 且战后回复 5% 最大生命（100 × 5% = 5）。
+  const sage = makeRun({ seed: 162, options: { startRelic: 'sageStone' } });
+  assert.equal(sage.run.bonus.luck, 6);
+  assertClose(sage.run.bonus.healAfterBattlePct, 0.05);
+  sage.run.battle.playerHp = 50;
+  winReward(sage.run, sage.rules);
+  assert.equal(sage.run.hp, 55);
+  // 黄金神像 3 层：幸运 +6，战斗金币 +60% → round(12 × 1.06 × 1.6) = round(20.352) = 20。
+  const idol = makeRun({ seed: 163, options: { startRelic: 'goldIdol' } });
+  idol.run.relics.goldIdol = 3;
+  idol.run.bonus = collectDeckBonus(idol.run.relics);
+  assert.equal(idol.run.bonus.luck, 6);
+  assertClose(idol.run.bonus.battleGoldPct, 0.6);
+  const reward = winReward(idol.run, idol.rules);
+  assert.equal(reward.goldGained, 20);
+});
+
 // ---------------------------------------------------------------------------
 // 十五、自动出牌与 12 层自动通关模拟
 // ---------------------------------------------------------------------------
@@ -1724,7 +2015,8 @@ test('自动出牌：单回合会优先击杀，打完自动结束回合', () =>
 
 test('自动战斗与 12 层通关模拟：固定种子可稳定通关并记录胜场、遗物与牌组规模', () => {
   const rules = rulesWith();
-  const run = createDeckRun(rules, undefined, { seed: 1 });
+  // 遗物池由 6 枚扩至 10 枚后固定种子 1 的掉落序列改变（止步第 12 层首领），改用仍能完整通关的种子 2 验证通关记录。
+  const run = createDeckRun(rules, undefined, { seed: 2 });
   const phase = deckAutoResolve(run, rules);
   assert.equal(phase, 'victory');
   assert.equal(run.phase, 'victory');
@@ -1733,9 +2025,12 @@ test('自动战斗与 12 层通关模拟：固定种子可稳定通关并记录�
   assert.equal(run.stats.battlesWon, 9, '6 场普通战 + 3 场首领战');
   assert.equal(run.stats.cardsAdded, 8, '除最终首领外每场胜利选 1 张牌');
   assert.equal(run.deck.length, 18);
+  assert.deepEqual(run.relics, { thornPendant: 1, emberTome: 1, energyCore: 1 });
   const relicTotal = Object.values(run.relics).reduce((sum, count) => sum + count, 0);
   assert.ok(relicTotal >= 3, '开局 1 枚 + 前两位首领各掉 1 枚');
+  assert.equal(run.hp, 13);
   assert.ok(run.hp > 0 && run.hp <= run.maxHp);
+  assert.equal(run.gold, 72);
   assert.ok(run.gold > 0);
   // 多个种子：A0 通关率约一半，至少若干个种子稳定通关。
   let wins = 0;

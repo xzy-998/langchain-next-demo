@@ -90,6 +90,10 @@ export const EXTRACTION_HOUNDMASTER_SUMMON_COUNT = 2;
 export const EXTRACTION_HOUNDMASTER_SUMMON_INTERVAL = 12;
 /** 撤离倒计时预警比例：剩余时间低于该比例时计时转红。 */
 export const EXTRACTION_RAID_WARN_RATIO = 0.25;
+/** 抢先撤离窗口：突袭进行未超过 raidSeconds 的该比例时完成撤离，可获得额外金币。 */
+export const EXTRACTION_EARLY_RATIO = 0.5;
+/** 抢先撤离额外金币比例：按撤离结算基础金币的该比例追加。 */
+export const EXTRACTION_EARLY_BONUS_PCT = 0.5;
 /** 读条环三色：搜刮 / 撤离 / 拉闸（拉闸为条件撤离预留色）。 */
 export const EXTRACTION_CHANNEL_COLORS = {
   loot: 0xffc857,
@@ -328,8 +332,10 @@ export interface ExtractionSettlement {
   kept: Item[];
   /** 保险返还的物品（从流失物品中按价值从高到低取 50%）。 */
   insuranceReturned: Item[];
-  /** 撤离结算奖励金币（含贪婪等恩赐加成）。 */
+  /** 撤离结算奖励金币（含贪婪等恩赐加成与抢先撤离奖励）。 */
   goldReward: number;
+  /** 抢先撤离窗口内完成撤离追加的额外金币（已计入 goldReward）。 */
+  earlyBonus: number;
   /** 阵亡扣除的金币。 */
   goldLost: number;
   /** 本次带回物品提供的经验。 */
@@ -344,6 +350,8 @@ export interface ExtractionSettlementInput {
   safe: Item[];
   gold: number;
   insured: boolean;
+  /** 本次突袭已用时间（秒）；省略时视为未触发抢先撤离奖励。 */
+  elapsed?: number;
 }
 
 /** 结算相关的规则恩赐取值（来自 collectRuleBonus）。 */
@@ -368,10 +376,13 @@ export function resolveExtractionSettlement(
     const broughtOut = [...input.bag, ...input.safe];
     const raritySum = broughtOut.reduce((sum, item) => sum + Math.max(0, item.rarity), 0);
     const goldMult = 1 + Math.max(0, bonus.extractGoldPct ?? 0);
-    const goldReward = Math.max(
+    const baseGold = Math.max(
       0,
       Math.round((Math.max(0, rules.extractGoldBase) + Math.max(0, rules.extractGoldPerRarity) * raritySum) * goldMult),
     );
+    // 抢先撤离：窗口内成功撤离按基础金币追加奖励，激励玩家权衡搜刮收益与时间风险。
+    const earlyBonus = earlyExtractionBonus(rules, input.elapsed, baseGold);
+    const goldReward = baseGold + earlyBonus;
     const xp = Math.max(0, Math.round(Math.max(0, rules.extractXpPerItem) * broughtOut.length));
     return {
       outcome,
@@ -380,6 +391,7 @@ export function resolveExtractionSettlement(
       kept: [],
       insuranceReturned: [],
       goldReward,
+      earlyBonus,
       goldLost: 0,
       xp,
       broughtValue: extractionBagValue(broughtOut),
@@ -419,6 +431,7 @@ export function resolveExtractionSettlement(
     kept,
     insuranceReturned,
     goldReward: 0,
+    earlyBonus: 0,
     goldLost,
     xp,
     broughtValue: 0,
@@ -533,6 +546,18 @@ export function bountyTargetMinRarity(rules: ExtractionRules): Rarity {
 export function shouldSpawnHoundmaster(raidElapsed: number, rules: ExtractionRules): boolean {
   const at = clampNum(rules.houndmasterAt, 0, 1);
   return raidElapsed >= Math.max(0, rules.raidSeconds) * at;
+}
+
+/** 判断突袭已用时间是否仍在抢先撤离窗口内（elapsed ≤ raidSeconds × 50%）。 */
+export function isEarlyExtractionWindow(rules: ExtractionRules, elapsed: number | undefined): boolean {
+  if (elapsed === undefined || !Number.isFinite(elapsed)) return false;
+  return elapsed >= 0 && elapsed <= Math.max(0, rules.raidSeconds) * EXTRACTION_EARLY_RATIO;
+}
+
+/** 计算抢先撤离额外金币：窗口内成功撤离按基础金币的 50% 追加，否则为 0。 */
+export function earlyExtractionBonus(rules: ExtractionRules, elapsed: number | undefined, baseGold: number): number {
+  if (!isEarlyExtractionWindow(rules, elapsed)) return 0;
+  return Math.max(0, Math.round(Math.max(0, baseGold) * EXTRACTION_EARLY_BONUS_PCT));
 }
 
 /** 悬赏目标击杀金币：基础 + 每次突袭递增。 */

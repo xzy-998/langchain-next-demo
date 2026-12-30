@@ -19,6 +19,8 @@ import { THEME_PRESETS } from '../src/game/themes.ts';
 import { TWIN_BOSS_ENCOUNTERS } from '../src/game/run-modifiers.ts';
 import { collectActiveBoons } from '../src/game/progression.ts';
 import { RESONANCE_BOONS } from '../src/game/resonance.ts';
+import { DECK_RELICS } from '../src/game/deck.ts';
+import { BOUNTY_RELICS, GAMBLE_RELICS, TOWER_RELICS } from '../src/game/relics.ts';
 
 // 17 个主题模板的定稿元数据表：编号、名称、玩法、支柱、版本、示例绑定。
 const TEMPLATE_META = {
@@ -82,7 +84,7 @@ const EXPECTED_EXCLUSIVE_IDS = {
   cursetrial: ['cursedOne', 'trialHeart', 'curseEater', 'emberGambler'],
   siege: ['siegeAlert', 'sapperCorps', 'venomExpert', 'chainMaster', 'fortress'],
   gamble: ['loadedDice', 'luckyCharm', 'chipMaster', 'multManiac', 'cashOut', 'bankruptInsurance'],
-  deck: ['thornPendant', 'energyCore', 'emberTome', 'drawCharm', 'blockMaster', 'cardSoul'],
+  deck: [],
   blank: [],
 };
 
@@ -90,7 +92,7 @@ const EXPECTED_EXCLUSIVE_IDS = {
 const EXAMPLE_META = {
   standard: { title: '余烬远征 · 初火', glyph: '烬', template: 'standard', themeIndex: 0, combatStyle: 'ember' },
   endless: { title: '回廊无尽', glyph: '尽', template: 'endless', themeIndex: 3, combatStyle: 'ember' },
-  horde: { title: '疾风千军', glyph: '潮', template: 'horde', themeIndex: 2, combatStyle: 'bow' },
+  horde: { title: '疾风千军', glyph: '潮', template: 'horde', themeIndex: 2, combatStyle: 'ember' },
   bossrush: { title: '四王试炼', glyph: '王', template: 'bossrush', themeIndex: 1, combatStyle: 'ember' },
   defense: { title: '核心守卫 · 铁壁', glyph: '核', template: 'defense', themeIndex: 0, combatStyle: 'ember' },
   survival: { title: '永夜求生', glyph: '弹', template: 'survival', themeIndex: 2, combatStyle: 'bow' },
@@ -285,10 +287,14 @@ test('专属恩赐：数量与编号符合定稿表，带前置条件的共鸣�
   for (const template of GAME_TEMPLATES) {
     const config = buildFor(template.id);
     const expectedIds = EXPECTED_EXCLUSIVE_IDS[template.id].map((id) => id.toLowerCase());
-    const exclusive = config.boons.filter((boon) => boon.exclusive === true);
+    const exclusive = config.boons.filter((boon) => boon.exclusive === true && boon.relic !== true);
     const regular = exclusive.filter((boon) => !(boon.requires && boon.requires.length > 0));
     assert.deepEqual(regular.map((boon) => boon.id).sort(), [...expectedIds].sort(), `${template.id} 专属恩赐编号`);
-    if (template.id !== 'blank') {
+    const expectedRelics = { defense: TOWER_RELICS, siege: TOWER_RELICS, gamble: GAMBLE_RELICS, bounty: BOUNTY_RELICS, deck: DECK_RELICS }[template.id] ?? [];
+    const relics = config.boons.filter((boon) => boon.relic === true);
+    assert.deepEqual(relics.map((boon) => boon.id).sort(), expectedRelics.map((relic) => relic.id.toLowerCase()).sort(), `${template.id} 圣遗物编号`);
+    assert.ok(relics.every((boon) => boon.exclusive === true), `${template.id} 圣遗物应为专属恩赐`);
+    if (template.id !== 'blank' && template.id !== 'deck') {
       assert.ok(regular.length >= 4 && regular.length <= 6 || template.id === 'gate', `${template.id} 常规专属恩赐应为 4–6 枚`);
     }
     allExclusiveIds.push(...regular.map((boon) => boon.id));
@@ -314,7 +320,7 @@ test('专属恩赐：数量与编号符合定稿表，带前置条件的共鸣�
       for (const req of boon.requires) assert.ok(ids.has(req), `${template.id} ${boon.id} 前置 ${req} 应存在`);
     }
   }
-  assert.equal(allExclusiveIds.length, 81, '17 个模板常规专属恩赐合计 81 枚');
+  assert.equal(allExclusiveIds.length, 75, '17 个模板常规专属恩赐合计 75 枚（牌组 6 枚基础遗物升为圣遗物后计入圣遗物校验）');
   assert.equal(new Set(allExclusiveIds).size, allExclusiveIds.length, '各模板常规专属恩赐编号互不重复');
 });
 
@@ -641,9 +647,10 @@ test('千军割草模板：16 波、连杀规则组全开、喘息与精英群�
   assert.equal(config.rules.pacing.enabled, true);
   assert.equal(config.rules.pacing.hpGrowthPerWave, 1, '千军割草沿用旧线性成长，pacing 成长倍率保持 1');
   assert.equal(config.rules.pacing.dmgGrowthPerWave, 1);
-  assert.equal(config.scaling.enemyHpPerWave, 0.1);
+  assert.equal(config.scaling.enemyHpPerWave, 0.26);
+  assert.equal(config.scaling.enemyDamagePerWave, 0.6);
   assert.equal(config.rules.lootRules.enabled, true);
-  assert.equal(config.rules.combatStyle, 'bow');
+  assert.equal(config.rules.combatStyle, 'ember');
   assert.equal(config.rules.altarInterval, 4);
   assert.equal(config.rules.eliteAffixEnabled, true);
   assert.equal(config.rules.waveEventsEnabled, true);
@@ -689,8 +696,8 @@ test('首领连战模板：4 波 4 王、每王 2–4 护卫、连战祝福与�
 test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与贪心基线压力 ≤ 1.0', () => {
   const defense = buildFor('defense');
   assert.equal(defense.rules.tower.enabled, true);
-  assert.equal(defense.rules.tower.path, 'lane');
-  assert.equal(defense.rules.tower.spotCount, 12);
+  assert.equal(defense.rules.tower.path, 'spiral');
+  assert.equal(defense.rules.tower.spotCount, 16);
   assert.equal(defense.rules.tower.startGold, 160);
   assert.deepEqual(defense.rules.tower.enabledKinds, ['arrow', 'rapid', 'cannon', 'frost']);
   assert.equal(defense.rules.tower.previewEnabled, true);
@@ -704,7 +711,7 @@ test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与
   assert.equal(defense.loot.baseGoldMin, 2);
   assert.equal(defense.loot.baseGoldMax, 4);
   assert.equal(defense.rules.pacing.enabled, true);
-  assert.equal(defense.rules.pacing.enemyHpBaseMul, 1.8);
+  assert.equal(defense.rules.pacing.enemyHpBaseMul, 5);
   assert.equal(defense.rules.pacing.hpGrowthPerWave, 1.22);
   assert.equal(defense.rules.pacing.dmgGrowthPerWave, 1.08);
   assert.equal(defense.rules.pacing.speedGrowthPerWave, 0.015);
@@ -719,6 +726,7 @@ test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与
   assert.equal(defense.rules.lootRules.enabled, true);
   assert.equal(defense.scaling.enemyHpPerWave, 0);
   assert.equal(defense.scaling.enemyDamagePerWave, 0);
+  assert.equal(defense.scaling.bossHpMult, 1.2);
   assert.equal(defense.waves.length, 10);
   assert.deepEqual(defense.waves.map((wave) => wave.theme), [
     '旧路初潮', '弓影随行', '疾步突袭', '铁壁小队', '熔核压境', '风隙', '空陆并进', '重盾洪流', '战鼓雷鸣', '深渊终主',
@@ -733,22 +741,22 @@ test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与
   assert.equal(defense.meta.defeatTitle, '核心崩毁');
   const defenseReport = simulateTowerPressure(
     defense,
-    greedyPlan(defense.rules.tower, [4, 0, 1, 5, 8, 6, 2, 9, 10, 3, 7, 11],
-      ['arrow', 'arrow', 'rapid', 'cannon', 'frost', 'arrow', 'arrow', 'poison', 'arrow', 'cannon', 'rapid', 'thunder'], 10),
+    greedyPlan(defense.rules.tower, [4, 0, 10, 11, 5, 3, 1, 2, 6, 9, 14, 12, 7, 8, 13, 15],
+      ['arrow', 'arrow', 'rapid', 'cannon', 'frost', 'arrow', 'arrow', 'poison', 'arrow', 'cannon', 'rapid', 'thunder', 'arrow', 'cannon', 'frost', 'rapid'], 10),
     { waves: 10 },
   );
   assert.equal(defenseReport.clearedAll, true, '核心守卫贪心基线应可通关');
   assert.equal(defenseReport.waves.length, 10);
   assert.equal(defenseReport.coreHp, defenseReport.coreMaxHp, '核心守卫贪心基线不应漏怪');
-  assert.ok(defenseReport.towers >= 10);
+  assert.ok(defenseReport.towers >= 16);
   assert.ok(defenseReport.waves.every((wave) => wave.cleared && wave.leaked === 0));
   assert.ok(defenseReport.waves[9].pressure <= 1.0, `核心守卫终局压力 ${defenseReport.waves[9].pressure} ≤ 1.0`);
   assertFinite(defenseReport);
 
   const siege = buildFor('siege');
   assert.equal(siege.rules.tower.enabled, true);
-  assert.equal(siege.rules.tower.path, 'snake');
-  assert.equal(siege.rules.tower.spotCount, 12);
+  assert.equal(siege.rules.tower.path, 'fortress');
+  assert.equal(siege.rules.tower.spotCount, 16);
   assert.equal(siege.rules.tower.startGold, 200);
   assert.deepEqual(siege.rules.tower.enabledKinds, ['arrow', 'rapid', 'cannon', 'frost', 'poison', 'thunder']);
   assert.equal(siege.rules.tower.maxLevel, 3);
@@ -770,7 +778,7 @@ test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与
   assert.equal(siege.rules.obstacleCount, 2);
   assert.equal(siege.loot.baseGoldMin, 2);
   assert.equal(siege.loot.baseGoldMax, 4);
-  assert.equal(siege.rules.pacing.enemyHpBaseMul, 2.2);
+  assert.equal(siege.rules.pacing.enemyHpBaseMul, 4.2);
   assert.equal(siege.rules.pacing.hpGrowthPerWave, 1.22);
   assert.equal(siege.rules.pacing.dmgGrowthPerWave, 1.08);
   assert.equal(siege.rules.pacing.breatherAfterWave, 5);
@@ -778,6 +786,7 @@ test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与
   assert.deepEqual(siege.rules.pacing.eliteWaves, []);
   assert.equal(siege.rules.pacing.bossWave, 12);
   assert.equal(siege.rules.lootRules.enabled, true);
+  assert.equal(siege.scaling.bossHpMult, 2.0);
   assert.equal(siege.waves.length, 12);
   assert.equal(totalNormalCount(siege.waves[0]), 16);
   assert.equal(totalNormalCount(siege.waves[4]), 18, 'S5 sapper×5 + runner×13');
@@ -785,15 +794,15 @@ test('核心守卫与攻城塔防：定稿规则字段、D1–D10 / S1–S12 与
   assert.equal(totalNormalCount(siege.waves[11]) + 2, 6, 'S12 sapper×4 + 2 王');
   const siegeReport = simulateTowerPressure(
     siege,
-    greedyPlan(siege.rules.tower, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-      ['arrow', 'arrow', 'rapid', 'cannon', 'frost', 'poison', 'thunder', 'arrow', 'cannon', 'poison', 'thunder', 'frost'], 12),
+    greedyPlan(siege.rules.tower, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      ['arrow', 'arrow', 'rapid', 'cannon', 'frost', 'poison', 'thunder', 'arrow', 'cannon', 'poison', 'thunder', 'frost', 'arrow', 'cannon', 'rapid', 'thunder'], 12),
     { waves: 12 },
   );
   assert.equal(siegeReport.clearedAll, true, '攻城塔防贪心基线应可通关');
   assert.equal(siegeReport.waves.length, 12);
-  assert.equal(siegeReport.trackLength, 2383.44);
+  assert.equal(siegeReport.trackLength, 4336);
   assert.equal(siegeReport.coreHp, siegeReport.coreMaxHp, '攻城塔防贪心基线不应漏怪');
-  assert.ok(siegeReport.towers >= 10);
+  assert.ok(siegeReport.towers >= 16);
   assert.ok(Math.max(...siegeReport.waves.map((wave) => wave.pressure)) <= 1.0, '攻城塔防最大压力 ≤ 1.0');
   assertFinite(siegeReport);
   assert.equal(siege.meta.victoryTitle, '围城告捷');
@@ -804,13 +813,13 @@ test('绝境求生模板：90 秒时间轴、三档补给、精英潮与弹幕�
   const config = buildFor('survival');
   assert.equal(config.rules.mode, 'survival');
   assert.equal(config.rules.survivalSeconds, 90);
-  assert.equal(config.rules.survivalInterval, 1.05);
-  assert.equal(config.rules.survivalBatch, 3);
-  assert.equal(config.rules.survivalEnemyCap, 44);
+  assert.equal(config.rules.survivalInterval, 0.78);
+  assert.equal(config.rules.survivalBatch, 5);
+  assert.equal(config.rules.survivalEnemyCap, 60);
   assert.equal(config.rules.survivalSupplyEnabled, true);
   assert.equal(config.rules.survivalEliteSurgeEnabled, true);
   assert.equal(config.rules.survivalBarrageEnabled, true);
-  assert.equal(config.rules.combatStyle, 'ember');
+  assert.equal(config.rules.combatStyle, 'bow');
   assert.equal(config.rules.altarEnabled, false);
   assert.equal(config.rules.waveEventsEnabled, false);
   assert.equal(config.rules.eliteAffixEnabled, true);
@@ -819,9 +828,17 @@ test('绝境求生模板：90 秒时间轴、三档补给、精英潮与弹幕�
   assert.equal(config.rules.survivalTimeline.supplyChoiceCount, 3);
   assert.equal(config.rules.survivalTimeline.eliteSurgeAtPct, 0.4);
   assert.equal(config.rules.survivalTimeline.eliteSurgeCount, 3);
-  assert.equal(config.rules.survivalTimeline.barrageCount, 12);
+  assert.equal(config.rules.survivalTimeline.barrageStartPct, 0.55);
+  assert.equal(config.rules.survivalTimeline.barrageInterval, 2.6);
+  assert.equal(config.rules.survivalTimeline.barrageCount, 16);
+  assert.equal(config.rules.survivalTimeline.barrageGapDeg, 50);
+  assert.equal(config.rules.survivalTimeline.barrageBulletDamage, 24);
   assert.equal(config.rules.survivalTimeline.barrageBulletCap, 36);
-  assert.equal(config.rules.survivalTimeline.contactCap, 4);
+  assert.equal(config.rules.survivalTimeline.barrageStopRangedSpawn, 2);
+  assert.equal(config.rules.survivalTimeline.contactCap, 8);
+  assert.equal(config.rules.survivalTimeline.supplyHealPct, 0.12);
+  assert.equal(config.scaling.enemyHpPerWave, 0.4);
+  assert.equal(config.scaling.enemyDamagePerWave, 1.8);
   assert.equal(config.rules.survivalTimeline.clearOnTimer, true);
   assert.equal(config.rules.lootRules.enabled, true);
   assert.equal(config.waves.length, 4);
@@ -1162,7 +1179,7 @@ test('诅咒试炼模板：全波次天象事件、试炼祭坛替代祭坛、�
   assert.equal(config.meta.defeatTitle, '坠入诅咒');
 });
 
-test('命运赌坊模板：gamble 模式全默认、10 波终局同场、24 恩赐与专属规则兼容', () => {
+test('命运赌坊模板：gamble 模式全默认、10 波终局同场、34 恩赐（6 专属 + 4 圣遗物）与专属规则兼容', () => {
   const config = buildFor('gamble');
   assert.equal(config.rules.mode, 'gamble');
   assert.equal(config.rules.gamble.enabled, true);
@@ -1206,7 +1223,7 @@ test('命运赌坊模板：gamble 模式全默认、10 波终局同场、24 恩�
   assert.deepEqual(bossKindsOf(config.waves[9]), ['overlord', 'dealerking']);
   assert.equal(config.waves.filter((wave) => waveHasType(wave, 'chipImp')).length >= 8, true);
   assert.equal(config.waves.filter((wave) => waveHasType(wave, 'cardShark')).length >= 8, true);
-  assert.equal(config.boons.length, 30, '基础 24 项 + 6 枚赌坊专属恩赐');
+  assert.equal(config.boons.length, 34, '基础 24 项 + 6 枚赌坊专属恩赐 + 4 枚赌坊圣遗物');
   assert.equal(config.meta.overline, '命运赌坊 · 筹码与倍率');
   assert.equal(config.meta.heroRole, '赌徒');
   assert.equal(config.meta.victoryTitle, '满盘皆赢');
@@ -1214,7 +1231,7 @@ test('命运赌坊模板：gamble 模式全默认、10 波终局同场、24 恩�
   assert.equal(config.meta.intro.includes('没有招牌的赌坊'), true);
 });
 
-test('尖塔牌组模板：deck 模式全默认、12 层 3 首领与 24 张卡池、6 枚专属遗物', () => {
+test('尖塔牌组模板：deck 模式全默认、12 层 3 首领与 24 张卡池、10 枚专属圣遗物', () => {
   const config = buildFor('deck');
   assert.equal(config.rules.mode, 'deck');
   assert.equal(config.rules.deck.enabled, true);
@@ -1251,7 +1268,7 @@ test('尖塔牌组模板：deck 模式全默认、12 层 3 首领与 24 张卡�
   assert.deepEqual(bossKindsOf(config.waves[3]), ['archivist']);
   assert.deepEqual(bossKindsOf(config.waves[7]), ['bellkeeper']);
   assert.deepEqual(bossKindsOf(config.waves[11]), ['spirelord']);
-  assert.equal(config.boons.length, 30, '基础 24 项 + 6 枚牌组专属遗物');
+  assert.equal(config.boons.length, 34, '基础 24 项 + 10 枚牌组专属圣遗物');
   assert.equal(config.meta.overline, '尖塔牌组 · 攀登试炼');
   assert.equal(config.meta.heroRole, '攀登者');
   assert.equal(config.meta.victoryTitle, '塔顶风光');

@@ -153,7 +153,9 @@ export const RULE_FIELD_META: RuleFieldMeta[] = [
   fb('lootRules', 'luckTooltipEnabled', '背包显示幸运与掉率', lv),
   // G3 tower
   fb('tower', 'enabled', '启用自由建塔（关闭则用旧炮塔布置）'),
-  fs('tower', 'path', '出怪路径', ['direct', 'lane', 'snake'], { hint: '走廊与蛇形启用自由建塔；直扑沿用旧炮塔布置' }),
+  fs('tower', 'path', '出怪路径', ['direct', 'lane', 'snake', 'spiral', 'fortress'], {
+    hint: '走廊、蛇形、回环迷径与要塞环廊启用自由建塔；直扑沿用旧炮塔布置',
+  }),
   fn('tower', 'pathHalfWidth', '路径半宽', 24, 60, 2, { hint: '障碍物与建塔点避让走廊' }),
   fn('tower', 'spotCount', '建塔点数量', 6, 20, 1),
   fn('tower', 'spotCoverageMin', '每点最低路径覆盖', 120, 600, 10),
@@ -1130,7 +1132,7 @@ export function normalizeRuleListValue(meta: Pick<RuleFieldMeta, 'itemMin' | 'it
 // 规则类恩赐的键白名单与文案模板
 // ---------------------------------------------------------------------------
 
-/** 全部 78 个规则类恩赐键的只读白名单（顺序与 `RuleBoonKey` 联合类型一致）。 */
+/** 全部 79 个规则类恩赐键的只读白名单（顺序与 `RuleBoonKey` 联合类型一致）。 */
 export const RULE_BOON_KEYS: RuleBoonKey[] = [
   'healOnWaveClearPct', 'lootLuck', 'killRushDecayBonus', 'killRushAttackPerStackBonus', 'lifestealAtStacksPct',
   'killRushShockwaveRadiusPct', 'bossKillAttackPct', 'bossKillHealExtraPct', 'bossKillShieldPct', 'bossExecuteDamagePct',
@@ -1147,7 +1149,7 @@ export const RULE_BOON_KEYS: RuleBoonKey[] = [
   'shieldGainHealPct', 'executeThresholdBonus', 'bonusTimeSec', 'comboMaxBonus', 'survivalScorePct',
   'comboWindowBonus', 'slotRareWeightPct', 'pushBecomesWin', 'slotGoldPct', 'multSymbolPct',
   'cashOutKeepPct', 'bankruptBonus', 'thornOnHit', 'refundEnergyOnBigCard', 'healAfterBattlePct',
-  'extraDrawPerTurn', 'blockRetainPct', 'rareWeightPct',
+  'extraDrawPerTurn', 'blockRetainPct', 'rareWeightPct', 'luck',
 ];
 
 const RULE_BOON_KEY_SET = new Set<string>(RULE_BOON_KEYS);
@@ -1160,7 +1162,7 @@ export function isRuleBoonKey(value: unknown): value is RuleBoonKey {
 /** 值为绝对值（不做 ×100% 展示）的规则键；其余键按百分比展示。 */
 const RULE_BOON_FLAT_KEYS = new Set<RuleBoonKey>([
   'lootLuck', 'chainTargetsBonus', 'safeSlotsBonus', 'escortRollbackDelayBonus', 'bonusTimeSec',
-  'bankruptBonus', 'thornOnHit', 'refundEnergyOnBigCard', 'extraDrawPerTurn', 'pushBecomesWin', 'comboWindowBonus',
+  'bankruptBonus', 'thornOnHit', 'refundEnergyOnBigCard', 'extraDrawPerTurn', 'pushBecomesWin', 'comboWindowBonus', 'luck',
 ]);
 
 /** 规则类恩赐文案模板（`{v}` 为数值占位符，由 `describeRuleBoon` 填充）。 */
@@ -1243,6 +1245,7 @@ export const RULE_BOON_TEXT: Record<RuleBoonKey, string> = {
   extraDrawPerTurn: '每回合额外抽 {v} 张牌',
   blockRetainPct: '回合开始保留 {v} 格挡',
   rareWeightPct: '稀有牌权重 +{v}',
+  luck: '综合幸运 +{v}',
 };
 
 // 把数值格式化为整数或一位小数的百分数文本（0.125 → "12.5%"）。

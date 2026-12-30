@@ -3,6 +3,7 @@ import type { GameConfig } from './types.ts';
 import { eliteAffixEffectiveMax } from './affixes.ts';
 import { survivalSupplyOptions } from './rule-mechanics.ts';
 import { isRuleGroupActive } from './rule-meta.ts';
+import { isTowerBuildPath } from './towers.ts';
 
 /** 单条引导提示：满足任意声明的条件（全部提供项同时满足）即可触发。 */
 export interface CoachTip {
@@ -138,7 +139,7 @@ function extractionTips(config: GameConfig): CoachTip[] {
   return [
     tip('extraction-1', `靠近搜刮点后按 F 开始搜刮读条，受击会打断并回退 ${Math.round(ex.channelInterruptPct * 100)}% 进度。`, { at: 2 }),
     tip('extraction-2', `背包 ${ex.bagCap} 格、安全箱 ${ex.safeSlots} 格：按 G 把贵重物品存入安全箱，阵亡也不会掉。`, { at: 12 }),
-    tip('extraction-3', '倒计时变红前前往撤离点，站进撤离圈完成读条才算带出。', { at: 28 }),
+    tip('extraction-3', '倒计时变红前前往撤离点，站进撤离圈完成读条才算带出；前半段时间内撤离可拿抢先撤离 +50% 金币。', { at: 28 }),
     tip('extraction-4', '击杀悬赏目标与犬王有高稀有掉落，搜刮完留意背包余量。', { at: 45 }),
   ];
 }
@@ -180,7 +181,7 @@ function survivalTips(config: GameConfig): CoachTip[] {
     tip('survival-1', '自动射击会锁定最近敌人，撑到倒计时归零即获胜；沿场边绕行走位，别被敌潮围住。', { at: 2 }),
     tip('survival-2', `进度到 ${Math.round((firstSupply / Math.max(1, config.rules.survivalSeconds)) * 100)}% 弹出补给${supplyCount}选一（${supplyNames}）：按状态挑选。`, { at: Math.max(6, firstSupply - 4) }),
     tip('survival-3', '精英潮前会全屏预警，留好闪避与爆发技能应对多只精英。', { at: Math.max(12, tl.eliteSurgeAtPct * config.rules.survivalSeconds - 9) }),
-    tip('survival-4', '最后阶段进入环形弹幕，找缺口躲避并撑到倒计时归零。', { at: Math.max(20, tl.barrageStartPct * config.rules.survivalSeconds - 3) }),
+    tip('survival-4', '最后阶段环形弹幕看预警扇形找缺口；贴近敌弹擦弹充能，满槽后闪避升级破晓闪避清弹。', { at: Math.max(20, tl.barrageStartPct * config.rules.survivalSeconds - 3) }),
   ];
 }
 
@@ -191,7 +192,7 @@ function escortTips(config: GameConfig): CoachTip[] {
     tip('escort-1', `站在灵火 ${ep.pushRadius} 范围内会自动开火推车，附近无敌时灵火才前进。`, { at: 2 }),
     tip('escort-2', `离开灵火超过 ${ep.rollbackDelay} 秒会开始回滚，别追怪追得太远。`, { at: 12 }),
     tip('escort-3', '检查点会加时并回复灵火；守在灵火旁自动开火还能回血并获得攻速光环。', { at: 30 }),
-    tip('escort-4', '敌人会绕过你直扑灵火，优先拦截远程与飞行怪。', { at: 52 }),
+    tip('escort-4', '敌人会绕过你直扑灵火，优先拦截远程与飞行怪；在灵火旁击杀可添薪直接推进进度。', { at: 52 }),
   ];
 }
 
@@ -346,7 +347,7 @@ function hordeTips(config: GameConfig): CoachTip[] {
   if (Math.max(0, Math.round(kr.tier15GoldRain)) > 0) topTierParts.push('洒落金币雨');
   const topTierText = topTierParts.length > 0 ? topTierParts.join('、') : '达到最高档位';
   return [
-    tip('horde-1', '靠近敌人会自动挥砍，击杀叠加连杀层数，层数越高攻速与移速越快。', { at: 2 }),
+    tip('horde-1', '靠近敌人会自动 360° 旋斩，击杀叠加连杀层数并充能无双槽，满槽按 Q 释放无敌无双乱舞。', { at: 2 }),
     tip('horde-2', `${kr.tierStacks.join(' / ')} 层触发档位效果：${tierEffectText}。`, { kills: kr.tierStacks[0] }),
     tip(
       'horde-3',
@@ -370,8 +371,8 @@ function bossrushTips(config: GameConfig): CoachTip[] {
     tip(
       'bossrush-2',
       br.phase2Enabled
-        ? `首领生命降到 ${phasePct}% 会进入阶段 2，攻速与移速提升并解锁新招。`
-        : '本场首领不触发阶段 2 强化，保持走位稳定输出即可。',
+        ? `首领 ${phasePct}% 生命进入阶段 2 并提速；招式命中瞬间闪避触发完美闪避，凝时并露出破绽。`
+        : '本场不触发阶段 2 强化；招式命中瞬间闪避可触发完美闪避，凝时并露出破绽。',
       { at: 12 },
     ),
     tip(
@@ -407,7 +408,7 @@ function twinbossTips(config: GameConfig): CoachTip[] {
   if (tb.inheritMove) enrageParts.push('继承招式');
   const enrageText = enrageParts.length > 0 ? `倒下一王后另一王会${enrageParts.join('、')}，留好爆发再收割。` : '倒下一王后另一王不会获得额外强化，留好爆发再收割。';
   return [
-    tip('twinboss-1', '两位首领同场作战，只有持令牌的首领使用主招，留意攻击与轮换播报判断当前持有者。', { at: 0, duration: 3 }),
+    tip('twinboss-1', '两位首领同场作战，只有持令牌的首领使用主招；持令牌者头顶显示令牌与轮换倒计时，留意切换集火。', { at: 0, duration: 3 }),
     tip('twinboss-2', `令牌每隔 ${tb.tokenInterval} 秒轮换，轮换前会有闪烁与音效预警。`, { at: 1, duration: 7 }),
     tip('twinboss-3', enrageText, { at: 26 }),
     tip('twinboss-4', '伙伴生命与伤害较低，根据轮换播报优先集火当前持令牌的首领。', { at: 45 }),
@@ -546,8 +547,8 @@ export function coachTipsForConfig(config: GameConfig): CoachTip[] {
         ];
   }
   if (rules.mode === 'defense') {
-    // 与引擎 isTowerMode 一致：仅当 tower 规则组启用且路径为走廊/蛇形时才启用自由建塔与攻城引导，否则回退旧炮塔提示。
-    const towerMode = rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake');
+    // 与引擎 isTowerMode 一致：仅当 tower 规则组启用且路径为四条建塔路径之一时才启用自由建塔与攻城引导，否则回退旧炮塔提示。
+    const towerMode = rules.tower.enabled && isTowerBuildPath(rules.tower.path);
     if (!towerMode) {
       // 旧炮塔防御下 coreRegen > 0 仍会每帧回复核心，关闭核心修复时不能笼统称核心不会自动修复。
       const legacyRegen = Math.max(0, rules.coreRegen);

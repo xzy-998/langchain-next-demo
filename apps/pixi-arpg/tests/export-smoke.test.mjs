@@ -435,9 +435,25 @@ async function runScenario(win, scenario) {
       var zones = api.getState().zones;
       for (var i = 0; i < zones.length; i += 1) api.setZoneCaptured(i, true);
       api.step(100);
-      // 据点分数规则开启时，双阵占满后需按每秒得分累积到目标分数才结算胜利。
+      // 据点分数规则开启时，双阵占满后需按每秒得分累积到目标分数才结算胜利；
+      // 占满后主角仍会自动开火击杀敌人，期间可能触发升级选择，需逐段结算后继续推进到胜利。
       var capWp8 = api.getState().wp8;
-      if (api.getState().state === 'playing' && capWp8 && capWp8.capture) api.step(22000);
+      if (api.getState().state === 'playing' && capWp8 && capWp8.capture) {
+        var capSettle = function () {
+          for (var g = 0; g < 8; g += 1) {
+            var s = api.getState();
+            if (s.state === 'levelup') { api.chooseBoon(0); api.step(100); }
+            else if (s.state === 'altar') { api.chooseAltar(0); api.step(100); }
+            else if (s.state === 'gate') { api.chooseGate(0); api.step(100); }
+            else break;
+          }
+        };
+        for (var capTick = 0; capTick < 240; capTick += 1) {
+          capSettle();
+          if (api.getState().state !== 'playing') break;
+          api.step(100);
+        }
+      }
     } else if (mode === 'challenge') {
       api.setInvincible(true);
       // 沙漏评分规则开启时，达到 S 级需要足够高的最大连击；直接写入连击快照供评级验证。

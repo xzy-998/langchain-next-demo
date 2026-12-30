@@ -140,7 +140,7 @@ export type GameState =
  * 规则类恩赐（kind: 'rule'）可用的效果键。
  * 实现口径：第 22 轮第四节表 75 个键，删除 escortFlameRegenPct / escortEnemySlowPct / escortCheckpointHealPct，
  * 新增 escortGuardDamagePct / escortFlameRegenPerSec / escortRollbackRatePct / escortRollbackDelayBonus /
- * escortFlameThornsPct / comboWindowBonus，共 78 个（第 25 轮复核，原文“76 个”为计数笔误）。
+ * escortFlameThornsPct / comboWindowBonus，共 78 个；本轮新增 luck（圣遗物综合幸运），共 79 个。
  */
 export type RuleBoonKey =
   | 'healOnWaveClearPct'
@@ -220,7 +220,8 @@ export type RuleBoonKey =
   | 'healAfterBattlePct'
   | 'extraDrawPerTurn'
   | 'blockRetainPct'
-  | 'rareWeightPct';
+  | 'rareWeightPct'
+  | 'luck';
 
 export type BoonEffect =
   | { kind: 'stat'; key: StatKey; mode: 'add' | 'multiply'; value: number }
@@ -241,6 +242,8 @@ export interface BoonDef {
   effect: BoonEffect;
   /** 模板专属恩赐：不进入通用随机池，只随模板配置提供。 */
   exclusive?: boolean;
+  /** 圣遗物标记：界面以圣遗物外观展示，不改变恩赐的生效通道。 */
+  relic?: boolean;
   /** 共鸣恩赐的前置恩赐编号，两者都已拥有时自动激活一次。 */
   requires?: [string, string];
   /** 除主效果外的附加效果（如 frostCore 同时强化减速比例与时长）。 */
@@ -580,7 +583,7 @@ export interface LootRules {
 
 export interface TowerRules {
   enabled: boolean;
-  path: 'direct' | 'lane' | 'snake' | 'maze';
+  path: 'direct' | 'lane' | 'snake' | 'spiral' | 'fortress' | 'maze';
   pathHalfWidth: number;
   spotCount: number;
   spotCoverageMin: number;

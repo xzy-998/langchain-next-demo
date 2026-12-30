@@ -208,12 +208,35 @@ test('恩赐抽取按实际塔防模式与旧炮塔阵列判断核心与霜噬�
   });
   assert.ok(laneArrow.has('core'));
   assert.ok(!laneArrow.has('rime'));
-  // 自由建塔启用冰霜塔：霜噬可用。
+  // 自由建塔（指挥官塔防）只保留对建塔与全局收益有效的恩赐：霜噬等只强化主角的恩赐不再进入三选一池。
   const laneFrost = pickIds((config) => {
     config.rules.tower.path = 'snake';
     config.rules.tower.enabledKinds = ['arrow', 'frost'];
   });
-  assert.ok(laneFrost.has('rime'));
+  assert.ok(laneFrost.has('core'), '塔芯（防御塔伤害）在指挥官塔防中可用');
+  assert.ok(!laneFrost.has('rime'), '霜噬（减速增伤）对指挥官塔防无效，应被过滤');
+  const commanderPool = drawBoons(createRng(11), (() => {
+    const config = createDefaultGameConfig();
+    config.rules.mode = 'defense';
+    config.rules.combatStyle = 'ember';
+    config.rules.tower.enabled = true;
+    config.rules.tower.enabledKinds = ['arrow'];
+    config.rules.tower.path = 'lane';
+    return config;
+  })(), {}, 999);
+  assert.ok(commanderPool.length > 0, '指挥官塔防应有三选一恩赐池');
+  for (const boon of commanderPool) {
+    const effects = [boon.effect, ...(boon.extraEffects ?? [])];
+    assert.ok(
+      effects.every(
+        (effect) =>
+          effect.kind === 'rule' ||
+          (effect.kind === 'stat' && effect.key === 'bossDamage') ||
+          (effect.kind === 'special' && (effect.key === 'towerPower' || effect.key === 'goldGain' || effect.key === 'xpGain')),
+      ),
+      `指挥官塔防恩赐池不应包含无效恩赐：${boon.id}`,
+    );
+  }
   // 径直冲刺走旧炮塔阵列：关闭旧塔或 0 座时不提供核心与霜噬。
   const directNone = pickIds((config) => {
     config.rules.tower.path = 'direct';

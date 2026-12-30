@@ -309,7 +309,8 @@ const TOWER_MENU_PAD_TOP = 8;
 const TOWER_MENU_PAD_BOTTOM = 12;
 const TOWER_MENU_PAD_X = 10;
 const TOWER_MENU_BOTTOM_MARGIN = 94;
-const TOWER_MENU_TOP_MARGIN = 72;
+// 顶部翻转安全线：避开 HUD 与「开始第 1 波」按钮（y 94..140）及左上模式仪表盘（至 y 158）。
+const TOWER_MENU_TOP_MARGIN = 164;
 const TOWER_MENU_MAX_WIDTH = 660;
 
 /**

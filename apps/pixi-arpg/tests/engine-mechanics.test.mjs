@@ -58,6 +58,8 @@ import {
   createComboState,
   createCurseTrialState,
   createEndlessCycleState,
+  ESCORT_KINDLE_NEED,
+  ESCORT_KINDLE_PROGRESS,
   createEscortPushState,
   createGateDraftState,
   createKillRushState,
@@ -81,6 +83,7 @@ import {
   endlessIsEndgame,
   endlessSpawnAdjust,
   escortAuraBonus,
+  escortKindlePush,
   escortOnBossKilled,
   escortPlayerRegen,
   evaluateChallengeScore,
@@ -1225,4 +1228,66 @@ test('规则恩赐接线：处决阈值、挑战生存分、放逐保底、连�
   const base = killRushAttackSpeedBonus(20, krRules);
   const boosted = killRushAttackSpeedBonus(20, krRules, 0.002);
   assert.ok(Math.abs(boosted - base - 20 * 0.002) < 1e-9);
+});
+
+test('护送添薪：满层推进灵火 1.5%，受首领守门、检查点停顿与结束状态限制', () => {
+  const rules = { ...DEFAULT_RULE_GROUPS.escortPush, enabled: true };
+  assert.equal(ESCORT_KINDLE_NEED, 4);
+  assert.ok(Math.abs(ESCORT_KINDLE_PROGRESS - 0.015) < 1e-9);
+  const state = createEscortPushState(rules, 90);
+  state.progress = 0.2;
+  const pushed = escortKindlePush(state, rules);
+  assert.ok(Math.abs(pushed - 0.015) < 1e-9);
+  assert.ok(Math.abs(state.progress - 0.215) < 1e-9);
+  // 首领守门：进度上限被钳在首领段末（最后一段 = 1）。
+  const bossEnd = Math.min(1, Math.round(rules.bossAtSegment) / Math.max(1, Math.round(rules.segments)));
+  state.bossSpawned = true;
+  state.bossKilled = false;
+  state.progress = bossEnd - 0.005;
+  const capped = escortKindlePush(state, rules);
+  assert.ok(Math.abs(capped - 0.005) < 1e-9);
+  assert.equal(state.progress, bossEnd);
+  // 首领已击杀后恢复推进，且进度不会超过 1。
+  state.bossKilled = true;
+  state.progress = 0.998;
+  escortKindlePush(state, rules);
+  assert.equal(state.progress, 1);
+  // 检查点停顿时不推进。
+  const paused = createEscortPushState(rules, 90);
+  paused.progress = 0.3;
+  paused.pauseT = 1;
+  assert.equal(escortKindlePush(paused, rules), 0);
+  assert.equal(paused.progress, 0.3);
+  // 已结束不推进。
+  const done = createEscortPushState(rules, 90);
+  done.progress = 0.5;
+  done.finished = 'win';
+  assert.equal(escortKindlePush(done, rules), 0);
+  assert.equal(done.progress, 0.5);
+});
+
+test('永夜求生三选一剔除击杀回复与吸血恩赐，把续航集中到补给与升级回复', () => {
+  const config = createDefaultGameConfig();
+  config.rules.mode = 'survival';
+  config.rules.combatStyle = 'bow';
+  config.rules.survivalTimeline.enabled = true;
+  const pool = drawBoons(createRng(17), config, {}, 999);
+  assert.ok(pool.length >= 8, '生存模式仍应有完整通用恩赐池');
+  for (const boon of pool) {
+    const effects = [boon.effect, ...(boon.extraEffects ?? [])];
+    assert.ok(
+      !effects.some((effect) => (effect.kind === 'special' && effect.key === 'healOnKill') || (effect.kind === 'stat' && effect.key === 'lifesteal')),
+      `生存模式不应抽到续航类恩赐：${boon.id}`,
+    );
+  }
+  // 关闭时间轴规则后退化旧生存玩法，保留原始通用池（可含续航恩赐）。
+  config.rules.survivalTimeline.enabled = false;
+  const legacyPool = drawBoons(createRng(17), config, {}, 999);
+  assert.ok(
+    legacyPool.some((boon) => {
+      const effects = [boon.effect, ...(boon.extraEffects ?? [])];
+      return effects.some((effect) => (effect.kind === 'special' && effect.key === 'healOnKill') || (effect.kind === 'stat' && effect.key === 'lifesteal'));
+    }),
+    '旧生存玩法应保留原始恩赐池',
+  );
 });

@@ -1373,6 +1373,24 @@ export function escortOnBossKilled(state: EscortPushState, rules: EscortPushRule
   return { progressBonus: Math.max(0, rules.bossProgressBonus), flameHealPct: Math.max(0, rules.bossFlameHealPct) };
 }
 
+/** 添薪机制：在灵火该半径内击杀敌人可累积薪火（精英计 2 点）。 */
+export const ESCORT_KINDLE_RADIUS = 180;
+/** 添薪所需薪火点数：每满该点数触发一次添薪推进。 */
+export const ESCORT_KINDLE_NEED = 4;
+/** 每次添薪直接推进的灵火路程比例。 */
+export const ESCORT_KINDLE_PROGRESS = 0.015;
+
+// 添薪推进：把灵火进度直接前推一小段并返回实际推进量；首领守门、停顿或已结束时返回 0。
+export function escortKindlePush(state: EscortPushState, rules: EscortPushRules): number {
+  if (state.finished || state.pauseT > 0) return 0;
+  const segments = Math.max(1, Math.round(rules.segments));
+  const bossSegment = clampNum(Math.round(rules.bossAtSegment), 1, segments);
+  const cap = state.bossSpawned && !state.bossKilled ? Math.min(1, bossSegment / segments) : 1;
+  const before = state.progress;
+  state.progress = Math.min(cap, before + ESCORT_KINDLE_PROGRESS);
+  return state.progress - before;
+}
+
 // 玩家在灵火旁每秒回复的生命值。
 export function escortPlayerRegen(maxHp: number, rules: EscortPushRules): number {
   return Math.max(0, Math.max(0, maxHp) * rules.playerRegenPct);

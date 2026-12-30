@@ -3,6 +3,7 @@ import type { Rng } from './rng.ts';
 import { SLOT_ORDER } from './config.ts';
 import { countSetPieces } from './affixes.ts';
 import { collectRuleBonus, isRuleGroupActive } from './rule-meta.ts';
+import { isTowerBuildPath } from './towers.ts';
 
 export const BASE_CRIT_DAMAGE = 1.6;
 
@@ -259,9 +260,9 @@ export function drawBoons(
     rules.mode === 'bossrush' ||
     (rules.mode === 'endless' && rules.endlessBossEnabled) ||
     (waveDrivenBoss && config.waves.some((wave) => wave.entries.some((entry) => entry.type.startsWith('boss-'))));
-  // 与战斗内塔防建造判定保持一致：防御规则组启用且路径为 lane/snake 时由自由建塔接管，忽略旧 towerCount/towerKindMode 字段。
+  // 与战斗内塔防建造判定保持一致：防御规则组启用且路径为四条建塔路径之一时由自由建塔接管，忽略旧 towerCount/towerKindMode 字段。
   const towerBuildMode =
-    isRuleGroupActive(rules, 'tower') && (rules.tower.path === 'lane' || rules.tower.path === 'snake');
+    isRuleGroupActive(rules, 'tower') && isTowerBuildPath(rules.tower.path);
   // 旧炮塔阵列仅在防御模式生效：其他玩法运行期不会创建防御塔，避免非塔防抽取塔芯/霜噬等无效恩赐。
   const legacyTowerMode = rules.mode === 'defense' && !towerBuildMode;
   const legacyTowerCount = Math.min(6, Math.max(0, Math.round(rules.towerCount)));
@@ -286,6 +287,26 @@ export function drawBoons(
     }
     return true;
   };
+  // 塔防建造模式下主角退场，只保留能作用于指挥官、防御塔或资源循环的恩赐，避免升级三选一出现无效近战/技能类选项。
+  const towerCommanderUseful = (boon: BoonDef): boolean => {
+    const effects = [boon.effect, ...(boon.extraEffects ?? [])];
+    return effects.every((effect) => {
+      if (effect.kind === 'rule') return true;
+      if (effect.kind === 'stat') return effect.key === 'bossDamage';
+      if (effect.kind === 'special') return effect.key === 'towerPower' || effect.key === 'goldGain' || effect.key === 'xpGain';
+      return false;
+    });
+  };
+  // 永夜求生：自动射击持续输出期间，击杀回复与吸血类恩赐会让站桩走位失衡，故从三选一池中剔除，
+  // 把续航集中到升级小回复、空投补给与拾取血包上，生存压力交由走位、闪避与破晓闪避承担。
+  const survivalNoSustain = rules.mode === 'survival' && isRuleGroupActive(rules, 'survivalTimeline');
+  const survivalSustainBoon = (boon: BoonDef): boolean => {
+    const effects = [boon.effect, ...(boon.extraEffects ?? [])];
+    return effects.some(
+      (effect) =>
+        (effect.kind === 'special' && effect.key === 'healOnKill') || (effect.kind === 'stat' && effect.key === 'lifesteal'),
+    );
+  };
   // 专属恩赐（exclusive）与带前置条件的共鸣恩赐默认不进入随机三选一池，只能由模板机制（allowExclusive）、
   // 前置满足自动激活或赌坊等专属三选一给出。
   const allowSet = new Set(allowExclusive);
@@ -294,7 +315,9 @@ export function drawBoons(
       (!boon.exclusive || allowSet.has(boon.id)) &&
       !(boon.requires && boon.requires.length > 0) &&
       (boons[boon.id] ?? 0) < boon.maxStacks &&
-      isUseful(boon),
+      isUseful(boon) &&
+      (!towerBuildMode || towerCommanderUseful(boon)) &&
+      (!survivalNoSustain || !survivalSustainBoon(boon)),
   );
   return rng.shuffle(available).slice(0, Math.min(count, available.length));
 }

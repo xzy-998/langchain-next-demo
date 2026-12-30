@@ -102,6 +102,7 @@ async function runScenario(win, scenario) {
         settle();
         var s = api.getState();
         if (s.state !== 'playing') break;
+        if (s.towerFirstWavePending && typeof api.startFirstWave === 'function') { api.startFirstWave(); api.step(160); }
         api.skipWave();
         api.step(500);
         settle();

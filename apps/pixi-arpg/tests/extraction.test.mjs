@@ -20,6 +20,8 @@ import {
   EXTRACTION_LOOT_RADIUS,
   EXTRACTION_POINT_RADIUS,
   EXTRACTION_RARITY_TABLE,
+  EXTRACTION_EARLY_BONUS_PCT,
+  EXTRACTION_EARLY_RATIO,
   EXTRACTION_TARGET_SPAWNS,
   bountyTargetMinRarity,
   campHealAmount,
@@ -39,6 +41,8 @@ import {
   extractionSafeCap,
   extractionSafeUpgradeCost,
   extractionTargetGold,
+  earlyExtractionBonus,
+  isEarlyExtractionWindow,
   isRaidWarnTime,
   lootChannelDuration,
   lootChannelTier,
@@ -502,4 +506,37 @@ test('营地安全箱扩容提示计入保险箱恩赐的额外格数', () => {
   const plain = campPurchase(EXTRACTION_RULES, campState({ gold: 500 }), 'safeUpgrade');
   assert.equal(extractionSafeCap(EXTRACTION_RULES, plain.state.safeUpgradeLevel), 4);
   assert.ok(plain.message.includes('4'));
+});
+
+test('抢先撤离：前半段时间内撤离追加 50% 基础金币，窗口外与阵亡不触发', () => {
+  const rules = EXTRACTION_RULES;
+  const half = Math.max(0, rules.raidSeconds) * EXTRACTION_EARLY_RATIO;
+  assert.equal(EXTRACTION_EARLY_RATIO, 0.5);
+  assert.equal(EXTRACTION_EARLY_BONUS_PCT, 0.5);
+  assert.equal(isEarlyExtractionWindow(rules, 0), true);
+  assert.equal(isEarlyExtractionWindow(rules, half), true);
+  assert.equal(isEarlyExtractionWindow(rules, half + 0.01), false);
+  assert.equal(isEarlyExtractionWindow(rules, undefined), false);
+  assert.equal(isEarlyExtractionWindow(rules, Number.NaN), false);
+  const item = makeItem(1, 0, 1);
+  // 基础金币 30：窗口内撤离 = 30 + 15 = 45，未传 elapsed 或超出窗口均为 30。
+  const early = resolveExtractionSettlement({ bag: [item], safe: [], gold: 0, insured: false, elapsed: 5 }, rules, {}, 'extracted');
+  assert.equal(early.earlyBonus, 15);
+  assert.equal(early.goldReward, 45);
+  const late = resolveExtractionSettlement({ bag: [item], safe: [], gold: 0, insured: false, elapsed: half + 1 }, rules, {}, 'extracted');
+  assert.equal(late.earlyBonus, 0);
+  assert.equal(late.goldReward, 30);
+  const noElapsed = resolveExtractionSettlement({ bag: [item], safe: [], gold: 0, insured: false }, rules, {}, 'extracted');
+  assert.equal(noElapsed.earlyBonus, 0);
+  assert.equal(noElapsed.goldReward, 30);
+  // 贪婪 +20% 先放大基础金币（36），再按 50% 追加抢先奖励（18），合计 54。
+  const greed = resolveExtractionSettlement({ bag: [item], safe: [], gold: 0, insured: false, elapsed: 1 }, rules, { extractGoldPct: 0.2 }, 'extracted');
+  assert.equal(greed.goldReward, 54);
+  assert.equal(greed.earlyBonus, 18);
+  // 阵亡不触发抢先奖励。
+  const dead = resolveExtractionSettlement({ bag: [item], safe: [], gold: 100, insured: false, elapsed: 1 }, rules, {}, 'dead');
+  assert.equal(dead.earlyBonus, 0);
+  assert.equal(dead.goldReward, 0);
+  assert.equal(earlyExtractionBonus(rules, -1, 100), 0);
+  assert.equal(earlyExtractionBonus(rules, 1, 100), 50);
 });

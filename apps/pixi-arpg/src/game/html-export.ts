@@ -7,6 +7,7 @@ import { ELITE_AFFIXES, eliteAffixEffectiveMax, eliteAffixPool } from './affixes
 import { TWIN_BOSS_ENCOUNTERS } from './run-modifiers.ts';
 import { survivalSupplyOptions } from './rule-mechanics.ts';
 import { DEFAULT_KEY_BINDINGS, keyLabel, saveTextFile } from './prefs.ts';
+import { isTowerBuildPath } from './towers.ts';
 
 // 转义需要写入 HTML 文本或属性的特殊字符。
 function escapeHtml(text: string): string {
@@ -143,7 +144,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
   const killStep = `每 ${rules.killStreakStep} 杀触发连杀赏金`;
   // 百分比与枚举标签辅助：统一小数转百分比文本，以及规则枚举的中文名。
   const pct = (value: number): string => `${Math.round(value * 1000) / 10}%`;
-  const pathNames: Record<string, string> = { direct: '径直冲刺', lane: '折线道路', snake: '蛇形长路', maze: '迷宫路径' };
+  const pathNames: Record<string, string> = { direct: '径直冲刺', lane: '折线道路', snake: '蛇形长路', spiral: '回环迷径', fortress: '要塞环廊', maze: '迷宫路径' };
   const bossNames: Record<string, string> = {
     golem: '熔核巨像', warden: '霜狱守卫', matriarch: '蛛后主母', overlord: '深渊领主', mirage: '镜影术士',
     arbiter: '机关裁决者', eliteking: '精英之王', houndmaster: '犬王', dealerking: '庄家之王',
@@ -152,8 +153,8 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
   // 诅咒名称与运行期 CURSE_DEFS 保持一致，避免导出的开局首条诅咒名称与游戏内祭坛弹窗不一致。
   const curseNames: Record<string, string> = Object.fromEntries(CURSE_DEFS.map((item) => [item.id, item.name]));
   const bossName = (id: string): string => bossNames[id] ?? id;
-  // 与引擎 isTowerMode 保持一致：仅防御玩法、塔防规则组启用且路径为走廊/蛇形时才进入自由建塔与攻城玩法。
-  const towerModeOn = rules.mode === 'defense' && rules.tower.enabled && (rules.tower.path === 'lane' || rules.tower.path === 'snake');
+  // 与引擎 isTowerMode 保持一致：仅防御玩法、塔防规则组启用且路径为四条建塔路径之一时才进入自由建塔与攻城玩法。
+  const towerModeOn = rules.mode === 'defense' && rules.tower.enabled && isTowerBuildPath(rules.tower.path);
   // 牌组规则组开启时走回合制牌组玩法；关闭后退化为普通波次，波次事件、祭坛与通用精英词缀照常生效。
   const deckGroupOn = rules.mode === 'deck' && rules.deck.enabled;
   if (rules.mode === 'bossrush') {
@@ -164,6 +165,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
     const rushExtraHeal = rules.bossRush.enabled && rules.bossRush.blessingEnabled ? Math.max(0, rules.bossRush.blessingHealOnKillPct) : 0;
     const rushHealPct = Math.max(0, rules.bossRushHealPct + rushExtraHeal);
     lines.push(rushHealPct > 0 ? `击败首领回复 ${pct(rushHealPct)} 生命，${tail}` : `击败首领不会回复生命，${tail}`);
+    lines.push('完美闪避：在闪避无敌帧内躲开首领招式会触发完美闪避——凝时 0.3 秒（时间流速 35%）并使首领露出 1.6 秒破绽，破绽期间首领承受伤害 +40%，冷却 0.6 秒。');
     if (rules.bossRush.enabled) {
       if (rules.bossRush.blessingEnabled) {
         lines.push(
@@ -279,6 +281,10 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
         `进度 ${pct(tl.barrageStartPct)} 起每 ${tl.barrageInterval} 秒发射 ${tl.barrageCount} 发环形弹幕（缺口 ${tl.barrageGapDeg}°、速度 ${tl.barrageBulletSpeed}、伤害 ${tl.barrageBulletDamage}、同屏上限 ${tl.barrageBulletCap}），持续 ${tl.finaleSeconds} 秒终幕${tl.barrageStopRangedSpawn > 0 ? `，弹幕期间停远程出怪 ${tl.barrageStopRangedSpawn} 秒` : ''}。`,
       );
       if (tl.contactCap > 0) lines.push(`贴身近战敌人同屏上限 ${tl.contactCap} 只。`);
+      lines.push(
+        '擦弹破晓：贴近敌弹擦过（不受伤）每次积 1 格破晓充能，上限 30 格；满槽后下一次闪避升级为破晓闪避——凝时 0.25 秒（时间流速 35%）、闪避距离 +20%、无敌 0.55 秒，并净化 140 范围内敌弹、每净化 1 发转化为 2 点经验。',
+      );
+      lines.push('弹幕预警：弹幕发射前先以紫色双环标出弹幕环，并以青绿色扇形标出安全缺口，随后才收拢成环。');
       lines.push(tl.clearOnTimer ? '倒计时归零时清场并结算胜利。' : '倒计时归零后停止刷怪，清空场上剩余敌人即获胜。');
     } else {
       lines.push(`在 ${rules.survivalSeconds} 秒倒计时内顶住递增敌潮，坚持到归零即获胜。`);
@@ -304,6 +310,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
       lines.push(
         `猎场主（犬王）会在突袭进度 ${pct(ex.houndmasterAt)} 登场，击杀必掉 ${ex.bossMinRarityOnKill} 星以上装备；每次撤离结算基础金币 ${ex.extractGoldBase}（每稀有度 +${ex.extractGoldPerRarity}）。`,
       );
+      lines.push('抢先撤离：在突袭前一半时间（50%）内完成撤离，额外获得结算金币的 50%；撤离读条期间警报环随进度加快脉冲，受击打断会回退并红闪提示。');
     } else {
       lines.push(`共 ${rules.bountyContracts} 份契约，每份限时 ${rules.bountySeconds} 秒猎杀 ${rules.bountyTargets} 个精英悬赏目标。`);
       if (rules.bountyModifierEnabled) lines.push('悬赏目标会带有轮换契约词缀，留意属性变化。');
@@ -345,6 +352,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
       lines.push(
         `共 ${ep.segments} 段推进、${ep.checkpoints} 个检查点：占到检查点停顿 ${ep.checkpointPauseSeconds} 秒、加时 ${ep.checkpointTimeBonus} 秒、回复 ${pct(ep.checkpointHealPct)} 灵火并刷新 ${ep.checkpointElites} 只精英；第 ${ep.bossAtSegment} 段有拦截首领${bossName(ep.bossKind)}（血量 ×${ep.bossHpScale}）${ep.overtimeEnabled ? `；超时若玩家守在灵火旁可加时 ${ep.overtimeSeconds} 秒` : ''}。`,
       );
+      lines.push('添薪与路线：场地绘出灵火行进路线、方向箭头、检查点门与终点；在灵火 180 范围内击杀敌人累积薪火（精英计 2 点），每满 4 点立即推进灵火 1.5%（首领守门与检查点停顿时不生效）。');
     } else {
       lines.push(`护送灵火沿路径前行 ${rules.escortDuration} 秒抵达终点即获胜，灵火生命归零则失败。`);
       lines.push(`灵火生命 ${Math.round(rules.escortFlameHp)}，敌人会绕过主角直扑灵火，每 ${rules.escortSpawnInterval} 秒补充一批敌潮；主角守在灵火 ${rules.escortPush.pushRadius} 范围内会自动射击最近敌人。`);
@@ -475,6 +483,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
         lines.push(
           `连杀档位（${kr.tierStacks.join(' / ')} 层）：${kr.tierStacks[0]} 层${tier5Parts.length > 0 ? tier5Parts.join('、') : '无额外档位奖励'}；${kr.tierStacks[1]} 层${tier10Text}；${kr.tierStacks[2]} 层${topTierText}。`,
         );
+        lines.push('无双乱舞：击杀为无双槽充能（普怪 +2、精英 +6、首领 +20），满 100 后按 Q 释放 4 秒无敌旋斩——吸附 200 范围内敌人、每 0.18 秒造成 110% 范围伤害，击杀可延长至多 6 秒，收尾 260 范围 180% 伤害并清空敌弹。');
       }
       if (rules.curseTrial.enabled) {
         const ct = rules.curseTrial;
@@ -585,7 +594,7 @@ function buildModeGuideLines(normalized: GameConfig): string[] {
     if (tb.inheritMove) enrageParts.push('继承倒下者招式');
     const enrageText = enrageParts.length > 0 ? `一位倒下后另一位${enrageParts.join('、')}` : '一位倒下后另一位无额外强化';
     lines.push(
-      `同场双王：两位首领同时登场（遭遇组合表最多 ${Math.min(TWIN_BOSS_ENCOUNTERS.length, Math.max(1, Math.round(tb.encounters)))} 种，连战模式超出后循环复用最后一组；其他玩法在本波配置两位及以上首领时触发），只有持有进攻令牌的首领使用主招；令牌每 ${tb.tokenInterval} 秒轮换（提前 ${tb.tokenWarnTime} 秒预警），伙伴生命 ×${tb.partnerHpMul}、伤害 ×${tb.partnerDmgMul}${tb.partnerGimmickEnabled ? `并会释放干扰招式（前摇 ${tb.partnerGimmickWindup} 秒）` : ''}；${enrageText}。`,
+      `同场双王：两位首领同时登场（遭遇组合表最多 ${Math.min(TWIN_BOSS_ENCOUNTERS.length, Math.max(1, Math.round(tb.encounters)))} 种，连战模式超出后循环复用最后一组；其他玩法在本波配置两位及以上首领时触发），只有持有进攻令牌的首领使用主招，持令牌者头顶显示令牌标记与轮换倒计时弧；令牌每 ${tb.tokenInterval} 秒轮换（提前 ${tb.tokenWarnTime} 秒预警），伙伴生命 ×${tb.partnerHpMul}、伤害 ×${tb.partnerDmgMul}${tb.partnerGimmickEnabled ? `并会释放干扰招式（前摇 ${tb.partnerGimmickWindup} 秒）` : ''}；${enrageText}。`,
     );
   }
   // 牌组规则组关闭后退化为普通波次：波次事件、祭坛与通用精英词缀照常生效；开启牌组玩法时不使用这些机制。

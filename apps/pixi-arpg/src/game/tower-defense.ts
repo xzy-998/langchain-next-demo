@@ -5,10 +5,16 @@ import {
   TOWER_PATHS,
   getTowerKind,
   getTowerLevelStats,
+  isTowerBuildPath,
+  towerSpotCostMul,
+  towerSpotDamageMul,
+  towerSpotRangeMul,
   towerUpgradeCost,
   type PathPoint,
   type TowerKind,
   type TowerKindDef,
+  type TowerPathChoice,
+  type TowerSpotBonus,
   type TowerTargetMode,
 } from './towers.ts';
 import { bossKindOf, buildWave, resolveWaveDef } from './waves.ts';
@@ -18,8 +24,8 @@ import { activePacingRules, isBreatherWave, waveGrowth } from './pacing.ts';
 // 路径轨道：折线弧长参数化
 // ---------------------------------------------------------------------------
 
-/** 塔防使用的两条固定路径编号（maze 仅预留，direct 走旧行为）。 */
-export type TowerPathChoice = 'lane' | 'snake';
+/** 重新导出塔防路径编号联合类型（lane / snake / spiral / fortress），供各调用方统一引用。 */
+export type { TowerPathChoice };
 
 /** 预计算好每段长度与累计长度的路径轨道。 */
 export interface PathTrack {
@@ -55,9 +61,9 @@ export function buildTrack(points: PathPoint[], id: TowerPathChoice = 'lane'): P
   return { id, points, segments, cum, total: cum[cum.length - 1] ?? 0 };
 }
 
-/** 按路径编号（lane/snake）返回预计算轨道；未知编号回退 lane。 */
+/** 按路径编号（lane / snake / spiral / fortress）返回预计算轨道；未知编号回退 lane。 */
 export function towerTrack(path: string): PathTrack {
-  const id: TowerPathChoice = path === 'snake' ? 'snake' : 'lane';
+  const id: TowerPathChoice = isTowerBuildPath(path) ? path : 'lane';
   return buildTrack(TOWER_PATHS[id], id);
 }
 
@@ -183,16 +189,91 @@ export const SNAKE_TOWER_SPOTS: PathPoint[] = [
   { x: 652, y: 280 },
 ];
 
-/** 两条路径的手写建塔点表。 */
+/**
+ * spiral 路径的 16 个预置建塔点（按路径进度排序）。
+ * 回环迷径四段平行走廊夹出内外两层射界：走廊净空 ≥77、点距 ≥117、每点射程 320 覆盖 ≥495px、总覆盖 100%。
+ */
+export const SPIRAL_TOWER_SPOTS: PathPoint[] = [
+  { x: 160, y: 468 },
+  { x: 1220, y: 184 },
+  { x: 1220, y: 400 },
+  { x: 1100, y: 341 },
+  { x: 560, y: 352 },
+  { x: 332, y: 344 },
+  { x: 180, y: 640 },
+  { x: 340, y: 568 },
+  { x: 428, y: 412 },
+  { x: 456, y: 688 },
+  { x: 568, y: 568 },
+  { x: 668, y: 688 },
+  { x: 768, y: 568 },
+  { x: 868, y: 688 },
+  { x: 968, y: 568 },
+  { x: 1168, y: 532 },
+];
+
+/**
+ * fortress 路径的 16 个预置建塔点（按路径进度排序）。
+ * 外郭一圈 + 瓮城回折：走廊净空 ≥78、点距 ≥107、每点射程 320 覆盖 ≥825px、总覆盖 100%。
+ */
+export const FORTRESS_TOWER_SPOTS: PathPoint[] = [
+  { x: 100, y: 256 },
+  { x: 868, y: 288 },
+  { x: 1036, y: 256 },
+  { x: 1220, y: 344 },
+  { x: 1200, y: 572 },
+  { x: 992, y: 572 },
+  { x: 484, y: 572 },
+  { x: 308, y: 572 },
+  { x: 232, y: 408 },
+  { x: 324, y: 464 },
+  { x: 432, y: 440 },
+  { x: 540, y: 408 },
+  { x: 668, y: 268 },
+  { x: 628, y: 568 },
+  { x: 828, y: 568 },
+  { x: 1064, y: 424 },
+];
+
+/** 四条路径的手写建塔点表（旧路径各 12 点，新路径各 16 点）。 */
 export const TOWER_SPOT_POINTS: Record<TowerPathChoice, PathPoint[]> = {
   lane: LANE_TOWER_SPOTS,
   snake: SNAKE_TOWER_SPOTS,
+  spiral: SPIRAL_TOWER_SPOTS,
+  fortress: FORTRESS_TOWER_SPOTS,
 };
 
-/** 单个建塔点：坐标、路径覆盖长度与是否来自手写预置。 */
+/**
+ * 新路径预置建塔点中的特殊塔位表（键为预置数组下标）：
+ * 高地塔位提升射程、超载塔位提升伤害、富矿塔位降低造价；旧 lane/snake 不设特殊塔位以保持兼容。
+ */
+export const TOWER_SPOT_BONUS_POINTS: Partial<Record<TowerPathChoice, Partial<Record<number, TowerSpotBonus>>>> = {
+  spiral: {
+    0: 'gilded',
+    3: 'overcharge',
+    4: 'highland',
+    5: 'overcharge',
+    7: 'highland',
+    12: 'gilded',
+    14: 'overcharge',
+  },
+  fortress: {
+    1: 'overcharge',
+    4: 'gilded',
+    6: 'gilded',
+    9: 'overcharge',
+    10: 'highland',
+    11: 'highland',
+    15: 'overcharge',
+  },
+};
+
+/** 单个建塔点：坐标、路径覆盖长度、是否来自手写预置与可选特殊塔位加成。 */
 export interface TowerSpot extends PathPoint {
   coverage: number;
   preset: boolean;
+  /** 特殊塔位加成（仅新路径的预置点提供，自动补点与旧路径缺省）。 */
+  bonus?: TowerSpotBonus;
 }
 
 /** 建塔点校验结果：各项问题清单与覆盖率信息。 */
@@ -347,10 +428,12 @@ export function sampleTowerSpots(
  */
 export function generateTowerSpots(pathId: TowerPathChoice, rules: Pick<TowerRules, 'spotCount' | 'pathHalfWidth' | 'spotCoverageMin'>): TowerSpot[] {
   const track = towerTrack(pathId);
-  const preset = TOWER_SPOT_POINTS[pathId].map((point) => ({
+  const bonusMap = TOWER_SPOT_BONUS_POINTS[pathId] ?? {};
+  const preset = TOWER_SPOT_POINTS[pathId].map((point, index) => ({
     ...point,
     coverage: pathLengthWithinRange(track, point.x, point.y, WEAKEST_TOWER_RANGE),
     preset: true,
+    ...(bonusMap[index] ? { bonus: bonusMap[index] } : {}),
   }));
   const count = clamp(Math.round(rules.spotCount), 6, 20);
   let chosen: TowerSpot[];
@@ -386,6 +469,8 @@ export interface PlaceCheckContext {
   gold: number;
   /** 是否为第一座箭塔（享受 firstTowerDiscountPct 折扣）。 */
   firstTowerArrow?: boolean;
+  /** 所在建塔点的特殊加成（富矿塔位降低造价）。 */
+  bonus?: TowerSpotBonus;
 }
 
 /** 建塔校验结果：通过时返回实际费用。 */
@@ -396,18 +481,26 @@ export interface PlaceCheckResult {
 }
 
 /** 计算建造费用：首座箭塔按 firstTowerDiscountPct 打折（默认 0.5 → 25 金），其余按基础造价。 */
-export function towerBuildCost(kind: TowerKindDef, rules: Pick<TowerRules, 'firstTowerDiscountPct'>, firstTowerArrow = false): number {
+export function towerBuildCost(
+  kind: TowerKindDef,
+  rules: Pick<TowerRules, 'firstTowerDiscountPct'>,
+  firstTowerArrow = false,
+  spotBonus?: TowerSpotBonus,
+): number {
   const base = Math.max(0, Math.round(kind.cost));
+  let cost = base;
   if (firstTowerArrow && kind.id === 'arrow') {
     const discount = clamp(rules.firstTowerDiscountPct, 0, 1);
-    return Math.max(0, Math.round(base * (1 - discount)));
+    cost = Math.max(0, Math.round(base * (1 - discount)));
   }
-  return base;
+  // 富矿塔位造价倍率（0.85）；无加成时为 1，直接返回以保持既有数值口径。
+  const costMul = towerSpotCostMul(spotBonus);
+  return costMul === 1 ? cost : Math.max(0, Math.round(cost * costMul));
 }
 
 /** 建塔校验：按 超出建造范围 → 已被占用 → 会挡住出怪路径 → 金币不足 的顺序返回第一个失败原因。 */
 export function canPlaceTower(kind: TowerKindDef, rules: Pick<TowerRules, 'firstTowerDiscountPct'>, ctx: PlaceCheckContext): PlaceCheckResult {
-  const cost = towerBuildCost(kind, rules, Boolean(ctx.firstTowerArrow));
+  const cost = towerBuildCost(kind, rules, Boolean(ctx.firstTowerArrow), ctx.bonus);
   if (!ctx.inBuildRange) return { ok: false, reason: '超出建造范围', cost };
   if (ctx.occupied) return { ok: false, reason: '已被占用', cost };
   if (ctx.blocksPath) return { ok: false, reason: '会挡住出怪路径', cost };
@@ -494,13 +587,23 @@ export interface TowerShotProfile {
  * 再乘全局 damageMul / intervalMul / rangeMul 与塔芯恩赐（1 + powerBonus）。
  * 毒伤按升级伤害倍率放大（Lv1 10/s、Lv2 15.5/s、Lv3 23/s，R85）。
  */
-export function towerShotProfile(kind: TowerKindDef, rules: TowerRules, level: number, powerBonus = 0): TowerShotProfile {
+export function towerShotProfile(
+  kind: TowerKindDef,
+  rules: TowerRules,
+  level: number,
+  powerBonus = 0,
+  spotBonus?: TowerSpotBonus,
+): TowerShotProfile {
   // 等级夹取在 1 到 maxLevel 之间，超限输入与满级结果一致。
   const clampedLevel = Math.min(Math.max(1, Math.round(level)), Math.max(1, Math.round(rules.maxLevel)));
   const stats = getTowerLevelStats(kind, rules, clampedLevel);
-  const damage = round(stats.damage * Math.max(0, rules.damageMul) * (1 + Math.max(-0.9, powerBonus)));
+  // 特殊塔位加成：高地塔位放大射程，超载塔位放大伤害与毒伤，无加成时为 1（旧数值完全不变）。
+  const spotDamageMul = towerSpotDamageMul(spotBonus);
+  const spotRangeMul = towerSpotRangeMul(spotBonus);
+  const damageMul = Math.max(0, rules.damageMul) * (1 + Math.max(-0.9, powerBonus)) * spotDamageMul;
+  const damage = round(stats.damage * damageMul);
   const interval = round(Math.max(0.05, stats.interval * Math.max(0.1, rules.intervalMul)));
-  const range = round(stats.range * Math.max(0.1, rules.rangeMul));
+  const range = round(stats.range * Math.max(0.1, rules.rangeMul) * spotRangeMul);
   const levelDamageRatio = stats.damage / Math.max(0.0001, kind.damage);
   const profile: TowerShotProfile = {
     kind: kind.id,
@@ -516,7 +619,7 @@ export function towerShotProfile(kind: TowerKindDef, rules: TowerRules, level: n
     profile.slowDuration = kind.slowDuration ?? 1.6;
   }
   if (kind.poison) {
-    profile.poisonDpsPerStack = round(kind.poison.dpsPerStack * levelDamageRatio * Math.max(0, rules.damageMul) * (1 + Math.max(-0.9, powerBonus)));
+    profile.poisonDpsPerStack = round(kind.poison.dpsPerStack * levelDamageRatio * damageMul);
     profile.poisonDuration = kind.poison.duration;
     profile.poisonMaxStacks = kind.poison.maxStacks;
   }
@@ -670,7 +773,8 @@ export function simulateTowerPressure(
   const rules = config.rules;
   const towerRules = rules.tower;
   const pacing = activePacingRules(rules);
-  const pathId: TowerPathChoice = towerRules.path === 'snake' ? 'snake' : 'lane';
+  // 按路径编号解析实际使用的折线（direct 等旧值回退 lane），与运行期 towerTrack 口径一致。
+  const pathId: TowerPathChoice = isTowerBuildPath(towerRules.path) ? towerRules.path : 'lane';
   const track = towerTrack(pathId);
   const spots = generateTowerSpots(pathId, towerRules);
   const heroDps = Math.max(0, options.heroDps ?? DEFAULT_SIM_HERO_DPS) * Math.max(0.1, towerRules.playerDamageScale);
@@ -700,7 +804,7 @@ export function simulateTowerPressure(
         if (!enabledKinds.has(kindId)) continue;
         const kindDef = getTowerKind(kindId);
         if (!kindDef) continue;
-        const cost = towerBuildCost(kindDef, towerRules, !firstArrowBuilt && kindId === 'arrow');
+        const cost = towerBuildCost(kindDef, towerRules, !firstArrowBuilt && kindId === 'arrow', spots[step.spot].bonus);
         if (gold < cost) continue;
         gold -= cost;
         if (!firstArrowBuilt && kindId === 'arrow') firstArrowBuilt = true;
@@ -845,7 +949,7 @@ export function simulateTowerPressure(
         if (!spot || !kindDef) continue;
         tower.cd = Math.max(0, tower.cd - dt);
         if (tower.cd > 0) continue;
-        const profile = towerShotProfile(kindDef, towerRules, tower.level, 0);
+        const profile = towerShotProfile(kindDef, towerRules, tower.level, 0, spot.bonus);
         const candidates: TowerTargetCandidate[] = [];
         for (const enemy of enemies) {
           if (!enemy.alive) continue;
@@ -955,7 +1059,7 @@ export function simulateTowerPressure(
     for (const tower of towers) {
       const kindDef = getTowerKind(tower.kind);
       if (!kindDef) continue;
-      const profile = towerShotProfile(kindDef, towerRules, tower.level, 0);
+      const profile = towerShotProfile(kindDef, towerRules, tower.level, 0, spots[tower.spot]?.bonus);
       towerDps += effectiveTowerDps(profile);
       if (profile.slowPct !== undefined) slowSum += profile.slowPct;
     }
@@ -989,4 +1093,80 @@ export function simulateTowerPressure(
     spots,
     trackLength: round(track.total, 2),
   };
+}
+
+// ---------------------------------------------------------------------------
+// 塔防指挥官号令（核心守卫 / 攻城塔防）
+// ---------------------------------------------------------------------------
+
+/** 指挥官号令编号：Q 为主号令，E 为辅助/加固号令。 */
+export type TowerOrderId = 'q' | 'e';
+
+/** 单个指挥官号令定义：名称、纹章、说明与冷却秒数。 */
+export interface TowerOrderDef {
+  id: TowerOrderId;
+  name: string;
+  glyph: string;
+  desc: string;
+  cooldown: number;
+}
+
+/** 攻城塔防战鼓令：全体防御塔攻速倍率与持续时间。 */
+export const TOWER_ORDER_HASTE_MULT = 1.35;
+export const TOWER_ORDER_HASTE_SECONDS = 6;
+/** 攻城塔防加固令：核心承伤倍率、持续时间与立即回复比例。 */
+export const TOWER_ORDER_GUARD_MULT = 0.65;
+export const TOWER_ORDER_GUARD_SECONDS = 6;
+export const TOWER_ORDER_CORE_HEAL_PCT = 0.08;
+/** 核心守卫落雷令：轰击半径与基础伤害成长。 */
+export const TOWER_ORDER_THUNDER_RADIUS = 125;
+export const TOWER_ORDER_THUNDER_BASE = 64;
+export const TOWER_ORDER_THUNDER_PER_WAVE = 12;
+/** 核心守卫禁行符：作用半径、减速幅度与持续时间。 */
+export const TOWER_ORDER_BLOCK_RADIUS = 120;
+export const TOWER_ORDER_BLOCK_PCT = 0.6;
+export const TOWER_ORDER_BLOCK_SECONDS = 4.5;
+
+/** 返回当前塔防模式的 Q/E 号令定义：核心守卫偏控制与群体伤害，攻城塔防偏全员增益与核心加固。 */
+export function towerOrderDefs(isSiege: boolean): Record<TowerOrderId, TowerOrderDef> {
+  if (isSiege) {
+    return {
+      q: {
+        id: 'q',
+        name: '战鼓令',
+        glyph: '鼓',
+        desc: `全体防御塔攻速 +${Math.round((TOWER_ORDER_HASTE_MULT - 1) * 100)}%，持续 ${TOWER_ORDER_HASTE_SECONDS} 秒`,
+        cooldown: 18,
+      },
+      e: {
+        id: 'e',
+        name: '加固令',
+        glyph: '固',
+        desc: `核心回复 ${Math.round(TOWER_ORDER_CORE_HEAL_PCT * 100)}% 生命并减伤 ${Math.round((1 - TOWER_ORDER_GUARD_MULT) * 100)}%，持续 ${TOWER_ORDER_GUARD_SECONDS} 秒`,
+        cooldown: 24,
+      },
+    };
+  }
+  return {
+    q: {
+      id: 'q',
+      name: '落雷令',
+      glyph: '雷',
+      desc: `落雷轰击最密集敌群（半径 ${TOWER_ORDER_THUNDER_RADIUS}），并减速 1.2 秒`,
+      cooldown: 16,
+    },
+    e: {
+      id: 'e',
+      name: '禁行符',
+      glyph: '禁',
+      desc: `在敌群脚下展开禁行符（半径 ${TOWER_ORDER_BLOCK_RADIUS}），减速 ${Math.round(TOWER_ORDER_BLOCK_PCT * 100)}% 持续 ${TOWER_ORDER_BLOCK_SECONDS} 秒`,
+      cooldown: 22,
+    },
+  };
+}
+
+/** 落雷令伤害：随波次线性成长，并受塔芯与防御塔增伤恩赐放大。 */
+export function towerOrderDamage(wave: number, powerScale: number): number {
+  const base = TOWER_ORDER_THUNDER_BASE + Math.max(0, wave - 1) * TOWER_ORDER_THUNDER_PER_WAVE;
+  return Math.max(1, Math.round(base * Math.max(0.5, powerScale)));
 }

@@ -1785,6 +1785,8 @@ function readBoons(value: unknown, defaultBoons: BoonDef[]): BoonDef[] {
     };
     // 模板专属标记：仅 true 时保留，缺省省略以保持旧配置序列化结果不变。
     if (rawBoon.exclusive === true) boon.exclusive = true;
+    // 圣遗物标记：仅 true 时保留，供界面按圣遗物外观展示。
+    if (rawBoon.relic === true) boon.relic = true;
     // 共鸣恩赐前置：必须为两个非空编号。
     if (Array.isArray(rawBoon.requires)) {
       const pair = rawBoon.requires

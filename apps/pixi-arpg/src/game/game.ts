@@ -107,6 +107,17 @@ import {
   selectTowerTarget,
   towerBuildCost,
   towerRebuildCost,
+  towerOrderDamage,
+  towerOrderDefs,
+  TOWER_ORDER_BLOCK_PCT,
+  TOWER_ORDER_BLOCK_RADIUS,
+  TOWER_ORDER_BLOCK_SECONDS,
+  TOWER_ORDER_CORE_HEAL_PCT,
+  TOWER_ORDER_GUARD_MULT,
+  TOWER_ORDER_GUARD_SECONDS,
+  TOWER_ORDER_HASTE_MULT,
+  TOWER_ORDER_HASTE_SECONDS,
+  TOWER_ORDER_THUNDER_RADIUS,
   towerShotProfile,
   towerTrack,
   trackPosition,
@@ -116,14 +127,21 @@ import {
   type TowerTargetCandidate,
 } from './tower-defense.ts';
 import {
+  TOWER_PATH_LABELS,
+  TOWER_SPOT_BONUS_DEFS,
   getTowerKind,
+  isTowerBuildPath,
   towerSellRefund,
   type TowerKind as DefenseTowerKind,
   type TowerKindDef,
+  type TowerPathChoice,
+  type TowerSpotBonus,
   type TowerTargetMode,
 } from './towers.ts';
 import {
   EXTRACTION_CHANNEL_COLORS,
+  EXTRACTION_EARLY_BONUS_PCT,
+  EXTRACTION_EARLY_RATIO,
   EXTRACTION_FULL_SALVAGE_RATE,
   EXTRACTION_HOUNDMASTER_POUNCE_DAMAGE,
   EXTRACTION_HOUNDMASTER_ROAR_RADIUS,
@@ -148,6 +166,7 @@ import {
   extractionPointPositions,
   extractionSafeCap,
   extractionTargetGold,
+  isEarlyExtractionWindow,
   isRaidWarnTime,
   lootChannelDuration,
   lootChannelTier,
@@ -214,6 +233,7 @@ import {
   spinCasinoSlot,
   type CasinoSlotResult,
 } from './gamble-run.ts';
+import { getTemplateRelics, getTemplateStartingRelic } from './relics.ts';
 import {
   DECK_BASE_MAX_HP,
   DECK_RARITY_NAMES,
@@ -241,6 +261,7 @@ import {
   findDeckCard,
   findDeckEnemy,
   getDeckRelic,
+  collectDeckBonus,
   pickDeckBonus,
   type DeckActionResult,
   type DeckBattleState,
@@ -287,6 +308,10 @@ import {
   endlessIsEndgame,
   endlessSpawnAdjust,
   escortAuraBonus,
+  ESCORT_KINDLE_NEED,
+  ESCORT_KINDLE_PROGRESS,
+  ESCORT_KINDLE_RADIUS,
+  escortKindlePush,
   escortOnBossKilled,
   escortPlayerRegen,
   evaluateChallengeScore,
@@ -633,6 +658,8 @@ interface BossState {
   affixFrostCastT?: number;
   /** 迫击词缀冷却计时。 */
   affixMortarT?: number;
+  /** 完美闪避触发的破绽剩余秒数：期间首领受到额外伤害。 */
+  exposeT?: number;
 }
 
 interface Bullet {
@@ -662,6 +689,8 @@ interface Bullet {
   targetFlame?: boolean;
   /** 生存时间轴环形弹幕：命中主角时按 survivalTimeline.barrageHitIFrames 给予受击无敌帧。 */
   barrage?: boolean;
+  /** 擦弹标记：每发敌弹只结算一次擦弹充能。 */
+  grazed?: boolean;
 }
 
 interface Hazard {
@@ -795,6 +824,32 @@ interface BurstOptions {
 }
 
 const PLAYER_BODY_RADIUS = 14;
+
+// 千军割草无双乱舞：击杀充能满槽后按 Q 触发 4 秒无敌旋斩，期间吸附敌人、击杀可延长持续时间并以余烬风暴收尾。
+const MUSOU_MAX_CHARGE = 100;
+const MUSOU_DURATION = 4;
+const MUSOU_MAX_DURATION = 6;
+const MUSOU_KILL_EXTEND = 0.06;
+const MUSOU_RADIUS = 180;
+const MUSOU_PULL_RADIUS = 200;
+const MUSOU_PULL_SPEED = 260;
+const MUSOU_ATTACK_INTERVAL = 0.18;
+const MUSOU_DAMAGE_MULT = 1.1;
+const MUSOU_SPEED_ADD = 0.25;
+const MUSOU_FINISH_RADIUS = 260;
+const MUSOU_FINISH_MULT = 1.8;
+
+// 永夜求生擦弹与破晓闪避：贴近敌弹擦过累积充能，满槽后的下一次闪避清弹并获得慢动作与额外无敌。
+const SURVIVAL_GRAZE_MAX = 30;
+const SURVIVAL_GRAZE_RANGE = 16;
+const SURVIVAL_GRAZE_COOLDOWN = 0.06;
+const SURVIVAL_DAWN_RADIUS = 140;
+const SURVIVAL_DAWN_SLOWMO = 0.25;
+const SURVIVAL_DAWN_SLOW_SCALE = 0.35;
+// 首领战完美闪避的凝时窗口：闪避穿过攻击时触发短慢动作并让首领暴露破绽。
+const PERFECT_DODGE_SLOWMO = 0.3;
+const PERFECT_DODGE_EXPOSE = 1.6;
+const PERFECT_DODGE_COOLDOWN = 0.6;
 
 // 命中来源：用于区分普攻、技能与其他伤害（陷阱、爆炸、连锁、防御塔），决定连锁类效果是否触发。
 type HitSource = 'attack' | 'skill' | 'other';
@@ -1167,13 +1222,20 @@ export class Game {
   private defTowers: DefenseTower[] = [];
   private towerTrackData: PathTrack | null = null;
   private towerSpotList: TowerSpot[] = [];
-  private towerPathId: 'lane' | 'snake' = 'lane';
+  private towerPathId: TowerPathChoice = 'lane';
   private towerBoardG: Graphics | null = null;
   private towerSelectedSpot = -1;
   private towerSelectedTower = -1;
   private towerSelectedKind: DefenseTowerKind = 'arrow';
+  /** 塔防指挥官号令冷却与增益计时：Q/E 冷却、攻城战鼓攻速与加固减伤剩余时间。 */
+  private towerOrderQCd = 0;
+  private towerOrderECd = 0;
+  private towerOrderHasteT = 0;
+  private towerOrderGuardT = 0;
   private towerFirstArrow = false;
   private towerSellUndo: TowerSellUndo | null = null;
+  // 塔防首波等待开关：进入塔防后先停留在布防阶段，玩家点击「开始第 1 波」或按 Enter 后才生成出怪队列。
+  private towerFirstWavePending = false;
   private obstacles: Obstacle[] = [];
   private nextObstacleId = 1;
   private survivalLeft = 0;
@@ -1215,6 +1277,8 @@ export class Game {
   private extractionHint = '';
   /** 搜打撤即时提示的剩余显示时间（秒）。 */
   private extractionHintT = 0;
+  /** 撤离警报节拍计时：读条期间每隔固定间隔触发一次脉冲提示音与环光。 */
+  private extractionAlarmT = 0;
   /** 最近一次撤离/阵亡结算的三栏视图（供通关或阵亡结算页展示）。 */
   private extractionSettlementView: ExtractionSettlementView | null = null;
   /** 突袭剩余时间预警是否已播报（每次突袭重置）。 */
@@ -1246,6 +1310,8 @@ export class Game {
   private gambleLossStreak = 0;
   /** 本局是否已领取过破产保护救济金（每局 1 次）。 */
   private gambleBankruptUsed = false;
+  /** 暂停菜单打开前的状态：战斗或牌组，恢复时回到原状态。 */
+  private pauseReturnState: 'playing' | 'deck' = 'playing';
   /** 本局老虎机累计转动次数（首次转动放慢并展示符号表）。 */
   private gambleSpinCount = 0;
   /** 当前老虎机滚动动画状态：结果、已播放时间、时长、是否首次、是否已结算、结算后停留倒计时。 */
@@ -1308,6 +1374,20 @@ export class Game {
   private survivalBuffPct = 0;
   private survivalSurgeUntil = 0;
   private survivalRangedPauseT = 0;
+  /** 千军割草无双槽（0–100）与无双乱舞剩余时间。 */
+  private musouCharge = 0;
+  private musouT = 0;
+  private musouTickT = 0;
+  /** 生存时间轴擦弹充能（0–30）与擦弹冷却计时。 */
+  private grazeCharge = 0;
+  private grazeCdT = 0;
+  /** 慢动作剩余真实时间与倍率：完美闪避、破晓闪避触发时放慢世界模拟。 */
+  private slowMoT = 0;
+  private slowMoScale = SURVIVAL_DAWN_SLOW_SCALE;
+  /** 弹幕预警阶段预先锁定的齐射角度：预警扇形与正式齐射共用同一缺口。 */
+  private survivalPendingBarrage: number[] | null = null;
+  /** 完美闪避冷却，避免位移途中同一招被重复判定。 */
+  private perfectDodgeCdT = 0;
   private escortPush: EscortPushState | null = null;
   private captureState: CaptureScoreState | null = null;
   private captureBossSpawned = false;
@@ -1383,6 +1463,20 @@ export class Game {
   private mirageClones: MirageClone[] = [];
   private arbiterMechCd = 0;
   private flame: EscortFlame | null = null;
+  /** 护送灵火路线图层：虚线路径、前进箭头与检查点门（位于灵火下方）。 */
+  private escortRouteLayer: Container | null = null;
+  /** 护送灵火路线底图 Graphics。 */
+  private escortRouteG: Graphics | null = null;
+  /** 护送灵火路线标签：起点、各检查点与终点，重绘时按通过状态更新文字与颜色。 */
+  private escortRouteLabels: Array<{ kind: 'start' | 'checkpoint' | 'end'; index: number; text: Text }> = [];
+  /** 添薪累积点数：灵火附近击杀满 ESCORT_KINDLE_NEED 点触发一次推进。 */
+  private escortKindleKills = 0;
+  /** 双王令牌场地标记容器：悬停在持令牌首领头顶，显示令牌与轮换倒计时弧。 */
+  private twinTokenMarker: Container | null = null;
+  /** 双王令牌标记图形：每帧重绘倒计时弧、旋转刻度与菱形令牌。 */
+  private twinTokenMarkerG: Graphics | null = null;
+  /** 双王令牌标记文字（令）。 */
+  private twinTokenMarkerLabel: Text | null = null;
   private escortElapsed = 0;
   private escortSpawnT = 0;
   private escortSpawnTick = 0;
@@ -1605,6 +1699,10 @@ export class Game {
       onEquipSelected: () => {
         this.equipSelected();
       },
+      // 拖拽穿戴：把指定背包索引设为当前选中项并走同一套换装与属性刷新流程。
+      onEquipIndex: (index: number) => {
+        this.equipBagIndex(index);
+      },
       onSalvageSelected: () => {
         this.salvageSelected();
       },
@@ -1628,6 +1726,10 @@ export class Game {
       },
       onDismissIntro: () => {
         this.dismissIntro();
+      },
+      // 塔防布防阶段开始首波：与点击「开始第 1 波」按钮、按 Enter 共用同一入口。
+      onStartTowerWave: () => {
+        this.startTowerFirstWave();
       },
       onOpenCodex: () => {
         this.openCodex();
@@ -1909,6 +2011,15 @@ export class Game {
     this.survivalBuffPct = 0;
     this.survivalSurgeUntil = 0;
     this.survivalRangedPauseT = 0;
+    this.musouCharge = 0;
+    this.musouT = 0;
+    this.musouTickT = 0;
+    this.grazeCharge = 0;
+    this.grazeCdT = 0;
+    this.slowMoT = 0;
+    this.slowMoScale = SURVIVAL_DAWN_SLOW_SCALE;
+    this.survivalPendingBarrage = null;
+    this.perfectDodgeCdT = 0;
     this.escortPush = null;
     this.captureState = null;
     this.captureBossSpawned = false;
@@ -2008,6 +2119,10 @@ export class Game {
     this.thunderCount = 0;
     this.explosionDepth = 0;
     this.flame = null;
+    this.escortKindleKills = 0;
+    this.escortRouteLayer = null;
+    this.escortRouteG = null;
+    this.escortRouteLabels = [];
     this.escortElapsed = 0;
     this.escortSpawnT = 0;
     this.escortSpawnTick = 0;
@@ -2097,11 +2212,11 @@ export class Game {
   // 塔防自由建塔（tower.enabled + defense + lane/snake 路径）
   // ---------------------------------------------------------------------------
 
-  // 是否处于塔防建造模式：防御规则组启用、玩法为守护核心且路径为 lane 或 snake。
+  // 是否处于塔防建造模式：防御规则组启用、玩法为守护核心且路径为四条建塔路径之一（走廊/蛇形/回环迷径/要塞环廊）。
   private isTowerMode(): boolean {
     const rules = this.config.rules;
     if (!isRuleGroupActive(rules, 'tower')) return false;
-    return rules.tower.path === 'lane' || rules.tower.path === 'snake';
+    return isTowerBuildPath(rules.tower.path);
   }
 
   // 攻城强化是否生效：塔防模式且 siege 规则组启用。
@@ -2109,11 +2224,29 @@ export class Game {
     return this.isTowerMode() && isRuleGroupActive(this.config.rules, 'siege');
   }
 
+  // 读取指定建塔点的特殊加成编号；越界、旧路径或自动补点无加成时返回 undefined。
+  private towerSpotBonusAt(spotIndex: number): TowerSpotBonus | undefined {
+    if (spotIndex < 0) return undefined;
+    return this.towerSpotList[spotIndex]?.bonus;
+  }
+
+  // 读取指定建塔点特殊加成的定义（高地/超载/富矿），无加成返回 undefined。
+  private towerSpotBonusDefAt(spotIndex: number): (typeof TOWER_SPOT_BONUS_DEFS)[TowerSpotBonus] | undefined {
+    const bonus = this.towerSpotBonusAt(spotIndex);
+    return bonus ? TOWER_SPOT_BONUS_DEFS[bonus] : undefined;
+  }
+
+  // 特殊塔位简称（高地/超载/富矿），用于塔操作提示等紧凑文案；无加成返回空串。
+  private towerSpotShortTag(spotIndex: number): string {
+    const def = this.towerSpotBonusDefAt(spotIndex);
+    return def ? def.name.replace('塔位', '') : '';
+  }
+
   // 初始化塔防模式：构建路径轨道、建塔点、开局金币与底板图层。
   private setupTowerDefense(): void {
     const rules = this.config.rules;
     const tr = rules.tower;
-    this.towerPathId = tr.path === 'snake' ? 'snake' : 'lane';
+    this.towerPathId = isTowerBuildPath(tr.path) ? tr.path : 'lane';
     this.towerTrackData = towerTrack(this.towerPathId);
     this.towerSpotList = generateTowerSpots(this.towerPathId, tr);
     this.defTowers = [];
@@ -2121,6 +2254,11 @@ export class Game {
     this.towerSelectedTower = -1;
     this.towerFirstArrow = false;
     this.towerSellUndo = null;
+    this.towerFirstWavePending = false;
+    this.towerOrderQCd = 0;
+    this.towerOrderECd = 0;
+    this.towerOrderHasteT = 0;
+    this.towerOrderGuardT = 0;
     const firstKind = tr.enabledKinds.find((id) => getTowerKind(id)) as DefenseTowerKind | undefined;
     this.towerSelectedKind = firstKind ?? 'arrow';
     // 塔防开局金币以 tower.startGold 为准（startRun 已把玩家金币清零）。
@@ -2131,7 +2269,7 @@ export class Game {
     this.redrawTowerBoard();
     // 塔防模式采用指挥官视角：隐藏主角外观，通关输出全部来自玩家亲手布置的防御塔。
     this.heroVis.view.visible = false;
-    this.ui.pushFeed('塔防建造 · 点击发光建塔点选塔，数字键切塔种，再点一次确认；U 升级 / X 出售 / T 切索敌', COLORS.teal);
+    this.ui.pushFeed('塔防建造 · 点击发光建塔点选塔，数字键切塔种，再点一次确认；U 升级 / X 出售 / T 切索敌 / Q·E 指挥官号令', COLORS.teal);
   }
 
   // 重绘塔防底板：出怪道路、方向箭头、起点标记、建塔点、已毁塔标记与选中射程预览。
@@ -2167,12 +2305,85 @@ export class Game {
       const rightY = p.y + Math.sin(p.angle + 2.4) * 10;
       g.poly([tipX, tipY, leftX, leftY, rightX, rightY]).fill({ color: COLORS.gold, alpha: 0.34 });
     }
+    // 拐点道钉与沿途巡检灯：更长更曲折的路径靠拐角标记与等距灯带区分段落，提升路线可读性。
+    for (let index = 1; index < track.points.length - 1; index += 1) {
+      const corner = track.points[index];
+      g.circle(corner.x, corner.y, 9).fill({ color: 0x070d19, alpha: 0.92 }).stroke({ width: 2, color: COLORS.gold, alpha: 0.5 });
+      g.circle(corner.x, corner.y, 3).fill({ color: COLORS.goldBright, alpha: 0.7 });
+    }
+    for (let d = 320; d < track.total - 140; d += 520) {
+      const lamp = trackPosition(track, d);
+      g.circle(lamp.x, lamp.y, 13).fill({ color: COLORS.teal, alpha: 0.12 });
+      g.circle(lamp.x, lamp.y, 5).fill({ color: COLORS.ice, alpha: 0.72 });
+    }
     // 出怪起点标记
     const start = track.points[0];
     g.circle(start.x, start.y, 22).fill({ color: 0x1b0d14, alpha: 0.85 }).stroke({ width: 2.5, color: 0xff5e6c, alpha: 0.75 });
     g.circle(start.x, start.y, 8).fill({ color: 0xff5e6c, alpha: 0.55 });
     const spotR = Math.max(14, tr.spotRadius);
     const selectedKindDef = getTowerKind(this.towerSelectedKind);
+    // 射程圈统一经战场矩形裁剪，避免圆心靠近边缘时圆弧溢出塔防底板与 HUD。
+    const drawRangeCircle = (cx: number, cy: number, range: number, color: number, alpha: number, width: number): void => {
+      const left = FIELD.left;
+      const top = FIELD.top;
+      const right = FIELD.right;
+      const bottom = FIELD.bottom;
+      const insideRect = (x: number, y: number): boolean => x >= left && x <= right && y >= top && y <= bottom;
+      type Pt2 = { x: number; y: number };
+      let poly: Pt2[] = [];
+      for (let i = 0; i < 96; i += 1) {
+        const a = (i / 96) * Math.PI * 2;
+        poly.push({ x: cx + Math.cos(a) * range, y: cy + Math.sin(a) * range });
+      }
+      const clipEdge = (points: Pt2[], keep: (p: Pt2) => boolean, cross: (a: Pt2, b: Pt2) => Pt2): Pt2[] => {
+        const out: Pt2[] = [];
+        for (let i = 0; i < points.length; i += 1) {
+          const cur = points[i];
+          const prev = points[(i + points.length - 1) % points.length];
+          const curIn = keep(cur);
+          const prevIn = keep(prev);
+          if (curIn) {
+            if (!prevIn) out.push(cross(prev, cur));
+            out.push(cur);
+          } else if (prevIn) {
+            out.push(cross(prev, cur));
+          }
+        }
+        return out;
+      };
+      const crossX = (x: number) => (a: Pt2, b: Pt2): Pt2 => {
+        const t = Math.abs(b.x - a.x) < 1e-6 ? 0 : (x - a.x) / (b.x - a.x);
+        return { x, y: a.y + (b.y - a.y) * t };
+      };
+      const crossY = (y: number) => (a: Pt2, b: Pt2): Pt2 => {
+        const t = Math.abs(b.y - a.y) < 1e-6 ? 0 : (y - a.y) / (b.y - a.y);
+        return { x: a.x + (b.x - a.x) * t, y };
+      };
+      poly = clipEdge(poly, (p) => p.x >= left, crossX(left));
+      poly = clipEdge(poly, (p) => p.x <= right, crossX(right));
+      poly = clipEdge(poly, (p) => p.y >= top, crossY(top));
+      poly = clipEdge(poly, (p) => p.y <= bottom, crossY(bottom));
+      if (poly.length >= 3) g.poly(poly.flatMap((p) => [p.x, p.y])).fill({ color, alpha: alpha * 0.14 });
+      // 圆环描边按采样点分段，只保留位于战场范围内的连续弧段。
+      const steps = 180;
+      let drawing = false;
+      for (let i = 0; i <= steps; i += 1) {
+        const a = (i / steps) * Math.PI * 2;
+        const x = cx + Math.cos(a) * range;
+        const y = cy + Math.sin(a) * range;
+        if (insideRect(x, y)) {
+          if (drawing) g.lineTo(x, y);
+          else {
+            g.moveTo(x, y);
+            drawing = true;
+          }
+        } else if (drawing) {
+          g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
+          drawing = false;
+        }
+      }
+      if (drawing) g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
+    };
     const rangePct = 1 + Math.max(0, this.ruleBonus.towerRangePct ?? 0);
     this.towerSpotList.forEach((spot, index) => {
       const tower = this.defTowers.find((item) => item.spot === index);
@@ -2180,9 +2391,25 @@ export class Game {
       if (tower && tower.alive) return;
       const destroyed = Boolean(tower && !tower.alive);
       const selected = this.towerSelectedSpot === index;
-      const color = destroyed ? COLORS.crimson : selected ? COLORS.goldBright : COLORS.teal;
+      // 特殊塔位（高地/超载/富矿）使用各自主题色，空位即有辨识度。
+      const bonusDef = spot.bonus && !destroyed ? TOWER_SPOT_BONUS_DEFS[spot.bonus] : undefined;
+      const color = destroyed ? COLORS.crimson : selected ? COLORS.goldBright : bonusDef ? bonusDef.color : COLORS.teal;
       g.circle(spot.x, spot.y, spotR).fill({ color: selected ? 0x1d2a3f : 0x0b1626, alpha: destroyed ? 0.35 : selected ? 0.85 : 0.6 });
-      g.circle(spot.x, spot.y, spotR).stroke({ width: selected ? 3.5 : 2, color, alpha: selected ? 0.95 : 0.62 });
+      g.circle(spot.x, spot.y, spotR).stroke({ width: selected ? 3.5 : 2, color, alpha: selected ? 0.95 : bonusDef ? 0.85 : 0.62 });
+      // 特殊塔位标记：外圈光环 + 右上角菱形徽记（高地三角 / 超载闪电 / 富矿金币）。
+      if (bonusDef && spot.bonus) {
+        g.circle(spot.x, spot.y, spotR + 5).stroke({ width: 1.5, color: bonusDef.color, alpha: selected ? 0.85 : 0.45 });
+        const bx = spot.x + spotR * 0.78;
+        const by = spot.y - spotR * 0.78;
+        g.poly([bx, by - 11, bx + 11, by, bx, by + 11, bx - 11, by]).fill({ color: 0x0a1220, alpha: 0.95 }).stroke({ width: 1.6, color: bonusDef.color, alpha: 0.95 });
+        if (spot.bonus === 'highland') {
+          g.poly([bx, by - 6, bx + 6, by + 5, bx - 6, by + 5]).fill(bonusDef.color);
+        } else if (spot.bonus === 'overcharge') {
+          g.poly([bx + 2, by - 7, bx - 4, by + 1, bx, by + 1, bx - 2, by + 7, bx + 5, by - 2, bx + 1, by - 2]).fill(bonusDef.color);
+        } else {
+          g.circle(bx, by, 5).fill(bonusDef.color).stroke({ width: 1.5, color: 0xfff3cf, alpha: 0.85 });
+        }
+      }
       if (destroyed) {
         g.moveTo(spot.x - 9, spot.y - 9).lineTo(spot.x + 9, spot.y + 9).stroke({ width: 3, color, alpha: 0.85 });
         g.moveTo(spot.x + 9, spot.y - 9).lineTo(spot.x - 9, spot.y + 9).stroke({ width: 3, color, alpha: 0.85 });
@@ -2190,12 +2417,12 @@ export class Game {
         g.moveTo(spot.x - 8, spot.y).lineTo(spot.x + 8, spot.y).stroke({ width: 2, color, alpha: 0.6 });
         g.moveTo(spot.x, spot.y - 8).lineTo(spot.x, spot.y + 8).stroke({ width: 2, color, alpha: 0.6 });
       }
-      // 选中建塔点：按当前塔种（或待重建塔种）预览射程。
+      // 选中建塔点：按当前塔种（或待重建塔种）与塔位加成预览射程。
       if (selected) {
         const previewKind = destroyed ? getTowerKind(tower?.kind) : selectedKindDef;
         if (previewKind) {
-          const range = towerShotProfile(previewKind, tr, destroyed ? tower?.level ?? 1 : 1, this.stats.towerPower).range * rangePct;
-          g.circle(spot.x, spot.y, range).fill({ color: previewKind.color, alpha: 0.05 }).stroke({ width: 2, color: previewKind.color, alpha: 0.5 });
+          const range = towerShotProfile(previewKind, tr, destroyed ? tower?.level ?? 1 : 1, this.stats.towerPower, spot.bonus).range * rangePct;
+          drawRangeCircle(spot.x, spot.y, range, previewKind.color, 0.5, 2);
         }
       }
     });
@@ -2204,8 +2431,8 @@ export class Game {
     if (selectedTower && selectedTower.alive) {
       const kindDef = getTowerKind(selectedTower.kind);
       if (kindDef) {
-        const range = towerShotProfile(kindDef, tr, selectedTower.level, this.stats.towerPower).range * rangePct;
-        g.circle(selectedTower.x, selectedTower.y, range).fill({ color: kindDef.color, alpha: 0.06 }).stroke({ width: 2.5, color: kindDef.color, alpha: 0.75 });
+        const range = towerShotProfile(kindDef, tr, selectedTower.level, this.stats.towerPower, this.towerSpotBonusAt(selectedTower.spot)).range * rangePct;
+        drawRangeCircle(selectedTower.x, selectedTower.y, range, kindDef.color, 0.75, 2.5);
         g.circle(selectedTower.x, selectedTower.y, spotR + 6).stroke({ width: 3, color: COLORS.goldBright, alpha: 0.9 });
       }
     }
@@ -2387,20 +2614,26 @@ export class Game {
       // 索敌标签为较长的「当前生命最高」时省略塔血段，避免攻城塔提示总宽超过 330px。
       const compactTarget = TOWER_TARGET_LABELS[tower.targetMode].length >= 5;
       const hpText = this.isSiegeMode() && tower.maxHp > 0 && !compactTarget ? ` · 血${Math.max(0, Math.min(100, Math.round((tower.hp / tower.maxHp) * 100)))}%` : '';
-      return `${kindName} Lv${tower.level}${hpText} · T 索敌：${TOWER_TARGET_LABELS[tower.targetMode]} · U ${upgradeCost > 0 ? `升级${upgradeCost}金` : '满级'} · X +${refund}`;
+      // 特殊塔位上的防御塔在等级后追加两字简称（高地/超载/富矿），旧路径塔保持原文案不变。
+      const spotTag = this.towerSpotShortTag(tower.spot);
+      const bonusText = spotTag ? `·${spotTag}` : '';
+      return `${kindName} Lv${tower.level}${bonusText}${hpText} · T 索敌：${TOWER_TARGET_LABELS[tower.targetMode]} · U ${upgradeCost > 0 ? `升级${upgradeCost}金` : '满级'} · X +${refund}`;
     }
     if (this.towerSelectedSpot >= 0) {
       const spot = this.towerSpotList[this.towerSelectedSpot];
       const dead = this.defTowers.find((item) => item.spot === this.towerSelectedSpot && !item.alive);
       if (dead) {
         const kindDef = getTowerKind(dead.kind);
-        const cost = kindDef ? this.rebuildCostFor(kindDef) : 0;
+        const cost = kindDef ? this.rebuildCostFor(kindDef, spot?.bonus) : 0;
         return `建塔点 #${this.towerSelectedSpot + 1} 已毁 · 再点重建 ${kindDef?.name ?? dead.kind}（${cost} 金）· Esc 取消`;
       }
       const kindDef = getTowerKind(this.towerSelectedKind);
-      const cost = kindDef ? towerBuildCost(kindDef, tr, !this.towerFirstArrow) : 0;
-      return spot ? `建塔点 #${this.towerSelectedSpot + 1} · ${kindDef?.name ?? '—'} ${cost} 金 · 再点确认 · 数字切塔种 · Esc 取消` : '';
+      const cost = kindDef ? towerBuildCost(kindDef, tr, !this.towerFirstArrow, spot?.bonus) : 0;
+      const bonusName = spot?.bonus ? `（${TOWER_SPOT_BONUS_DEFS[spot.bonus].name}）` : '';
+      return spot ? `建塔点 #${this.towerSelectedSpot + 1}${bonusName} · ${kindDef?.name ?? '—'} ${cost} 金 · 再点确认 · 数字切塔种 · Esc 取消` : '';
     }
+    // 布防阶段未选择建塔点或防御塔时，目标副标题提示玩家点击开始按钮或按 Enter 进入首波。
+    if (this.towerFirstWavePending) return '布防阶段 · 点击「开始第 1 波」或按 Enter 出怪';
     const kindShort: Record<string, string> = { arrow: '箭', rapid: '速', cannon: '炮', frost: '冰', poison: '毒', thunder: '雷' };
     const kinds = tr.enabledKinds
       .map((id, index) => {
@@ -2412,12 +2645,14 @@ export class Game {
     return `建塔：点空位选塔种 · ${kinds}`;
   }
 
-  // 重建费用：按重建比例乘以塔基础造价，并应用 rebuildCostPct 恩赐减免（负值表示降低比例）。
-  private rebuildCostFor(kindDef: TowerKindDef): number {
+  // 重建费用：按重建比例乘以塔基础造价，应用 rebuildCostPct 恩赐减免，富矿塔位再乘 0.85。
+  private rebuildCostFor(kindDef: TowerKindDef, spotBonus?: TowerSpotBonus): number {
     const siege = this.config.rules.siege;
     const modifier = 1 + clamp(this.ruleBonus.rebuildCostPct ?? 0, -0.9, 1);
     const pct = clamp(siege.rebuildCostPct * modifier, 0, 1);
-    return towerRebuildCost(kindDef, { rebuildCostPct: pct });
+    const base = towerRebuildCost(kindDef, { rebuildCostPct: pct });
+    const costMul = spotBonus ? TOWER_SPOT_BONUS_DEFS[spotBonus].costPct : 1;
+    return costMul === 1 ? base : Math.max(0, Math.round(base * costMul));
   }
 
   // 确认建塔（或重建已毁塔）：校验金币与占用后扣费并生成防御塔，失败时给出具体原因。
@@ -2436,7 +2671,7 @@ export class Game {
     if (dead) {
       const kindDef = getTowerKind(dead.kind);
       if (!kindDef) return false;
-      const cost = this.rebuildCostFor(kindDef);
+      const cost = this.rebuildCostFor(kindDef, spot.bonus);
       if (this.player.gold < cost) {
         this.addFloatText(spot.x, spot.y - 40, '金币不足', 'info');
         this.audio.play('click');
@@ -2468,6 +2703,7 @@ export class Game {
       blocksPath: false,
       gold: this.player.gold,
       firstTowerArrow: !this.towerFirstArrow,
+      bonus: spot.bonus,
     });
     if (!check.ok) {
       this.addFloatText(spot.x, spot.y - 40, check.reason ?? '无法建造', 'info');
@@ -2480,7 +2716,8 @@ export class Game {
     if (!tower) return false;
     this.spawnRingFx(spot.x, spot.y, kindDef.color, 10, 70, 4, 0.3);
     this.emitSparks(spot.x, spot.y, 8, kindDef.color, 200);
-    this.addFloatText(spot.x, spot.y - 42, `${kindDef.name} -${check.cost}`, 'heal');
+    const builtBonus = spot.bonus ? ` · ${TOWER_SPOT_BONUS_DEFS[spot.bonus].name}` : '';
+    this.addFloatText(spot.x, spot.y - 42, `${kindDef.name} -${check.cost}${builtBonus}`, 'heal');
     this.audio.play('select');
     this.towerSelectedSpot = -1;
     this.towerSelectedTower = spotIndex;
@@ -2629,6 +2866,8 @@ export class Game {
   // 处理塔防模式快捷键：数字键选塔种、U 升级、X 出售、T 切索敌、Z 撤销出售、Esc 取消选中。
   private handleTowerKey(code: string): boolean {
     if (!this.isTowerMode() || this.state !== 'playing') return false;
+    // 布防阶段按 Enter 等价于点击「开始第 1 波」按钮，开始后恢复原有塔防快捷键。
+    if ((code === 'Enter' || code === 'NumpadEnter') && this.towerFirstWavePending) return this.startTowerFirstWave();
     const tr = this.config.rules.tower;
     const digit = code.startsWith('Digit') ? Number(code.slice(5)) : code.startsWith('Numpad') ? Number(code.slice(6)) : 0;
     if (digit >= 1) {
@@ -2636,7 +2875,9 @@ export class Game {
       const kindDef = getTowerKind(kindId);
       if (!kindDef) return false;
       this.towerSelectedKind = kindDef.id as DefenseTowerKind;
-      this.addFloatText(this.player.x, this.player.y - 52, `塔种：${kindDef.name}（${kindDef.cost} 金）`, 'info');
+      // 提示按当前实际造价显示，首座箭塔折扣生效时与建塔菜单保持一致。
+      const cost = towerBuildCost(kindDef, tr, !this.towerFirstArrow, this.towerSpotBonusAt(this.towerSelectedSpot));
+      this.addFloatText(this.player.x, this.player.y - 52, `塔种：${kindDef.name}（${cost} 金）`, 'info');
       this.audio.play('select');
       this.redrawTowerBoard();
       return true;
@@ -2684,7 +2925,8 @@ export class Game {
     const next = kinds[((index < 0 ? 0 : index) + dir + kinds.length) % kinds.length];
     this.towerSelectedKind = next as DefenseTowerKind;
     const def = getTowerKind(next);
-    this.addFloatText(this.player.x, this.player.y - 52, `塔种：${def?.name ?? next}（${def?.cost ?? 0} 金）`, 'info');
+    const cost = def ? towerBuildCost(def, this.config.rules.tower, !this.towerFirstArrow, this.towerSpotBonusAt(this.towerSelectedSpot)) : 0;
+    this.addFloatText(this.player.x, this.player.y - 52, `塔种：${def?.name ?? next}（${cost} 金）`, 'info');
     this.redrawTowerBoard();
     this.audio.play('select');
     return true;
@@ -2703,8 +2945,10 @@ export class Game {
       if (dirY !== 0) consumed = this.cycleTowerKind(dirY) || consumed;
     }
     if (edges.confirm) {
-      // 无选中时先定位到第一个建塔点，再按一次即可建造。
-      if (this.towerSelectedTower >= 0) this.upgradeSelectedTower();
+      // 布防阶段未选中任何建塔点或防御塔时，确认键用于开始第 1 波；其余情况保持原有建造/升级操作。
+      if (this.towerFirstWavePending && this.towerSelectedTower < 0 && this.towerSelectedSpot < 0) {
+        this.startTowerFirstWave();
+      } else if (this.towerSelectedTower >= 0) this.upgradeSelectedTower();
       else if (this.towerSelectedSpot >= 0) this.confirmTowerPlacement(this.towerSelectedSpot);
       else this.cycleTowerSpot(1);
       consumed = true;
@@ -2724,21 +2968,24 @@ export class Game {
       const dead = this.defTowers.find((item) => item.spot === this.towerSelectedSpot && !item.alive);
       if (dead) {
         const kindDef = getTowerKind(dead.kind);
-        const cost = kindDef ? this.rebuildCostFor(kindDef) : 0;
+        const cost = kindDef ? this.rebuildCostFor(kindDef, this.towerSpotBonusAt(this.towerSelectedSpot)) : 0;
+        const bonusDef = this.towerSpotBonusDefAt(this.towerSelectedSpot);
         return {
-          title: `建塔点 #${this.towerSelectedSpot + 1} 已毁 · 重建 ${kindDef?.name ?? dead.kind}`,
+          title: `建塔点 #${this.towerSelectedSpot + 1} 已毁${bonusDef ? ` · ${bonusDef.name}` : ''} · 重建 ${kindDef?.name ?? dead.kind}`,
           row1: [{ id: 'rebuild', action: 'rebuild' }, { id: 'cancel', action: 'cancel' }],
           row2: [],
-          key: `rebuild|${this.towerSelectedSpot}|${dead.kind}|${cost}|${gold}`,
+          key: `rebuild|${this.towerSelectedSpot}|${dead.kind}|${cost}|${gold}|${bonusDef?.id ?? ''}`,
         };
       }
       const kinds = tr.enabledKinds.filter((id) => Boolean(getTowerKind(id)));
       const row1: TowerMenuButtonSpec[] = kinds.map((id) => ({ id: `kind:${id}`, action: 'kind', kindId: id }));
+      // 特殊塔位在菜单标题与缓存键中带上加成名称，保证塔位切换时菜单立即刷新。
+      const spotBonusDef = this.towerSpotBonusDefAt(this.towerSelectedSpot);
       return {
-        title: `建塔点 #${this.towerSelectedSpot + 1} · 选择塔种并确认`,
+        title: `建塔点 #${this.towerSelectedSpot + 1} · 选择塔种并确认${spotBonusDef ? ` · ${spotBonusDef.name}` : ''}`,
         row1,
         row2: [{ id: 'confirm', action: 'confirm' }, { id: 'cancel', action: 'cancel' }],
-        key: `build|${this.towerSelectedSpot}|${this.towerSelectedKind}|${gold}|${this.towerFirstArrow ? 1 : 0}|${kinds.join(',')}`,
+        key: `build|${this.towerSelectedSpot}|${this.towerSelectedKind}|${gold}|${this.towerFirstArrow ? 1 : 0}|${kinds.join(',')}|${spotBonusDef?.id ?? ''}`,
       };
     }
     if (this.towerSelectedTower >= 0) {
@@ -2750,7 +2997,7 @@ export class Game {
       const refund = towerSellRefund(tower.invested, tr);
       const hpText = this.isSiegeMode() && tower.maxHp > 0 ? ` · 塔血 ${Math.max(0, Math.ceil(tower.hp))}/${tower.maxHp}` : '';
       return {
-        title: `${kindDef?.name ?? tower.kind} Lv${tower.level}/${maxLevel}${hpText}`,
+        title: `${kindDef?.name ?? tower.kind} Lv${tower.level}/${maxLevel}${this.towerSpotShortTag(tower.spot) ? `·${this.towerSpotShortTag(tower.spot)}` : ''}${hpText}`,
         row1: [
           { id: 'upgrade', action: 'upgrade' },
           { id: 'sell', action: 'sell' },
@@ -2836,7 +3083,7 @@ export class Game {
       if (btn.action === 'kind' && btn.kindId) {
         const kindDef = getTowerKind(btn.kindId);
         if (!kindDef) continue;
-        const cost = towerBuildCost(kindDef, tr, !this.towerFirstArrow);
+        const cost = towerBuildCost(kindDef, tr, !this.towerFirstArrow, this.towerSpotBonusAt(this.towerSelectedSpot));
         const affordable = gold >= cost;
         const selected = this.towerSelectedKind === kindDef.id;
         drawButton(
@@ -2851,7 +3098,7 @@ export class Game {
         );
       } else if (btn.action === 'confirm') {
         const kindDef = getTowerKind(this.towerSelectedKind);
-        const cost = kindDef ? towerBuildCost(kindDef, tr, !this.towerFirstArrow) : 0;
+        const cost = kindDef ? towerBuildCost(kindDef, tr, !this.towerFirstArrow, this.towerSpotBonusAt(this.towerSelectedSpot)) : 0;
         const affordable = gold >= cost;
         drawButton(
           btn,
@@ -2865,7 +3112,7 @@ export class Game {
       } else if (btn.action === 'rebuild') {
         const dead = this.defTowers.find((item) => item.spot === this.towerSelectedSpot && !item.alive);
         const kindDef = dead ? getTowerKind(dead.kind) : undefined;
-        const cost = kindDef ? this.rebuildCostFor(kindDef) : 0;
+        const cost = kindDef ? this.rebuildCostFor(kindDef, this.towerSpotBonusAt(this.towerSelectedSpot)) : 0;
         const affordable = gold >= cost;
         drawButton(
           btn,
@@ -2946,7 +3193,9 @@ export class Game {
       const kindDef = getTowerKind(btn.kindId);
       if (!kindDef || !this.config.rules.tower.enabledKinds.includes(kindDef.id)) return;
       this.towerSelectedKind = kindDef.id as DefenseTowerKind;
-      this.addFloatText(this.player.x, this.player.y - 52, `塔种：${kindDef.name}（${kindDef.cost} 金）`, 'info');
+      // 切换塔种时按当前实际造价提示，首座箭塔折扣生效时不再显示未折扣基础价。
+      const cost = towerBuildCost(kindDef, this.config.rules.tower, !this.towerFirstArrow, this.towerSpotBonusAt(this.towerSelectedSpot));
+      this.addFloatText(this.player.x, this.player.y - 52, `塔种：${kindDef.name}（${cost} 金）`, 'info');
       this.audio.play('select');
       this.redrawTowerBoard();
       return;
@@ -2989,8 +3238,114 @@ export class Game {
     return { x: lerp(startX, endX, clamped), y: baseY + Math.sin(clamped * TAU) * 72 };
   }
 
+  // 构建护送灵火路线图层：沿灵火轨迹绘制虚线路径、方向箭头、起点/检查点门与终点，添加到 modeLayer。
+  private buildEscortRoute(): void {
+    const layer = new Container();
+    const g = new Graphics();
+    layer.addChild(g);
+    const start = this.flamePathAt(0);
+    const startLabel = makeText('起点', { size: 12, font: 'display', weight: 'bold', color: 0xffd08a, anchor: 0.5 });
+    startLabel.position.set(start.x, start.y - 62);
+    layer.addChild(startLabel);
+    const labels: Array<{ kind: 'start' | 'checkpoint' | 'end'; index: number; text: Text }> = [
+      { kind: 'start', index: 0, text: startLabel },
+    ];
+    const active = this.isEscortPushActive();
+    const ep = this.config.rules.escortPush;
+    const segments = Math.max(1, Math.round(ep?.segments ?? 1));
+    const checkpointCount = active ? clamp(Math.round(ep?.checkpoints ?? 0), 0, segments) : 0;
+    for (let index = 0; index < checkpointCount; index += 1) {
+      const pos = this.flamePathAt((index + 1) / segments);
+      const label = makeText(`检 ${index + 1}`, { size: 12, font: 'display', weight: 'bold', color: COLORS.goldBright, anchor: 0.5 });
+      label.position.set(pos.x, pos.y - 56);
+      layer.addChild(label);
+      labels.push({ kind: 'checkpoint', index, text: label });
+    }
+    const end = this.flamePathAt(1);
+    const endLabel = makeText('终点', { size: 13, font: 'display', weight: 'bold', color: COLORS.goldBright, anchor: 0.5 });
+    endLabel.position.set(end.x + 6, end.y - 62);
+    layer.addChild(endLabel);
+    labels.push({ kind: 'end', index: 0, text: endLabel });
+    this.modeLayer.addChild(layer);
+    this.escortRouteLayer = layer;
+    this.escortRouteG = g;
+    this.escortRouteLabels = labels;
+    this.redrawEscortRoute();
+  }
+
+  // 重绘护送路线：路径虚线、前进箭头、起点/终点标记与各检查点门按是否已通过切换颜色。
+  private redrawEscortRoute(): void {
+    const g = this.escortRouteG;
+    if (!g) return;
+    g.clear();
+    const samples = 64;
+    // 底层柔光带 + 交替虚线，沿灵火正弦轨迹铺开。
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= samples; i += 1) pts.push(this.flamePathAt(i / samples));
+    g.poly(pts.flatMap((pt) => [pt.x, pt.y])).stroke({ width: 54, color: 0xffb35c, alpha: 0.045, cap: 'round', join: 'round' });
+    const dashLen = 3;
+    for (let i = 0; i + dashLen <= samples; i += dashLen * 2) {
+      const seg: number[] = [];
+      for (let k = i; k <= Math.min(samples, i + dashLen); k += 1) seg.push(pts[k].x, pts[k].y);
+      g.poly(seg).stroke({ width: 2.6, color: 0xffd08a, alpha: 0.26, cap: 'round', join: 'round' });
+    }
+    // 前进方向箭头：沿路径等距放置，指向灵火行进方向。
+    for (let i = 4; i < samples; i += 9) {
+      const pt = pts[i];
+      const next = pts[Math.min(samples, i + 1)];
+      const ang = Math.atan2(next.y - pt.y, next.x - pt.x);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const arrow = (dx: number, dy: number): [number, number] => [pt.x + dx * cos - dy * sin, pt.y + dx * sin + dy * cos];
+      const a = arrow(7, 0);
+      const b = arrow(-4, -5);
+      const c = arrow(-4, 5);
+      g.poly([a[0], a[1], b[0], b[1], c[0], c[1]]).fill({ color: 0xffd08a, alpha: 0.22 });
+    }
+    const ep = this.config.rules.escortPush;
+    const active = this.isEscortPushActive();
+    const segments = Math.max(1, Math.round(ep?.segments ?? 1));
+    // 起点篝火圈：标示灵火出发位置。
+    const start = pts[0];
+    g.circle(start.x, start.y, 34).stroke({ width: 2, color: 0xffb35c, alpha: 0.35 });
+    g.circle(start.x, start.y, 22).fill({ color: 0xffb35c, alpha: 0.08 });
+    // 检查点门：两根立柱夹住路径，按未到达 / 已通过切换金色与青绿色。
+    const hit = active && this.escortPush ? this.escortPush.checkpointsHit : 0;
+    for (const item of this.escortRouteLabels) {
+      if (item.kind !== 'checkpoint') continue;
+      const pos = this.flamePathAt((item.index + 1) / segments);
+      const passed = item.index < hit;
+      const next = active && item.index === hit;
+      const color = passed ? COLORS.teal : next ? 0xfff3cf : COLORS.gold;
+      const alpha = passed ? 0.75 : next ? 0.95 : 0.52;
+      g.roundRect(pos.x - 4, pos.y - 46, 8, 34, 3).fill({ color, alpha: alpha * 0.9 });
+      g.roundRect(pos.x - 4, pos.y + 12, 8, 34, 3).fill({ color, alpha: alpha * 0.9 });
+      g.poly([pos.x, pos.y - 12, pos.x + 10, pos.y, pos.x, pos.y + 12, pos.x - 10, pos.y]).fill({ color, alpha: passed ? 0.7 : 0.35 }).stroke({ width: 2, color, alpha });
+      if (passed) g.moveTo(pos.x - 5, pos.y).lineTo(pos.x - 1, pos.y + 4).lineTo(pos.x + 6, pos.y - 4).stroke({ width: 2.2, color: 0x08101a, alpha: 0.9, cap: 'round' });
+      else g.circle(pos.x, pos.y, 3.5).fill({ color: next ? 0xffffff : color, alpha: 0.9 });
+    }
+    // 终点：三层同心光环标记护送目标。
+    const end = pts[samples];
+    g.circle(end.x, end.y, 52).stroke({ width: 2, color: COLORS.goldBright, alpha: 0.4 });
+    g.circle(end.x, end.y, 38).stroke({ width: 2.4, color: COLORS.goldBright, alpha: 0.55 });
+    g.circle(end.x, end.y, 22).fill({ color: COLORS.goldBright, alpha: 0.12 });
+    for (const item of this.escortRouteLabels) {
+      const pos = item.kind === 'start' ? start : item.kind === 'end' ? end : this.flamePathAt((item.index + 1) / segments);
+      if (item.kind === 'checkpoint') {
+        const passed = item.index < hit;
+        const next = active && item.index === hit;
+        item.text.style.fill = hexColorText(passed ? COLORS.teal : next ? 0xfff3cf : COLORS.gold);
+        item.text.text = passed ? `检 ${item.index + 1} ✓` : `检 ${item.index + 1}`;
+      } else {
+        item.text.style.fill = hexColorText(item.kind === 'start' ? 0xffd08a : COLORS.goldBright);
+        item.text.position.set(item.kind === 'end' ? pos.x + 6 : pos.x, pos.y - 62);
+      }
+    }
+  }
+
   // 构建护送玩法的灵火视觉：外焰、内焰、光晕与上方生命条。
   private buildEscortFlame(): void {
+    this.buildEscortRoute();
     const start = this.flamePathAt(0);
     const view = new Container();
     view.position.set(start.x, start.y);
@@ -3052,17 +3407,43 @@ export class Game {
     }
   }
 
-  // 重绘单个据点的外环、占领进度弧与中心编号。
+  // 重绘单个据点：外环刻度、五态阵纹（待占领/占领中/争夺/已占/衰减）与中心进度弧和编号。
   private redrawCaptureZone(zone: CaptureZone, index: number): void {
     const g = zone.g;
-    const color = zone.captured ? COLORS.teal : zone.contested ? COLORS.crimson : 0xb48cff;
-    g.clear();
-    g.circle(0, 0, zone.r).fill({ color, alpha: zone.captured ? 0.16 : 0.07 });
-    g.circle(0, 0, zone.r).stroke({ width: 2.5, color, alpha: zone.contested ? 0.5 : 0.75 });
-    g.circle(0, 0, Math.max(16, zone.r * 0.32)).stroke({ width: 1.2, color, alpha: 0.35 });
     const ratio = clamp(zone.progress / Math.max(1, this.config.rules.captureSeconds), 0, 1);
+    const color = zone.captured ? COLORS.teal : zone.contested ? COLORS.crimson : 0xb48cff;
+    const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * (zone.contested ? 11 : 5));
+    g.clear();
+    // 地面法阵底色：已占更深，争夺中泛红，占领中随进度加深。
+    g.circle(0, 0, zone.r).fill({ color, alpha: zone.captured ? 0.18 : zone.contested ? 0.1 + 0.04 * pulse : 0.05 + 0.07 * ratio });
+    // 外圈刻度（12 道）：像罗盘刻线一样标出据点边界。
+    for (let k = 0; k < 12; k += 1) {
+      const ang = (k / 12) * TAU;
+      const inner = zone.r + 4;
+      const outer = zone.r + (zone.captured ? 12 : zone.contested ? 10 : 8);
+      g.moveTo(Math.cos(ang) * inner, Math.sin(ang) * inner)
+        .lineTo(Math.cos(ang) * outer, Math.sin(ang) * outer)
+        .stroke({ width: 2, color, alpha: zone.captured ? 0.6 : 0.32 + (zone.contested ? 0.3 * pulse : 0) });
+    }
+    g.circle(0, 0, zone.r).stroke({ width: zone.captured ? 3.2 : 2.5, color, alpha: zone.contested ? 0.55 + 0.35 * pulse : 0.78 });
+    // 内圈断续纹：让阵眼前后层次更清晰。
+    for (let k = 0; k < 12; k += 1) {
+      const start = (k / 12) * TAU + 0.1;
+      g.arc(0, 0, Math.max(14, zone.r - 15), start, start + TAU / 12 - 0.2).stroke({ width: 1.4, color, alpha: zone.captured ? 0.5 : 0.28 });
+    }
+    // 中心菱形阵纹：已占填充青绿，争夺中叠加红色叉线提示先清怪。
+    const d = Math.max(18, zone.r * 0.34);
+    g.poly([0, -d, d, 0, 0, d, -d, 0]).fill({ color, alpha: zone.captured ? 0.22 : 0.07 }).stroke({ width: 1.6, color, alpha: 0.6 });
+    if (zone.captured) {
+      g.circle(0, 0, Math.max(20, zone.r * 0.46)).stroke({ width: 1.6, color: COLORS.teal, alpha: 0.45 });
+    } else if (zone.contested) {
+      g.moveTo(-d * 0.7, -d * 0.7).lineTo(d * 0.7, d * 0.7).stroke({ width: 2.6, color: COLORS.crimson, alpha: 0.45 + 0.35 * pulse, cap: 'round' });
+      g.moveTo(d * 0.7, -d * 0.7).lineTo(-d * 0.7, d * 0.7).stroke({ width: 2.6, color: COLORS.crimson, alpha: 0.45 + 0.35 * pulse, cap: 'round' });
+    }
+    // 进度弧：外圈辉光 + 主弧，随进度和脉冲呼吸。
     if (ratio > 0.001) {
-      g.arc(0, 0, zone.r - 7, -Math.PI / 2, -Math.PI / 2 + TAU * ratio).stroke({ width: 8, color, alpha: 0.9, cap: 'round' });
+      g.arc(0, 0, zone.r - 7, -Math.PI / 2, -Math.PI / 2 + TAU * ratio).stroke({ width: 15, color, alpha: 0.16, cap: 'round' });
+      g.arc(0, 0, zone.r - 7, -Math.PI / 2, -Math.PI / 2 + TAU * ratio).stroke({ width: 8, color, alpha: 0.78 + 0.18 * pulse, cap: 'round' });
     }
     zone.label.style.fill = hexColorText(color);
     zone.label.text = zone.captured ? '✓' : `${index + 1}`;
@@ -3120,18 +3501,21 @@ export class Game {
       { x: W / 2, y: 400, r: 205 },
     ];
     for (const tower of this.towers) avoid.push({ x: tower.x, y: tower.y, r: 90 });
+    const needsTowerClearance = this.isTowerMode() && this.towerTrackData !== null;
     let created = 0;
-    for (let attempt = 0; attempt < count * 30 && created < count; attempt += 1) {
-      const x = this.rng.range(FIELD.left + 120, FIELD.right - 120);
-      const y = this.rng.range(FIELD.top + 110, FIELD.bottom - 110);
-      const r = this.rng.range(24, 34);
-      if (avoid.some((zone) => dist(x, y, zone.x, zone.y) < zone.r + 24)) continue;
-      if (this.obstacles.some((item) => item.alive && dist(x, y, item.x, item.y) < 128)) continue;
+    // 判定候选坐标是否满足全部避让条件：主角、核心、防御塔、已有障碍、塔防走廊与建塔点。
+    const canPlaceObstacle = (x: number, y: number, r: number): boolean => {
+      if (avoid.some((zone) => dist(x, y, zone.x, zone.y) < zone.r + 24)) return false;
+      if (this.obstacles.some((item) => item.alive && dist(x, y, item.x, item.y) < 128)) return false;
       // 塔防模式：障碍物避开出怪道路走廊与建塔点，避免堵塞视觉通道或占用空位。
-      if (this.isTowerMode() && this.towerTrackData) {
-        if (distanceToPolyline(this.towerTrackData.points, x, y) < this.config.rules.tower.pathHalfWidth + r + 26) continue;
-        if (this.towerSpotList.some((spot) => dist(x, y, spot.x, spot.y) < 64)) continue;
+      if (needsTowerClearance && this.towerTrackData) {
+        if (distanceToPolyline(this.towerTrackData.points, x, y) < this.config.rules.tower.pathHalfWidth + r + 26) return false;
+        if (this.towerSpotList.some((spot) => dist(x, y, spot.x, spot.y) < 64)) return false;
       }
+      return true;
+    };
+    // 在已通过校验的坐标创建障碍物并登记到场景。
+    const placeObstacle = (x: number, y: number, r: number): void => {
       const kind = kinds[created % kinds.length];
       const maxHp = Math.max(40, Math.round(this.config.player.baseAttack * 4 + 18 + created * 8));
       const visual = this.buildObstacleVisual(kind, r);
@@ -3157,6 +3541,44 @@ export class Game {
       this.obstacles.push(obstacle);
       this.redrawObstacleBar(obstacle);
       created += 1;
+    };
+    for (let attempt = 0; attempt < count * 30 && created < count; attempt += 1) {
+      const x = this.rng.range(FIELD.left + 120, FIELD.right - 120);
+      const y = this.rng.range(FIELD.top + 110, FIELD.bottom - 110);
+      const r = this.rng.range(24, 34);
+      if (!canPlaceObstacle(x, y, r)) continue;
+      placeObstacle(x, y, r);
+    }
+    // 塔防新路径的走廊与 16 个建塔点占用了大部分空地，随机落点不足时改为网格扫描并优先挑最分散的位置补齐。
+    if (created < count && needsTowerClearance) {
+      const candidates: Array<{ x: number; y: number; r: number }> = [];
+      for (let y = FIELD.top + 110; y <= FIELD.bottom - 110; y += 12) {
+        for (let x = FIELD.left + 120; x <= FIELD.right - 120; x += 12) {
+          const r = this.rng.range(24, 34);
+          if (canPlaceObstacle(x, y, r)) candidates.push({ x, y, r });
+        }
+      }
+      while (created < count && candidates.length > 0) {
+        let bestIndex = -1;
+        let bestScore = -1;
+        for (let index = 0; index < candidates.length; index += 1) {
+          const candidate = candidates[index];
+          if (!canPlaceObstacle(candidate.x, candidate.y, candidate.r)) continue;
+          let nearest = Infinity;
+          for (const obstacle of this.obstacles) {
+            const d = dist(candidate.x, candidate.y, obstacle.x, obstacle.y);
+            if (d < nearest) nearest = d;
+          }
+          const score = Number.isFinite(nearest) ? nearest : 9999;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIndex = index;
+          }
+        }
+        if (bestIndex < 0) break;
+        const picked = candidates.splice(bestIndex, 1)[0];
+        placeObstacle(picked.x, picked.y, picked.r);
+      }
     }
   }
 
@@ -3368,7 +3790,31 @@ export class Game {
       );
       return;
     }
+    // 塔防首波改为手动开始：先停留在布防阶段，允许玩家完成建塔后再点击「开始第 1 波」或按 Enter 出怪；后续波次逻辑保持不变。
+    if (rules.mode === 'defense' && this.isTowerMode()) {
+      this.towerFirstWavePending = true;
+      this.wave = 1;
+      this.waveActive = false;
+      this.waveTime = 0;
+      this.waveTotal = 0;
+      this.spawnQueue = [];
+      this.intermission = 0;
+      this.clearDelay = 0;
+      this.victoryTimer = 0;
+      this.showOpeningAnnounce('布防阶段 · 准备迎敌', '在发光建塔点布置防御塔，准备好后点击「开始第 1 波」或按 Enter 出怪', COLORS.teal, 2.4, true);
+      this.audio.play('boon');
+      this.ui.pushFeed('布防阶段 · 建好塔后点击「开始第 1 波」或按 Enter 迎敌', COLORS.teal);
+      return;
+    }
     this.startWave(1);
+  }
+
+  // 结束塔防首波布防阶段：点击开始按钮、按 Enter 或手柄确认时调用，启动第 1 波出怪。
+  startTowerFirstWave(): boolean {
+    if (!this.isTowerMode() || this.state !== 'playing' || !this.towerFirstWavePending) return false;
+    this.towerFirstWavePending = false;
+    this.startWave(1);
+    return true;
   }
 
   // 是否处于守护核心玩法且核心仍然存活。
@@ -3440,7 +3886,9 @@ export class Game {
     const core = this.core;
     if (this.state !== 'playing' || !core || !core.alive) return;
     if (this.invincible) return;
-    const damage = Math.max(1, Math.round(rawDamage));
+    // 攻城加固令生效期间，核心受到的最终伤害按倍率打折。
+    const guard = this.isSiegeMode() && this.towerOrderGuardT > 0 ? TOWER_ORDER_GUARD_MULT : 1;
+    const damage = Math.max(1, Math.round(rawDamage * guard));
     core.hp = Math.max(0, core.hp - damage);
     this.addShake(8, 0.2);
     this.flashScreen(0.12, 0xff3a2a);
@@ -3490,13 +3938,16 @@ export class Game {
     const power = this.stats.towerPower;
     const core = this.core;
     const maxLevel = Math.max(1, Math.round(tr.maxLevel));
+    // 攻城战鼓令生效期间，所有防御塔开火间隔按倍率缩短。
+    const orderHaste = this.isSiegeMode() && this.towerOrderHasteT > 0 ? TOWER_ORDER_HASTE_MULT : 1;
     for (const tower of this.defTowers) {
       if (!tower.alive) continue;
       const kindDef = getTowerKind(tower.kind);
       if (!kindDef) continue;
       if (tower.level > maxLevel) tower.level = maxLevel;
       tower.cd = Math.max(0, tower.cd - dt);
-      const profile = towerShotProfile(kindDef, tr, tower.level, power);
+      // 塔位特殊加成（高地射程 / 超载伤害）随塔所在建塔点一并计入射击档案。
+      const profile = towerShotProfile(kindDef, tr, tower.level, power, this.towerSpotBonusAt(tower.spot));
       const range = profile.range * rangePct;
       // 组装候选目标：路径怪按 laneProgress 取“最前”，飞行怪按距核心的接近程度折算进度。
       const candidates: TowerTargetCandidate[] = [];
@@ -3538,7 +3989,7 @@ export class Game {
       tower.head.rotation = tower.angle;
       tower.glow.alpha = tower.cd <= 0.25 ? 0.72 : 0.34;
       if (tower.cd > 0) continue;
-      tower.cd = isBossTarget ? profile.interval / hasteOnBoss : profile.interval;
+      tower.cd = isBossTarget ? profile.interval / (hasteOnBoss * orderHaste) : profile.interval / orderHaste;
       const damage = profile.damage * damageBonus;
       const hitPrimary = (amount: number): void => {
         if (targetBoss) this.damageBossByTower(targetBoss, amount);
@@ -3637,6 +4088,8 @@ export class Game {
   // 对路径怪结算防御塔伤害：普通伤害先扣护盾，ignoreShield（毒伤）直扣生命；死亡走 dieEnemy 结算赏金与经验。
   private damageLaneEnemy(enemy: Enemy, amount: number, options: { ignoreShield?: boolean; silent?: boolean } = {}): void {
     if (!enemy.alive || amount <= 0) return;
+    // 再生词缀：防御塔伤害同样重置回复中断计时，与主角命中口径一致。
+    if (this.enemyHasAffix(enemy, 'regen')) enemy.regenHitT = Math.max(0, this.config.rules.eliteCarnival.regenInterruptSec);
     let remain = amount;
     if (!options.ignoreShield && enemy.shield > 0) {
       const absorbed = Math.min(enemy.shield, remain);
@@ -3703,7 +4156,7 @@ export class Game {
     tower.view.alpha = 0.55;
     this.redrawTowerBar(tower);
     const kindDef = getTowerKind(tower.kind);
-    const cost = kindDef ? this.rebuildCostFor(kindDef) : 0;
+    const cost = kindDef ? this.rebuildCostFor(kindDef, this.towerSpotBonusAt(tower.spot)) : 0;
     this.spawnRingFx(tower.x, tower.y, COLORS.crimson, 16, 110, 6, 0.4);
     this.emitBurst(tower.x, tower.y, 22, COLORS.crimson, { speedMin: 60, speedMax: 280, sizeMin: 0.2, sizeMax: 0.5, lifeMin: 0.35, lifeMax: 0.7 });
     this.audio.play('explode');
@@ -3976,6 +4429,11 @@ export class Game {
   // 推进守护核心玩法中的自动防御塔：索敌、按塔种开火、溅射与减速。
   private updateTowers(dt: number): void {
     if (this.isTowerMode()) {
+      // 塔防指挥官号令：冷却与战鼓/加固增益计时随玩法时钟推进。
+      this.towerOrderQCd = Math.max(0, this.towerOrderQCd - dt);
+      this.towerOrderECd = Math.max(0, this.towerOrderECd - dt);
+      this.towerOrderHasteT = Math.max(0, this.towerOrderHasteT - dt);
+      this.towerOrderGuardT = Math.max(0, this.towerOrderGuardT - dt);
       this.updateDefenseTowers(dt);
       return;
     }
@@ -4699,11 +5157,15 @@ export class Game {
         if (dist(p.x, p.y, exit.x, exit.y) <= exit.r) {
           const duration = extractChannelDuration(ex, this.ruleBonus.extractChannelSpeedPct ?? 0);
           this.extractionChannel = startChannel('extract', index, duration);
+          this.extractionAlarmT = 0;
           this.setExtractionHint(`撤离读条 ${duration.toFixed(1)} 秒 · 留在圈内`, 2.4);
           this.ui.pushFeed(
             `开始撤离读条 ${duration.toFixed(1)} 秒 · 受击回退 ${Math.round(clamp(ex.extractInterruptPct, 0, 1) * 100)}%`,
             EXTRACTION_CHANNEL_COLORS.extract,
           );
+          // 撤离警报启动：读条开始即闪光并扩散一圈提示环，让全场注意到倒计时开始。
+          this.flashScreen(0.1, EXTRACTION_CHANNEL_COLORS.extract);
+          this.spawnRingFx(exit.x, exit.y, EXTRACTION_CHANNEL_COLORS.extract, 18, exit.r + 26, 5, 0.5);
           this.audio.play('portal');
           break;
         }
@@ -4740,7 +5202,22 @@ export class Game {
       return;
     }
     const done = tickChannel(channel, dt);
-    this.drawExtractionChannelRing(exit.ring, exit.r - 10, channel.progress / Math.max(0.01, channel.duration), EXTRACTION_CHANNEL_COLORS.extract);
+    const extractColor = EXTRACTION_CHANNEL_COLORS.extract;
+    this.drawExtractionChannelRing(exit.ring, exit.r - 10, channel.progress / Math.max(0.01, channel.duration), extractColor);
+    // 撤离警报：外圈呼吸光环随节拍扩散，越接近完成脉冲越密。
+    const ratio = clamp(channel.progress / Math.max(0.01, channel.duration), 0, 1);
+    const pulse = 0.5 + 0.5 * Math.sin(this.runTime * (8 + ratio * 8));
+    exit.ring
+      .circle(0, 0, exit.r - 10 + 5 + pulse * 6)
+      .stroke({ width: 2.4, color: extractColor, alpha: 0.18 + 0.32 * (1 - pulse) });
+    exit.ring.circle(0, 0, exit.r - 10).stroke({ width: 1.2, color: 0xffffff, alpha: 0.1 + 0.18 * pulse });
+    this.extractionAlarmT -= dt;
+    if (this.extractionAlarmT <= 0) {
+      this.extractionAlarmT = Math.max(0.34, 0.8 - ratio * 0.42);
+      this.spawnRingFx(exit.x, exit.y, extractColor, 6, exit.r + 12, 3, 0.34);
+      this.audio.play('portal');
+      if (ratio >= 0.66) this.flashScreen(0.05, extractColor);
+    }
     if (done) this.finishExtractionRaid(true);
   }
 
@@ -4817,6 +5294,7 @@ export class Game {
       `${reason}打断${label}读条 · 回退 ${(Math.round(rolled * 10) / 10).toFixed(1)} 秒（剩余 ${channelRemaining(channel).toFixed(1)} 秒）`,
       COLORS.crimson,
     );
+    if (channel.kind === 'extract') this.flashScreen(0.14, COLORS.crimson);
   }
 
   // 按 F 切换搜刮读条：读条中再次按下取消；否则寻找附近未搜的搜刮点开始读条。
@@ -5079,7 +5557,7 @@ export class Game {
     const safeCount = this.extractionSafe.length;
     if (success) {
       const settlement = resolveExtractionSettlement(
-        { bag: this.extractionBag, safe: this.extractionSafe, gold: this.player.gold, insured: this.extractionInsured },
+        { bag: this.extractionBag, safe: this.extractionSafe, gold: this.player.gold, insured: this.extractionInsured, elapsed: this.extractionRaidElapsed },
         ex,
         bonus,
         'extracted',
@@ -5089,6 +5567,8 @@ export class Game {
       this.player.gold += settlement.goldReward;
       this.addXp(settlement.xp);
       this.extractionDone += 1;
+      // 悬赏圣遗物：每次成功撤离获得下一枚圣遗物，三次撤离逐步凑齐遗物池。
+      this.grantTemplateRelic();
       this.extractionSettlement = settlement;
       this.extractionSettlementView = this.buildExtractionSettlementView(settlement, safeCount);
       this.extractionBag = [];
@@ -5096,9 +5576,10 @@ export class Game {
       this.extractionInsured = false;
       this.rememberExtractionTargets();
       this.ui.pushFeed(
-        `撤离成功 · 带出 ${settlement.broughtOut.length} 件（估值 ${settlement.broughtValue}）· 金币 +${settlement.goldReward} · 经验 +${settlement.xp}`,
+        `${settlement.earlyBonus > 0 ? '抢先撤离' : '撤离成功'} · 带出 ${settlement.broughtOut.length} 件（估值 ${settlement.broughtValue}）· 金币 +${settlement.goldReward}${settlement.earlyBonus > 0 ? `（含抢先 +${settlement.earlyBonus}）` : ''} · 经验 +${settlement.xp}`,
         EXTRACTION_CHANNEL_COLORS.extract,
       );
+      this.flashScreen(0.2, EXTRACTION_CHANNEL_COLORS.extract);
       this.audio.play('victory');
       if (this.extractionDone >= Math.max(1, ex.raidsToWin)) {
         this.endRun(true);
@@ -5114,7 +5595,7 @@ export class Game {
     }
     // 阵亡 / 超时：保留安全箱、未流失背包与保险返还物品，扣除 20% 金币（亡命徒可减半）。
     const settlement = resolveExtractionSettlement(
-      { bag: this.extractionBag, safe: this.extractionSafe, gold: this.player.gold, insured: this.extractionInsured },
+      { bag: this.extractionBag, safe: this.extractionSafe, gold: this.player.gold, insured: this.extractionInsured, elapsed: this.extractionRaidElapsed },
       ex,
       bonus,
       'dead',
@@ -5147,7 +5628,12 @@ export class Game {
         title: '带出',
         color: EXTRACTION_CHANNEL_COLORS.extract,
         lines: success
-          ? [`${settlement.broughtOut.length} 件 · 估值 ${settlement.broughtValue}`, `金币 +${settlement.goldReward} · 经验 +${settlement.xp}`]
+          ? [
+              `${settlement.broughtOut.length} 件 · 估值 ${settlement.broughtValue}`,
+              settlement.earlyBonus > 0
+                ? `金币 +${settlement.goldReward}（抢先 +${settlement.earlyBonus}）· 经验 +${settlement.xp}`
+                : `金币 +${settlement.goldReward} · 经验 +${settlement.xp}`,
+            ]
           : ['未能撤离 · 0 件', '金币 +0'],
       },
       {
@@ -5166,7 +5652,7 @@ export class Game {
       },
     ];
     const summary = success
-      ? `撤离成功 · 第 ${this.extractionDone} / ${this.config.rules.extraction.raidsToWin} 次 · 带出估值 ${settlement.broughtValue}`
+      ? `${settlement.earlyBonus > 0 ? `抢先撤离（额外金币 +${settlement.earlyBonus}）` : '撤离成功'} · 第 ${this.extractionDone} / ${this.config.rules.extraction.raidsToWin} 次 · 带出估值 ${settlement.broughtValue}`
       : `阵亡 · 第 ${this.extractionRaid} / ${this.config.rules.extraction.raidsToWin} 次突袭 · 流失估值 ${settlement.lostValue}`;
     return { outcome: settlement.outcome, columns, summary };
   }
@@ -5324,12 +5810,18 @@ export class Game {
     const lossValue = Math.round(bagValue * clamp(ex.deathDropPct, 0, 1));
     let sub = '';
     const channel = this.extractionChannel;
+    // 抢先撤离窗口：剩余早鸟时间与额外金币比例，窗口结束后不再提示。
+    const earlyLeft = Math.max(0, Math.max(0, ex.raidSeconds) * EXTRACTION_EARLY_RATIO - this.extractionRaidElapsed);
+    const earlyActive = isEarlyExtractionWindow(ex, this.extractionRaidElapsed);
+    const earlyPct = Math.round(EXTRACTION_EARLY_BONUS_PCT * 100);
     if (channel) {
       const seconds = channelRemaining(channel).toFixed(1);
       sub =
         channel.kind === 'loot'
           ? `搜刮中 ${seconds}s · 受击回退 ${Math.round(clamp(ex.channelInterruptPct, 0, 1) * 100)}%`
-          : `撤离中 ${seconds}s · 留在圈内`;
+          : earlyActive
+            ? `撤离中 ${seconds}s · 留在圈内 · 抢先 +${earlyPct}% 金币`
+            : `撤离中 ${seconds}s · 留在圈内`;
     } else {
       const nearLoot = this.nearestExtractionLootIndex();
       const nearExit = this.extractionExits.find((exit) => dist(this.player.x, this.player.y, exit.x, exit.y) <= exit.r + 60);
@@ -5338,9 +5830,13 @@ export class Game {
         const tierNames = ['普通', '稀有', '传说'];
         sub = `按 F 搜刮 ${tierNames[point.tier]}箱（${lootChannelDuration(point.tier, ex, this.ruleBonus.channelSpeedPct ?? 0).toFixed(2)} 秒）`;
       } else if (nearExit) {
-        sub = `站进撤离圈 ${extractChannelDuration(ex, this.ruleBonus.extractChannelSpeedPct ?? 0).toFixed(1)} 秒可撤离`;
+        sub = earlyActive
+          ? `站进撤离圈 ${extractChannelDuration(ex, this.ruleBonus.extractChannelSpeedPct ?? 0).toFixed(1)} 秒可撤离 · 抢先 +${earlyPct}% 剩 ${formatCountdown(earlyLeft)}`
+          : `站进撤离圈 ${extractChannelDuration(ex, this.ruleBonus.extractChannelSpeedPct ?? 0).toFixed(1)} 秒可撤离`;
       } else if (this.extractionHint) {
         sub = this.extractionHint;
+      } else if (earlyActive) {
+        sub = `抢先撤离窗口 ${formatCountdown(earlyLeft)} · 金币 +${earlyPct}% · 背包 ${this.extractionBag.length}/${bagCap} · 估值 ${bagValue}`;
       } else {
         sub = `背包 ${this.extractionBag.length}/${bagCap} · 估值 ${bagValue} · 阵亡损 ${lossValue}`;
       }
@@ -5368,6 +5864,9 @@ export class Game {
       raidElapsed: Number(this.extractionRaidElapsed.toFixed(2)),
       raidLeft: Number(this.extractionRaidLeft.toFixed(2)),
       raidSeconds: ex.raidSeconds,
+      earlyWindow: isEarlyExtractionWindow(ex, this.extractionRaidElapsed),
+      earlyLeft: Number(Math.max(0, Math.max(0, ex.raidSeconds) * EXTRACTION_EARLY_RATIO - this.extractionRaidElapsed).toFixed(2)),
+      earlyBonusPct: EXTRACTION_EARLY_BONUS_PCT,
       channel: channel
         ? {
             kind: channel.kind,
@@ -5412,6 +5911,7 @@ export class Game {
             kept: this.extractionSettlement.kept.length,
             insuranceReturned: this.extractionSettlement.insuranceReturned.length,
             goldReward: this.extractionSettlement.goldReward,
+            earlyBonus: this.extractionSettlement.earlyBonus,
             goldLost: this.extractionSettlement.goldLost,
             xp: this.extractionSettlement.xp,
           }
@@ -5680,7 +6180,8 @@ export class Game {
 
   // 是否有正在滚动尚未结算的老虎机：结果阶段的离场/下一手操作需等奖励到账，避免丢失筹码或倍率。
   private casinoSpinPending(): boolean {
-    return Boolean(this.gambleSlotSpin && !this.gambleSlotSpin.applied);
+    const currentPending = Boolean(this.gambleSlotSpin && !this.gambleSlotSpin.applied);
+    return currentPending || this.gambleSlotQueue.length > 0;
   }
 
   // 处理赌桌命令：押注档位切换、发牌、要牌 / 停牌 / 翻倍 / 收手，以及结果后的兑现 / 下一手 / 离场 / 结算。
@@ -5750,7 +6251,8 @@ export class Game {
         this.ui.pushFeed(p.gold < table.bet ? '筹码不足以翻倍' : '当前不能翻倍', COLORS.muted);
         return;
       }
-      p.gold -= table.bet;
+      // 教学局为免费演示，翻倍加注不再额外扣除筹码。
+      if (!table.teaching) p.gold -= table.bet;
       gambleDouble(table, this.rng, this.gambleContext());
       this.audio.play('pickup');
       this.finishGambleHand();
@@ -5894,7 +6396,8 @@ export class Game {
     }
     this.gambleLastBonusNote = bonusNote;
     if (table.payout > 0) p.gold += table.payout;
-    this.gambleHands += 1;
+    // 教学局是免费演示，不占用正式赌局的手数预算。
+    if (!table.teaching) this.gambleHands += 1;
     this.gambleNet += table.net;
     if (!table.teaching) {
       this.gambleLossStreak = nextGambleLossStreak(this.gambleLossStreak, table.outcome);
@@ -5914,6 +6417,8 @@ export class Game {
     if (!table.teaching && isWin) {
       this.gambleWins += 1;
       if (shouldTriggerCasinoSlot(this.gambleWins, rules)) this.triggerGambleSlot();
+      // 赌坊圣遗物：每累计 2 场胜局随老虎机一并获得下一枚圣遗物，强化后续牌局。
+      if (this.gambleWins % 2 === 0) this.grantTemplateRelic();
     }
     this.showGambleTable();
   }
@@ -6316,6 +6821,8 @@ export class Game {
     if (!changed) return;
     this.syncRuleBonus();
     run.bonus = pickDeckBonus(this.ruleBonus);
+    // 黄金神像的战斗金币加成（battleGoldPct）不属于通用规则键，按牌组遗物层数单独汇总。
+    run.bonus.battleGoldPct = collectDeckBonus(run.relics).battleGoldPct;
     if (run.battle) run.battle.bonus = { ...run.bonus };
   }
 
@@ -6473,7 +6980,7 @@ export class Game {
         this.chooseDeckReward(digit - 1);
         return true;
       }
-      if (code === 'KeyS' || code === 'Escape') {
+      if (code === 'KeyS') {
         this.skipDeckReward();
         return true;
       }
@@ -6780,6 +7287,7 @@ export class Game {
         const preview = deckIntentPreview(enemy, battle);
         return {
           uid: enemy.uid,
+          defId: enemy.defId,
           name,
           glyph: Array.from(name)[0] ?? '敌',
           hp: enemy.hp,
@@ -6791,6 +7299,12 @@ export class Game {
           burn: enemy.burn,
           intentLabel: preview.label,
           intentKind: preview.kind,
+          intentDamage: preview.damage ?? 0,
+          intentHits: preview.hits ?? preview.times ?? 1,
+          intentValue: preview.value ?? 0,
+          intentLethal:
+            (preview.kind === 'attack' || preview.kind === 'attackMulti') &&
+            Math.max(0, preview.damage ?? 0) * Math.max(1, preview.times ?? preview.hits ?? 1) >= battle.playerHp + Math.max(0, battle.block),
           isBoss: enemy.isBoss,
           isElite: enemy.isElite,
           phase: enemy.phase,
@@ -6833,6 +7347,8 @@ export class Game {
       const reward = run.reward;
       const sourceLabel = reward.source === 'boss' ? '首领战胜利' : reward.source === 'elite' ? '精英战胜利' : '战斗胜利';
       const relicDef = reward.relicId ? getDeckRelic(reward.relicId) : undefined;
+      const extraRelicDef = reward.extraRelicId ? getDeckRelic(reward.extraRelicId) : undefined;
+      const toRewardRelic = (def: typeof relicDef) => (def ? { name: def.name, glyph: def.glyph, color: def.color, desc: def.desc, stacks: run.relics[def.id] ?? 1 } : undefined);
       return {
         ...base,
         ...idle,
@@ -6844,9 +7360,8 @@ export class Game {
           sourceLabel,
           goldGained: reward.goldGained,
           skipGold: reward.skipGold,
-          relic: relicDef
-            ? { name: relicDef.name, glyph: relicDef.glyph, color: relicDef.color, desc: relicDef.desc, stacks: run.relics[relicDef.id] ?? 1 }
-            : undefined,
+          relic: toRewardRelic(relicDef),
+          extraRelic: toRewardRelic(extraRelicDef),
           choices: reward.choices.map((cardId, index) => this.buildDeckCardView({ uid: `reward:${index}`, cardId, upgraded: false })),
           focusIndex: clamp(this.deckPadIndex, 0, Math.max(0, reward.choices.length)),
         },
@@ -7145,6 +7660,8 @@ export class Game {
   // 击杀敌人时累加连杀层数；跨过 5/10/15 层档位时播报并触发档位奖励（金币雨、刷新闪避、余烬风暴）。
   private onKillRushKill(kind: 'normal' | 'elite' | 'boss', x: number, y: number): void {
     if (!this.isKillRushActive()) return;
+    // 千军割草：击杀同时为无双槽充能（无双乱舞期间则延长爆发时间）。
+    this.onMusouKill(kind);
     const rules = this.config.rules;
     const bonusSec = Math.max(0, this.ruleBonus.killRushDecayBonus ?? 0);
     const before = killRushTier(this.killRushState.stacks, rules);
@@ -7202,6 +7719,99 @@ export class Game {
     this.applyPlayerAreaDamage(this.player.x, this.player.y, radius, rules.killRush.tier15StormPct, { skill: true });
     this.ui.pushFeed('余烬风暴 · 环形爆发', COLORS.ember);
     this.audio.play('skillQ');
+  }
+
+  // 判断无双乱舞是否进行中（千军割草专属：满槽后按 Q 触发的无敌旋斩爆发）。
+  private isMusouActive(): boolean {
+    return this.isKillRushActive() && this.musouT > 0;
+  }
+
+  // 判断无双槽是否已满且可释放。
+  private isMusouReady(): boolean {
+    return this.isKillRushActive() && this.musouT <= 0 && this.musouCharge >= MUSOU_MAX_CHARGE;
+  }
+
+  // 击杀为无双槽充能：普通 +2、精英 +6、首领 +20；无双乱舞期间击杀改为延长持续时间，满槽时提示按 Q 释放。
+  private onMusouKill(kind: 'normal' | 'elite' | 'boss'): void {
+    if (!this.isKillRushActive()) return;
+    if (this.musouT > 0) {
+      this.musouT = Math.min(MUSOU_MAX_DURATION, this.musouT + MUSOU_KILL_EXTEND);
+      return;
+    }
+    const before = this.musouCharge;
+    const gain = kind === 'boss' ? 20 : kind === 'elite' ? 6 : 2;
+    this.musouCharge = Math.min(MUSOU_MAX_CHARGE, this.musouCharge + gain);
+    if (before < MUSOU_MAX_CHARGE && this.musouCharge >= MUSOU_MAX_CHARGE) {
+      this.ui.showAnnounce('无双就绪', '按 Q 释放无双乱舞 · 无敌旋斩清场', COLORS.goldBright, 1.5, false);
+      this.ui.pushFeed('无双槽已满 · 按 Q 释放无双乱舞', COLORS.goldBright);
+      this.addFloatText(this.player.x, this.player.y - 62, '无双就绪 Q', 'heal');
+      this.spawnRingFx(this.player.x, this.player.y, COLORS.goldBright, 14, 150, 6, 0.45);
+      this.audio.play('boon');
+    }
+  }
+
+  // 释放无双乱舞：清空无双槽，获得 4 秒无敌与移速加成，期间每 0.18 秒向四周旋斩并吸附附近敌人。
+  private startMusou(): void {
+    const p = this.player;
+    this.musouCharge = 0;
+    this.musouT = MUSOU_DURATION;
+    this.musouTickT = 0;
+    p.invuln = Math.max(p.invuln, MUSOU_DURATION + 0.2);
+    this.refreshStats();
+    this.audio.play('skillQ');
+    this.addShake(14, 0.3);
+    this.flashScreen(0.16, COLORS.goldBright);
+    this.ui.showAnnounce('无双乱舞', '无敌 4 秒 · 旋斩吸附 · 击杀延长', COLORS.goldBright, 1.5, true);
+    this.ui.pushFeed('无双乱舞 · 击杀延长持续时间', COLORS.goldBright);
+    this.addFloatText(p.x, p.y - 56, '无双乱舞', 'heal');
+    this.spawnRingFx(p.x, p.y, COLORS.goldBright, 24, MUSOU_RADIUS + 40, 10, 0.5);
+    this.spawnSlashFx(p.x, p.y, 0, MUSOU_RADIUS + 30, TAU, COLORS.goldBright, 1, true, true);
+  }
+
+  // 无双乱舞逐帧推进：维持无敌、吸附 200px 内敌人、周期 360° 旋斩；时间耗尽后以余烬风暴收尾。
+  private updateMusou(dt: number): void {
+    if (!this.isKillRushActive()) {
+      this.musouT = 0;
+      return;
+    }
+    if (this.musouT <= 0) return;
+    const p = this.player;
+    this.musouT = Math.max(0, this.musouT - dt);
+    p.invuln = Math.max(p.invuln, 0.14);
+    // 吸附：把 200px 内的怪物缓慢拉向主角，避免旋斩期间目标被击退出范围。
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      const dx = p.x - enemy.x;
+      const dy = p.y - enemy.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= 36 || d > MUSOU_PULL_RADIUS) continue;
+      const step = Math.min(d - 36, MUSOU_PULL_SPEED * dt);
+      enemy.x += (dx / d) * step;
+      enemy.y += (dy / d) * step;
+    }
+    this.musouTickT -= dt;
+    if (this.musouTickT <= 0) {
+      this.musouTickT = MUSOU_ATTACK_INTERVAL;
+      const angle = this.rng.range(0, TAU);
+      this.spawnSlashFx(p.x, p.y, angle, MUSOU_RADIUS, TAU, COLORS.goldBright, 1, false, true);
+      this.spawnSlashFx(p.x, p.y, angle + Math.PI, MUSOU_RADIUS - 22, TAU, COLORS.ember, -1, false, true);
+      this.applyPlayerAreaDamage(p.x, p.y, MUSOU_RADIUS, MUSOU_DAMAGE_MULT, { skill: true });
+      this.emitSparks(p.x, p.y, 6, COLORS.goldBright, 320);
+    }
+    if (this.musouT <= 0 && this.state === 'playing') this.finishMusou();
+  }
+
+  // 无双乱舞收尾：260px 余烬风暴造成范围伤害并清空敌方弹幕，随后恢复常规属性。
+  private finishMusou(): void {
+    const p = this.player;
+    this.spawnRingFx(p.x, p.y, COLORS.goldBright, 30, MUSOU_FINISH_RADIUS, 12, 0.5);
+    this.spawnSlashFx(p.x, p.y, p.aim, MUSOU_FINISH_RADIUS, TAU, COLORS.ember, 1, true, true);
+    this.applyPlayerAreaDamage(p.x, p.y, MUSOU_FINISH_RADIUS, MUSOU_FINISH_MULT, { skill: true });
+    this.clearEnemyBullets();
+    this.addShake(12, 0.26);
+    this.flashScreen(0.14, 0xfff3cf);
+    this.audio.play('skillE');
+    this.refreshStats();
   }
 
   // 主角受伤时重置疾风连杀的衰减宽限计时。
@@ -7624,13 +8234,27 @@ export class Game {
         this.ui.pushFeed(`弹幕阶段开始 · 每轮前 ${Math.min(st.barrageWarnSeconds, st.barrageInterval)} 秒预警`, COLORS.violet);
       } else if (event.type === 'barrage-warn') {
         this.flashScreen(0.08, COLORS.violet);
-        this.spawnRingFx(this.player.x, this.player.y, COLORS.violet, 90, 130, 4, Math.max(0.1, Math.min(st.barrageWarnSeconds, st.barrageInterval)));
+        // 两阶段预警：先锁定本轮齐射角度并描出收拢弹环，再用青金色弧段标出安全缺口方向供玩家提前走位。
+        const angles = survivalBarrageAngles(this.rng, st.barrageCount, st.barrageGapDeg);
+        this.survivalPendingBarrage = angles;
+        const warnDur = Math.max(0.1, Math.min(st.barrageWarnSeconds, st.barrageInterval));
+        this.spawnRingFx(this.player.x, this.player.y, COLORS.violet, 300, 336, 5, warnDur);
+        this.spawnRingFx(this.player.x, this.player.y, COLORS.violet, 90, 130, 4, warnDur);
+        const gapCenter = this.pendingBarrageGapCenter(angles);
+        if (gapCenter !== null) {
+          this.spawnSlashFx(this.player.x, this.player.y, gapCenter, 330, Math.max(0.3, (st.barrageGapDeg * Math.PI) / 180), COLORS.teal, 1, false, true);
+        }
       } else if (event.type === 'barrage-volley') {
         this.fireTimelineBarrage();
       } else if (event.type === 'finale-start') {
         this.ui.showAnnounce('终幕倒计时', `坚持最后 ${event.seconds} 秒！`, COLORS.crimson, 1.8, true);
         this.audio.play('wave');
       } else if (event.type === 'clear') {
+        // 黎明清场演出：以主角为中心扩散晨光并白闪，清空子弹后结算胜利。
+        this.spawnRingFx(this.player.x, this.player.y, COLORS.goldBright, 30, 720, 16, 0.7);
+        this.spawnRingFx(this.player.x, this.player.y, COLORS.teal, 20, 460, 8, 0.55);
+        this.flashScreen(0.32, 0xfff3cf);
+        this.audio.play('boon');
         this.clearEnemyBullets();
         this.waveActive = false;
         this.endRun(true);
@@ -7740,27 +8364,67 @@ export class Game {
   private fireTimelineBarrage(): void {
     const st = this.config.rules.survivalTimeline;
     this.survivalRangedPauseT = Math.max(0, st.barrageStopRangedSpawn);
-    const angles = survivalBarrageAngles(this.rng, st.barrageCount, st.barrageGapDeg);
+    const angles = this.survivalPendingBarrage ?? survivalBarrageAngles(this.rng, st.barrageCount, st.barrageGapDeg);
+    this.survivalPendingBarrage = null;
     const px = this.player.x;
     const py = this.player.y;
-    this.spawnRingFx(px, py, COLORS.violet, 60, 150, 5, 0.35);
+    // 收拢式环形弹幕：在主角外圈 330 像素成环生成，沿缺口外的方向向内收拢；站在原点会被命中，
+    // 必须提前走位进入缺口扇形或冲出弹环。
+    const ringRadius = 330;
+    this.spawnRingFx(px, py, COLORS.violet, ringRadius - 18, ringRadius + 6, 6, 0.3);
     const enemyBullets = this.bullets.filter((bullet) => bullet.source === 'enemy').length;
     let budget = Math.max(0, st.barrageBulletCap - enemyBullets);
     for (const angle of angles) {
       if (budget <= 0) break;
-      const ox = px + Math.cos(angle) * 70;
-      const oy = py + Math.sin(angle) * 70;
+      const ox = px + Math.cos(angle) * ringRadius;
+      const oy = py + Math.sin(angle) * ringRadius;
       // 弹幕专家：按 barrageDamageTakenPct 调整时间轴环形弹幕伤害。
       const barrageDamage = Math.max(1, Math.round(st.barrageBulletDamage * this.barrageDamageMult()));
-      this.fireEnemyBullet(ox, oy, angle, st.barrageBulletSpeed, barrageDamage, 'orb', COLORS.violet, 9, { barrage: true });
+      this.fireEnemyBullet(ox, oy, angle + Math.PI, st.barrageBulletSpeed, barrageDamage, 'orb', COLORS.violet, 9, { barrage: true });
       budget -= 1;
     }
     this.audio.play('portal');
   }
 
+  // 计算环形弹幕最大空档的中心角度（即安全缺口方向），供预警弧段提示玩家提前走位。
+  private pendingBarrageGapCenter(angles: number[]): number | null {
+    if (angles.length === 0) return null;
+    const sorted = [...angles].sort((a, b) => a - b);
+    let bestGap = -1;
+    let bestCenter = 0;
+    for (let index = 0; index < sorted.length; index += 1) {
+      const current = sorted[index];
+      const next = index + 1 < sorted.length ? sorted[index + 1] : sorted[0] + TAU;
+      const gap = next - current;
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestCenter = current + gap / 2;
+      }
+    }
+    return bestCenter;
+  }
+
   // 判断灵火推车是否生效（escort 模式 + escortPush 规则组开启）。
   private isEscortPushActive(): boolean {
     return this.config.rules.mode === 'escort' && isRuleGroupActive(this.config.rules, 'escortPush');
+  }
+
+  // 添薪：护送灵火附近击杀敌人累积薪火，满层直接推进灵火进度并停在检查点/首领门前，鼓励贴火清怪。
+  private onEscortKindleKill(x: number, y: number, elite: boolean): void {
+    if (!this.isEscortPushActive() || !this.escortPush || !this.flame) return;
+    const state = this.escortPush;
+    if (state.finished || state.pauseT > 0) return;
+    if (dist(x, y, this.flame.x, this.flame.y) > ESCORT_KINDLE_RADIUS) return;
+    this.escortKindleKills += elite ? 2 : 1;
+    if (this.escortKindleKills < ESCORT_KINDLE_NEED) return;
+    this.escortKindleKills = 0;
+    const pushed = escortKindlePush(state, this.config.rules.escortPush);
+    if (pushed <= 0) return;
+    const gained = Math.round(pushed * 1000) / 10;
+    this.flame.progress = state.progress;
+    this.spawnRingFx(this.flame.x, this.flame.y, 0xffb35c, 14, 140, 6, 0.42);
+    this.addFloatText(this.flame.x, this.flame.y - 60, `添薪 +${gained}%`, 'info');
+    this.audio.play('pickup');
   }
 
   // 灵火推车版护送主循环：推车/阻挡/回滚/检查点/首领守门/加时与胜负。
@@ -7812,6 +8476,7 @@ export class Game {
         for (let index = 0; index < event.elites; index += 1) this.openPortal(pool[index % pool.length], true);
         this.audio.play('boon');
         this.spawnRingFx(flame.x, flame.y, COLORS.teal, 30, 200, 8, 0.5);
+        this.redrawEscortRoute();
       } else if (event.type === 'boss') {
         this.spawnBoss(ep.bossKind as BossKind, { hpScale: ep.bossHpScale });
       } else if (event.type === 'overtime') {
@@ -8069,6 +8734,60 @@ export class Game {
     }
   }
 
+  // 创建双王令牌场地标记（仅一次）：外层菱形令牌 + 「令」字，添加到 fxLayer 悬停在持令牌首领头顶。
+  private ensureTwinTokenMarker(): void {
+    if (this.twinTokenMarker) return;
+    const container = new Container();
+    const g = new Graphics();
+    const label = makeText('令', { size: 14, font: 'display', weight: 'bold', color: COLORS.goldBright, anchor: 0.5 });
+    container.addChild(g, label);
+    this.fxLayer.addChild(container);
+    this.twinTokenMarker = container;
+    this.twinTokenMarkerG = g;
+    this.twinTokenMarkerLabel = label;
+  }
+
+  // 每帧刷新双王令牌标记：跟随持令牌首领，倒计时弧随剩余时间缩短，预警阶段转红并加速旋转。
+  private updateTwinTokenMarker(dt: number): void {
+    const twinActive = this.isTwinBossActive() && !this.isTowerMode() && this.twinPartner !== null && this.boss !== null;
+    const holder = twinActive ? (this.twinToken.holder === 0 ? this.boss : this.twinPartner) : null;
+    if (!twinActive || !holder || holder.hp <= 0) {
+      if (this.twinTokenMarker) this.twinTokenMarker.visible = false;
+      return;
+    }
+    this.ensureTwinTokenMarker();
+    const container = this.twinTokenMarker;
+    const g = this.twinTokenMarkerG;
+    const label = this.twinTokenMarkerLabel;
+    if (!container || !g || !label) return;
+    const tb = this.config.rules.twinBoss;
+    const ratio = clamp(this.twinToken.timer / Math.max(0.5, tb.tokenInterval), 0, 1);
+    const warned = this.twinToken.warned;
+    const bob = Math.sin(this.elapsed * 4.4) * 4;
+    container.visible = true;
+    container.position.set(holder.x, holder.y - holder.r - 48 + bob);
+    const pulse = 1 + (warned ? 0.12 * Math.abs(Math.sin(this.elapsed * 12)) : 0.04 * Math.sin(this.elapsed * 5));
+    container.scale.set(pulse);
+    const color = warned ? 0xff7a5c : COLORS.goldBright;
+    g.clear();
+    // 底层光晕与轮换倒计时弧：弧长随令牌剩余时间收缩，预警时闪烁。
+    g.circle(0, 0, 25).fill({ color, alpha: warned ? 0.16 + 0.08 * Math.abs(Math.sin(this.elapsed * 12)) : 0.1 });
+    g.circle(0, 0, 20).stroke({ width: 2, color: 0x0a0c14, alpha: 0.55 });
+    g.arc(0, 0, 20, -Math.PI / 2, -Math.PI / 2 + TAU * ratio).stroke({ width: 3.4, color, alpha: 0.95, cap: 'round' });
+    // 旋转刻度（四枚小三角）：随令牌缓转，预警时加速。
+    for (let k = 0; k < 4; k += 1) {
+      const ang = this.elapsed * (warned ? 4.2 : 1.5) + (k * TAU) / 4;
+      const cx = Math.cos(ang) * 29;
+      const cy = Math.sin(ang) * 29;
+      g.circle(cx, cy, 2.6).fill({ color, alpha: warned ? 0.95 : 0.7 });
+    }
+    // 令牌本体：菱形牌面 + 内框。
+    g.poly([0, -14, 12, 0, 0, 14, -12, 0]).fill({ color: 0x2a1f0a, alpha: 0.94 }).stroke({ width: 2.2, color, alpha: 0.95 });
+    g.poly([0, -8, 7, 0, 0, 8, -7, 0]).stroke({ width: 1.2, color: 0xfff3cf, alpha: 0.5 });
+    const fill = hexColorText(color);
+    if (label.style.fill !== fill) label.style.fill = fill;
+  }
+
   // 首领更新总入口：单王沿用原逻辑并叠加连战阶段 2 攻速/移速；双王同场按令牌轮换决定谁出主招，并处理狂暴继承与连战转场。
   private updateBosses(dt: number): void {
     const rules = this.config.rules;
@@ -8097,6 +8816,7 @@ export class Game {
       const boss = entry.boss;
       if (boss !== this.boss && boss !== this.twinPartner) continue;
       if (boss.hp <= 0) continue;
+      if (boss.exposeT && boss.exposeT > 0) boss.exposeT = Math.max(0, boss.exposeT - dt);
       const holder = !twinActive || towerTwin || this.twinToken.holder === (entry.partner ? 1 : 0);
       if (holder) {
         const prevScale = this.bossDmgScaleOverride;
@@ -8178,6 +8898,7 @@ export class Game {
         if (next) this.spawnBoss(next);
       }
     }
+    this.updateTwinTokenMarker(dt);
   }
 
   // 非持令牌首领的待机走位：绕到玩家侧方保持距离并避开另一位首领，不发动主招；伙伴按前摇周期发射干扰弹。
@@ -8327,11 +9048,30 @@ export class Game {
       const stacks = Math.max(0, Math.round(this.killRushState.stacks));
       const tier = killRushTier(stacks, rules);
       const decay = stacks > 0 ? ` · 断连 ${Math.max(0, this.killRushState.decayT).toFixed(1)}s` : '';
+      const musouActive = this.musouT > 0;
+      const musouReady = this.isMusouReady();
       return {
         label: '疾风连杀',
         value: `${stacks} / ${max} 层 · ${killRushTierName(tier)}${decay}`,
         ratio: clamp(stacks / max, 0, 1),
         color: COLORS.goldBright,
+        extraLabel: '无双槽',
+        extraValue: musouActive
+          ? `无双乱舞 ${this.musouT.toFixed(1)}s`
+          : musouReady
+            ? `${MUSOU_MAX_CHARGE} / ${MUSOU_MAX_CHARGE} · 按 Q 释放无双乱舞`
+            : `${Math.round(this.musouCharge)} / ${MUSOU_MAX_CHARGE}`,
+        extraRatio: clamp(musouActive ? this.musouT / MUSOU_MAX_DURATION : this.musouCharge / MUSOU_MAX_CHARGE, 0, 1),
+        extraColor: musouActive ? 0xfff3cf : musouReady ? COLORS.crimson : COLORS.emberBright,
+      };
+    }
+    if (this.isSurvivalTimelineActive()) {
+      const ready = this.grazeCharge >= SURVIVAL_GRAZE_MAX;
+      return {
+        label: '破晓充能',
+        value: ready ? '破晓就绪 · 下次闪避觉醒' : `${this.grazeCharge} / ${SURVIVAL_GRAZE_MAX} 擦弹 · 贴近敌弹充能`,
+        ratio: clamp(this.grazeCharge / SURVIVAL_GRAZE_MAX, 0, 1),
+        color: ready ? COLORS.goldBright : COLORS.ice,
       };
     }
     if (this.isExtractionMode()) {
@@ -8342,6 +9082,19 @@ export class Game {
         value: `包 ${this.extractionBag.length}/${bagCap} · 箱 ${this.extractionSafe.length}/${safeCap} · 估值 ${extractionBagValue(this.extractionBag)}`,
         ratio: clamp(this.extractionBag.length / bagCap, 0, 1),
         color: COLORS.goldBright,
+      };
+    }
+    if (rules.mode === 'capture' && this.zones.length > 0) {
+      const captured = this.zones.filter((zone) => zone.captured).length;
+      const avg =
+        this.zones.reduce((sum, zone) => sum + (zone.captured ? 1 : clamp(zone.progress / Math.max(0.01, rules.captureSeconds), 0, 1)), 0) /
+        this.zones.length;
+      const doubleOn = this.isCaptureScoreActive() && Boolean(this.captureState?.doubleActive);
+      return {
+        label: '据点进度',
+        value: `${captured} / ${this.zones.length} 已占 · 平均 ${Math.round(avg * 100)}%${doubleOn ? ' · 双阵加成' : ''}`,
+        ratio: clamp(avg, 0, 1),
+        color: doubleOn ? COLORS.goldBright : captured > 0 ? COLORS.teal : 0xb48cff,
       };
     }
     if (rules.mode === 'escort' && this.flame) {
@@ -8452,7 +9205,7 @@ export class Game {
         const timeText = ep.timeLeft > 0 ? `剩余 ${formatCountdown(ep.timeLeft)}` : ep.overtimeBudget > 0 ? `加时 ${formatCountdown(ep.overtimeBudget)}` : '超时';
         return {
           objectiveTitle: `护送灵火 · 检查点 ${ep.checkpointsHit} / ${epRules.checkpoints}`,
-          objectiveSub: `进度 ${Math.round(ep.progress * 100)}% · ${timeText} · ${stateText}`,
+          objectiveSub: `进度 ${Math.round(ep.progress * 100)}% · ${timeText} · ${stateText} · 贴火击杀添薪 ${this.escortKindleKills}/${ESCORT_KINDLE_NEED}（+${Math.round(ESCORT_KINDLE_PROGRESS * 1000) / 10}%）`,
           objectiveCompact: `推车 ${Math.round(ep.progress * 100)}% · ${stateText} · ${timeText}`,
           objectiveRatio: clamp(ep.progress, 0, 1),
           objectiveColor: ep.contested || ratio <= 0.35 ? COLORS.crimson : COLORS.teal,
@@ -9086,7 +9839,7 @@ export class Game {
     this.keysDown.clear();
     this.resetTouchInputs(true);
     // 窗口失焦时自动暂停战斗，避免后台继续受伤或推进波次。
-    if (this.state === 'playing') this.openPause();
+    if (this.state === 'playing' || this.state === 'deck') this.openPause();
   };
 
   // 页面隐藏（切到后台标签或最小化）时自动暂停战斗。
@@ -9094,7 +9847,7 @@ export class Game {
     if (!document.hidden) return;
     this.keysDown.clear();
     this.resetTouchInputs(true);
-    if (this.state === 'playing') this.openPause();
+    if (this.state === 'playing' || this.state === 'deck') this.openPause();
   };
 
   // 收到手柄连接事件后立即重新轮询，避免等待降频检测间隔。
@@ -9105,12 +9858,12 @@ export class Game {
   // 打开悬浮操控面板时自动暂停战斗，避免调整设置期间继续受伤。
   private onControlDock = (event: Event): void => {
     const detail = (event as CustomEvent<{ open?: boolean }>).detail;
-    if (detail?.open && this.state === 'playing') this.openPause();
+    if (detail?.open && (this.state === 'playing' || this.state === 'deck')) this.openPause();
   };
 
   // 打开导出页操作说明时同步暂停战斗，避免阅读期间挑战倒计时与敌人在面板遮挡下继续推进。
   private onGuideOpen = (): void => {
-    if (this.state === 'playing') this.openPause();
+    if (this.state === 'playing' || this.state === 'deck') this.openPause();
   };
 
   // 键盘按键按下：处理各状态下的快捷键与技能释放。
@@ -9199,7 +9952,13 @@ export class Game {
       return;
     }
     if (this.state === 'deck') {
-      // 牌组界面：全部按键交给牌组处理（出牌 / 换目标 / 结束回合 / 奖励选牌 / 营地休息或升级），并阻止页面滚动。
+      // 牌组界面：暂停键统一打开暂停菜单，其余按键交给牌组处理（出牌 / 换目标 / 结束回合 / 奖励选牌 / 营地休息或升级）。
+      const prefs = this.controlPrefs;
+      if (matchesActionKey(code, 'pause', prefs)) {
+        event.preventDefault();
+        this.openPause();
+        return;
+      }
       const handled = this.handleDeckKey(code);
       if (handled || code === 'Tab' || code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code.startsWith('Arrow')) event.preventDefault();
       return;
@@ -9363,6 +10122,7 @@ export class Game {
     this.towerSelectedTower = -1;
     this.towerFirstArrow = false;
     this.towerSellUndo = null;
+    this.towerFirstWavePending = false;
     this.obstacles = [];
     this.nextObstacleId = 1;
     this.survivalLeft = 0;
@@ -9398,6 +10158,13 @@ export class Game {
     this.bossQueue = [];
     this.mirageClones = [];
     this.flame = null;
+    this.escortKindleKills = 0;
+    this.escortRouteLayer = null;
+    this.escortRouteG = null;
+    this.escortRouteLabels = [];
+    this.twinTokenMarker = null;
+    this.twinTokenMarkerG = null;
+    this.twinTokenMarkerLabel = null;
     this.zones = [];
     this.fireTrails = [];
     this.pendingPulses = [];
@@ -9508,6 +10275,8 @@ export class Game {
     this.equipped = { weapon: generateStarterWeapon() };
     this.bag = [];
     this.boons = {};
+    // 圣遗物模板开局携带圣遗物，写入恩赐表后由 ruleBonus 统一结算。
+    this.grantStartingRelic();
     this.stats = computeStats(1, this.equipped, this.boons, this.config, this.activeResonanceBoons());
     this.applyRunModifierStats();
     this.resetFeedbackState();
@@ -9847,7 +10616,8 @@ export class Game {
 
   // 暂停当前战斗并显示暂停面板。
   openPause(): void {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' && this.state !== 'deck') return;
+    this.pauseReturnState = this.state;
     this.state = 'paused';
     this.attackHeld = false;
     this.audio.play('click');
@@ -9857,10 +10627,14 @@ export class Game {
   // 从暂停状态恢复战斗。
   resumeGame(): void {
     if (this.state !== 'paused') return;
-    this.state = 'playing';
+    const target = this.pauseReturnState;
+    this.pauseReturnState = 'playing';
+    this.state = target;
     this.attackHeld = false;
     this.audio.play('click');
     this.ui.hidePause();
+    // 从暂停返回牌组界面时重建面板，确保暂停期间的外部状态变化得到刷新。
+    if (target === 'deck') this.refreshDeckView();
   }
 
   // 界面展示用时：挑战模式通关后冻结在清空瞬间，与播报、结算界面和最快通关纪录保持一致。
@@ -10121,6 +10895,14 @@ export class Game {
     this.ui.updateInventory(this.buildInventoryView());
   }
 
+  // 拖拽穿戴入口：按背包索引选中对应装备后复用 equipSelected 的互换、属性刷新与音效流程。
+  private equipBagIndex(index: number): void {
+    if (this.state !== 'inventory' || index < 0 || index >= this.bag.length) return;
+    this.inventorySelected = index;
+    this.inventoryPage = Math.floor(index / ITEMS_PER_PAGE);
+    this.equipSelected();
+  }
+
   // 将背包中选中的装备与当前装备互换。
   private equipSelected(): void {
     if (this.state !== 'inventory') return;
@@ -10245,12 +11027,48 @@ export class Game {
     this.checkAchievements();
   }
 
+  // 开局圣遗物：按模板配置把开局圣遗物写入恩赐表（牌组模式在 beginDeckRun 中自行写入初始遗物）。
+  private grantStartingRelic(): void {
+    const relic = getTemplateStartingRelic(this.config.meta.templateId);
+    if (!relic) return;
+    const boon = this.config.boons.find((item) => item.id === relic.id.toLowerCase());
+    if (!boon) return;
+    this.boons[boon.id] = Math.max(1, this.boons[boon.id] ?? 0);
+  }
+
+  // 局内获得圣遗物：从模板遗物池按顺序取下一枚未满层的圣遗物写入恩赐表并播报，全部满层时返回 undefined。
+  private grantTemplateRelic(): BoonDef | undefined {
+    const config = getTemplateRelics(this.config.meta.templateId);
+    if (!config) return undefined;
+    let picked: BoonDef | undefined;
+    for (const relic of config.pool) {
+      const boon = this.config.boons.find((item) => item.id === relic.id.toLowerCase());
+      if (!boon) continue;
+      if ((this.boons[boon.id] ?? 0) < Math.max(1, boon.maxStacks)) {
+        picked = boon;
+        break;
+      }
+    }
+    if (!picked) return undefined;
+    this.boons[picked.id] = (this.boons[picked.id] ?? 0) + 1;
+    this.refreshStats();
+    this.ui.pushFeed(`获得圣遗物 · ${picked.name} ×${this.boons[picked.id]}（${picked.desc}）`, picked.color);
+    this.ui.showAnnounce(`获得圣遗物 · ${picked.name}`, picked.desc, picked.color, 1.7, false);
+    this.addFloatText(this.player.x, this.player.y - 54, `圣遗物 ${picked.name}`, 'heal');
+    this.audio.play('boon');
+    return picked;
+  }
+
   // 汇总规则类恩赐加成与自动激活的共鸣恩赐；新激活的共鸣恩赐推送消息提示。
   private syncRuleBonus(): void {
-    // 牌组模式下把 6 枚专属遗物并入规则恩赐表，使遗物与规则恩赐共用同一套 ruleBonus 结算。
+    // 牌组模式下把 10 枚专属圣遗物并入规则恩赐表，使遗物与规则恩赐共用同一套 ruleBonus 结算。
     const resonancePool = this.activeResonanceBoons();
     const allBoons = [...this.config.boons, ...resonancePool, ...(this.isDeckMode() ? DECK_RELICS : [])];
     this.ruleBonus = computeRuleBonus(allBoons, this.boons);
+    // 综合幸运（luck）同步折算为掉落幸运：非牌组玩法沿用既有 lootLuck 判定装备掉落稀有度。
+    if ((this.ruleBonus.luck ?? 0) > 0) {
+      this.ruleBonus.lootLuck = Math.round(((this.ruleBonus.lootLuck ?? 0) + (this.ruleBonus.luck ?? 0)) * 1e6) / 1e6;
+    }
     const resonance = resonancePool.filter((boon) => {
       if ((this.boons[boon.id] ?? 0) > 0) return true;
       const [first, second] = boon.requires ?? [];
@@ -10369,6 +11187,8 @@ export class Game {
       const passedCycles = Math.max(0, Math.round(this.endlessState.cycle) - 1);
       if (passedCycles > 0) moveAdd += passedCycles * Math.max(0, this.ruleBonus.endlessMovePerCyclePct ?? 0);
     }
+    // 千军割草：无双乱舞期间移动速度提升。
+    if (this.musouT > 0) moveAdd += MUSOU_SPEED_ADD;
     // 生存时间轴：补给增益期间提升攻击力与攻速。
     if (this.survivalBuffT > 0) {
       atk *= 1 + this.survivalBuffPct;
@@ -10714,6 +11534,7 @@ export class Game {
           color: boon.color,
           stacks: this.boons[boon.id],
           desc: boon.desc,
+          relic: boon.relic === true,
         }));
     }
     const boonChips = this.boonChipCache;
@@ -10723,6 +11544,7 @@ export class Game {
       previewPacing !== null &&
       previewPacing.previewEnabled &&
       !this.waveActive &&
+      !this.towerFirstWavePending &&
       this.state === 'playing' &&
       (this.config.rules.mode === 'endless' || this.wave < this.totalWaves());
     const nextWaveAvailable = this.config.rules.mode === 'endless' || this.wave < this.totalWaves();
@@ -10730,14 +11552,17 @@ export class Game {
     const siegePreview = this.isSiegeMode() && this.config.rules.siege.previewEnabled;
     const previewWaveCapOk = !this.isSiegeMode() || this.wave + 1 <= Math.max(1, Math.round(this.config.rules.siege.waves));
     const pacingPreview = canPreviewNext && previewPacing && previewWaveCapOk ? wavePreviewText(this.wave + 1, previewPacing) : undefined;
+    // 布防阶段尚未出怪，塔防预告展示即将开始的第 1 波，而不是误显示第 2 波。
+    const towerPreviewWave = this.towerFirstWavePending ? 1 : this.wave + 1;
+    const towerPreviewCapOk = !this.isSiegeMode() || towerPreviewWave <= Math.max(1, Math.round(this.config.rules.siege.waves));
     const towerPreview =
       this.isTowerMode() &&
       (this.config.rules.tower.previewEnabled || siegePreview) &&
-      previewWaveCapOk &&
+      towerPreviewCapOk &&
       !this.waveActive &&
       this.state === 'playing' &&
       nextWaveAvailable
-        ? this.towerWavePreviewText(this.wave + 1)
+        ? this.towerWavePreviewText(towerPreviewWave)
         : undefined;
     // 塔防/攻城模式详细构成预告优先于节奏概览预告，避免默认同时开启时塔防详情永远不显示。
     const towerPreviewText = (this.isTowerMode() ? towerPreview : undefined) ?? pacingPreview;
@@ -10771,7 +11596,15 @@ export class Game {
         dashMax: p.dashMax || 1,
       },
       boss: b
-        ? { name: b.name, title: b.title, hp: Math.max(0, b.hp), maxHp: b.maxHp, phase: b.phase, color: b.accent }
+        ? {
+            name: b.name,
+            title: b.title,
+            hp: Math.max(0, b.hp),
+            maxHp: b.maxHp,
+            phase: b.phase,
+            color: b.accent,
+            exposeT: b.exposeT && b.exposeT > 0 ? Number(b.exposeT.toFixed(2)) : 0,
+          }
         : null,
       muted: this.muted,
       seedText: this.dailyChallenge ? `每日 ${this.dailyKey} · 种子 ${this.runSeed}` : `种子 ${this.runSeed}`,
@@ -10791,6 +11624,9 @@ export class Game {
               coreMaxHp: this.core.maxHp,
               towers: this.defTowers.filter((tower) => tower.alive).length,
               spots: this.towerSpotList.length,
+              waiting: this.towerFirstWavePending,
+              gold: Math.round(this.player.gold),
+              orderHint: this.towerOrderHint(),
             }
           : undefined,
     };
@@ -10813,6 +11649,8 @@ export class Game {
 
   // 开始指定波次，播放波次播报并生成出怪时间表，同时结算波次事件、旁白与祭坛遗留效果。
   private startWave(wave: number): void {
+    // 任何正式开波都视为布防阶段结束，避免调试跳波或提前开波后仍残留开始按钮。
+    this.towerFirstWavePending = false;
     this.wave = wave;
     this.waveActive = true;
     this.waveTime = 0;
@@ -11096,6 +11934,8 @@ export class Game {
             this.addFloatText(this.core.x, this.core.y - this.core.r - 26, `+${healCore}`, 'heal');
           }
         }
+        // 塔防圣遗物：每清 3 波从模板遗物池获得下一枚圣遗物，为长局提供构筑成长。
+        if (this.wave % 3 === 0) this.grantTemplateRelic();
       }
       const loot = activeLootRules(rules);
       if (loot) this.grantWaveLootGuarantee(loot, pacingReward);
@@ -11589,6 +12429,10 @@ export class Game {
         affixes = [rollEliteAffix(this.rng)];
       }
     }
+    // 塔防模式英雄退场，投石词缀会隔空误伤核心，统一替换为狂暴词缀保留威胁强度。
+    if (this.isTowerMode() && affixes.includes('mortar')) {
+      affixes = [...new Set(affixes.map((id) => (id === 'mortar' ? 'brutal' : id)))];
+    }
     for (const id of affixes) {
       if (id === 'swift') speedMult *= 1.3;
       else if (id === 'brutal') damageMult *= 1.3;
@@ -11750,6 +12594,12 @@ export class Game {
         }
       }
     }
+    // 塔防模式首领同样不带投石词缀，避免落点围绕隐藏主角隔空轰击核心。
+    if (this.isTowerMode() && affixes.includes('mortar')) {
+      const replaced = [...new Set(affixes.map((id) => (id === 'mortar' ? 'brutal' : id)))];
+      affixes.length = 0;
+      affixes.push(...replaced);
+    }
     const state: BossState = {
       uid: options.partner ? -3 : -2,
       kind,
@@ -11863,7 +12713,7 @@ export class Game {
       time: this.runTime,
       wave: deckRun ? deckRun.floor : this.wave,
       kills: deckRun ? deckRun.stats.battlesWon : this.player.kills,
-      intermission: !deckRun && !this.waveActive,
+      intermission: !deckRun && !this.waveActive && !this.towerFirstWavePending,
     };
     const tip = coachTick(this.coach, dt, this.coachTips, snap);
     if (tip) this.ui.pushFeed(`引导 · ${tip.text}`, COLORS.goldBright);
@@ -11883,6 +12733,9 @@ export class Game {
       return;
     }
     this.updateKillRush(dt);
+    this.updateMusou(dt);
+    if (this.grazeCdT > 0) this.grazeCdT = Math.max(0, this.grazeCdT - dt);
+    if (this.perfectDodgeCdT > 0) this.perfectDodgeCdT = Math.max(0, this.perfectDodgeCdT - dt);
     this.updateChallengeCombo(dt);
     slayerTick(this.slayerState, dt);
     // 生存时间轴：余烬强化倒计时归零后恢复原属性（全模式统一在此扣减一次）。
@@ -11971,6 +12824,8 @@ export class Game {
   // 推进波次倒计时、出怪队列与传送门，并处理波次切换与胜利结算。
   private updateWave(dt: number): void {
     if (!this.waveActive) {
+      // 塔防布防阶段：首波由玩家点击开始或按 Enter 触发，等待期间不推进波间倒计时，也不自动开波。
+      if (this.towerFirstWavePending) return;
       // 无尽模式没有终局倒计时，休整结束后继续进入下一轮循环。
       if (this.config.rules.mode !== 'endless' && this.wave >= this.totalWaves()) {
         this.victoryTimer -= dt;
@@ -12389,11 +13244,13 @@ export class Game {
     } else {
       // 自动普攻玩法（生存 / 割草连杀 / 灵火旁 / 未占阵眼内）：未手动攻击时自动锁定最近目标开火，玩家专注走位与技能。
       const autoKind = autoCombatMode(this.config.rules);
-      if (autoKind && p.dashTime <= 0 && p.attackCd <= 0 && this.shouldAutoCombat(autoKind)) {
+      // 无双乱舞期间由独立旋斩循环接管输出，暂停自动普攻避免重复触发。
+      if (autoKind && p.dashTime <= 0 && p.attackCd <= 0 && this.musouT <= 0 && this.shouldAutoCombat(autoKind)) {
         const target = this.nearestAimTarget(p.x, p.y);
         if (target) {
           const bowMode = this.config.rules.combatStyle === 'bow' && !this.hasDailyModifier('melee_only');
-          const range = bowMode ? 720 : 168;
+          // 绝境求生的永夜视野限制自动索敌距离（300），灵弓手动瞄准仍可覆盖 720；其余弓系自动索敌保持全射程。
+          const range = bowMode ? (autoKind === 'survival' ? 300 : 720) : 168;
           if (dist(p.x, p.y, target.x, target.y) <= range) {
             p.aim = Math.atan2(target.y - p.y, target.x - p.x);
             this.performBasicAttack();
@@ -12415,7 +13272,10 @@ export class Game {
       return dist(p.x, p.y, this.flame.x, this.flame.y) <= radius;
     }
     if (kind === 'capture') {
-      return this.zones.some((zone) => !zone.captured && dist(p.x, p.y, zone.x, zone.y) <= zone.r + 14);
+      const uncaptured = this.zones.filter((zone) => !zone.captured);
+      // 全部据点占领后进入守分与首领阶段，自动射击保持开启，避免完成目标后反而失去自卫火力。
+      if (uncaptured.length === 0) return true;
+      return uncaptured.some((zone) => dist(p.x, p.y, zone.x, zone.y) <= zone.r + 14);
     }
     return false;
   }
@@ -12526,8 +13386,10 @@ export class Game {
     const colors = this.styleColors();
     const step = p.comboTimer > 0 ? p.attackStep % 3 : 0;
     const heavy = step === 2;
-    const range = heavy ? 150 : 126;
-    const halfArc = heavy ? 1.32 : 1.05;
+    // 千军割草：普攻改为 360° 旋风斩，命中身周全部敌人，形成被怪潮包围也能持续割草的手感。
+    const hordeWhirl = autoCombatMode(this.config.rules) === 'horde';
+    const range = hordeWhirl ? (heavy ? 170 : 148) : heavy ? 150 : 126;
+    const halfArc = hordeWhirl ? Math.PI : heavy ? 1.32 : 1.05;
     const mult = heavy ? 1.55 : 1.0;
     const meleeOnly = this.hasDailyModifier('melee_only');
     const bowMode = style === 'bow' && !meleeOnly;
@@ -12605,7 +13467,7 @@ export class Game {
       const d = dist(p.x, p.y, enemy.x, enemy.y);
       if (d > range + enemy.r) continue;
       const angle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
-      if (Math.abs(angleDelta(p.aim, angle)) > halfArc + 0.12) continue;
+      if (!hordeWhirl && Math.abs(angleDelta(p.aim, angle)) > halfArc + 0.12) continue;
       // 影刃对破绽标记目标、霜息五件套对减速目标提供额外暴击率。
       let critBonus = 0;
       if (style === 'shadow' && enemy.exposedT > 0) critBonus += 0.3;
@@ -12620,7 +13482,7 @@ export class Game {
       const d = dist(p.x, p.y, b.x, b.y);
       if (d <= range + b.r) {
         const angle = Math.atan2(b.y - p.y, b.x - p.x);
-        if (Math.abs(angleDelta(p.aim, angle)) <= halfArc + 0.12) {
+        if (hordeWhirl || Math.abs(angleDelta(p.aim, angle)) <= halfArc + 0.12) {
           const roll = rollDamage(this.rng, this.stats, mult * meleeBonus, { boss: true });
           this.hitBoss(b, roll, { from: 'attack' });
           hitAny = true;
@@ -12633,7 +13495,7 @@ export class Game {
       const d = dist(p.x, p.y, obstacle.x, obstacle.y);
       if (d > range + obstacle.r) continue;
       const angle = Math.atan2(obstacle.y - p.y, obstacle.x - p.x);
-      if (Math.abs(angleDelta(p.aim, angle)) > halfArc + 0.15) continue;
+      if (!hordeWhirl && Math.abs(angleDelta(p.aim, angle)) > halfArc + 0.15) continue;
       const roll = rollDamage(this.rng, this.stats, mult * meleeBonus);
       this.damageObstacle(obstacle, roll.amount);
       hitAny = true;
@@ -12659,11 +13521,21 @@ export class Game {
     }
 
     this.audio.play('swing');
-    this.spawnSlashFx(p.x, p.y, p.aim, range + 6, heavy ? 2.7 : 2.15, heavy ? colors.secondary : colors.primary, p.attackSide, heavy, false);
+    if (hordeWhirl) {
+      // 旋风斩：两圈错位环形刀光 + 四向火星，强化割草清群反馈。
+      this.spawnSlashFx(p.x, p.y, p.aim, range + 4, TAU, heavy ? colors.secondary : colors.primary, p.attackSide, heavy, true);
+      this.spawnSlashFx(p.x, p.y, p.aim + Math.PI / 2, range - 8, TAU, colors.secondary, -p.attackSide, false, true);
+      for (let spark = 0; spark < 4; spark += 1) {
+        const ang = p.aim + (spark / 4) * TAU;
+        this.emitSparks(p.x + Math.cos(ang) * range * 0.7, p.y + Math.sin(ang) * range * 0.7, 3, colors.primary, 220, ang, 0.9);
+      }
+    } else {
+      this.spawnSlashFx(p.x, p.y, p.aim, range + 6, heavy ? 2.7 : 2.15, heavy ? colors.secondary : colors.primary, p.attackSide, heavy, false);
+      const tipX = p.x + Math.cos(p.aim) * range * 0.72;
+      const tipY = p.y + Math.sin(p.aim) * range * 0.72;
+      this.emitSparks(tipX, tipY, heavy ? 8 : 4, heavy ? colors.secondary : colors.primary, 220, p.aim, 1.1);
+    }
     if (heavy) this.addShake(4, 0.1);
-    const tipX = p.x + Math.cos(p.aim) * range * 0.72;
-    const tipY = p.y + Math.sin(p.aim) * range * 0.72;
-    this.emitSparks(tipX, tipY, heavy ? 8 : 4, heavy ? colors.secondary : colors.primary, 220, p.aim, 1.1);
     if (hitAny) {
       this.addShake(critAny ? 5 : 2.5, 0.08);
     }
@@ -12959,9 +13831,151 @@ export class Game {
     }
   }
 
+  // 读取当前塔防玩法对应的指挥官 Q/E 号令定义。
+  private towerOrders() {
+    return towerOrderDefs(this.isSiegeMode());
+  }
+
+  // 生成塔防指挥面板的号令冷却提示：显示 Q/E 名称、就绪或剩余秒数，以及生效中的战鼓/加固计时。
+  private towerOrderHint(): string {
+    const orders = this.towerOrders();
+    const fmt = (kind: 'q' | 'e'): string => {
+      const def = orders[kind];
+      const left = kind === 'q' ? this.towerOrderQCd : this.towerOrderECd;
+      return left > 0 ? `${def.name} ${Math.ceil(left)}s` : `${def.name} 就绪`;
+    };
+    const buff = this.isSiegeMode()
+      ? this.towerOrderHasteT > 0
+        ? ` · 战鼓 ${Math.ceil(this.towerOrderHasteT)}s`
+        : this.towerOrderGuardT > 0
+          ? ` · 加固 ${Math.ceil(this.towerOrderGuardT)}s`
+          : ''
+      : '';
+    return `Q ${fmt('q')} · E ${fmt('e')}${buff}`;
+  }
+
+  // 选出场上最适合号令作用的敌群中心：统计每个存活目标周围 120 像素内目标数，取最密集的一处。
+  private towerOrderTargetPoint(): { x: number; y: number } | null {
+    const points: Array<{ x: number; y: number }> = [];
+    for (const enemy of this.enemies) if (enemy.alive) points.push({ x: enemy.x, y: enemy.y });
+    for (const b of this.activeBosses()) if (b.hp > 0) points.push({ x: b.x, y: b.y });
+    if (points.length === 0) return null;
+    let best = points[0];
+    let bestScore = -1;
+    for (const p of points) {
+      let score = 0;
+      for (const q of points) if (dist(p.x, p.y, q.x, q.y) <= 120) score += 1;
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return { x: best.x, y: best.y };
+  }
+
+  // 释放塔防指挥官号令（Q/E）：核心守卫使用落雷令与禁行符控场，攻城塔防使用战鼓令与加固令增援。
+  private castTowerOrder(kind: 'q' | 'e'): void {
+    if (this.state !== 'playing' || !this.isTowerMode()) return;
+    const orders = this.towerOrders();
+    const def = orders[kind];
+    const cdKey = kind === 'q' ? 'towerOrderQCd' : 'towerOrderECd';
+    if (this[cdKey] > 0) {
+      this.ui.pushFeed(`${def.name}冷却中（${Math.ceil(this[cdKey])} 秒）`, COLORS.muted);
+      return;
+    }
+    if (this.isSiegeMode()) {
+      this[cdKey] = def.cooldown;
+      if (kind === 'q') {
+        this.towerOrderHasteT = TOWER_ORDER_HASTE_SECONDS;
+        this.ui.showAnnounce(def.name, `全体防御塔攻速 +${Math.round((TOWER_ORDER_HASTE_MULT - 1) * 100)}% · 持续 ${TOWER_ORDER_HASTE_SECONDS} 秒`, COLORS.goldBright, 1.4, false);
+        this.ui.pushFeed(`${def.name} · 战鼓齐鸣，防御塔全面提速`, COLORS.goldBright);
+        for (const tower of this.defTowers) if (tower.alive) this.spawnRingFx(tower.x, tower.y, COLORS.goldBright, 8, 60, 4, 0.32);
+        this.audio.play('skillQ');
+        this.flashScreen(0.06, COLORS.goldBright);
+      } else {
+        this.towerOrderGuardT = TOWER_ORDER_GUARD_SECONDS;
+        const core = this.core;
+        let healed = 0;
+        if (core && core.alive) {
+          healed = Math.round(core.maxHp * TOWER_ORDER_CORE_HEAL_PCT);
+          core.hp = Math.min(core.maxHp, core.hp + healed);
+          this.spawnRingFx(core.x, core.y, COLORS.teal, 18, 130, 7, 0.5);
+          this.addFloatText(core.x, core.y - core.r - 20, `+${healed}`, 'heal');
+        }
+        this.ui.showAnnounce(def.name, `核心回复 ${healed} · 减伤 ${Math.round((1 - TOWER_ORDER_GUARD_MULT) * 100)}% 持续 ${TOWER_ORDER_GUARD_SECONDS} 秒`, COLORS.teal, 1.4, false);
+        this.ui.pushFeed(`${def.name} · 城墙加固，核心稳固`, COLORS.teal);
+        this.audio.play('heal');
+      }
+      return;
+    }
+    const target = this.towerOrderTargetPoint();
+    if (!target) {
+      this.ui.pushFeed(`${def.name} · 场上暂无目标`, COLORS.muted);
+      return;
+    }
+    this[cdKey] = def.cooldown;
+    if (kind === 'q') {
+      const radius = TOWER_ORDER_THUNDER_RADIUS;
+      const power = 1 + Math.max(0, this.stats.towerPower) + Math.max(0, this.ruleBonus.towerDamagePct ?? 0);
+      const damage = towerOrderDamage(this.wave, power);
+      let hits = 0;
+      for (const enemy of [...this.enemies]) {
+        if (!enemy.alive || dist(enemy.x, enemy.y, target.x, target.y) > radius + enemy.r) continue;
+        enemy.slowT = Math.max(enemy.slowT, 1.2);
+        if (enemy.laneKind) enemy.laneSlowPct = Math.max(enemy.laneSlowPct ?? 0, 0.4);
+        this.damageLaneEnemy(enemy, damage);
+        hits += 1;
+      }
+      for (const b of this.activeBosses()) {
+        if (b.hp > 0 && dist(b.x, b.y, target.x, target.y) <= radius + b.r) {
+          this.damageBossByTower(b, damage);
+          hits += 1;
+        }
+      }
+      for (let i = 0; i < 3; i += 1) {
+        const ox = target.x + this.rng.range(-54, 54);
+        const oy = target.y + this.rng.range(-54, 54);
+        this.spawnBeamFx(ox, oy - 240, ox, oy, COLORS.goldBright, 6, 0.24);
+      }
+      this.spawnRingFx(target.x, target.y, COLORS.goldBright, 16, radius, 8, 0.42);
+      this.emitSparks(target.x, target.y, 22, COLORS.goldBright, 340);
+      this.addShake(9, 0.2);
+      this.audio.play('skillQ');
+      this.ui.showAnnounce(def.name, `落雷轰击 · ${hits} 个目标受到 ${damage} 点伤害`, COLORS.goldBright, 1.2, false);
+      this.ui.pushFeed(`${def.name} · 命中 ${hits} 个目标，减速 1.2 秒`, COLORS.goldBright);
+    } else {
+      const radius = TOWER_ORDER_BLOCK_RADIUS;
+      let hits = 0;
+      for (const enemy of this.enemies) {
+        if (!enemy.alive || dist(enemy.x, enemy.y, target.x, target.y) > radius + enemy.r) continue;
+        enemy.slowT = Math.max(enemy.slowT, TOWER_ORDER_BLOCK_SECONDS);
+        if (enemy.laneKind) enemy.laneSlowPct = Math.max(enemy.laneSlowPct ?? 0, TOWER_ORDER_BLOCK_PCT);
+        this.addFloatText(enemy.x, enemy.y - enemy.r - 16, '禁行', 'info');
+        hits += 1;
+      }
+      this.spawnRingFx(target.x, target.y, 0xb48cff, 24, radius, 9, 0.55);
+      this.spawnRingFx(target.x, target.y, COLORS.teal, 14, radius * 0.6, 6, 0.7);
+      this.flashScreen(0.06, 0xb48cff);
+      this.audio.play('skillE');
+      this.ui.showAnnounce(def.name, `禁行符展开 · ${hits} 个目标减速 ${Math.round(TOWER_ORDER_BLOCK_PCT * 100)}% 持续 ${TOWER_ORDER_BLOCK_SECONDS} 秒`, 0xb48cff, 1.2, false);
+      this.ui.pushFeed(`${def.name} · 敌群减速 ${TOWER_ORDER_BLOCK_SECONDS} 秒`, 0xb48cff);
+    }
+  }
+
   // 释放 Q 技能裂空斩：以自身为中心的环形范围伤害并强力击退，可击碎附近障碍物；塔防模式禁用主角技能。
   castQ(): void {
-    if (this.isTowerMode()) return;
+    if (this.isTowerMode()) {
+      this.castTowerOrder('q');
+      return;
+    }
+    // 千军割草：无双槽满时 Q 改为释放无双乱舞，爆发期间不再消耗普通技能冷却。
+    if (this.state === 'playing' && this.isKillRushActive() && this.player.hp > 0) {
+      if (this.musouT > 0) return;
+      if (this.isMusouReady()) {
+        this.startMusou();
+        return;
+      }
+    }
     const p = this.player;
     if (this.state !== 'playing' || p.qCd > 0 || p.hp <= 0) return;
     const colors = this.styleColors();
@@ -13013,7 +14027,10 @@ export class Game {
 
   // 释放 E 技能焚天斩：发射可穿透敌人的巨型剑气；雷刃流派散射为三道剑气，其余流派按配色着色；塔防模式禁用。
   castE(): void {
-    if (this.isTowerMode()) return;
+    if (this.isTowerMode()) {
+      this.castTowerOrder('e');
+      return;
+    }
     const p = this.player;
     if (this.state !== 'playing' || p.eCd > 0 || p.hp <= 0) return;
     const style = this.config.rules.combatStyle;
@@ -13077,6 +14094,8 @@ export class Game {
     if (this.isTowerMode()) return;
     const p = this.player;
     if (this.state !== 'playing' || p.dashCd > 0 || p.hp <= 0) return;
+    // 破晓闪避：永夜求生擦弹满槽时下一次闪避升级为清弹凝时闪避。
+    const dawn = this.isDawnDashReady();
     let dx = 0;
     let dy = 0;
     const keys = this.keysDown;
@@ -13098,8 +14117,10 @@ export class Game {
     p.dashDirX = dx / len;
     p.dashDirY = dy / len;
     p.dashCd = p.dashMax = cooldownOf(this.config.player.dashCooldown, this.stats.cooldown);
-    p.dashTime = this.config.player.dashDuration;
-    p.invuln = Math.max(p.invuln, 0.3);
+    // 破晓闪避：闪避距离 +20%，无敌延长至抵达后约 0.3 秒，并在起手时触发凝时与净化敌弹。
+    p.dashTime = this.config.player.dashDuration * (dawn ? 1.2 : 1);
+    p.invuln = Math.max(p.invuln, dawn ? 0.55 : 0.3);
+    if (dawn) this.triggerDawnDash();
     // 影刃冲刺记录本次命中集合；炎途词缀在路径上留下烈焰轨迹。
     this.dashHitIds.clear();
     this.dashHitBossList = [];
@@ -13108,6 +14129,57 @@ export class Game {
     this.vibrateGamepad(0.35, 70);
     const back = Math.atan2(-p.dashDirY, -p.dashDirX);
     this.emitSparks(p.x, p.y, 12, COLORS.ice, 240, back, 0.9);
+  }
+
+  // 判断破晓闪避是否就绪（永夜求生擦弹充能满槽）。
+  private isDawnDashReady(): boolean {
+    return this.isSurvivalTimelineActive() && this.grazeCharge >= SURVIVAL_GRAZE_MAX;
+  }
+
+  // 触发破晓闪避：清空擦弹充能，慢动作凝时并净化 140px 内全部敌弹，每颗敌弹转化为余烬经验。
+  private triggerDawnDash(): void {
+    const p = this.player;
+    this.grazeCharge = 0;
+    this.slowMoT = Math.max(this.slowMoT, SURVIVAL_DAWN_SLOWMO);
+    this.slowMoScale = SURVIVAL_DAWN_SLOW_SCALE;
+    let purified = 0;
+    for (let index = this.bullets.length - 1; index >= 0; index -= 1) {
+      const bullet = this.bullets[index];
+      if (!bullet || bullet.source !== 'enemy') continue;
+      if (dist(bullet.x, bullet.y, p.x, p.y) > SURVIVAL_DAWN_RADIUS) continue;
+      this.emitSparks(bullet.x, bullet.y, 4, COLORS.goldBright, 180);
+      this.removeBulletAt(index);
+      purified += 1;
+    }
+    if (purified > 0) this.addXp(purified * 2);
+    this.spawnRingFx(p.x, p.y, COLORS.goldBright, 24, SURVIVAL_DAWN_RADIUS + 16, 10, 0.45);
+    this.spawnSlashFx(p.x, p.y, p.aim, SURVIVAL_DAWN_RADIUS + 10, TAU, 0xfff3cf, 1, true, true);
+    this.flashScreen(0.16, 0xfff3cf);
+    this.addShake(8, 0.2);
+    this.audio.play('skillQ');
+    this.ui.showAnnounce('破晓闪避', purified > 0 ? `净化 ${purified} 发敌弹 · 凝时反击` : '凝时闪避 · 无弹可净', COLORS.goldBright, 1.3, false);
+    this.ui.pushFeed(purified > 0 ? `破晓闪避 · 净化 ${purified} 发敌弹 · 余烬 +${purified * 2}` : '破晓闪避 · 凝时闪避', COLORS.goldBright);
+    this.addFloatText(p.x, p.y - 58, '破晓', 'heal');
+  }
+
+  // 完美闪避：首领战中用闪避位移穿过攻击时触发，短慢动作并让在场首领暴露破绽（期间承伤 +40%）。
+  private onPerfectDodge(_source: string): void {
+    if (this.perfectDodgeCdT > 0 || this.state !== 'playing') return;
+    const bosses = this.activeBosses().filter((boss) => boss.hp > 0);
+    if (bosses.length === 0) return;
+    this.perfectDodgeCdT = PERFECT_DODGE_COOLDOWN;
+    this.slowMoT = Math.max(this.slowMoT, PERFECT_DODGE_SLOWMO);
+    this.slowMoScale = SURVIVAL_DAWN_SLOW_SCALE;
+    for (const boss of bosses) {
+      boss.exposeT = Math.max(boss.exposeT ?? 0, PERFECT_DODGE_EXPOSE);
+      this.spawnRingFx(boss.x, boss.y, 0xfff3cf, boss.r + 20, boss.r + 70, 6, 0.4);
+      this.addFloatText(boss.x, boss.y - boss.r - 22, '破绽', 'player');
+    }
+    this.addFloatText(this.player.x, this.player.y - 58, '完美闪避', 'heal');
+    this.ui.pushFeed(`完美闪避 · 凝时 ${PERFECT_DODGE_EXPOSE.toFixed(1)} 秒 · 破绽期间首领承伤提升`, COLORS.goldBright);
+    this.ui.showAnnounce('完美闪避', '凝时反击 · 首领露出破绽', COLORS.goldBright, 1.2, false);
+    this.flashScreen(0.1, 0xfff3cf);
+    this.audio.play('dash');
   }
 
   // 对单只怪物结算伤害：霜冻、套装增伤、精英词缀护盾、吸血、连锁、击退、飘字与死亡。
@@ -13323,6 +14395,8 @@ export class Game {
     // 规则恩赐增伤：通用增伤（双王追击/灵火旁/双阵/生存终幕）与行刑者（残血首领增伤）。
     const ruleMult = this.ruleDamageMult();
     if (ruleMult !== 1) amount = Math.max(1, Math.round(amount * ruleMult));
+    // 完美闪避破绽：暴露期间首领受到额外 40% 伤害。
+    if ((boss.exposeT ?? 0) > 0) amount = Math.max(1, Math.round(amount * 1.4));
     const bossExec = Math.max(0, this.ruleBonus.bossExecuteDamagePct ?? 0);
     if (bossExec > 0 && bossHpRatio <= 0.3) amount = Math.max(1, Math.round(amount * (1 + bossExec)));
     // 首领精英词缀：护盾先吸收伤害，再生词缀受击后重新计时中断窗口。
@@ -13460,6 +14534,7 @@ export class Game {
     // WP8 机制击杀钩子：疾风连杀层数、沙漏评分连击、精英狂欢精英猎手回馈。
     if (!options.noRewards) {
       this.onKillRushKill(enemy.elite ? 'elite' : 'normal', enemy.x, enemy.y);
+      this.onEscortKindleKill(enemy.x, enemy.y, enemy.elite);
       this.onChallengeKill();
       this.onEliteCarnivalKill(enemy);
     }
@@ -15110,7 +16185,12 @@ export class Game {
     if (this.isTowerMode()) return false;
     const p = this.player;
     if (p.hp <= 0) return false;
-    if (p.invuln > 0 || p.dashTime > 0) return false;
+    // 首领战中用闪避位移穿过攻击判定为完美闪避，触发凝时与破绽。
+    if (p.dashTime > 0) {
+      this.onPerfectDodge(source);
+      return false;
+    }
+    if (p.invuln > 0) return false;
     if (this.invincible) {
       p.invuln = 0.15;
       return false;
@@ -16495,6 +17575,24 @@ export class Game {
           if (this.state !== 'playing') return;
           continue;
         }
+        // 永夜求生擦弹：敌弹贴近主角判定圈外沿擦过时累积破晓充能，每发敌弹只结算一次。
+        if (this.isSurvivalTimelineActive() && !bullet.targetFlame && p.hp > 0 && !bullet.grazed && this.grazeCdT <= 0) {
+          const grazeDist = dist(bullet.x, bullet.y, p.x, p.y);
+          const hitRadius = bullet.r + PLAYER_BODY_RADIUS;
+          if (grazeDist > hitRadius && grazeDist <= hitRadius + SURVIVAL_GRAZE_RANGE) {
+            bullet.grazed = true;
+            this.grazeCdT = SURVIVAL_GRAZE_COOLDOWN;
+            const before = this.grazeCharge;
+            this.grazeCharge = Math.min(SURVIVAL_GRAZE_MAX, this.grazeCharge + 1);
+            this.emitSparks(bullet.x, bullet.y, 3, 0xffffff, 120);
+            this.spawnRingFx(p.x, p.y, COLORS.ice, 18, 30, 2, 0.16);
+            if (before < SURVIVAL_GRAZE_MAX && this.grazeCharge >= SURVIVAL_GRAZE_MAX) {
+              this.ui.showAnnounce('破晓就绪', '下一次闪避升级为破晓闪避 · 清弹并触发凝时', COLORS.goldBright, 1.4, false);
+              this.ui.pushFeed('擦弹充能已满 · 下次闪避触发破晓闪避', COLORS.goldBright);
+              this.audio.play('boon');
+            }
+          }
+        }
         if (this.isDefendingCore() && this.core && dist(bullet.x, bullet.y, this.core.x, this.core.y) < bullet.r + this.core.r) {
           this.damageCore(bullet.damage);
           this.emitBurst(bullet.x, bullet.y, 8, bullet.color, { speedMin: 50, speedMax: 190, sizeMin: 0.18, sizeMax: 0.4, lifeMin: 0.25, lifeMax: 0.45 });
@@ -17648,6 +18746,10 @@ export class Game {
           this.padNavY = dirY;
           if (dirY !== 0) this.cycleDeckTarget(dirY);
         }
+        if (edges.pause) {
+          this.openPause();
+          return;
+        }
         if (edges.confirm && hand.length > 0) {
           const card = hand[clamp(this.deckPadIndex, 0, hand.length - 1)];
           if (card) this.playDeckCard(card.uid);
@@ -17665,11 +18767,15 @@ export class Game {
             this.refreshDeckView();
           }
         }
+        if (edges.pause) {
+          this.openPause();
+          return;
+        }
         if (edges.confirm) {
           const index = clamp(this.deckPadIndex, 0, count - 1);
           if (index >= run.reward.choices.length) this.skipDeckReward();
           else this.chooseDeckReward(index);
-        } else if (edges.pause || edges.dash) this.skipDeckReward();
+        } else if (edges.dash) this.skipDeckReward();
         return;
       }
       if (run.phase === 'camp' && run.camp) {
@@ -17683,6 +18789,10 @@ export class Game {
             this.refreshDeckView();
           }
         }
+        if (edges.pause) {
+          this.openPause();
+          return;
+        }
         if (edges.confirm) {
           const index = clamp(this.deckPadIndex, 0, count - 1);
           if (index === 0) this.restDeckCamp();
@@ -17690,7 +18800,7 @@ export class Game {
             const target = candidates[index - 1];
             if (target) this.upgradeDeckCamp(target.uid);
           }
-        } else if (edges.pause) this.restDeckCamp();
+        }
         return;
       }
       return;
@@ -17801,9 +18911,15 @@ export class Game {
     if (this.state === 'title' && localDateKey() !== this.titleDayKey) this.refreshTitle();
     // 命中停顿：真实时间（elapsed、界面、镜头、闪光）照常推进，世界模拟与战斗特效使用缩放后的 simDt；
     // 暂停、背包、升级等非战斗状态立即清零剩余停顿，避免恢复后卡顿。
-    if (this.state !== 'playing') this.hitStopT = 0;
-    const simDt = dt * hitStopSimScale(this.hitStopT);
+    if (this.state !== 'playing') {
+      this.hitStopT = 0;
+      this.slowMoT = 0;
+    }
+    // 慢动作（完美闪避 / 破晓闪避）：真实时间照常推进，世界模拟按 slowMoScale 减速。
+    const slowFactor = this.slowMoT > 0 ? this.slowMoScale : 1;
+    const simDt = dt * hitStopSimScale(this.hitStopT) * slowFactor;
     this.hitStopT = tickHitStop(this.hitStopT, dt);
+    if (this.slowMoT > 0) this.slowMoT = Math.max(0, this.slowMoT - dt);
     // 暂停、背包、升级弹窗、祭坛/选门/图鉴/序章与页面隐藏时跳过环境粒子生成，降低后台开销。
     if (
       !document.hidden &&
@@ -17984,12 +19100,14 @@ export class Game {
           x: tower.x,
           y: tower.y,
         })),
-        towerSpots: this.towerSpotList.map((spot) => ({ x: spot.x, y: spot.y, coverage: spot.coverage })),
+        towerSpots: this.towerSpotList.map((spot) => ({ x: spot.x, y: spot.y, coverage: spot.coverage, bonus: spot.bonus ?? null })),
         towerTrackLength: this.towerTrackData ? Number(this.towerTrackData.total.toFixed(2)) : 0,
         towerSelectedSpot: this.towerSelectedSpot,
         towerSelectedTower: this.towerSelectedTower,
         towerSelectedKind: this.towerSelectedKind,
         towerFirstArrow: this.towerFirstArrow,
+        // 塔防布防阶段标记：true 表示首波等待玩家点击「开始第 1 波」或按 Enter。
+        towerFirstWavePending: this.towerFirstWavePending,
         survivalLeft: Number(this.survivalLeft.toFixed(1)),
         surge: this.survivalEliteSurge,
         playerPos: { x: Math.round(this.player.x), y: Math.round(this.player.y) },
@@ -18026,6 +19144,7 @@ export class Game {
               x: Math.round(this.boss.x),
               y: Math.round(this.boss.y),
               r: this.boss.r,
+              exposeT: Number((this.boss.exposeT ?? 0).toFixed(2)),
             }
           : null,
         boons: { ...this.boons },
@@ -18125,6 +19244,12 @@ export class Game {
         wp8: {
           pendingChoice: this.pendingChoice ? { kind: this.pendingChoice.kind, ids: [...(this.pendingChoice.ids ?? [])] } : null,
           killRush: this.isKillRushActive() ? { stacks: this.killRushState.stacks, tier: killRushTier(this.killRushState.stacks, this.config.rules) } : null,
+          musou: this.isKillRushActive()
+            ? { charge: Math.round(this.musouCharge), active: this.musouT > 0, t: Number(this.musouT.toFixed(2)), ready: this.isMusouReady() }
+            : null,
+          graze: this.isSurvivalTimelineActive()
+            ? { charge: this.grazeCharge, max: SURVIVAL_GRAZE_MAX, ready: this.grazeCharge >= SURVIVAL_GRAZE_MAX, slowMoT: Number(this.slowMoT.toFixed(2)) }
+            : null,
           curseTrial: this.isCurseTrialActive() ? { curses: [...this.curseTrialState.curses], openPending: this.curseTrialOpenPending } : null,
           slayer: this.isEliteCarnivalActive() ? { chain: this.slayerState.chain, kills: this.slayerState.kills } : null,
           gateDraft: this.gateDraftChoices.length > 0
@@ -18155,6 +19280,7 @@ export class Game {
                 bossSpawned: this.escortPush.bossSpawned,
                 bossKilled: this.escortPush.bossKilled,
                 overtime: Number(this.escortPush.overtimeBudget.toFixed(1)),
+                kindle: { points: this.escortKindleKills, need: ESCORT_KINDLE_NEED, radius: ESCORT_KINDLE_RADIUS, progressPct: ESCORT_KINDLE_PROGRESS },
               }
             : null,
           capture: this.isCaptureScoreActive() && this.captureState
@@ -18175,6 +19301,7 @@ export class Game {
                 inherited: [...this.twinInherited],
                 encounter: this.twinEncounterIndex,
                 transitionT: Number(this.bossTransitionT.toFixed(2)),
+                markerVisible: Boolean(this.twinTokenMarker?.visible),
               }
             : null,
           bossRush: this.isBossRushGroupActive() ? { blessings: { ...this.bossRushBlessings }, transitionT: Number(this.bossTransitionT.toFixed(2)) } : null,
@@ -18300,6 +19427,13 @@ export class Game {
       setInvincible: (value: boolean) => {
         this.invincible = value;
       },
+      // 调试入口：直接设置无双槽 / 擦弹充能，供自动化验证满槽释放与破晓闪避。
+      setMusouCharge: (charge: number) => {
+        this.musouCharge = clamp(charge, 0, MUSOU_MAX_CHARGE);
+      },
+      setGrazeCharge: (charge: number) => {
+        this.grazeCharge = clamp(Math.round(charge), 0, SURVIVAL_GRAZE_MAX);
+      },
       damageCore: (amount: number) => {
         this.damageCore(amount);
       },
@@ -18330,7 +19464,8 @@ export class Game {
         }
       },
       setChallengeLeft: (seconds: number) => {
-        this.challengeLeft = Math.max(0, seconds);
+        // 保留极小的正数余量，让下一帧倒计时正常走到超时结算而不被提前早退跳过。
+        this.challengeLeft = Math.max(0.001, seconds);
       },
       // 调试设置沙漏连击：同步当前连击、倍率档位与历史最大连击，供导出冒烟验证综合评分评级。
       setChallengeCombo: (combo: number) => {
@@ -18610,12 +19745,14 @@ export class Game {
       // 塔防调试：模拟点击建塔点/防御塔、快捷键、直接伤害防御塔与读取塔防状态。
       towerClick: (x: number, y: number) => this.handleTowerPointer(x, y),
       towerKey: (code: string) => this.handleTowerKey(code),
+      // 调试入口：塔防布防阶段直接开始首波，等价于点击「开始第 1 波」按钮或按 Enter。
+      startFirstWave: () => this.startTowerFirstWave(),
       getTowerState: () => ({
         mode: this.isTowerMode(),
         siege: this.isSiegeMode(),
         path: this.towerPathId,
         trackLength: this.towerTrackData ? Number(this.towerTrackData.total.toFixed(2)) : 0,
-        spots: this.towerSpotList.map((spot) => ({ x: spot.x, y: spot.y, coverage: Number(spot.coverage.toFixed(1)) })),
+        spots: this.towerSpotList.map((spot, index) => ({ index, x: spot.x, y: spot.y, coverage: Number(spot.coverage.toFixed(1)), bonus: spot.bonus ?? null })),
         towers: this.defTowers.map((tower) => ({
           spot: tower.spot,
           kind: tower.kind,
@@ -18632,11 +19769,21 @@ export class Game {
         selectedTower: this.towerSelectedTower,
         selectedKind: this.towerSelectedKind,
         firstArrow: this.towerFirstArrow,
+        firstWavePending: this.towerFirstWavePending,
+        orders: {
+          q: { ...this.towerOrders().q, remaining: Number(this.towerOrderQCd.toFixed(2)) },
+          e: { ...this.towerOrders().e, remaining: Number(this.towerOrderECd.toFixed(2)) },
+          hasteT: Number(this.towerOrderHasteT.toFixed(2)),
+          guardT: Number(this.towerOrderGuardT.toFixed(2)),
+        },
         sellUndo: this.towerSellUndo
           ? { spot: this.towerSellUndo.spot, kind: this.towerSellUndo.kind, refund: this.towerSellUndo.refund, expiresAt: Number(this.towerSellUndo.expiresAt.toFixed(2)) }
           : null,
         hint: this.towerSelectionHint(),
       }),
+      towerOrder: (kind: string) => {
+        this.castTowerOrder(kind === 'e' ? 'e' : 'q');
+      },
       damageDefenseTower: (spot: number, amount: number) => {
         const tower = this.defTowers.find((item) => item.spot === spot && item.alive);
         if (tower) this.damageDefenseTower(tower, amount);

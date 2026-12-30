@@ -309,8 +309,8 @@ test('两种新模式与文案更新自动纳入枚举', () => {
 });
 
 test('规则类恩赐键、文案与汇总函数自洽', () => {
-  assert.equal(RULE_BOON_KEYS.length, 78);
-  assert.equal(new Set(RULE_BOON_KEYS).size, 78);
+  assert.equal(RULE_BOON_KEYS.length, 79);
+  assert.equal(new Set(RULE_BOON_KEYS).size, 79);
   for (const key of RULE_BOON_KEYS) {
     assert.equal(isRuleBoonKey(key), true);
     assert.ok(RULE_BOON_TEXT[key] && RULE_BOON_TEXT[key].length > 0, `${key} 缺少文案`);
